@@ -8,6 +8,9 @@ namespace BaiCut.Desktop;
 internal static class Program
 {
     internal static string? Inspect { get; private set; }
+    internal static bool Editing { get; private set; }
+    internal static string? EditorPath { get; private set; }
+    internal static string? EditorCheck { get; private set; }
     internal static uint FixturePid { get; private set; }
     internal static bool SurfaceCheck { get; private set; }
     private static RecorderApp? _app;
@@ -19,6 +22,26 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--check-editor")
+        {
+#if BAICUT_DIAGNOSTICS
+            if (args.Length != 2 || !Directory.Exists(args[1])) return 2;
+            Inspect = EditorCheck = Path.GetFullPath(args[1]);
+            Editing = true;
+#else
+            return 2;
+#endif
+        }
+        else if (args.Length > 0 && args[0] == "--editor")
+        {
+            Editing = true;
+            if (args.Length == 2) EditorPath = args[1];
+        }
+        else if (args.Length == 1 && File.Exists(args[0]))
+        {
+            Editing = true;
+            EditorPath = Path.GetFullPath(args[0]);
+        }
         if (args.Length > 0 && args[0] is "--check-ui" or "--check-actions" or "--check-surface")
         {
 #if BAICUT_DIAGNOSTICS
@@ -38,7 +61,7 @@ internal static class Program
             return 2;
 #endif
         }
-        using var single = new Mutex(true, Inspect == null ? @"Local\BaiCut.Desktop.Main" : null, out bool first);
+        using var single = new Mutex(true, Inspect == null && !Editing ? @"Local\BaiCut.Desktop.Main" : null, out bool first);
         if (!first && Inspect == null)
         {
             Native.RevealExisting();
@@ -86,6 +109,7 @@ internal static class Program
 public sealed partial class RecorderApp : Application
 {
     private RecorderWindow? _window;
+    private EditorWindow? _editor;
 
     internal RecorderApp()
     {
@@ -105,6 +129,12 @@ public sealed partial class RecorderApp : Application
         try
         {
             Program.Trace("Launch");
+            if (Program.Editing)
+            {
+                _editor = new EditorWindow();
+                _editor.ShowEditor(Program.EditorPath);
+                return;
+            }
             _window = new RecorderWindow();
             Program.Trace("Window ready");
             _window.ShowBar();

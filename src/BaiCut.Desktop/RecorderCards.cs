@@ -101,6 +101,7 @@ internal sealed partial class RecorderWindow
         Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? "切换到浅色" : "切换到深色",
             () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, 323);
         Place(card, Key(Icon("folder", Secondary, 17), 34, 34, "打开保存目录", OpenFolder), 53, 323);
+        Place(card, Key(Label("剪辑台", 12.5, Accent, 600), 72, 34, "打开剪辑台", () => OpenEditor(null), Wash, Well, 10), 94, 323);
         var exit = Row(96, 30);
         Place(exit, Icon("power", TextInk, 16), 4, 7);
         Place(exit, TextSlot("退出 BaiCut", 72, 30, 12.5, TextInk, 600), 26, 0);
@@ -231,10 +232,12 @@ internal sealed partial class RecorderWindow
         Place(card, TextSlot(hint, 314, 19, 11.5, Secondary), 21, 268);
         if (warning) Place(card, TextSlot(clip.Warning!, 318, 26, 12, Danger, 550), 21, 289);
         Place(card, Key(Icon("folder", TextInk, 17), 39, 36, "在文件夹中显示", () => Reveal(clip.Path), Soft, Well), 20, 298 + dy);
-        Place(card, Key(Label("复制文件", 13, TextInk, 550), 101, 36, "复制视频到剪贴板", () => _ = CopyClipAsync(clip.Path),
-            Soft, Well), 67, 298 + dy);
-        Place(card, Key(Label("再录一段", 13, Inverse, 600), 160, 36, "返回录制条", Reset, Accent, Accent, 10, false),
-            178, 298 + dy);
+        Place(card, Key(new FontIcon { Glyph = "\uE8C8", FontSize = 15, Foreground = TextInk },
+            39, 36, "复制视频到剪贴板", () => _ = CopyClipAsync(clip.Path), Soft, Well), 65, 298 + dy);
+        Place(card, Key(Label("再录一段", 13, TextInk, 550), 88, 36, "返回录制条", Reset, Soft, Well, 10, false),
+            110, 298 + dy);
+        Place(card, Key(Label("开始剪辑", 13, Inverse, 600), 134, 36, "开始剪辑", () => OpenEditor(clip.Path),
+            Accent, Accent, 10, false), 204, 298 + dy);
         return card;
     }
 
@@ -255,6 +258,34 @@ internal sealed partial class RecorderWindow
             Program.Trace($"Thumbnail ready {bitmap.PixelWidth} x {bitmap.PixelHeight}");
         }
         catch (Exception error) { Program.Trace("Thumbnail: " + error); }
+    }
+
+    private async void OpenEditor(string? path)
+    {
+        if (Program.Inspect != null || _session != null) return;
+        try
+        {
+            var args = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            args.ArgumentList.Add("--editor");
+            if (path != null) args.ArgumentList.Add(path);
+            using var editor = Process.Start(args);
+            if (editor == null) return;
+            _sheet = Sheet.None;
+            _shadow.Hide();
+            AppWindow.Hide();
+            await editor.WaitForExitAsync();
+            if (!_closing && _session == null)
+            {
+                AppWindow.Show();
+                Activate();
+                Render(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppWindow.Show();
+            ShowError("无法打开剪辑台。"+ex.Message);
+        }
     }
 
     private void OpenFolder()
