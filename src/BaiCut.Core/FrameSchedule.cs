@@ -1,4 +1,4 @@
-namespace Baicat.Core;
+namespace BaiCut.Core;
 
 /// <summary>Constant-rate export only. Live captures retain their original timestamps.</summary>
 public sealed class FrameSchedule

@@ -1,6 +1,6 @@
 # 录制性能基线
 
-测试日期 2026-12-29。实现见 [edc22ee](https://github.com/ningbainb/baicat/commit/edc22ee2dcb2ce331382202310b99628c8a0698b)，[原始统计](benchmarks/windows-amd-2026-12-29.json) 不含画面、用户名或计算机路径。
+测试日期 2026-12-29。实现见 [edc22ee](https://github.com/ningbainb/baicut/commit/edc22ee2dcb2ce331382202310b99628c8a0698b)，[原始统计](benchmarks/windows-amd-2026-12-29.json) 不含画面、用户名或计算机路径。
 
 ## 测了什么
 
@@ -25,7 +25,7 @@
 
 上述 7 次试验的接收帧、提交样本与解码帧数相同，各次池耗尽、队列丢弃、时间戳拒绝和缺失标记均为零。这些计数从 WGC 交付后开始，不能排除采集之前的丢失。两次 120 秒样本中超过 50 ms 的相邻输出间隔分别有 7 次和 2 次。前一轮期间还做了干净构建，尚不能确认最长间隔的原因。连同调整前的 6 次对照，共 13 份文件另行核对了全部视频包的 PTS、DTS、相邻时长连续性以及每秒内的标记位移。
 
-**码率风险**　60 fps 的请求值为 1080p 12 Mbps 和 4K 48 Mbps。本机驱动输出约 24 和 95 Mbps，不能把目标值直接用作可录时长。若维持 94.67 Mbps，单路视频每小时约占 42.6 GB。上线前需要验证编码器码率控制、画质和实际写盘速率，按观测速率预留剩余空间。见 [#2](https://github.com/ningbainb/baicat/issues/2) 和 [#5](https://github.com/ningbainb/baicat/issues/5)。
+**码率风险**　60 fps 的请求值为 1080p 12 Mbps 和 4K 48 Mbps。本机驱动输出约 24 和 95 Mbps，不能把目标值直接用作可录时长。若维持 94.67 Mbps，单路视频每小时约占 42.6 GB。上线前需要验证编码器码率控制、画质和实际写盘速率，按观测速率预留剩余空间。见 [#2](https://github.com/ningbainb/baicut/issues/2) 和 [#5](https://github.com/ningbainb/baicut/issues/5)。
 
 ## 为什么选这条路径
 

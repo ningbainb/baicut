@@ -57,7 +57,7 @@
           "Vortice.DirectX": "3.9.0"
         }
       },
-      "baicat.media.windows": {
+      "baicut.media.windows": {
         "type": "Project",
         "dependencies": {
           "Vortice.Direct3D11": "[3.9.0, )",

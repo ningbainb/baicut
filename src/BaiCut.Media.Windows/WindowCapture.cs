@@ -6,7 +6,7 @@ using Vortice.MediaFoundation;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 
-namespace Baicat.Media.Windows;
+namespace BaiCut.Media.Windows;
 
 public sealed record CaptureReport(
     string Adapter, int Width, int Height, int FramesReceived, int SamplesSubmitted,

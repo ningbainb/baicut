@@ -1,8 +1,8 @@
-# BaiCat 迭代约定
+# BaiCut 迭代约定
 
 ## 从任务到合并
 
-1. 从[当前里程碑](https://github.com/ningbainb/baicat/milestone/1)选一个可单独验证的任务。`priority:P0` 表示阻塞该版本，`priority:P1` 可以调序。`area:*` 标识负责的模块。Bug 和功能均有中文模板。
+1. 从[当前里程碑](https://github.com/ningbainb/baicut/milestone/1)选一个可单独验证的任务。`priority:P0` 表示阻塞该版本，`priority:P1` 可以调序。`area:*` 标识负责的模块。Bug 和功能均有中文模板。
 2. 从最新 `main` 开短分支，如 `feat/1-source-picker` 或 `fix/4-recovery`。一个 PR 完成一个可检验结果。先写会失败的用例，再实现。涉及硬件时附合成源或脱敏步骤。
 3. 在仓库根目录运行 `pwsh -File ./eng/check.ps1`。媒体路径变更还需按 [性能说明](docs/performance.md) 复测。脚本只调用已安装的工具，不上传素材。更新依赖时提交锁文件差异并注明原因。
 4. PR 说明关联任务、关键取舍、验证证据、对已有工程的影响和回退方法。全部验收完成才写 `Closes #编号`，部分交付写 `Refs #编号`。优先 squash 合并，远端已合并的工作分支会自动清理。主分支检查属于协作约定，未配置强制分支保护。

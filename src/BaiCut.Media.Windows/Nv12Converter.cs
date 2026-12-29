@@ -2,7 +2,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.MediaFoundation;
 
-namespace Baicat.Media.Windows;
+namespace BaiCut.Media.Windows;
 
 /// <summary>Convert the borrowed WGC surface into an allocator-owned video sample on the GPU.</summary>
 internal sealed class Nv12Converter : IDisposable

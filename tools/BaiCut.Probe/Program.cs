@@ -2,14 +2,14 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Baicat.Media.Windows;
+using BaiCut.Media.Windows;
 using Vortice;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
 
-namespace Baicat.Probe;
+namespace BaiCut.Probe;
 
 internal static class Program
 {
@@ -22,7 +22,7 @@ internal static class Program
             !int.TryParse(args[3], out int fps) || fps is not (30 or 60) ||
             !Path.GetExtension(args[4]).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
         {
-            Console.Error.WriteLine("Usage: Baicat.Probe --synthetic <2..120 seconds> <1080|1440|2160> <30|60> <new.mp4>");
+            Console.Error.WriteLine("Usage: BaiCut.Probe --synthetic <2..120 seconds> <1080|1440|2160> <30|60> <new.mp4>");
             return 2;
         }
 

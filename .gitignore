@@ -16,7 +16,7 @@
 !.env.example
 artifacts/
 .local-tools/
-*.baicat/
+*.baicut/
 *.dogscproject/
 *.mp4
 *.mkv

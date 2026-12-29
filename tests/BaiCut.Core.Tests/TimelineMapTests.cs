@@ -1,4 +1,4 @@
-namespace Baicat.Core.Tests;
+namespace BaiCut.Core.Tests;
 
 public class TimelineMapTests
 {

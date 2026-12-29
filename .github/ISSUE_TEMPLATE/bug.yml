@@ -19,7 +19,7 @@ body:
   - type: input
     id: environment
     attributes:
-      label: BaiCat 版本或提交、Windows 版本、显卡与驱动
+      label: BaiCut 版本或提交、Windows 版本、显卡与驱动
     validations:
       required: true
   - type: textarea

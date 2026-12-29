@@ -6,6 +6,6 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Baicat.Media.Windows/Baicat.Media.Windows.csproj" />
+    <ProjectReference Include="../../src/BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
   </ItemGroup>
 </Project>

@@ -5,7 +5,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using WinRT;
 
-namespace Baicat.Media.Windows;
+namespace BaiCut.Media.Windows;
 
 internal static class CaptureInterop
 {

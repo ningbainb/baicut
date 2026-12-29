@@ -4,7 +4,7 @@ using static Vortice.MediaFoundation.MediaFactory;
 using Keys = Vortice.MediaFoundation.MediaTypeAttributeKeys;
 using SinkKeys = Vortice.MediaFoundation.SinkWriterAttributeKeys;
 
-namespace Baicat.Media.Windows;
+namespace BaiCut.Media.Windows;
 
 /// <summary>Require the device-matched hardware path for this diagnostic.</summary>
 internal static class HardwareH264

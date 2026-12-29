@@ -21,10 +21,10 @@ $width = [int]($height * 16 / 9)
 Push-Location $root
 try {
     if (-not $NoBuild) {
-        dotnet build tools/Baicat.Probe -c Release --nologo
+        dotnet build tools/BaiCut.Probe -c Release --nologo
         if ($LASTEXITCODE) { throw 'Capture probe build failed.' }
     }
-    $raw = dotnet run --no-build -c Release --project tools/Baicat.Probe -- --synthetic $Seconds $height $Fps $movie
+    $raw = dotnet run --no-build -c Release --project tools/BaiCut.Probe -- --synthetic $Seconds $height $Fps $movie
     if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $movie -PathType Leaf)) {
         throw 'The synthetic window did not produce a recording.'
     }

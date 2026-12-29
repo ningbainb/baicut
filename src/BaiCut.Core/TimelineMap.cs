@@ -1,4 +1,4 @@
-namespace Baicat.Core;
+namespace BaiCut.Core;
 
 /// <summary>A 1×, half-open source interval. Times use the 90 kHz edit clock.</summary>
 public readonly record struct Cut(Guid Id, Guid SourceId, long Start, long Length);

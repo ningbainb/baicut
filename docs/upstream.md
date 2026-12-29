@@ -1,6 +1,6 @@
 # DogSC 迁移评估
 
-评估基线为 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc)，提交 `f57b46968b81fbf4bed287fe6e5ee68eb65639bc`。本地完整克隆与 BaiCat 并列。BaiCat 单独维护版本号、工程格式、构建和发布流程。
+评估基线为 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc)，提交 `f57b46968b81fbf4bed287fe6e5ee68eb65639bc`。本地完整克隆与 BaiCut 并列。BaiCut 单独维护版本号、工程格式、构建和发布流程。
 
 ## 为什么独立建仓
 
@@ -12,7 +12,7 @@
 
 按 `Sources` 目录的 Swift 文件静态统计。计数可以重叠，不能从文件数量推断开发工期。
 
-| 上游部分 | 发现 | BaiCat 的取舍 |
+| 上游部分 | 发现 | BaiCut 的取舍 |
 | --- | --- | --- |
 | `RecorderCore` | 66 个 Swift 文件，22,089 行。65 个导入 Foundation，1 个还导入 CryptoKit | 逐规则迁移，先做帧时钟、片段映射和边界测试。保留上游作为行为参照。没有引入 Swift 运行时 |
 | `DogSCApp` | 498 个 Swift 文件，165,360 行。其中 228 个导入 SwiftUI，214 个导入 AppKit，102 个导入 AVFoundation | Windows 原生实现交互、采集、预览、导出、权限和更新。首版集中于录制闭环 |
