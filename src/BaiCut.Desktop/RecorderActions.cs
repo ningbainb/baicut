@@ -76,7 +76,8 @@ internal sealed partial class RecorderWindow
         if (capture.IsLive && !capture.Stopping && _flow.Live())
         {
             Render();
-            if (Program.Inspect == null && (!_stopHotKey || !_pauseHotKey)) Toast("快捷键已占用，请使用录制条");
+            if (Program.Inspect == null && (_stopHotKey != DefaultStopKey || _pauseHotKey != DefaultPauseKey))
+                Toast($"暂停  {_pauseHotKey ?? "用按钮"}   ·   停止  {_stopHotKey ?? "用按钮"}");
         }
         if (Phase is RecorderPhase.Live or RecorderPhase.Paused)
         {
@@ -104,11 +105,11 @@ internal sealed partial class RecorderWindow
         var selected = _selection;
         _selection = null;
         bool hide = selected.IsDisplay && !_canExclude;
-        if (hide && !_stopHotKey)
+        if (hide && _stopHotKey != DefaultStopKey)
         {
             UnbindKeys();
             _flow.Reset();
-            ShowError("无法隐藏录制条，停止快捷键也已被占用。请释放 Ctrl+Alt+R 后重试，或选择单个窗口。");
+            ShowError("全屏录制需要隐藏录制条。请先释放 Ctrl+Alt+F10 停止快捷键，或选择单个窗口。");
             return;
         }
         try

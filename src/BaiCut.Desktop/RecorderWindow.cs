@@ -35,7 +35,9 @@ internal sealed partial class RecorderWindow : Window
     private Canvas? _bar, _card;
     private TextBlock? _clockText;
     private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen, _dragging;
-    private bool _canExclude, _stopHotKey, _pauseHotKey;
+    private bool _canExclude;
+    private const string DefaultStopKey = "Ctrl+Alt+F10", DefaultPauseKey = "Ctrl+Alt+F9";
+    private string? _stopHotKey, _pauseHotKey;
     private int _seconds, _wheelDirection;
     private string? _message, _toast, _sourceName;
     private long _toastUntil;
@@ -249,15 +251,22 @@ internal sealed partial class RecorderWindow : Window
     {
         if (Program.Inspect != null) return;
         Native.UnregisterHotKey(_hwnd, Native.CancelKey);
-        _stopHotKey = Native.RegisterHotKey(_hwnd, Native.StopKey, 0x4003, 'R');
-        _pauseHotKey = Native.RegisterHotKey(_hwnd, Native.PauseKey, 0x4003, 'P');
+        _stopHotKey = Bind(Native.StopKey, VirtualKey.F10, DefaultStopKey);
+        _pauseHotKey = Bind(Native.PauseKey, VirtualKey.F9, DefaultPauseKey);
+
+        string? Bind(int action, VirtualKey key, string primary)
+        {
+            if (Native.RegisterHotKey(_hwnd, action, 0x4003, (uint)key)) return primary;
+            if (Native.RegisterHotKey(_hwnd, action, 0x4006, (uint)key)) return $"Ctrl+Shift+{key}";
+            return null;
+        }
     }
 
     private void UnbindKeys()
     {
         foreach (int key in new[] { Native.StopKey, Native.PauseKey, Native.CancelKey })
             Native.UnregisterHotKey(_hwnd, key);
-        _stopHotKey = _pauseHotKey = false;
+        _stopHotKey = _pauseHotKey = null;
     }
 
     private nint WindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)

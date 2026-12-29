@@ -45,7 +45,7 @@ internal sealed partial class RecorderWindow
             backing.Children.Add(new Ellipse { Width = 19, Height = 19, Stroke = Inverse, StrokeThickness = 1.55 });
             backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
         }
-        string hint = stopping ? (_stopHotKey ? "停止并保存  Ctrl+Alt+R" : "停止并保存")
+        string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
             : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
@@ -165,7 +165,7 @@ internal sealed partial class RecorderWindow
             }, _sheet == Sheet.Details ? Wash : null), 198, 7);
         }
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, _compact ? 14 : 15),
-            _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey ? "  Ctrl+Alt+P" : ""), Pause),
+            _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
             _compact ? 80 : 163, (height - 32) / 2);
         Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 108 : 233, 3);
         Grip(bar, _compact ? 141 : 274);

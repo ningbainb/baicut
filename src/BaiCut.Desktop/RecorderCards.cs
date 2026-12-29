@@ -96,7 +96,7 @@ internal sealed partial class RecorderWindow
             _settings.Save();
             Render(false);
         }), 256, 246);
-        Place(card, TextSlot("MP4 · H.264    录制中按 Ctrl+Alt+R 停止", 277, 24, 11.5, Secondary, 450), 20, 277);
+        Place(card, TextSlot($"MP4 · H.264    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 277);
         Divider(card, 310);
         Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? "切换到浅色" : "切换到深色",
             () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, 323);
@@ -172,10 +172,10 @@ internal sealed partial class RecorderWindow
         Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  MP4", 272, 24, 12, Secondary), 20, 80);
         Divider(card, 115);
         Place(card, TextSlot("暂停 / 继续", 110, 32), 20, 126);
-        Place(card, TextSlot(_pauseHotKey ? "Ctrl + Alt + P" : "用录制条操作", 152, 32, 12.5, Secondary, 600,
+        Place(card, TextSlot(_pauseHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
             HorizontalAlignment.Right), 140, 126);
         Place(card, TextSlot("停止并保存", 110, 32), 20, 160);
-        Place(card, TextSlot(_stopHotKey ? "Ctrl + Alt + R" : "用录制条操作", 152, 32, 12.5, Secondary, 600,
+        Place(card, TextSlot(_stopHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
             HorizontalAlignment.Right), 140, 160);
         return card;
     }
