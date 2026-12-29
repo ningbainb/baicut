@@ -34,3 +34,10 @@ artifacts/
 *.markers.txt
 *.srt
 *.exe
+*.cursor.json
+*.gguf
+*.ggml
+*.bin
+*.onnx
+*.download
+Models/

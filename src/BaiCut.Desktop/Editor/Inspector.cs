@@ -11,6 +11,7 @@ internal sealed partial class EditorWindow
     private void Change(EditOp op)
     {
         if (!Ready) return;
+        if (_clipLocked) { Notify("画面轨已锁定。"); return; }
         var s = _session!;
         var start = Edit.At(s.Selected);
         bool changed = op switch
@@ -102,23 +103,16 @@ internal sealed partial class EditorWindow
     private Inspector? _renderedTab;
     private void DrawInspector()
     {
+        _showTrackedFocus = null;
         if (_closed) return;
         double previous = _renderedTab == _tab && _inspector.Children.Count > 0 && _inspector.Children[0] is ScrollViewer old
             ? old.VerticalOffset : 0;
         _renderedTab = _tab;
-        RefreshTranscript();
         _inspector.Children.Clear();
         if (_tab != Inspector.Effects || _session == null) _aim.Visibility = Visibility.Collapsed;
-        foreach (var (tab, key) in _nav)
-        {
-            bool active = tab == _tab;
-            key.Background = ColorOf(active ? Tint : White);
-            var frame = (StackPanel)key.Content;
-            ((FontIcon)frame.Children[0]).Foreground = ColorOf(active ? AccentBlue : Text);
-            ((TextBlock)frame.Children[1]).Foreground = ColorOf(active ? AccentBlue : Text);
-        }
-        var column = Rail(12, true);
-        column.Margin = new Thickness(16, 14, 16, 20);
+        UpdateRail();
+        var column = Rail(_tab == Inspector.Motion ? 7 : _tab == Inspector.Captions ? (_root.ActualHeight < 734 ? 4 : 5) : _tab == Inspector.Canvas ? 8 : 11, true);
+        column.Margin = new Thickness(12, 0, 12, 20);
         var scroll = new ScrollViewer
         {
             Content = column,
@@ -128,12 +122,7 @@ internal sealed partial class EditorWindow
         };
         _inspector.Children.Add(scroll);
         if (previous > 1) scroll.Loaded += (_, _) => scroll.ChangeView(null, previous, null, true);
-        string heading = _tab switch { Inspector.Library => "素材", Inspector.Layers => "画中画与配音", Inspector.Effects => "画面与时间", Inspector.Captions => "标题与字幕", Inspector.Canvas => "画布", Inspector.Audio => "声音", Inspector.Clip => "片段", _ => "标记" };
-        var head = Matrix([-1, 0]);
-        Put(head, Copy(heading, 16, Text, 660));
-        Put(head, Tool("\uE710", "添加视频", () => _ = ChooseFiles(true), 14, 27), 1);
-        column.Children.Add(head);
-        column.Children.Add(Line());
+        InspectorHeader(column);
         if (_session == null)
         {
             column.Children.Add(Copy("项目素材", 12, Sub, 550));
@@ -159,7 +148,7 @@ internal sealed partial class EditorWindow
         var s = _session;
         var selected = s.Selection;
         var asset = _assets[selected.SourceId];
-        if (_tab != Inspector.Library && _tab != Inspector.Marks && _tab != Inspector.Layers)
+        if (_tab is not (Inspector.Library or Inspector.Marks or Inspector.Layers or Inspector.Captions or Inspector.Assistant or Inspector.Motion))
         {
             var summary = Rail(9);
             var chip = Tile(Tint, 5); chip.Padding = new Thickness(6, 4, 6, 4);
@@ -170,37 +159,28 @@ internal sealed partial class EditorWindow
         }
         switch (_tab)
         {
+            case Inspector.Motion: CardInspector(column); break;
+            case Inspector.Opening: OpeningPanel(column); break;
+            case Inspector.Pointer: PointerPanel(column); break;
             case Inspector.Layers:
                 LayerPanel(column);
                 break;
             case Inspector.Effects:
                 EffectsPanel(column);
                 break;
-            case Inspector.Library:
-                column.Children.Add(Word("摄像头口播", "录制独立摄像头视频，可选提词器", () => _ = RecordCamera(), 0, "\uE714", false, 35, Tint));
-                column.Children.Add(Word("添加视频", "导入并追加到时间线", () => _ = ChooseFiles(true), 0, "\uE8B7", false, 35, Paper));
-                foreach (var entry in _assets.Values)
-                {
-                    var face = Matrix([64, -1, 23]);
-                    face.Width = 218;
-                    var thumb = Put(face, new Border { Width = 58, Height = 38, CornerRadius = new CornerRadius(5), Background = ColorOf(0x293549) });
-                    if (_thumbs.TryGetValue(entry.Id, out var images)) thumb.Child = new Image { Source = images[0], Stretch = Stretch.UniformToFill };
-                    var detail = Put(face, Rail(2, true), 1); detail.VerticalAlignment = VerticalAlignment.Center;
-                    detail.Children.Add(Copy(Path.GetFileName(entry.Path), 12, Text, 600));
-                    detail.Children.Add(Copy($"{Stamp(entry.Duration)}  ·  {entry.Height}p", 11, Sub));
-                    Put(face, Symbol("\uE710", 13, AccentBlue), 2);
-                    column.Children.Add(ActionKey(face, "追加 " + Path.GetFileName(entry.Path), () =>
-                    {
-                        long next = Edit.Duration;
-                        s.Append(entry.Id, entry.Duration);
-                        Changed(next);
-                    }, 0, 53, Paper));
-                }
-                break;
             case Inspector.Canvas:
+                Overview(column);
+                break;
+            case Inspector.Design:
                 CanvasPanel(column, s.Current.Look);
                 break;
             case Inspector.Captions:
+                DialogueInspector(column);
+                break;
+            case Inspector.Assistant:
+                ReviewPanel(column);
+                break;
+            case Inspector.Titles:
                 TextInspector(column);
                 break;
             case Inspector.Clip:

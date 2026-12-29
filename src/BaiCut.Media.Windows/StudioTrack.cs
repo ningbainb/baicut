@@ -66,12 +66,14 @@ public sealed class StudioTrack
     }
 
     public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size,
-        IReadOnlyDictionary<Guid, StudioTrack>? assets)
+        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false)
     {
         foreach (var item in edit.Layers)
         {
+            if (item.Card != null) continue;
             if (assets == null || !assets.TryGetValue(item.MediaId, out var asset) || asset.Kind != item.Kind)
                 throw new InvalidDataException("找不到工程使用的音频或画中画文件。");
+            if (audioOnly && (!asset.HasAudio || item.Volume == 0)) continue;
             var cut = item.Intersect(0, edit.Duration);
             if (cut == null) continue;
             long amount = Math.Min(cut.Length, asset.Duration - cut.Offset);

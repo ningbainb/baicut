@@ -1,4 +1,3 @@
-using System.Text.Json;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
@@ -23,6 +22,7 @@ internal sealed partial class EditorWindow
     private int _mag = 165, _blurWidth = 27, _blurHeight = 14;
     private bool _maskMode;
     private readonly Dictionary<Guid, MotionPoint[]> _clicks = [];
+    private readonly HashSet<Guid> _paths = [];
 
     private void PrepareAim()
     {
@@ -96,14 +96,9 @@ internal sealed partial class EditorWindow
 
     private void ReadFocus(VideoAsset asset)
     {
-        string file = Path.ChangeExtension(asset.Path, ".focus.json");
-        try
-        {
-            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return;
-            var points = JsonSerializer.Deserialize<MotionPoint[]>(File.ReadAllText(file), JsonSerializerOptions.Web);
-            if (points is { Length: > 0 and <= 10000 }) _clicks[asset.Id] = points;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+        if (asset.Pointer is not { } input) return;
+        _clicks[asset.Id] = input.Clicks.ToArray();
+        if (input.HasPath) _paths.Add(asset.Id);
     }
 
     private void EffectsPanel(StackPanel panel)
@@ -113,6 +108,11 @@ internal sealed partial class EditorWindow
         int n = MotionPlan.Build(points, clip.Start, clip.Length, 30).Count;
         void Run(ClipEffect effect, double rate = 1) => _ = ApplyEffect(new(effect, _focusX, _focusY, _mag / 100d,
             rate, _blurWidth / 100d, _blurHeight / 100d, _position - Edit.At(_session.Selected), points));
+        if (_assets[clip.SourceId].Pointer is { } data)
+        {
+            panel.Children.Add(Labeled("pointer", "鼠标跟随", data.HasPath ? "根据独立轨迹自动移动镜头" : "使用旧录制的点击数据", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
+        }
+        else panel.Children.Add(Labeled("pointer", "手动定位", "在小图中调整原生缩放焦点", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
         if (!ClipRenderer.Available)
         {
             var note = Copy("画面处理需要本机 FFmpeg。请将 ffmpeg.exe 所在目录加入 PATH 后重启剪辑台。剪切、画布和图层仍可直接使用。", 12, Sub);
@@ -144,10 +144,10 @@ internal sealed partial class EditorWindow
             Adjust(panel, 105, 400, _mag, "%", v => { _mag = v; PositionAim(); }, true);
             Pair(panel, "固定放大", "平滑推进", () => Run(ClipEffect.Zoom), () => Run(ClipEffect.PushIn));
             if (n > 0)
-                panel.Children.Add(Word($"点击自动缩放  ·  {n} 处", "按录制时的点击位置运镜", () => Run(ClipEffect.FollowClicks), 0, "\uE721", true, 34));
+                panel.Children.Add(Word($"点击自动缩放  ·  {n} 处", "按录制时的点击位置运镜", () => SwitchTab(Inspector.Pointer), 0, "\uE721", true, 34));
             else
             {
-                var note = Copy("录制前在设置打开「记录点击位置」，就能在这里自动缩放。", 11.5, Sub);
+                var note = Copy("录制前打开「… → 鼠标跟随」，选择「点击后跟随」或「始终跟随」。", 11.5, Sub);
                 note.TextWrapping = TextWrapping.Wrap;
                 panel.Children.Add(note);
             }
@@ -164,9 +164,10 @@ internal sealed partial class EditorWindow
         panel.Children.Add(speed);
         panel.Children.Add(Word("插入 2 秒定格", "将当前帧插入选中片段之后", () => Run(ClipEffect.Freeze), 0, "\uE91B", fill: Paper));
         Pair(panel, "水平翻转", "旋转 90°", () => Run(ClipEffect.Mirror), () => Run(ClipEffect.Rotate));
-        panel.Children.Add(Word("透视倾斜", "校正为倾斜透视画面", () => Run(ClipEffect.Perspective), 0, fill: Paper));
+        Pair(panel, "屏幕 3D 运镜", "透视倾斜", () => Run(ClipEffect.Move3D), () => Run(ClipEffect.Perspective));
+        panel.Children.Add(Word("人像柔肤", "边缘保留磨皮与轻亮度调整，应用到所选片段", () => Run(ClipEffect.Beauty), 0, fill: Paper));
         Pair(panel, "画面淡入淡出", "黑白", () => Run(ClipEffect.Fade), () => Run(ClipEffect.Desaturate));
-        var tip = Copy("只处理选中片段。生成独立素材，原片保留，可撤销。", 11.5, Sub);
+        var tip = Copy(clip.Pointer == null ? "只处理选中片段。生成独立素材，原片保留，可撤销。" : "离线效果会将当前镜头和光标合入新素材，撤销可返回独立编辑。", 11.5, Sub);
         tip.TextWrapping = TextWrapping.Wrap;
         panel.Children.Add(tip);
     }
@@ -174,6 +175,7 @@ internal sealed partial class EditorWindow
     private async Task ApplyEffect(ClipAdjustment job)
     {
         if (!Ready || _dialog || _exportCancel != null) return;
+        if (_clipLocked) { Notify("请先解锁画面轨。"); return; }
         if (_assets.Count >= 512) { Notify("工程素材已达上限。"); return; }
         PausePlayback();
         var session = _session!;

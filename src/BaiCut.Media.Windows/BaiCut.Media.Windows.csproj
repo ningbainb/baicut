@@ -4,11 +4,24 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BaiCut.Core\BaiCut.Core.csproj" />
   </ItemGroup>
+  <PropertyGroup>
+    <HostOutput>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\BaiCut.Effects.dll</HostOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(HostOutput)" Link="BaiCut.Effects.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CompileBaiCutEffectHost" BeforeTargets="PrepareForBuild"
+          Inputs="Native\EffectHost.c;..\..\eng\build-effect.ps1" Outputs="$(HostOutput)">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-effect.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\EffectHost.c&quot; -Output &quot;$(HostOutput)&quot;" />
+  </Target>
 </Project>

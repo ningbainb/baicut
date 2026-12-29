@@ -1,85 +1,198 @@
 using BaiCut.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private readonly Grid _transcript = Matrix(rows: [38, 46, -1, 46]);
-    private readonly TextBox _query = new() { PlaceholderText = "查找字幕", Height = 32, MaxLength = 120, FontSize = 12 };
+    private readonly Grid _transcript = Matrix(rows: [0, 0, 0, -1, 0]);
+    private readonly TextBox _query = InlineText("", "查找字幕");
     private readonly ListView _lines = new() { SelectionMode = ListViewSelectionMode.Single, FontSize = 12 };
-    private readonly TextBlock _lineCount = Copy("", 12, Sub);
-    private EditSnapshot? _indexed;
+    private readonly Border _voiceInfo = Tile(Tint, 8);
+    private CaptionTrack? _indexed;
     private int[] _lineIndices = [];
+    private readonly Dictionary<Guid, int> _lineLookup = [];
     private bool _syncLines;
 
     private void BuildTranscript()
     {
-        _transcript.Margin = new Thickness(62, 0, 0, 0);
-        _transcript.Visibility = Visibility.Collapsed;
-        _transcript.Background = ColorOf(White);
-        _transcript.BorderThickness = new Thickness(0, 0, 1, 0);
-        _transcript.BorderBrush = ColorOf(Faint);
-        var heading = Put(_transcript, Matrix([-1, 0]));
-        heading.Margin = new Thickness(15, 3, 15, 0);
-        Put(heading, Copy("逐句校对", 14, Text, 650));
-        Put(heading, _lineCount, 1);
-        Put(_transcript, _query, 0, 1).Margin = new Thickness(12, 3, 12, 8);
-        Put(_transcript, _lines, 0, 2);
-        _lines.Margin = new Thickness(5, 0, 5, 0);
+        _dialogueView.Child = _cuePicture;
+        var buttons = Put(_transcript, Matrix([-1, 6, 27]));
+        buttons.Margin = new Thickness(10, 10, 10, 4);
+        Put(buttons, Labeled("plus", "在播放头添加", "在播放头添加字幕", InsertDialogue, 0, 26, Text, Well, 13, 11.5));
+        Button menu = null!;
+        menu = Put(buttons, Glyph("\uE712", "字幕选项", () => Menu(menu, CaptionMenu()), 13, 26, Text, Well), 2);
+        var style = Matrix([-1, 0]); style.Width = 184;
+        Put(style, Copy("全部字幕的样式", 12.5, Text, 650));
+        Put(style, Mark("right", 13, Sub), 1);
+        Put(_transcript, ActionKey(style, "编辑全部字幕的样式", () => { _allStyles = true; SwitchTab(Inspector.Captions); }, 0, 37), 0, 1)
+            .Margin = new Thickness(7, 4, 7, 7);
+        Put(_transcript, _query, 0, 2).Margin = new Thickness(10, 0, 10, 6);
+        _query.Visibility = Visibility.Collapsed;
+        Put(_transcript, _lines, 0, 3).Margin = new Thickness(5, 0, 5, 0);
         _lines.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-              <TextBlock Text="{Binding}" FontSize="12" Margin="0,6" TextWrapping="Wrap" MaxLines="3"
-                         TextTrimming="CharacterEllipsis" MaxWidth="173" LineHeight="18"/>
-            </DataTemplate>
-            """);
-        var actions = Put(_transcript, Matrix([-1, 6, -1]), 0, 3);
-        actions.Margin = new Thickness(12, 4, 12, 8);
-        Put(actions, Word("导入 SRT", "导入 UTF-8 字幕", () => _ = ImportSrt(), 0, fill: Paper));
-        Put(actions, Word("导出 SRT", "导出当前字幕", () => _ = ExportSrt(), 0, fill: Paper), 2);
+          <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+             <TextBlock Text="{Binding}" FontSize="12.5" VerticalAlignment="Center" LineHeight="19" MaxWidth="189" TextTrimming="CharacterEllipsis"/>
+          </DataTemplate>
+          """);
+        _lines.ItemContainerStyle = (Style)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+          <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem">
+             <Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="34"/>
+             <Setter Property="Padding" Value="8,0"/><Setter Property="CornerRadius" Value="7"/>
+          </Style>
+          """);
+        _voiceInfo.Margin = new Thickness(10, 4, 10, 9); Put(_transcript, _voiceInfo, 0, 4);
         _query.TextChanged += (_, _) => { _indexed = null; RefreshTranscript(); };
         _lines.SelectionChanged += (_, _) =>
         {
-            if (_syncLines || !Ready || _lines.SelectedIndex < 0 || _lines.SelectedIndex >= _lineIndices.Length) return;
-            int index = _lineIndices[_lines.SelectedIndex];
-            if (index >= Edit.Clips.Count) return;
-            PausePlayback();
-            _session!.Select(index);
-            Seek(Edit.At(index));
-            FollowCursor(true);
-            HighlightSelection();
-            DrawInspector();
+            int selected = _lines.SelectedIndex;
+            if (_syncLines || !Ready || selected < 0 || selected >= _lineIndices.Length) return;
+            int index = _lineIndices[selected];
+            if (index < Edit.Dialogue.Cues.Count) SelectCue(Edit.Dialogue.Cues[index]);
         };
-        Put(_body, _transcript);
+    }
+
+    private IEnumerable<(string Label, Action Action)> CaptionMenu()
+    {
+        yield return ("自动识别字幕…", () => _ = Recognize());
+        yield return ("生成英文第二语言", () => _ = TranslateAll("英语"));
+        yield return ("翻译为简体中文", () => _ = TranslateAll("简体中文"));
+        yield return ("查找字幕", () =>
+        {
+            _query.Visibility = _query.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            if (_query.Visibility == Visibility.Visible) _query.Focus(FocusState.Programmatic); else _query.Text = "";
+        }
+        );
+        yield return ("导入 SRT", () => _ = ImportSrt());
+        yield return ("导出 SRT", () => _ = ExportSrt());
+        yield return ("智能去停顿和重录", () => _ = SmartCut());
+        yield return ("识别偏好…", () => _ = EditorPreferences());
     }
 
     private void RefreshTranscript()
     {
-        bool visible = _tab == Inspector.Captions && _session != null && _root.ActualWidth >= 1080;
-        _transcript.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        double width = visible ? Math.Min(322, Math.Max(266, _root.ActualWidth * .235)) : 62;
-        if (Math.Abs(_body.ColumnDefinitions[0].Width.Value - width) > .1) _body.ColumnDefinitions[0].Width = new GridLength(width);
-        if (!visible || _session == null) return;
+        if (_shelf != Inspector.Captions || _session == null) return;
+        if (_indexed != Edit.Dialogue)
+        {
+            _syncLines = true;
+            try
+            {
+                _lineLookup.Clear();
+                string query = _query.Text.Trim();
+                var cues = Edit.Dialogue.Cues;
+                _lineIndices = Enumerable.Range(0, cues.Count).Where(i => query.Length == 0 ||
+                    cues[i].Lines(true).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var text = new string[_lineIndices.Length];
+                for (int i = 0; i < text.Length; i++)
+                {
+                    var c = cues[_lineIndices[i]];
+                    _lineLookup[c.Id] = i;
+                    text[i] = Stamp(c.Start, true) + "     " + c.Text.Replace('\n', ' ');
+                }
+                _lines.ItemsSource = text; _indexed = Edit.Dialogue;
+            }
+            finally { _syncLines = false; }
+        }
+        if (CurrentCue is { } active) SyncLine(active.Id);
+        UpdateVoiceBox();
+    }
+
+    private void SyncLine(Guid id)
+    {
+        if (!_lineLookup.TryGetValue(id, out int index) || _lines.SelectedIndex == index || index >= _lines.Items.Count) return;
         _syncLines = true;
         try
         {
-            if (_indexed != Edit)
-            {
-                string match = _query.Text.Trim();
-                _lineIndices = Enumerable.Range(0, Edit.Clips.Count).Where(i => Edit.Clips[i].Caption is { } cue &&
-                    (match.Length == 0 || cue.Value.Contains(match, StringComparison.OrdinalIgnoreCase))).ToArray();
-                _lines.ItemsSource = _lineIndices.Select(i => Stamp(Edit.At(i), true) + "\n" + Edit.Clips[i].Caption!.Value.Replace('\n', ' ')).ToArray();
-                _lineCount.Text = _lineIndices.Length + " 句";
-                _indexed = Edit;
-            }
-            int pos = Array.BinarySearch(_lineIndices, _session.Selected);
-            if (_lines.SelectedIndex != pos)
-            {
-                _lines.SelectedIndex = pos < 0 ? -1 : pos;
-                if (pos >= 0 && _lines.SelectedItem is { } item) _lines.ScrollIntoView(item);
-            }
+            _lines.SelectedIndex = index;
+            if (_lines.SelectedItem != null) _lines.ScrollIntoView(_lines.SelectedItem);
         }
         finally { _syncLines = false; }
+    }
+
+    private void UpdateVoiceBox()
+    {
+        if (_voiceInfo.Child is StackPanel previous) previous.Children.Clear();
+        _voiceInfo.Child = null;
+        if (_voiceStop != null)
+        {
+            var group = Rail(5, true); group.Padding = new Thickness(8);
+            group.Children.Add(_voiceText); group.Children.Add(_voiceProgress);
+            group.Children.Add(Word("停止识别", "停止本机识别", () => _voiceStop?.Cancel(), 0, fill: Paper));
+            _voiceInfo.Child = group;
+            return;
+        }
+        var controls = Matrix([-1, 4, 30]);
+        Put(controls, Labeled("\uE720", _session != null && Edit.Dialogue.Cues.Count > 0 ? "重新识别" : "自动识别字幕",
+            "自动识别字幕", () => _ = Recognize(), 0, 29, Blue, Tint, 14, 11.5));
+        Put(controls, Glyph("sliders", "识别语言与精度", () => _ = EditorPreferences(), 14, 28, Blue, Tint), 2);
+        _voiceInfo.Child = controls;
+    }
+
+    private void RefreshShelf()
+    {
+        if (_shelf is not { } shelf) { _binBody.Children.Clear(); return; }
+        _binTitle.Text = Pages.First(t => t.Page == shelf).Label;
+        if (shelf == Inspector.Library) { _binBody.Children.Clear(); MediaShelf(); return; }
+        if (shelf == Inspector.Captions)
+        {
+            if (!_binBody.Children.Contains(_transcript)) { _binBody.Children.Clear(); _binBody.Children.Add(_transcript); }
+            RefreshTranscript(); return;
+        }
+        if (shelf == Inspector.Assistant)
+        {
+            if (!_binBody.Children.Contains(_chatPanel)) { _binBody.Children.Clear(); _binBody.Children.Add(_chatPanel); }
+            RefreshChat(); return;
+        }
+        _binBody.Children.Clear();
+        var column = Rail(9, true); column.Margin = new Thickness(11, 12, 11, 14);
+        var scroll = new ScrollViewer
+        {
+            Content = column,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        _binBody.Children.Add(scroll);
+        if (shelf == Inspector.Titles)
+        {
+            column.Children.Add(Labeled("sparkle", "添加文字动效", "使用步骤卡", () => AddCard(Templates[0]), 0, 30, Blue, Tint));
+            column.Children.Add(Labeled("plus", "添加标题", "从播放头开始添加两秒标题", () => AddTitle("新标题"), 0, 29, Text, Well));
+            foreach (string sample in new[] { "主标题", "章节标题", "说明文字" })
+            {
+                var preview = Copy(sample, sample == "主标题" ? 21 : sample == "章节标题" ? 17 : 14, Text, 650);
+                column.Children.Add(ActionKey(preview, "添加" + sample, () => AddTitle(sample), 0, 65, Well));
+            }
+            if (!Ready) return;
+            for (int i = 0; i < Edit.Clips.Count; i++)
+            {
+                int n = i;
+                if (Edit.Clips[n].Caption is not { } title) continue;
+                var label = Copy(Stamp(Edit.At(n), true) + "   " + title.Value, 11.5, Text); label.MaxWidth = 178;
+                column.Children.Add(ActionKey(label, "查看标题", () => { _session!.Select(n); Seek(Edit.At(n)); UpdateEditor(); }, 0, 33, Paper));
+            }
+        }
+        else
+        {
+            column.Children.Add(Labeled("plus", "添加本地配乐", "添加音频", () => _ = ImportTrack(true), 0, 30, Text, Well));
+            column.Children.Add(Labeled("\uE720", "录制旁白", "录制旁白，启用麦克风", () => _ = BeginTake(false), 0, 30, Text, Well));
+            column.Children.Add(Tip("从播放头位置加入素材，可裁剪、移位和单独调音。"));
+            if (!Ready) return;
+            foreach (var item in Edit.Layers.Where(x => x.AudioOnly))
+            {
+                var label = Copy(Path.GetFileName(_tracks[item.MediaId].Source), 11.8, Text); label.MaxWidth = 184;
+                column.Children.Add(ActionKey(label, "编辑音轨", () => { _chosenLayer = item.Id; Seek(item.Start); SwitchTab(Inspector.Layers); }, 0, 38, Well));
+            }
+        }
+    }
+
+    private void AddTitle(string title)
+    {
+        if (!Ready) { Notify("请先添加主画面。"); return; }
+        if (_session!.TitleRange(_position, Math.Min(Edit.Duration, _position + 180000), title))
+        {
+            _session.Select(Edit.Find(_position)); _tab = Inspector.Titles; Changed(_position);
+        }
     }
 }

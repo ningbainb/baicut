@@ -17,7 +17,21 @@ internal sealed partial class RecorderWindow
                 await Inspection.SaveAsync(_root, folder, name);
             }
 
-            await Task.Delay(350);
+            // Test the same scheduled worker using private generated points, never real input.
+            int generated=0;
+            await using(var probe=new PointerSampler(()=>
+            {
+                var n=++generated;
+                return new PointerSample(n*720L,.15+n%10*.05,.5,true,n==4,CursorShape.Hand);
+            }))
+            {
+                await Task.Delay(350);
+                probe.Stop();
+                var sample=await probe.Result;
+                if(sample.Samples.Count<5 || sample.Clicks.Count!=1 || sample.Samples[^1].Shape!=CursorShape.Hand)
+                    throw new InvalidOperationException("Synthetic pointer worker did not deliver a full drag.");
+                Program.Trace($"Pointer sampler {sample.Samples.Count} synthetic observations");
+            }
             Program.Trace($"Display affinity = {_canExclude}, DPI = {_scale}");
             await Save("window");
             var start = AppWindow.Position;
@@ -39,6 +53,8 @@ internal sealed partial class RecorderWindow
             SwitchMode(-1);
             _sheet = Sheet.Settings;
             await Save("settings");
+            _sheet=Sheet.Pointer;
+            await Save("pointer");
             _sheet = Sheet.None;
             _settings.Screen = false;
             _choices = [new(0, 0, false, "BaiCut · 录制测试", "1920 × 1080"), new(0, 0, false, "项目说明", "1280 × 720")];

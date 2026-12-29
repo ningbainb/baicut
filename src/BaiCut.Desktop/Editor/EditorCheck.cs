@@ -90,6 +90,56 @@ internal sealed partial class EditorWindow
             Program.Trace($"Dense {Edit.Clips.Count} clips, {_stripFaces.Count} strips plus {_packed} packed, {measure.Elapsed.TotalMilliseconds:F1} ms through layout");
             History(false);
             if(Dirty)throw new Exception("Undo did not restore the clean project.");
+            await VerifyAgentBridge();
+            if(File.Exists(Path.Combine(folder,"screen.cursor.json")))
+            {
+                await ImportMany([Path.Combine(folder,"screen.mp4")],false);
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Pointer preview");
+                if(_session?.Selection.Pointer?.Mode!=LensMode.Clicks)throw new InvalidDataException("Missing click lens on import.");
+                SwitchTab(Inspector.Pointer);
+                Play();
+                await WaitUntil(()=>_position>185000,"Follow playback");
+                PausePlayback();
+                Seek(120000);
+                await WaitUntil(()=>_still.Source!=null,"Follow seek left");
+                await Task.Delay(190);
+                await Inspection.SaveAsync(_root,folder,"follow-left",1170);
+                var original=Edit;
+                var current=_session.Selection.Pointer!;
+                _session.SetPointerLook(current with{Mode=LensMode.Continuous,Percent=185});
+                Changed(319500);
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Changed tracking mode");
+                await Task.Delay(180);
+                await Inspection.SaveAsync(_root,folder,"follow-right",1170);
+                History(false);
+                if(Edit!=original)throw new InvalidDataException("Follow undo failed.");
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Undo continuous lens");
+                _name="鼠标跟随";
+                _position=117000;
+                var followFile=Path.Combine(folder,"follow.baicut.json");
+                await Persist(followFile);
+                await ImportMany([followFile]);
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Reopen pointer");
+                if(Edit.Clips[0].Pointer?.Percent!=160 || _assets[Edit.Clips[0].SourceId].Pointer?.Samples.Count<200)
+                    throw new InvalidDataException("Lost the pointer recording.");
+                _framingClip=_session!.Selection.Id;
+                DrawInspector();
+                await Task.Delay(190);
+                await Inspection.SaveAsync(_root,folder,"framing",1170);
+                var normalLens=_session.Selection.Pointer!;
+                var shot=EditorMedia.RunAt(Edit,_position);
+                var camera=_assets[shot.SourceId].Pointer!.For(shot);
+                var focusId=camera.Shots[0].Click;
+                if(!_session.SetPointerLook(UpdateShot(normalLens,focusId,new(focusId,185,.66,.33))))throw new InvalidOperationException("Cannot position camera");
+                Changed(_position);
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Manual frame");
+                await Task.Delay(190);
+                await Inspection.SaveAsync(_root,folder,"manual",1170);
+                History(false);
+                await WaitUntil(()=>!_opening && _still.Source!=null,"Undo manual");
+                _framingClip=null;
+                Program.Trace("GPU follow switched click/continuous, adjusted focus, seeked, undid and reopened.");
+            }
             if (File.Exists(Path.Combine(folder, "example.baicut.json")))
             {
                 await ImportMany([Path.Combine(folder, "example.baicut.json")]);
@@ -99,10 +149,19 @@ internal sealed partial class EditorWindow
                 await Task.Delay(370);
                 await Inspection.SaveAsync(_root,folder,"overview");
                 await Inspection.SaveAsync(_root,folder,"overview-small",1060);
+                var cues=Edit.Clips.Select((clip,i)=>new CaptionCue(Guid.NewGuid(),Edit.At(i)+4500,Edit.At(i)+clip.Length-4500,
+                    (clip.Caption?.Value??"字幕").Split('·')[0].Trim(),(clip.Caption?.Value??"字幕").Split('·').Last().Trim())).ToArray();
+                _session=new EditSession(_assets.ToDictionary(p=>p.Key,p=>p.Value.Duration),Edit.Clips.Select(x=>x with { Caption=null }),Edit.Look,Edit.Layers,new CaptionTrack(cues));
+                _session.Select(0);
+                UpdateEditor();
                 SwitchTab(Inspector.Captions);
                 await Task.Delay(280);
                 await Inspection.SaveAsync(_root,folder,"transcript");
                 await Inspection.SaveAsync(_root,folder,"transcript-small",1060);
+                SwitchTab(Inspector.Assistant);
+                await Task.Delay(210);
+                await Inspection.SaveAsync(_root,folder,"assistant",1160);
+                _shelf=null;
                 SwitchTab(Inspector.Effects);
                 await Task.Delay(260);
                 await Inspection.SaveAsync(_root,folder,"zoom");
@@ -110,6 +169,73 @@ internal sealed partial class EditorWindow
                 await WaitUntil(()=>_position>340000, "Layer playback");
                 PausePlayback();
                 Program.Trace("Layer playback crossed a cut");
+                _savedState=Edit;
+                var original=Edit;
+                var engine=_player;
+                Seek(18000);
+                AddCard(new("01","查看趋势","点击图表中的数据点"));
+                if(_player!=engine || CurrentCard==null || !original.SamePlaybackAs(Edit))
+                    throw new InvalidOperationException("Motion title restarted decoder.");
+                await WaitUntil(()=>_layerPoster.Child!=null,"Paused motion poster");
+                await Task.Delay(300);
+                await Inspection.SaveAsync(_root,folder,"motion",1170);
+                var motionProject=Path.Combine(folder,"motion.baicut.json");
+                await Persist(motionProject);
+                await ImportMany([motionProject]);
+                await WaitUntil(()=>!_opening && _layerPoster.Child!=null,"Reopen motion");
+                var retained=Edit.Layers.Single(l=>l.Card!=null);
+                if(retained.Card?.Title!="查看趋势")throw new InvalidOperationException("Motion card missing after reopening.");
+                await EditorMedia.Export(Edit,_assets,720,30,folder,"motion-result",null,CancellationToken.None,_tracks);
+                Program.Trace("HTML card layer retained decoder and survived reopen/export.");
+                _savedState=Edit;
+            }
+            if(File.Exists(Path.Combine(folder,"speech.mp4")))
+            {
+                await ImportMany([Path.Combine(folder,"speech.mp4")],false);
+                await WaitUntil(()=>!_opening && _thumbs.Count>0,"Speech media");
+                _session!.SetCanvas(new CanvasLook(1,7,5,2,55,true));
+                await RebuildPreview();
+                await WaitUntil(()=>!_opening && _layerPoster.Child!=null,"Speech poster");
+                Program.Trace("Local transcription starting");
+                _vocabulary="白剪辑=BaiCut。";
+                var existing = _player;
+                if(!await Recognize() || Edit.Dialogue.Cues.Count!=4 || _player!=existing)
+                    throw new InvalidOperationException("Recognition or decoder reuse failed.");
+                Program.Trace("Transcribed four cues");
+                await TranslateAll("英语");
+                if(_aiPlan?.Changes.Count!=4)throw new InvalidOperationException("Translation failed. "+_bubbles.Last().Text);
+                await ApplyAgent(false);
+                if(Edit.Dialogue.Cues.Any(c=>c.Secondary.Length==0))throw new InvalidOperationException("Missing translations.");
+                Program.Trace("Translated four cues");
+                var translated=Edit;
+                await Generate("去掉重复的讲解，保留最后一次，把画布改成竖屏。",false,null);
+                if(_aiPlan==null || !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Cut) ||
+                    !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Scene && x.Id==4))throw new InvalidOperationException("Ungrounded proposal. "+_bubbles.Last().Text);
+                await Task.Delay(250);
+                await Inspection.SaveAsync(_root,folder,"plan",1190);
+                await ApplyAgent(false);
+                if(Edit.Dialogue.Cues.Count!=3 || Edit.Look.Aspect!=2 || Edit.Duration>=translated.Duration)throw new InvalidOperationException("Apply failed.");
+                History(false);
+                if(Edit!=translated)throw new InvalidOperationException("Undo failed.");
+                Program.Trace("AI proposal applied and rolled back in one step");
+                await SmartCut();
+                if(_aiPlan==null || _aiPlan.Changes.Count<4)throw new InvalidOperationException("Missing silence cuts.");
+                await ApplyAgent(false);
+                if(Edit.Duration>=translated.Duration || Edit.Dialogue.Cues.Count!=3)throw new InvalidOperationException("Cleanup failed.");
+                _session!.Select(0);
+                _position=Edit.Dialogue.Cues[0].Start+9000;
+                SwitchTab(Inspector.Captions);
+                var projectPath=Path.Combine(folder,"dialogue.baicut.json");
+                await Persist(projectPath);
+                await ImportMany([projectPath]);
+                await WaitUntil(()=>!_opening && _thumbs.Count>0 && _layerPoster.Child!=null,"Reopen voice");
+                if(Edit.Dialogue.Cues.Count!=3 || Edit.Dialogue.Cues.Any(c=>string.IsNullOrWhiteSpace(c.Secondary)))throw new InvalidOperationException("Cues lost after save.");
+                SwitchTab(Inspector.Captions);
+                await Task.Delay(300);
+                await Inspection.SaveAsync(_root,folder,"dialogue",1180);
+                await File.WriteAllTextAsync(Path.Combine(folder,"dialogue.srt"),Subtitles.Encode(Edit));
+                await EditorMedia.Export(Edit,_assets,720,30,folder,"dialogue-result",null,CancellationToken.None,_tracks);
+                Program.Trace($"Dialogue OK {Edit.Duration} ticks");
             }
         }
         catch(Exception error) { Program.Failure(error); }

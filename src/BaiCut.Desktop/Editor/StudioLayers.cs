@@ -180,11 +180,12 @@ internal sealed partial class EditorWindow
         if (Edit.Layers.Count == 0) return;
         panel.Children.Add(Line());
         var item = Edit.Layers.FirstOrDefault(x => x.Id == _chosenLayer) ?? Edit.Layers.Last();
-        var track = _tracks[item.MediaId];
-        string Title(LayerClip layer) => layer.Kind switch { LayerType.Mic => "麦克风", LayerType.SystemSound => "系统声", LayerType.Photo => "图片", LayerType.Narration => "旁白", LayerType.Video => "画中画", _ => "音频" };
+        if (item.Card != null) { _chosenLayer = item.Id; panel.Children.Add(Word("编辑动效", "修改或移除步骤卡", () => SwitchTab(Inspector.Motion), 0, fill: Tint)); }
+        var track = _tracks.GetValueOrDefault(item.MediaId);
+        string Title(LayerClip layer) => layer.Kind switch { LayerType.Mic => "麦克风", LayerType.SystemSound => "系统声", LayerType.Photo => "图片", LayerType.Narration => "旁白", LayerType.Video => "画中画", LayerType.Motion => "动效", _ => "音频" };
         var choose = new ComboBox
         {
-            ItemsSource = Edit.Layers.Select((c, i) => $"{i + 1}   {Title(c)}  ·  {Path.GetFileName(_tracks[c.MediaId].Source)}").ToArray(),
+            ItemsSource = Edit.Layers.Select((c, i) => $"{i + 1}   {Title(c)}  ·  {c.Card?.Title ?? Path.GetFileName(_tracks[c.MediaId].Source)}").ToArray(),
             SelectedIndex = Edit.Layers.IndexOf(item),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MaxWidth = 228
@@ -195,6 +196,7 @@ internal sealed partial class EditorWindow
             _chosenLayer = Edit.Layers[choose.SelectedIndex].Id; DrawInspector();
         };
         panel.Children.Add(choose);
+        if (track == null) return;
         void Commit(LayerClip layer)
         {
             if (!Ready || !Edit.Layers.Contains(item)) return;
@@ -277,7 +279,7 @@ internal sealed partial class EditorWindow
     {
         var session = _session!;
         long start = Edit.At(session.Selected), end = start + session.Selection.Length;
-        var tracks = Edit.Layers.Where(x => x.Start < end && x.Start + x.Length > start && _tracks[x.MediaId].HasAudio).ToArray();
+        var tracks = Edit.Layers.Where(x => x.Start < end && x.Start + x.Length > start && x.Card == null && _tracks[x.MediaId].HasAudio).ToArray();
         if (!tracks.Any(x => x.Kind is LayerType.Mic or LayerType.SystemSound) &&
             File.Exists(Path.ChangeExtension(source.Path, ".mic.m4a")) && File.Exists(Path.ChangeExtension(source.Path, ".system.m4a")))
             panel.Children.Add(Word("拆分麦克风和系统声音", "将当前片段切换为两路可编辑音轨", () => _ = SplitSound(source), 0, fill: Tint));
@@ -313,7 +315,12 @@ internal sealed partial class EditorWindow
             if (file == null) return;
             if (new FileInfo(file).Length > 3 * 1024 * 1024) throw new InvalidDataException("请选择小于 3 MB 的 UTF-8 字幕。");
             var cues = Subtitles.Parse(await File.ReadAllTextAsync(file, new UTF8Encoding(false, true)));
-            if (!_session!.ApplySubtitles(cues)) { Notify("字幕不在视频时间范围内。"); return; }
+            var active = cues.Where(c => c.Start < Edit.Duration).Select(c => CaptionCue.FromSrt(c with { End = Math.Min(c.End, Edit.Duration) })).ToArray();
+            if (active.Length == 0) { Notify("字幕不在视频时间范围内。"); return; }
+            _session!.SetDialogue(new(active, Edit.Dialogue.Style));
+            _tab = Inspector.Captions;
+            _shelf = Inspector.Captions;
+            _cueId = active[0].Id;
             _session.Select(Edit.Find(cues[0].Start));
             Changed(cues[0].Start);
             Notify($"已导入字幕，可按 Ctrl+Z 整体撤销。");

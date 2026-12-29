@@ -19,6 +19,7 @@ public sealed class VideoAsset
     public double Fps { get; }
     public long Duration { get; }
     public bool HasAudio => Source.EmbeddedAudioTracks.Count > 0;
+    public PointerSource? Pointer { get; private init; }
 
     private VideoAsset(Guid id, string path, MediaClip source)
     {
@@ -37,10 +38,11 @@ public sealed class VideoAsset
     {
         var input = await StorageFile.GetFileFromPathAsync(System.IO.Path.GetFullPath(path));
         var source = await MediaClip.CreateFromFileAsync(input);
-        return new(id ?? Guid.NewGuid(), input.Path, source);
+        var track = await PointerSource.Load(input.Path);
+        return new(id ?? Guid.NewGuid(), input.Path, source) { Pointer = track };
     }
 
-    internal MediaClip Extract(EditClip edit)
+    internal MediaClip Extract(EditClip edit, bool video = true, long timelineStart = 0)
     {
         var result = Source.Clone();
         var begin = EditSession.Time(edit.Start);
@@ -48,13 +50,20 @@ public sealed class VideoAsset
         result.TrimTimeFromStart = begin;
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
+        if (video && edit.Pointer is { } settings)
+        {
+            if (Pointer == null && settings.Mode != LensMode.Fixed)
+                throw new InvalidDataException("找不到与该素材匹配的 .cursor.json 或 .focus.json，请还原指针数据。");
+            var plan = Pointer?.For(edit) ?? new FollowTrack([], edit.Start, edit.Length, settings);
+            result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart));
+        }
         return result;
     }
 
-    public MediaComposition Original()
+    public MediaComposition Original(EditClip? cut = null)
     {
         var view = new MediaComposition();
-        view.Clips.Add(Source.Clone());
+        view.Clips.Add(cut == null ? Source.Clone() : Extract(cut));
         return view;
     }
 }
@@ -73,28 +82,67 @@ public static class EditorMedia
         return edit.Look.Output(source.Width, source.Height, resolution);
     }
 
+    public static EditClip RunAt(EditSnapshot state, long at)
+    {
+        int index = state.Find(at);
+        var part = state.Clips[index];
+        if (part.Pointer == null) return part;
+        for (int i = index - 1; i >= 0; i--)
+        {
+            var prior = state.Clips[i];
+            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
+            part = prior with { Length = prior.Length + part.Length };
+        }
+        for (int i = index + 1; i < state.Clips.Count; i++)
+        {
+            var next = state.Clips[i];
+            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
+            part = part with { Length = part.Length + next.Length };
+        }
+        return part;
+    }
+
+    public static Task WarmLens(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset> files, CancellationToken token)
+    {
+        if (!state.Clips.Any(c => c.Pointer != null)) return Task.CompletedTask;
+        return Task.Run(() =>
+        {
+            foreach (var part in Consecutive(state))
+            {
+                token.ThrowIfCancellationRequested();
+                if (part.Pointer != null) files[part.SourceId].Pointer?.For(part).Prepare();
+            }
+        }, token);
+    }
+
     private static IEnumerable<EditClip> Consecutive(EditSnapshot edit)
     {
         var prior = edit.Clips[0];
         foreach (var cut in edit.Clips.Skip(1))
         {
-            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.Start + prior.Length == cut.Start)
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
                 prior = prior with { Length = prior.Length + cut.Length };
             else { yield return prior; prior = cut; }
         }
         yield return prior;
     }
 
-    public static MediaComposition Plain(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files)
+    public static MediaComposition Plain(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, bool video = true)
     {
         var sequence = new MediaComposition();
-        foreach (var cut in Consecutive(edit)) sequence.Clips.Add(files[cut.SourceId].Extract(cut));
+        TimeSpan delay = TimeSpan.Zero;
+        foreach (var cut in Consecutive(edit))
+        {
+            var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay));
+            sequence.Clips.Add(clip);
+            delay += clip.TrimmedDuration;
+        }
         return sequence;
     }
 
     public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size)
     {
-        bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip =>
+        bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip => clip.Pointer != null) || edit.Clips.Any(clip =>
         {
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;
@@ -108,7 +156,7 @@ public static class EditorMedia
         foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
-            var clip = source.Extract(cut);
+            var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay));
             var rect = edit.Look.Frame(size, source.Width, source.Height);
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)
             {
@@ -195,8 +243,9 @@ public static class EditorMedia
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
         token.ThrowIfCancellationRequested();
         var size = Size(edit, files, resolution);
-        var sequence = await Compose(edit, files, size);
-        await StudioTrack.Attach(sequence, edit, size, tracks);
+        if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
+        var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size);
+        await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);
         bool audio = edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
             edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);
         var profile = codec == ExportCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
@@ -222,7 +271,12 @@ public static class EditorMedia
         var cueAssets = new List<string>();
         try
         {
-            if (codec != ExportCodec.Audio) await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
+            if (codec != ExportCodec.Audio)
+            {
+                await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
+                await CaptionRenderer.AttachCards(sequence, edit, size, cueAssets, token);
+                await CaptionRenderer.AttachDialogue(sequence, edit, size, cueAssets, token);
+            }
             using (File.Open(tmp, FileMode.CreateNew)) { }
             var target = await StorageFile.GetFileFromPathAsync(tmp);
             var render = sequence.RenderToFileAsync(target, MediaTrimmingPreference.Precise, profile);

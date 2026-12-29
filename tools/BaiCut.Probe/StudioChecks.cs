@@ -12,7 +12,7 @@ internal static class StudioChecks
         var clip = new EditClip(Guid.NewGuid(), source.Id, 18000, 90000);
         foreach (var effect in Enum.GetValues<ClipEffect>())
         {
-            var settings = new ClipAdjustment(effect, .48, .47, 1.6, 2, Cursor: 39000, Points: [new MotionPoint(54000, .6, .35)]);
+            var settings = new ClipAdjustment(effect, .48, .47, 1.6, 2, Cursor: 39000, Points: [new MotionPoint(54000, .6, .35)], Path: [new(17000, .2, .3), new(53000, .6, .35), new(75000, .5, .6), new(94000, .8, .8)]);
             string path = await ClipRenderer.Render(source, clip, settings, directory, null, CancellationToken.None);
             var rendered = await VideoAsset.Load(path);
             long expected = effect switch { ClipEffect.Speed => 45000, ClipEffect.Freeze => 180000, _ => 90000 };

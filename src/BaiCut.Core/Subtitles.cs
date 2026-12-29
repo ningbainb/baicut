@@ -34,10 +34,10 @@ public static partial class Subtitles
             int from = i;
             while (i < lines.Length && !string.IsNullOrWhiteSpace(lines[i])) i++;
             string text = string.Join("\n", lines, from, i - from).Trim();
-            if (start >= end || (list.Count > 0 && start < list[^1].End) || text.Length is 0 or > 120 || text.Contains('\0'))
-                throw new InvalidDataException($"第 {list.Count + 1} 条字幕重叠、时间无效、为空或超过 120 字。");
+            if (start >= end || (list.Count > 0 && start < list[^1].End) || text.Length is 0 or > 481 || text.Contains('\0'))
+                throw new InvalidDataException($"第 {list.Count + 1} 条字幕重叠、时间无效、为空或超过字幕长度限制。");
             list.Add(new(start, end, text));
-            if (list.Count > 3000) throw new InvalidDataException("单次导入最多 3000 条字幕。");
+            if (list.Count > 10000) throw new InvalidDataException("单次导入最多 10000 条字幕。");
         }
         if (list.Count == 0) throw new InvalidDataException("字幕文件没有有效内容。");
         return list;
@@ -45,17 +45,18 @@ public static partial class Subtitles
 
     public static string Encode(EditSnapshot edit)
     {
-        var cues = new List<Subtitle>();
-        for (int i = 0; i < edit.Clips.Count; i++)
-        {
-            var clip = edit.Clips[i];
-            if (clip.Caption is not { } t) continue;
-            var start = edit.At(i);
-            var end = start + clip.Length;
-            if (cues.Count > 0 && cues[^1].End == start && cues[^1].Text == t.Value)
-                cues[^1] = cues[^1] with { End = end };
-            else cues.Add(new(start, end, t.Value));
-        }
+        var cues = edit.Dialogue.Cues.Select(c => new Subtitle(c.Start, c.End, c.Lines(edit.Dialogue.Style.ShowSecondary))).ToList();
+        if (cues.Count == 0)
+            for (int i = 0; i < edit.Clips.Count; i++)
+            {
+                var clip = edit.Clips[i];
+                if (clip.Caption is not { } t) continue;
+                var start = edit.At(i);
+                var end = start + clip.Length;
+                if (cues.Count > 0 && cues[^1].End == start && cues[^1].Text == t.Value)
+                    cues[^1] = cues[^1] with { End = end };
+                else cues.Add(new(start, end, t.Value));
+            }
         static string Time(long t)
         {
             long ms = (t + 45) / 90;

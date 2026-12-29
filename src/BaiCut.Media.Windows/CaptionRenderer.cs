@@ -12,7 +12,7 @@ namespace BaiCut.Media.Windows;
 /// same typography, wrapping rules and placement. No video pixel readback is involved.</summary>
 public sealed record CaptionFrame(FrameRect Box, byte[] Bgra);
 
-public static class CaptionRenderer
+public static partial class CaptionRenderer
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct Bounds { public int Left, Top, Right, Bottom; }
@@ -105,7 +105,7 @@ public static class CaptionRenderer
         }
     }
 
-    internal static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size, List<string> temps,
+    public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size, List<string> temps,
         CancellationToken cancel)
     {
         if (!edit.Clips.Any(c => c.Caption != null)) return;

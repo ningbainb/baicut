@@ -28,6 +28,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     public long Dropped => Interlocked.Read(ref _dropped);
     public string? Warning => _warning;
     public TimeSpan Elapsed => TimeSpan.FromTicks(_clock.Elapsed(Now));
+    public long? PointerTime() => IsLive && !Stopping && _clock.Map(Now, out long time)
+        ? EditSession.Ticks(TimeSpan.FromTicks(time)) : null;
     public bool Pause() => _clock.Pause(Now);
     public bool Resume() => _clock.Resume(Now);
 

@@ -4,7 +4,7 @@
 
 ## 设计参考
 
-BaiCut 参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的录制交互、布局尺寸和时间线规则。DogSC 的版权为 Copyright (c) 2026 神烦老狗。保留[上游 MIT 许可原文](third_party/dogsc/LICENSE)。测试版未打包其字体、图标、音效或应用。Windows 图标和控件由 BaiCut 独立绘制。
+BaiCut 参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的录制交互、布局尺寸、时间线、镜头规划、光标弹簧和点击动画规则。DogSC 的版权为 Copyright (c) 2026 神烦老狗。保留[上游 MIT 许可原文](third_party/dogsc/LICENSE)。测试版未打包其字体、图标、音效或应用。Windows 图标和控件由 BaiCut 独立绘制。
 
 ## Windows 互操作和声音
 
@@ -12,7 +12,7 @@ BaiCut 参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b8
 
 | 组件 | 版本 | 版权 |
 | --- | --- | --- |
-| [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) 的 Direct3D11、DirectX、DXGI、MediaFoundation | 3.9.0 | Copyright (c) Amer Koleci and Contributors |
+| [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) 的 Direct2D1、Direct3D11、DirectX、DXGI、MediaFoundation | 3.9.0 | Copyright (c) Amer Koleci and Contributors |
 | [Vortice.Mathematics](https://github.com/amerkoleci/Vortice.Mathematics) | 2.1.0 | Copyright (c) Amer Koleci and Contributors |
 | [SharpGen.Runtime 与 SharpGen.Runtime.COM](https://github.com/SharpGenTools/SharpGenTools) | 2.4.2-beta | (c) 2010-2017 Alexandre Mutel, 2017-2023 Jeremy Koritzinsky, 2023-2024 Amer Koleci |
 | [NAudio.Core、NAudio.Wasapi](https://github.com/naudio/NAudio) | 2.4.0 | © Mark Heath 2026 |
@@ -40,6 +40,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 本地语音与语言模型
+
+| 组件 | 分发内容与授权 |
+| --- | --- |
+| [OpenAI Whisper](https://github.com/openai/whisper) 与 [ggml-small-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small-q5_1.bin) | 多语言 small 的量化权重，[MIT](third_party/Whisper/LICENSE) |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 与 [Whisper.net](https://github.com/sandrohanea/whisper.net) | [whisper.cpp MIT](third_party/whisper.cpp/LICENSE)。Whisper.net 和 CPU 运行库 1.9.6，包内附 `third_party/Whisper.net/LICENSE` |
+| [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) 的 [Unsloth 量化 GGUF](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/blob/main/Qwen3-1.7B-Q4_K_M.gguf) | Qwen 团队的 1.7B 权重，Q4_K_M。按上游量化文件原样分发，见 [Apache License 2.0](third_party/Qwen3/LICENSE) |
+| [LLamaSharp](https://github.com/SciSharp/LLamaSharp) 和 [llama.cpp](https://github.com/ggml-org/llama.cpp) | LLamaSharp 1.1.2 与 CPU 后端。保留 [LLamaSharp MIT](third_party/LLamaSharp/LICENSE) 与 [llama.cpp MIT](third_party/llama.cpp/LICENSE) |
+
+- 模型文件由 `eng/get-models.ps1` 检查长度和 SHA-256。权重与本地缓存不进源代码仓库。应用不下载用户工程。
+- CommunityToolkit.HighPerformance 8.4.2（Microsoft）、Microsoft.Bcl、Microsoft.Extensions、System.Diagnostics.DiagnosticSource、System.Linq.AsyncEnumerable 与 System.Numerics.Tensors（Microsoft），以及 System.Interactive.Async 和 System.Linq.Async 7.0.1（.NET Foundation and Contributors）沿用各自 MIT 版权和上述 MIT 许可条款。依赖版本见包内清单。
+- Codex CLI、Claude Code、Antigravity CLI 及第三方 API 为用户自行配置的可选服务，程序包不附客户端、账号或访问密钥。
 
 ## 运行时及工具
 

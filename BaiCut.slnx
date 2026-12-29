@@ -2,9 +2,11 @@
   <Folder Name="/src/">
     <Project Path="src/BaiCut.Core/BaiCut.Core.csproj" />
     <Project Path="src/BaiCut.Desktop/BaiCut.Desktop.csproj" />
+    <Project Path="src/BaiCut.Intelligence/BaiCut.Intelligence.csproj" />
     <Project Path="src/BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/BaiCut.Intelligence.Tests/BaiCut.Intelligence.Tests.csproj" />
     <Project Path="tests/BaiCut.Core.Tests/BaiCut.Core.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

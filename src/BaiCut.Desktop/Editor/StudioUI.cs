@@ -9,10 +9,34 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private const uint White = 0xFFFFFF, Paper = 0xF4F5F7, Text = 0x191D25, Sub = 0x687180,
-        Faint = 0xE6E8EC, AccentBlue = 0x285CC1, Tint = 0xE8F0FF;
+    private const uint White = 0xFFFFFF, Paper = 0xEFEFF1, Text = 0x1B1F29, Sub = 0x626B78,
+        Faint = 0xDEDFE1, AccentBlue = 0x155FC4, Tint = 0xEAF0FA;
     private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
-    private static SolidColorBrush ColorOf(uint hex, byte a = 255) => new(Paint(hex, a));
+    private static readonly Dictionary<(uint Color, byte Alpha), SolidColorBrush> Brushes = [];
+    private static bool _night;
+    private static uint Palette(uint hex) => !_night ? hex : hex switch
+    {
+        Chrome => 0x222326u,
+        Desk => 0x191A1Du,
+        Text => 0xF0F1F2u,
+        Sub => 0xBEC1CAu,
+        Faint => 0x393B41u,
+        Well or Paper => 0x34353Au,
+        Tint => 0x253D5Eu,
+        0xE9EDF4 => 0x44474Fu,
+        0xF6F7F9 => 0x292B30u,
+        0xF0F2F5 => 0x34373Du,
+        0xECEEF2 => 0x363940u,
+        0xD9EFE9 => 0x245449u,
+        0x286A5B => 0x95FFE2u,
+        _ => hex
+    };
+    private static SolidColorBrush ColorOf(uint hex, byte a = 255)
+    {
+        if (!Brushes.TryGetValue((hex, a), out var brush))
+            Brushes[(hex, a)] = brush = new(Paint(Palette(hex), a));
+        return brush;
+    }
 
     private static TextBlock Copy(string text, double size = 13, uint color = Text, ushort weight = 450) => new()
     {
@@ -77,7 +101,7 @@ internal sealed partial class EditorWindow
     private static Button ActionKey(UIElement face, string hint, Action run, double width = 32, double height = 32,
         uint? fill = null, double radius = 8)
     {
-        var rest = fill.HasValue ? ColorOf(fill.Value) : ColorOf(White, 0);
+        var rest = fill.HasValue ? ColorOf(fill.Value) : ColorOf(Chrome, 0);
         var over = ColorOf(fill == AccentBlue ? 0x1C4EA9u : fill == Text ? 0x343B49u : 0xE9EDF4u);
         var key = new Button
         {

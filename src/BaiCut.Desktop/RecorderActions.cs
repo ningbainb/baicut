@@ -11,6 +11,7 @@ internal sealed partial class RecorderWindow
     private void Pick()
     {
         if (Phase == RecorderPhase.Picking) { Dismiss(); return; }
+        if (_studioMode > 0 && Phase == RecorderPhase.Idle) { OpenEditor(null, _studioMode); return; }
         if (!_flow.Begin()) return;
         _toast = null;
         _sheet = Sheet.Sources;
@@ -147,7 +148,7 @@ internal sealed partial class RecorderWindow
         try
         {
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
-                _settings.Cursor, _settings.SystemAudio, _microphone)
+                _settings.Cursor && !_settings.EditablePointer, _settings.SystemAudio, _microphone)
             { Crop = _crop, KeepStems = _settings.SystemAudio && _microphone };
             if (Program.Inspect != null)
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
@@ -197,6 +198,8 @@ internal sealed partial class RecorderWindow
                 if (hide) AppWindow.Show();
                 Activate();
                 Render();
+                if (Program.Inspect == null && Phase == RecorderPhase.Review && _settings.OpenAfterTake && _last != null)
+                    OpenEditor(_last.Path);
             }
         }
     }

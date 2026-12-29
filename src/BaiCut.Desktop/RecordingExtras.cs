@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
-using Microsoft.UI.Dispatching;
 
 namespace BaiCut.Desktop;
 
@@ -10,16 +9,14 @@ internal sealed record CameraSync(long Offset, long ScreenLength);
 
 internal sealed partial class RecorderWindow
 {
-    private bool _camera, _wasDown;
+    private bool _camera;
     private DeviceTake? _cameraTake;
     private Task<string?>? _stoppingCamera;
     private long _startedCamera, _offset;
-    private readonly List<MotionPoint> _focus = [];
-    private DispatcherQueueTimer? _clickTimer;
+    private PointerSampler? _pointerCapture;
 
     private async Task StartExtras()
     {
-        _focus.Clear();
         _offset = 0;
         _stoppingCamera = null;
         if (Program.Inspect != null) return;
@@ -38,32 +35,14 @@ internal sealed partial class RecorderWindow
             }
         }
         if (_session == null || _session.Stopping) throw new OperationCanceledException();
-        if (!_settings.AutoFocus) return;
-        _wasDown = true;
-        _clickTimer = DispatcherQueue.CreateTimer();
-        _clickTimer.Interval = TimeSpan.FromMilliseconds(14);
-        _clickTimer.Tick += RecordClick;
-        _clickTimer.Start();
-    }
-
-    private void RecordClick(DispatcherQueueTimer timer, object args)
-    {
-        if (_session is not { IsLive: true, Stopping: false } capture || Phase != RecorderPhase.Live ||
-            _activeSource == null || _focus.Count >= 10000) { _wasDown = true; return; }
-        bool down = Native.PrimaryButtonDown(), pressed = down && !_wasDown;
-        _wasDown = down;
-        if (pressed && Native.TryCapturePoint(_activeSource, _crop, out double x, out double y))
-            _focus.Add(new(EditSession.Ticks(capture.Elapsed), x, y));
+        if (!_settings.EditablePointer) return;
+        if (_activeSource == null) throw new InvalidOperationException("没有可录制的指针目标。");
+        _pointerCapture = PointerSampler.Start(_session, _activeSource, _crop);
     }
 
     private void StopExtras(bool keep)
     {
-        if (_clickTimer != null)
-        {
-            _clickTimer.Stop();
-            _clickTimer.Tick -= RecordClick;
-            _clickTimer = null;
-        }
+        _pointerCapture?.Stop();
         if (_cameraTake != null && _startedCamera != 0)
             _stoppingCamera ??= _cameraTake.Stop(keep);
     }
@@ -91,9 +70,24 @@ internal sealed partial class RecorderWindow
             }
             catch (Exception) { warnings.Add("录屏已保存，摄像头未能自动叠加。请在保存目录中检查独立文件。"); }
         }
-        if (_focus.Count > 0)
+        PointerHistory? history = null;
+        if (_pointerCapture != null)
         {
-            try { await WriteExtras(Path.ChangeExtension(clip.Path, ".focus.json"), _focus); }
+            try { history = await _pointerCapture.Result; }
+            catch (Exception) { warnings.Add("鼠标轨迹未能采集，已保留录屏。"); }
+        }
+        if (history?.Samples.Count > 0)
+        {
+            try
+            {
+                await WriteExtras(Path.ChangeExtension(clip.Path, ".cursor.json"), new PointerRecording(history.Samples.ToArray(), _settings.Tracking ?? LensMode.Clicks));
+                if (history.Samples.Count == PointerPath.Maximum) warnings.Add("移动轨迹已达上限，后半段须手动补充光标。");
+            }
+            catch (Exception) { warnings.Add("独立光标文件未能写入。"); }
+        }
+        if (history?.Clicks.Count > 0)
+        {
+            try { await WriteExtras(Path.ChangeExtension(clip.Path, ".focus.json"), history.Clicks); }
             catch (Exception) { warnings.Add("点击位置未能保存。"); }
         }
         return clip with { Warning = warnings.Count == 0 ? null : string.Join(" ", warnings) };
@@ -112,8 +106,11 @@ internal sealed partial class RecorderWindow
         _stoppingCamera = null;
         _startedCamera = 0;
         _activeSource = null;
-        _focus.Clear();
-        _settings.AutoFocus = false;
+        if (_pointerCapture != null)
+        {
+            try { await _pointerCapture.DisposeAsync(); } catch (Exception) { }
+            _pointerCapture = null;
+        }
         _camera = false;
     }
 }

@@ -25,8 +25,16 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
     <ProjectReference Include="../BaiCut.Core/BaiCut.Core.csproj" />
+    <ProjectReference Include="../BaiCut.Intelligence/BaiCut.Intelligence.csproj" />
     <ProjectReference Include="../BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
   </ItemGroup>
+  <!-- Model dependencies carry CPU binaries for additional architectures. -->
+  <Target Name="KeepWindowsX64Models" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^runtimes[\\/](?!win-x64[\\/])'))" />
+    </ItemGroup>
+  </Target>
   <!-- The unpackaged WinUI targets create both files in the build output but do not
        always include them in a custom publish directory. The templates live in App.xbf. -->
   <Target Name="PublishBaiCutWinUIResources" AfterTargets="Publish">

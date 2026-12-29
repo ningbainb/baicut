@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Sources, Details, Error }
+internal enum Sheet { None, Settings, Sources, Details, Error, Pointer }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -90,7 +90,7 @@ internal sealed partial class RecorderWindow : Window
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
             if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
-                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details)
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details or Sheet.Pointer)
                 Dismiss();
         };
         Closed += (_, _) =>
@@ -164,6 +164,7 @@ internal sealed partial class RecorderWindow : Window
         _card = _sheet switch
         {
             Sheet.Settings => SettingsCard(),
+            Sheet.Pointer => PointerCard(),
             Sheet.Sources => SourcesCard(),
             Sheet.Details => DetailsCard(),
             Sheet.Error => ErrorCard(),

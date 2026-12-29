@@ -71,7 +71,7 @@ internal sealed partial class RecorderWindow
             backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
         }
         string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
-            : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
+            : _studioMode == 1 ? "打开摄像头口播" : _studioMode == 2 ? "选择视频采集设备" : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
         b.PointerExited += (_, _) => backing.Opacity = 1;
@@ -83,8 +83,8 @@ internal sealed partial class RecorderWindow
         var bar = Row(358, 56);
         var picker = Row(91, 40);
         var mode = Row(64, 32);
-        Place(mode, Icon(_settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
-        Place(mode, Center(Label(_settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
+        Place(mode, Icon(_studioMode > 0 ? "camera" : _settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
+        Place(mode, Center(Label(_studioMode == 1 ? "口播" : _studioMode == 2 ? "设备" : _settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
         Place(picker, mode, 2, 4);
         Place(picker, Icon("selector", Secondary), 65, 10);
         var key = Key(picker, 91, 40, "切换录制模式，也可滚动切换", () => SwitchMode(1));
@@ -112,9 +112,17 @@ internal sealed partial class RecorderWindow
             });
             Place(bar, button, x - 22, 6);
         }
-        Input(126, "mic", "麦克风", _microphone, () => _microphone = !_microphone);
-        Input(170, "camera", "同步录制摄像头 · 独立画中画", _camera, () => _camera = !_camera);
-        Input(214, "speaker", "全部系统声音", _settings.SystemAudio, () => _settings.SystemAudio = !_settings.SystemAudio);
+        if (_studioMode == 0)
+        {
+            Input(126, "mic", "麦克风", _microphone, () => _microphone = !_microphone);
+            Input(170, "camera", "摄像头 · 同步录制独立画中画", _camera, () => _camera = !_camera);
+            Input(214, "speaker", "全部系统声音", _settings.SystemAudio, () => _settings.SystemAudio = !_settings.SystemAudio);
+        }
+        else
+        {
+            var action = _studioMode == 1 ? "摄像头与提词器" : "视频采集设备";
+            Place(bar, Key(Label(action, 12.6, Secondary, 550), 132, 38, action, Pick), 107, 9);
+        }
         Place(bar, Key(Icon("more", Secondary, 15), 40, 40, "录制设置", Settings,
             _sheet == Sheet.Settings ? Wash : null), 238, 8);
         Place(bar, TakeKey(false, 38), 288, 6);
@@ -122,14 +130,25 @@ internal sealed partial class RecorderWindow
         return bar;
     }
 
+    private int _studioMode;
     private void SwitchMode(int direction)
     {
         if (Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
         _wheelDirection = direction;
-        int current = _settings.Region ? 2 : _settings.Screen ? 1 : 0;
-        int next = (current + direction + 3) % 3;
-        _settings.Screen = next != 0;
-        _settings.Region = next == 2;
+        int current = _studioMode > 0 ? 2 + _studioMode : _settings.Region ? 2 : _settings.Screen ? 1 : 0;
+        int next = (current + direction + 5) % 5;
+        _studioMode = next > 2 ? next - 2 : 0;
+        if (_studioMode > 0)
+        {
+            if (Phase == RecorderPhase.Picking) _flow.Cancel();
+            _sheet = Sheet.None;
+            _microphone = false; _camera = false;
+        }
+        else
+        {
+            _settings.Screen = next != 0;
+            _settings.Region = next == 2;
+        }
         _settings.Save();
         _toast = null;
         if (_sheet == Sheet.Sources) ReloadSources();

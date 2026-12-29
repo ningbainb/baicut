@@ -2,6 +2,11 @@
   "version": 1,
   "dependencies": {
     "net10.0-windows10.0.26100": {
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.1.0",
+        "contentHash": "LM+MEQoOk7r+QPXSWPePg6WY9qYKLa2kDyzsV6lkpoMCSifrrO5+XlqFmOPKRnqRQKjssVznBtRc2KkAC9U23A=="
+      },
       "NAudio.Core": {
         "type": "Transitive",
         "resolved": "2.4.0",
@@ -26,6 +31,15 @@
         "contentHash": "9lxDFMiepqo3lJQzMSjECCIONeCc2f3Drokgj6HtrTLZcJSftNgcLbD6/iXYj2iphkwgrZb1oLsDOZxoFZkawQ==",
         "dependencies": {
           "SharpGen.Runtime": "2.4.2-beta"
+        }
+      },
+      "Vortice.Direct2D1": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "FXHG8/aBYw9Au0w+dN6dwu3wx8HRAZeqlj/bYBi9+ucX9CiboB8jiC9biodAYUH7yGwQb1YKFJ3IQELuhun5IA==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "Vortice.DXGI": "3.9.0"
         }
       },
       "Vortice.Direct3D11": {
@@ -70,16 +84,40 @@
           "Vortice.DirectX": "3.9.0"
         }
       },
+      "Whisper.net": {
+        "type": "Transitive",
+        "resolved": "1.9.6",
+        "contentHash": "Kk/X4OZiDGbw2f/5e8oApZLSSCu1CK+t6yOUBIHsyrt/kID6KtbzHU2Us75Dqr7XUOE+sLWQFgXM2FxtNnebYA==",
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "11.1.0"
+        }
+      },
+      "Whisper.net.Runtime": {
+        "type": "Transitive",
+        "resolved": "1.9.6",
+        "contentHash": "YmRfBHmpNnt8WD8PKYCXE56eTxMADIEU6wvPWlvQZSAA/pfu2wMo4qxmToRYD6saxbSEj30iMhfWE2PfiKzgbQ==",
+        "dependencies": {
+          "Whisper.net.Runtime.Metal": "1.9.6"
+        }
+      },
+      "Whisper.net.Runtime.Metal": {
+        "type": "Transitive",
+        "resolved": "1.9.6",
+        "contentHash": "G/iYzXgAcUxzr93IYvGFi+oLAbUnZzdNn1u7wmRz96dGeIQX/jGyJQGQ9isVH6YYofhDJK/gxfBAWst5uOJVDQ=="
+      },
       "baicut.core": {
         "type": "Project"
       },
       "baicut.media.windows": {
         "type": "Project",
         "dependencies": {
-          "BaiCut.Core": "[0.1.0-dev, )",
+          "BaiCut.Core": "[0.1.0-alpha.6, )",
           "NAudio.Wasapi": "[2.4.0, )",
+          "Vortice.Direct2D1": "[3.9.0, )",
           "Vortice.Direct3D11": "[3.9.0, )",
-          "Vortice.MediaFoundation": "[3.9.0, )"
+          "Vortice.MediaFoundation": "[3.9.0, )",
+          "Whisper.net": "[1.9.6, )",
+          "Whisper.net.Runtime": "[1.9.6, )"
         }
       }
     }

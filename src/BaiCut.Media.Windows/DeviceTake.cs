@@ -14,17 +14,21 @@ public sealed class DeviceTake : IAsyncDisposable
     private bool _recording, _paused, _disposed, _created;
     public string? Failure { get; private set; }
 
-    public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null)
+    public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null,
+        string? videoId = null, string? audioId = null, bool fullHd = false)
     {
         if (!camera && !microphone) throw new ArgumentException("需要选择输入设备。");
         if (_disposed || _path != null) throw new InvalidOperationException();
         Directory.CreateDirectory(folder);
         _device.Failed += (_, e) => Failure = e.Message;
         _device.RecordLimitationExceeded += _ => Failure = "设备已达到录制时长限制。";
-        await _device.InitializeAsync(new MediaCaptureInitializationSettings
+        var request = new MediaCaptureInitializationSettings
         {
             StreamingCaptureMode = camera ? (microphone ? StreamingCaptureMode.AudioAndVideo : StreamingCaptureMode.Video) : StreamingCaptureMode.Audio
-        });
+        };
+        if (camera && !string.IsNullOrEmpty(videoId)) request.VideoDeviceId = videoId;
+        if (microphone && !string.IsNullOrEmpty(audioId)) request.AudioDeviceId = audioId;
+        await _device.InitializeAsync(request);
         if (_disposed) throw new ObjectDisposedException(nameof(DeviceTake));
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
         string tag = camera ? "摄像头" : "旁白";
@@ -32,7 +36,7 @@ public sealed class DeviceTake : IAsyncDisposable
         _path = Path.Combine(folder, $"BaiCut {tag} {DateTime.Now:yyyy-MM-dd HH-mm-ss}-{Guid.NewGuid().ToString("N")[..8]}{extension}");
         using (File.Open(_path, FileMode.CreateNew, FileAccess.Write)) { _created = true; }
         var file = await StorageFile.GetFileFromPathAsync(_path);
-        var profile = camera ? MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD720p) : MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
+        var profile = camera ? MediaEncodingProfile.CreateMp4(fullHd ? VideoEncodingQuality.HD1080p : VideoEncodingQuality.HD720p) : MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
         if (!microphone) profile.Audio = null;
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
         await _device.StartRecordToStorageFileAsync(profile, file);

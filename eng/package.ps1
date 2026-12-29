@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch] $NoRestore)
+param([switch] $NoRestore, [switch] $Offline, [string] $ModelCache)
 # Local self-contained folder. No tag, signing, update service or network upload.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -18,9 +18,11 @@ try {
     }
     dotnet publish src/BaiCut.Desktop/BaiCut.Desktop.csproj -c Release -r win-x64 --self-contained true --no-restore -p:BaiCutDiagnostics=false -p:DebugType=None -p:DebugSymbols=false -p:PublishSingleFile=false -o $folder
     if ($LASTEXITCODE) { throw 'Desktop publish failed.' }
-    foreach ($item in 'BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Assets/BaiCut.png','Microsoft.UI.Xaml.dll','coreclr.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll') {
+    foreach ($item in 'BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Assets/BaiCut.png','Microsoft.UI.Xaml.dll','coreclr.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll','BaiCut.Intelligence.dll','Whisper.net.dll','LLamaSharp.dll','BaiCut.Effects.dll','Vortice.Direct2D1.dll','runtimes/win-x64/whisper.dll','runtimes/win-x64/native/avx2/llama.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $folder $item))) {throw "Missing $item"}
     }
+    $extra=Get-ChildItem -LiteralPath (Join-Path $folder 'runtimes') -Directory | Where-Object { $_.Name -ne 'win-x64' }
+    if ($extra) {throw "Non-target native runtimes in package: $($extra.Name -join ', ')."}
     $exe=Join-Path $folder 'BaiCut.exe'
     $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
     if (!$info.ProductVersion.StartsWith($version)) {throw "Version mismatch: $($info.ProductVersion)"}
@@ -32,7 +34,16 @@ try {
     Copy-Item -LiteralPath 'docs/quickstart.txt' -Destination (Join-Path $folder '快速上手.txt')
     Copy-Item -LiteralPath 'THIRD_PARTY_NOTICES.md' -Destination $folder
     $licenses=(New-Item -Path (Join-Path $folder 'third_party') -ItemType Directory -Force).FullName
-    Copy-Item -LiteralPath 'third_party/dogsc' -Destination $licenses -Recurse
+    foreach($lib in 'dogsc','whisper.cpp','Whisper','LLamaSharp','llama.cpp','Qwen3') {
+        Copy-Item -LiteralPath (Join-Path 'third_party' $lib) -Destination $licenses -Recurse
+    }
+    $weights=(New-Item -Path (Join-Path $folder 'Models') -ItemType Directory -Force).FullName
+    $settings=@{Offline=$Offline}
+    if($ModelCache){$settings.Destination=$ModelCache}
+    foreach($file in (& "$PSScriptRoot/get-models.ps1" @settings)){
+        Copy-Item -LiteralPath $file.FullName -Destination $weights
+    }
+    & "$PSScriptRoot/get-models.ps1" -Offline -Destination $weights | Out-Null
     $assets=Get-Content 'src/BaiCut.Desktop/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
     $deps=Get-Content (Join-Path $folder 'BaiCut.deps.json') -Raw | ConvertFrom-Json -AsHashtable
     $deps.libraries.Keys | Sort-Object | Set-Content -LiteralPath (Join-Path $licenses 'packages.txt') -Encoding utf8NoBOM
@@ -47,6 +58,8 @@ try {
             Copy-Item -LiteralPath (Join-Path $base $item) -Destination $dest.FullName
         }
     }
+    Copy-PackageNotices 'Whisper.net' @('LICENSE')
+    Copy-PackageNotices 'CommunityToolkit.HighPerformance' @('License.md')
     Copy-PackageNotices 'Microsoft.NETCore.App.Runtime.win-x64' @('LICENSE.TXT','THIRD-PARTY-NOTICES.TXT')
     foreach ($lib in 'Microsoft.WindowsAppSDK.Base','Microsoft.WindowsAppSDK.WinUI','Microsoft.Web.WebView2') {
         Copy-PackageNotices $lib @('license.txt','NOTICE.txt')
@@ -55,7 +68,14 @@ try {
         Copy-PackageNotices $lib @('license.txt')
     }
     $zip=Join-Path $root "$name.zip"
-    [IO.Compression.ZipFile]::CreateFromDirectory($folder,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
+    $archive=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($entry in (Get-ChildItem -LiteralPath $folder -Recurse -File -Force)) {
+            $relative=[IO.Path]::GetRelativePath($root,$entry.FullName).Replace('\','/')
+            $level=if ($entry.DirectoryName -eq $weights) { [IO.Compression.CompressionLevel]::NoCompression } else { [IO.Compression.CompressionLevel]::Fastest }
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$entry.FullName,$relative,$level) | Out-Null
+        }
+    } finally { $archive.Dispose() }
     $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$zip.sha256","$hash  $name.zip`n",[Text.Encoding]::ASCII)
     [pscustomobject]@{

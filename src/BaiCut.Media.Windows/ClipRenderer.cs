@@ -5,13 +5,19 @@ using BaiCut.Core;
 
 namespace BaiCut.Media.Windows;
 
-public enum ClipEffect { Zoom, PushIn, FollowClicks, Speed, Freeze, Mirror, Blur, Mask, Desaturate, Fade, Rotate, Spotlight, Perspective }
+public enum ClipEffect { Zoom, PushIn, FollowClicks, Speed, Freeze, Mirror, Blur, Mask, Desaturate, Fade, Rotate, Spotlight, Perspective, Move3D, Beauty, ClickHalo, Pointer }
 public sealed record ClipAdjustment(ClipEffect Effect, double X = .5, double Y = .5, double Zoom = 1.7,
-    double Rate = 1, double Width = .28, double Height = .16, long Cursor = 0, IReadOnlyList<MotionPoint>? Points = null);
+    double Rate = 1, double Width = .28, double Height = .16, long Cursor = 0, IReadOnlyList<MotionPoint>? Points = null,
+    IReadOnlyList<PointerSample>? Path = null, int PointerStyle = 0, int PointerSize = 100, bool Smooth = true, bool Rings = true, bool Flip = false);
 
 /// <summary>Only selected ranges go through the optional offline processor. Playback never launches a process.</summary>
 public static class ClipRenderer
 {
+    private sealed class Fraction(IProgress<double> receiver) : IProgress<double>
+    {
+        public void Report(double value) => receiver.Report(value * .45);
+    }
+
     private static readonly string? Tool = FindTool();
     public static bool Available => Tool != null;
 
@@ -73,6 +79,11 @@ public static class ClipRenderer
             case ClipEffect.Fade:
                 double fade = Math.Min(.4, seconds / 3);
                 return $"fade=in:d={N(fade)},fade=out:st={N(seconds - fade)}:d={N(fade)}";
+            case ClipEffect.Move3D:
+                string wobble = $"sin(PI*on/{N(Math.Max(1, seconds * fps))})";
+                return $"fps={fps},perspective=x0=0:y0=H*0.022*{wobble}:x1=W*(1-0.035*{wobble}):y1=H*0.12*{wobble}:x2=0:y2=H*(1-0.022*{wobble}):x3=W:y3=H*(1-0.09*{wobble}):eval=frame:interpolation=cubic";
+            case ClipEffect.Beauty:
+                return (job.Flip ? "hflip," : "") + "bilateral=sigmaS=3.5:sigmaR=0.055:planes=1,eq=brightness=0.018:contrast=1.035:saturation=1.04";
             case ClipEffect.Perspective:
                 return "perspective=x0=0:y0=0:x1=W:y1=H*0.09:x2=0:y2=H:x3=W:y3=H*0.91:interpolation=cubic";
             case ClipEffect.Spotlight:
@@ -104,15 +115,44 @@ public static class ClipRenderer
         bool freeze = job.Effect == ClipEffect.Freeze, speed = job.Effect == ClipEffect.Speed;
         long offset = freeze ? Math.Clamp(job.Cursor, 0, Math.Max(0, clip.Length - 90000 / fps)) : 0;
         double duration = freeze ? 2 : clip.Length / 90000d / (speed ? job.Rate : 1);
-        string filters = Filter(source.Width & ~1, source.Height & ~1, fps, clip, job) + ",setsar=1";
+        bool pointer = job.Effect is ClipEffect.ClickHalo or ClipEffect.Pointer;
         var directory = Path.GetFullPath(Path.Combine(folder, "BaiCut 衍生素材"));
         Directory.CreateDirectory(directory);
         var key = Guid.NewGuid().ToString("N");
         string final = Path.Combine(directory, $"{job.Effect}-{key}.mp4");
         string temp = Path.Combine(directory, $".{key}.partial.mp4");
         string script = Path.Combine(directory, $".{key}.filter");
+        string ink = Path.Combine(directory, $"{key}.ass");
+        bool withLens = clip.Pointer != null && !pointer && job.Effect != ClipEffect.FollowClicks;
+        string? cameraInput = null;
+        var size = withLens ? CaptureSize.FromSource(source.Width, source.Height, 2160) : new CaptureSize(source.Width & ~1, source.Height & ~1);
+        string filters = (pointer ? $"setpts=PTS-STARTPTS,ass={key}.ass" : Filter(size.Width, size.Height, fps, clip, job)) + ",setsar=1";
         try
         {
+            // Offline filters work in the displayed coordinate system. Feed them the
+            // native camera result, otherwise cursor-free source MP4s lose their lens.
+            // Keep the original audio source and the timeline volume. Freeze needs only one frame.
+            if (withLens)
+            {
+                if (freeze)
+                {
+                    await Task.Run(() => source.Pointer?.For(clip).Prepare(), token);
+                    using var frame = await source.Original(clip).GetThumbnailAsync(EditSession.Time(offset), size.Width, size.Height,
+                        global::Windows.Media.Editing.VideoFramePrecision.NearestFrame).AsTask(token);
+                    string image = Path.Combine(directory, $".{key}.camera.jpg");
+                    await using var still = File.Open(image, FileMode.CreateNew, FileAccess.Write);
+                    cameraInput = image;
+                    await frame.AsStreamForRead().CopyToAsync(still, token);
+                }
+                else
+                {
+                    var isolated = new EditSession(new Dictionary<Guid, long> { { source.Id, source.Duration } },
+                        [clip with { Volume = 0, Caption = null }], default);
+                    cameraInput = await EditorMedia.Export(isolated.Current, new Dictionary<Guid, VideoAsset> { { source.Id, source } },
+                        2160, fps, directory, $".{key}.camera", progress == null ? null : new Fraction(progress), token);
+                }
+            }
+            if (pointer) await Task.Run(() => PointerArtwork.Write(ink, source.Width, source.Height, clip, job, token), token);
             if (filters.Length > 18000)
                 await File.WriteAllTextAsync(script, filters, new UTF8Encoding(false), token);
             foreach (bool hardware in new[] { true, false })
@@ -127,16 +167,19 @@ public static class ClipRenderer
                     WorkingDirectory = directory
                 };
                 void Add(params string[] tokens) { foreach (var item in tokens) args.ArgumentList.Add(item); }
-                Add("-v", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-filter_threads", "4",
-                    "-protocol_whitelist", "file,pipe", "-ss", N((clip.Start + offset) / 90000d),
-                    "-t", N((clip.Length - offset) / 90000d), "-i", source.Path, "-map", "0:v:0");
+                Add("-v", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-filter_threads", "4");
+                if (cameraInput != null) Add("-protocol_whitelist", "file,pipe", "-i", cameraInput);
+                if (cameraInput == null || !freeze && source.HasAudio)
+                    Add("-protocol_whitelist", "file,pipe", "-ss", N((clip.Start + offset) / 90000d),
+                        "-t", N((clip.Length - offset) / 90000d), "-i", source.Path);
+                Add("-map", "0:v:0");
                 if (filters.Length > 18000) Add("-/filter:v", script);
                 else Add("-vf", filters);
                 if (hardware) Add("-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "90", "-pix_fmt", "nv12");
                 else Add("-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p");
                 if (!freeze && source.HasAudio)
                 {
-                    Add("-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k");
+                    Add("-map", cameraInput == null ? "0:a:0?" : "1:a:0?", "-c:a", "aac", "-b:a", "192k");
                     if (speed) Add("-af", "atempo=" + N(job.Rate));
                 }
                 else Add("-an");
@@ -147,7 +190,7 @@ public static class ClipRenderer
                 while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
                 {
                     if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us))
-                        progress?.Report(Math.Clamp(us / 10000d / duration, 0, 99));
+                        progress?.Report(withLens && !freeze ? 45 + .55 * Math.Clamp(us / 10000d / duration, 0, 99) : Math.Clamp(us / 10000d / duration, 0, 99));
                 }
                 await process.WaitForExitAsync().ConfigureAwait(false);
                 string error = await errors.ConfigureAwait(false);
@@ -166,7 +209,9 @@ public static class ClipRenderer
         }
         finally
         {
+            if (cameraInput != null && File.Exists(cameraInput)) File.Delete(cameraInput);
             if (File.Exists(script)) File.Delete(script);
+            if (pointer && File.Exists(ink)) File.Delete(ink);
             if (File.Exists(temp)) File.Delete(temp);
         }
     }

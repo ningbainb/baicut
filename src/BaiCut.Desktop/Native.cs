@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using BaiCut.Media.Windows;
+using CursorShape = BaiCut.Core.CursorShape;
 using Windows.Graphics;
 
 namespace BaiCut.Desktop;
@@ -78,6 +79,7 @@ internal static class Native
     [DllImport("user32.dll")] internal static extern bool GetCursorPos(out PointInt32 point);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    internal static bool RightButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 2 : 1) < 0;
     internal static bool PrimaryButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0;
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
@@ -117,10 +119,35 @@ internal static class Native
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
     private static extern int ExtendedBounds(nint hwnd, int attribute, out Rect frame, int size);
 
-    internal static bool TryCapturePoint(SourceChoice target, BaiCut.Core.FrameRect? crop, out double x, out double y)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorInfo { internal int Size, Flags; internal nint Handle; internal PointInt32 Position; }
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern nint LoadCursorW(nint instance, nint name);
+
+    private static class CursorRoles
     {
-        x = y = 0;
-        if (!GetCursorPos(out var cursor)) return false;
+        internal static readonly Dictionary<nint, CursorShape> Standard = Load();
+        private static Dictionary<nint, CursorShape> Load()
+        {
+            var styles = new Dictionary<nint, CursorShape>();
+            void Add(int id, CursorShape shape)
+            {
+                var cursor = LoadCursorW(0, id);
+                if (cursor != 0) styles[cursor] = shape;
+            }
+            Add(32513, CursorShape.Text); Add(32649, CursorShape.Hand); Add(32515, CursorShape.Cross);
+            Add(32648, CursorShape.Prohibited); Add(32644, CursorShape.Horizontal); Add(32645, CursorShape.Vertical);
+            Add(32642, CursorShape.DiagonalDown); Add(32643, CursorShape.DiagonalUp); Add(32646, CursorShape.Move);
+            return styles;
+        }
+    }
+
+    internal static bool TryCapturePoint(SourceChoice target, BaiCut.Core.FrameRect? crop, out double x, out double y, out CursorShape shape)
+    {
+        x = y = 0; shape = CursorShape.Arrow;
+        var infoCursor = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        if (!GetCursorInfo(ref infoCursor) || (infoCursor.Flags & 1) == 0) return false;
+        var cursor = infoCursor.Position;
         nint root = GetAncestor(WindowFromPoint(cursor), 2);
         if (root == 0 || GetWindowThreadProcessId(root, out var pid) == 0 || pid == Environment.ProcessId) return false;
         Rect frame;
@@ -144,6 +171,7 @@ internal static class Native
         }
         if (frame.Width <= 0 || frame.Height <= 0 || cursor.X < frame.Left || cursor.Y < frame.Top ||
             cursor.X >= frame.Right || cursor.Y >= frame.Bottom) return false;
+        shape = CursorRoles.Standard.GetValueOrDefault(infoCursor.Handle, CursorShape.Arrow);
         x = Math.Round((cursor.X - frame.Left) / (double)frame.Width, 5);
         y = Math.Round((cursor.Y - frame.Top) / (double)frame.Height, 5);
         return true;

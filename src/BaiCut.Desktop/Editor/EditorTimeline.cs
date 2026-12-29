@@ -62,66 +62,22 @@ internal sealed partial class EditorWindow
         {
             if (startHeight <= 0) return;
             double dy = anchorY - e.GetCurrentPoint(_root).Position.Y;
-            _root.RowDefinitions[3].Height = new GridLength(Math.Clamp(startHeight + dy, 204, Math.Max(186, _root.ActualHeight * .55)));
+            _customTimeline = Math.Clamp(startHeight + dy, 204, Math.Max(206, _root.ActualHeight * .55));
+            _root.RowDefinitions[3].Height = new GridLength(_customTimeline.Value);
         };
         divider.PointerReleased += (_, e) => { startHeight = 0; divider.ReleasePointerCapture(e.Pointer); };
         divider.PointerCaptureLost += (_, _) => startHeight = 0;
-        var panel = Put(_root, Matrix([78, -1], [42, 1, -1]), 0, 3);
-        panel.Background = ColorOf(White);
-        var top = Put(panel, Matrix([0, -1, 0]));
-        Grid.SetColumnSpan(top, 2);
-        top.Margin = new Thickness(11, 0, 13, 0);
-        var tools = Put(top, Rail(3));
-        tools.Children.Add(Word("添加", "将视频追加到末尾", () => _ = ChooseFiles(true), 70, "\uE710", false, 30, Paper));
-        tools.Children.Add(Line(true));
-        void EditButton(string symbol, string text, EditOp op)
-        {
-            var key = Tool(symbol, text, () => Change(op), 15, 31);
-            tools.Children.Add(key);
-            _needsMedia.Add(key);
-        }
-        EditButton("\uE8C6", "在播放头分割  S", EditOp.Split);
-        EditButton("\uE8C8", "复制片段  Ctrl+D", EditOp.Duplicate);
-        EditButton("\uE74D", "删除并合拢  Delete", EditOp.Delete);
-        tools.Children.Add(Line(true));
-        EditButton("\uE76B", "片段前移", EditOp.MoveLeft);
-        EditButton("\uE76C", "片段后移", EditOp.MoveRight);
-        tools.Children.Add(Line(true));
-        var mark = Tool("\uE7C3", "在当前位置添加标记", AddPoint, 15, 31);
-        tools.Children.Add(mark); _needsMedia.Add(mark);
-        var mic = Tool("\uE720", "从播放头录制旁白，启用麦克风", () => _ = BeginTake(false), 15, 31);
-        tools.Children.Add(mic); _needsMedia.Add(mic);
-        var extra = Tool("\uE81E", "画中画与配音", () => SwitchTab(Inspector.Layers), 15, 31);
-        tools.Children.Add(extra); _needsMedia.Add(extra);
-        _timing.Margin = new Thickness(13, 0, 0, 0);
-        Put(top, _timing, 1);
-        var zoom = Put(top, Rail(4), 2);
-        zoom.Children.Add(Word("适配", "显示完整时间线", () => _zoom.Value = 1, 50));
-        zoom.Children.Add(Tool("\uE738", "缩小时间线", () => _zoom.Value = Math.Max(1, _zoom.Value - 1), 12, 26));
-        _zoom.Foreground = ColorOf(AccentBlue);
-        _zoom.ValueChanged += (_, _) => { DrawTimeline(); FollowCursor(true); };
-        zoom.Children.Add(_zoom);
-        zoom.Children.Add(Tool("\uE710", "放大时间线", () => _zoom.Value = Math.Min(12, _zoom.Value + 1), 12, 26));
-        var separator = Put(panel, Line(), 0, 1);
-        Grid.SetColumnSpan(separator, 2);
-        var tracks = Put(panel, new Canvas { Background = ColorOf(White) }, 0, 2);
-        void LabelTrack(double top, string icon, string name)
-        {
-            var rail = Rail(6);
-            rail.Height = 22;
-            rail.Children.Add(Symbol(icon, 13, Sub));
-            rail.Children.Add(Copy(name, 11.5, Text, 510));
-            Pin(tracks, rail, 12, top);
-        }
-        LabelTrack(5, "\uE823", "时间");
-        LabelTrack(35, "\uE8D2", "文字");
-        LabelTrack(79, "\uE714", "画面");
-        LabelTrack(127, "\uE767", "声音");
+        var panel = Put(_root, Matrix([84, -1], [37, 1, -1, 22]), 0, 3);
+        panel.Background = ColorOf(Chrome);
+        BuildEditTools(panel);
+        BuildTrackNames(panel);
+        BuildOverview(panel);
         _scroll.Content = _timeline;
         Put(panel, _scroll, 1, 2);
         _scroll.SizeChanged += (_, _) => DrawTimeline();
         _scroll.ViewChanged += (_, _) =>
         {
+            MapPosition();
             if (_closed || _scrollPending || _scrubPointer != null || _session == null ||
                 Math.Abs(_scroll.HorizontalOffset - _lastViewport) < 230) return;
             _scrollPending = true;
@@ -143,6 +99,7 @@ internal sealed partial class EditorWindow
     private long T(double x) => (long)(Math.Clamp((x - Lead) / _trackWidth, 0, 1) * Edit.Duration);
     private void PlaceCursor()
     {
+        MapPosition();
         if (_cursor != null && _session != null) Canvas.SetLeft(_cursor, X(_position) - 5);
     }
 
@@ -154,9 +111,12 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Max(0, p - _scroll.ViewportWidth * (force ? .45 : .1)), null, null, true);
     }
 
+    private bool _laneWasMotion;
     private void DrawTimeline()
     {
         if (_closed) return;
+        if (_laneWasMotion != ShowMotionLane) { _laneWasMotion = ShowMotionLane; Labels(); }
+        _timeline.Height = Math.Max(154, _scroll.ActualHeight - 1);
         _stripFaces.Clear();
         _smallSelection = null;
         _packed = 0;
@@ -183,7 +143,7 @@ internal sealed partial class EditorWindow
         var edit = Edit;
         _timing.Text = $"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}";
         double seconds = edit.Duration / 90000d;
-        double perTick = seconds * 76 / _trackWidth;
+        double perTick = seconds * 92 / _trackWidth;
         double step = new[] { .1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400 }.FirstOrDefault(x => x >= perTick);
         if (step == 0) step = Math.Ceiling(perTick);
         for (int n = 0; n * step < seconds; n++)
@@ -276,30 +236,13 @@ internal sealed partial class EditorWindow
                 duration.Margin = new Thickness(6);
                 inner.Children.Add(duration);
             }
-            if (clip.Caption is { } caption)
-            {
-                var cue = Tile(Tint, 4);
-                cue.Width = width; cue.Height = 19; cue.IsHitTestVisible = false;
-                var title = Copy("T   " + caption.Value.Replace('\n', ' '), 10.5, AccentBlue, 560);
-                title.Margin = new Thickness(7, 0, 5, 0);
-                if (width >= 30) cue.Child = title;
-                Pin(_timeline, cue, left, 32);
-            }
+            if (clip.Caption is { } caption && !ShowMotionLane && Edit.Dialogue.Cues.Count == 0) CueChip(left, width, caption.Value, _tab == Inspector.Titles && index == _session.Selected);
+            if (_soundView) DrawWaveform(left, clip, width);
             Pin(_timeline, strip, left, 55);
             _stripFaces.Add(index, strip);
             strip.BorderBrush = ColorOf(0xC9D1DF);
             strip.BorderThickness = new Thickness(.5);
-            bool sound = _assets[clip.SourceId].HasAudio && clip.Volume > .001;
-            var audio = Tile(sound ? 0xD9EFE9u : 0xECEEF2u, 5);
-            audio.Width = width; audio.Height = 23; audio.IsHitTestVisible = false;
-            if (width > 85)
-            {
-                var audioLabel = Copy(sound ? $"原声  {clip.Volume:P0}" : _assets[clip.SourceId].HasAudio ? "已静音" : "无音轨", 10.5,
-                    sound ? 0x286A5Bu : Sub, 500);
-                audioLabel.Margin = new Thickness(10, 0, 3, 0);
-                audio.Child = audioLabel;
-            }
-            Pin(_timeline, audio, left, 126);
+            if (!_soundView) DrawCameraSpan(clip, left, width, edit.At(index));
         }
         if (dense != null)
         {
@@ -310,15 +253,8 @@ internal sealed partial class EditorWindow
             Pin(_timeline, new Image { Source = picture, Width = pixels, Height = rows, Stretch = Stretch.Fill, IsHitTestVisible = false }, origin, 32);
             _smallSelection = Pin(_timeline, new Border { Height = 66, Background = ColorOf(0x65B4FF), IsHitTestVisible = false }, 0, 55);
         }
-        foreach (var track in edit.Layers)
-        {
-            if (track.Start >= edit.Duration || X(track.Start) > high || X(track.Start + track.Length) < low) continue;
-            var segment = Tile(track.AudioOnly ? 0x288879u : 0x8548CFu, 2);
-            segment.IsHitTestVisible = false;
-            segment.Width = Math.Max(2, X(Math.Min(track.Start + track.Length, edit.Duration)) - X(track.Start));
-            segment.Height = 4;
-            Pin(_timeline, segment, X(track.Start), track.AudioOnly ? 149 : 121);
-        }
+        DrawDialogueLane(edit, low, high);
+        DrawLayerLanes(edit, low, high);
         HighlightSelection();
         _trimMask = Pin(_timeline, new Border
         {
@@ -327,8 +263,8 @@ internal sealed partial class EditorWindow
             IsHitTestVisible = false,
             Visibility = Visibility.Collapsed
         }, Lead, 55);
-        _cursor = Pin(_timeline, new Canvas { Width = 10, Height = 154, IsHitTestVisible = false }, Lead - 5, 0);
-        Pin(_cursor, new Border { Width = 1.5, Height = 145, Background = ColorOf(AccentBlue) }, 4.25, 8);
+        _cursor = Pin(_timeline, new Canvas { Width = 10, Height = _timeline.Height, IsHitTestVisible = false }, Lead - 5, 0);
+        Pin(_cursor, new Border { Width = 1.5, Height = _timeline.Height - 8, Background = ColorOf(AccentBlue) }, 4.25, 8);
         Pin(_cursor, Tile(AccentBlue, 2), 0, 0).Width = 10;
         ((Border)_cursor.Children[1]).Height = 10;
         PlaceCursor();
@@ -352,7 +288,7 @@ internal sealed partial class EditorWindow
         if (_stripFaces.TryGetValue(_highlighted, out var selected))
         {
             selected.BorderBrush = ColorOf(AccentBlue);
-            selected.BorderThickness = new Thickness(2.5);
+            selected.BorderThickness = new Thickness(_tab == Inspector.Captions ? 0 : 2);
         }
     }
 
@@ -368,7 +304,13 @@ internal sealed partial class EditorWindow
         _edge = 0;
         var index = _session!.Selected;
         var x1 = X(Edit.At(index)); var x2 = X(Edit.At(index) + _session.Selection.Length);
-        if (p.Y is >= 55 and < 120 && KeyIsDown(Windows.System.VirtualKey.Menu))
+        if (_pointerMode == 2)
+        {
+            _handOffset = _scroll.HorizontalOffset;
+            _handX = e.GetCurrentPoint(_scroll).Position.X;
+            _edge = 4; e.Handled = true; return;
+        }
+        if (p.Y is >= 55 and < 120 && (_pointerMode == 1 || KeyIsDown(Windows.System.VirtualKey.Menu)))
         {
             _scrubPointer = null;
             _timeline.ReleasePointerCapture(e.Pointer);
@@ -377,13 +319,30 @@ internal sealed partial class EditorWindow
             e.Handled = true;
             return;
         }
-        if (p.Y is >= 30 and < 53 && _session.Selection.Caption != null && x2 - x1 > 18)
+        if (p.Y is >= 29 and < 55 && ShowMotionLane)
         {
-            if (Math.Abs(p.X - x1) <= 7 && index > 0) _edge = -2;
-            else if (Math.Abs(p.X - x2) <= 7 && index + 1 < Edit.Clips.Count) _edge = 2;
-            _newBoundary = _edge < 0 ? Edit.At(index) : Edit.At(index) + _session.Selection.Length;
+            var found = Edit.Layers.LastOrDefault(l => l.Card != null && at >= l.Start && at < l.Start + l.Length);
+            if (found != null) { _chosenLayer = found.Id; _tab = Inspector.Motion; }
         }
-        if (p.Y is >= 55 and < 120 && x2 - x1 > 32)
+        else if (p.Y is >= 29 and < 55)
+        {
+            var cue = Edit.Dialogue.At(at);
+            if (cue != null)
+            {
+                _cueId = cue.Id;
+                _movingCue = cue;
+                if (!_cueLocked && X(cue.End) - X(cue.Start) > 18)
+                {
+                    if (Math.Abs(p.X - X(cue.Start)) <= 7) _edge = -3;
+                    if (Math.Abs(p.X - X(cue.End)) <= 7) _edge = 3;
+                }
+                _newBoundary = _edge < 0 ? cue.Start : cue.End;
+                _shelf = Inspector.Captions;
+                _tab = Inspector.Captions;
+            }
+            else if (Edit.Dialogue.Cues.Count == 0) _tab = Inspector.Titles;
+        }
+        if (!_clipLocked && p.Y is >= 55 and < 120 && x2 - x1 > 32)
         {
             if (Math.Abs(p.X - x1) <= 7) _edge = -1;
             else if (Math.Abs(p.X - x2) <= 7) _edge = 1;
@@ -392,14 +351,18 @@ internal sealed partial class EditorWindow
         if (_edge == 0)
         {
             _session.Select(Edit.Find(at));
-            var layer = p.Y is >= 120 and <= 125 or >= 146
-                ? Edit.Layers.LastOrDefault(l => l.AudioOnly == (p.Y >= 146) && l.Start <= at && l.Start + l.Length > at) : null;
-            if (layer != null) { _chosenLayer = layer.Id; _tab = Inspector.Layers; }
-            else if (p.Y >= 124) _tab = Inspector.Audio;
-            else if (p.Y is >= 30 and < 52) _tab = Inspector.Captions;
+            var layer = PickLayer(p.Y, at);
+            if (layer != null) { _chosenLayer = layer.Id; _tab = layer.Card == null ? Inspector.Layers : Inspector.Motion; }
+            else if (p.Y >= 124 && p.Y < 152)
+            {
+                _tab = _soundView ? Inspector.Audio : Inspector.Pointer;
+                _framingClip = _session.Selection.Pointer is { Mode: not LensMode.CursorOnly } ? _session.Selection.Id : null;
+            }
+            else if (p.Y >= 55 && p.Y < 122 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
+            Seek(at);
             HighlightSelection();
             DrawInspector();
-            Seek(at);
+            DrawTimeline();
         }
         e.Handled = true;
     }
@@ -408,14 +371,30 @@ internal sealed partial class EditorWindow
     {
         if (!Ready || _scrubPointer != e.Pointer.PointerId) return;
         var pos = e.GetCurrentPoint(_timeline).Position;
-        if (_edge == 0) { Seek(T(pos.X)); return; }
+        if (_edge == 4)
+        {
+            _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
+            return;
+        }
+        if (_edge == 0) { Seek(Snap(T(pos.X))); return; }
         int n = _session!.Selected;
         long start = Edit.At(n), end = start + _session.Selection.Length;
-        if (Math.Abs(_edge) == 2)
+        if (Math.Abs(_edge) == 3 && _movingCue is { } cue)
         {
-            _newBoundary = T(pos.X);
-            Seek(_newBoundary);
-            return;
+            var list = Edit.Dialogue.Cues;
+            int i = Edit.Dialogue.Next(cue.Start);
+            if (i >= list.Count) return;
+            long left = i == 0 ? 0 : list[i - 1].End;
+            long right = i + 1 == list.Count ? Edit.Duration : list[i + 1].Start;
+            long point = Snap(T(pos.X), cue);
+            long min = Math.Min(3000, cue.Length);
+            _newBoundary = _edge < 0 ? Math.Clamp(point, left, cue.End - min) : Math.Clamp(point, cue.Start + min, right);
+            if (_cueFaces.TryGetValue(cue.Id, out var face))
+            {
+                Canvas.SetLeft(face, X(_edge < 0 ? _newBoundary : cue.Start));
+                face.Width = Math.Max(1, X(_edge < 0 ? cue.End : _newBoundary) - X(_edge < 0 ? _newBoundary : cue.Start) - 2);
+            }
+            Seek(_edge < 0 ? _newBoundary : Math.Max(cue.Start, _newBoundary - 1)); return;
         }
         long at = Math.Clamp(T(pos.X), start, end);
         _trimTicks = _edge < 0 ? at - start : end - at;
@@ -434,11 +413,12 @@ internal sealed partial class EditorWindow
         int edge = _edge;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
-        if (Math.Abs(edge) == 2 && Ready)
+        if (edge == 4) { DrawTimeline(); return; }
+        if (Math.Abs(edge) == 3 && Ready && _movingCue is { } moving)
         {
-            int right = _session!.Selected + (edge < 0 ? 0 : 1);
-            if (_session.SlideBoundary(right, _newBoundary)) Changed(_newBoundary);
-            else if (_newBoundary != Edit.At(right)) Notify("只能在相邻连续画面之间调整字幕时间。");
+            var updated = edge < 0 ? moving with { Start = _newBoundary } : moving with { End = _newBoundary };
+            CommitDialogue(Edit.Dialogue.With(updated));
+            _movingCue = null; DrawInspector();
         }
         else if (edge != 0 && _trimTicks > 0 && Ready)
         {
@@ -456,6 +436,8 @@ internal sealed partial class EditorWindow
         _thumbGeneration++;
         _thumbQueue.Clear();
         _thumbs.Clear();
+        _peaks.Clear();
+        _cueCache.Clear();
         _textCache.Clear();
     }
 
@@ -490,7 +472,7 @@ internal sealed partial class EditorWindow
                         if (_closed || generation != _thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
                         _thumbs[asset.Id] = pool.ToArray();
                         if (_scrubPointer == null) DrawTimeline();
-                        if (_tab == Inspector.Library) DrawInspector();
+                        if (_shelf == Inspector.Library) RefreshShelf();
                     }
                 }
             }

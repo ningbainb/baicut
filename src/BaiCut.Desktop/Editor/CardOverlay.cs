@@ -1,0 +1,190 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private readonly Canvas _motionPlane = new(), _editPlane = new();
+    private readonly Dictionary<MotionCard, ImageSource> _cardImages = [];
+    private readonly Dictionary<Guid, Border> _cardViews = [];
+    private LayerClip? _outlined;
+    private EditSnapshot? _cardState;
+    private double _lastScale;
+    private bool _cardPlaying;
+    private Border? _toolbar;
+    private bool _cardEditing;
+    private uint? _movingCard;
+
+    private LayerClip? CurrentCard => _session == null ? null : Edit.Layers.FirstOrDefault(l => l.Id == _chosenLayer && l.Card != null);
+    private ImageSource CardPreview(MotionCard card)
+    {
+        if (_cardImages.TryGetValue(card, out var image)) return image;
+        var frame = CaptionRenderer.DrawCard(card, 904);
+        var pixels = new WriteableBitmap(frame.Box.Width, frame.Box.Height);
+        using (var target = pixels.PixelBuffer.AsStream()) target.Write(frame.Bgra);
+        pixels.Invalidate();
+        if (_cardImages.Count >= 18) _cardImages.Remove(_cardImages.Keys.First());
+        _cardImages[card] = pixels;
+        return pixels;
+    }
+
+    private void PaintCards(bool force = false)
+    {
+        if (_session == null || !double.IsFinite(_canvas.Width) || _canvas.Width < 2 || _movingCard != null) return;
+        bool live = _clock.IsRunning || Playing;
+        if (force || Edit != _cardState || live != _cardPlaying)
+        {
+            _cardPlaying = live;
+            if (Edit != _cardState)
+            {
+                _cardState = Edit;
+                _motionPlane.Children.Clear(); _cardViews.Clear();
+                foreach (var item in Edit.Layers)
+                {
+                    if (item.Card == null) continue;
+                    var host = Tile(White, 0);
+                    host.Background = null;
+                    host.Visibility = Visibility.Collapsed;
+                    ConnectPointer(host, item);
+                    _motionPlane.Children.Add(host); _cardViews[item.Id] = host;
+                }
+            }
+        }
+        if (_cardViews.Count == 0 && _outlined == null) return;
+        var size = EditorMedia.Size(Edit, _assets, 1080);
+        double sx = _canvas.Width / size.Width, sy = _canvas.Height / size.Height;
+        LayerClip? selected = null;
+        foreach (var item in Edit.Layers)
+        {
+            if (item.Card is not { } card || !_cardViews.TryGetValue(item.Id, out var view)) continue;
+            if (_position < item.Start || _position >= item.Start + item.Length || item.Opacity == 0)
+            { view.Visibility = Visibility.Collapsed; continue; }
+            var pose = CaptionRenderer.CardPose(item, _position, size);
+            if (view.Child == null) view.Child = new Image { Source = CardPreview(card), Stretch = Stretch.Fill, IsHitTestVisible = false };
+            view.Width = pose.Box.Width * sx;
+            view.Height = pose.Box.Height * sy;
+            view.Opacity = pose.Opacity;
+            Canvas.SetLeft(view, pose.Box.X * sx); Canvas.SetTop(view, pose.Box.Y * sy);
+            view.Visibility = Visibility.Visible; view.IsHitTestVisible = !live;
+            if (!live && _tab == Inspector.Motion && item.Id == _chosenLayer) selected = item;
+        }
+        if (selected != _outlined || _lastScale != sx || force)
+        {
+            _lastScale = sx; _outlined = selected;
+            _editPlane.Children.Clear(); _toolbar = null; _cardEditing = false;
+            if (selected != null) CardToolbar(selected, _cardViews[selected.Id]);
+        }
+    }
+
+    private void PlaceToolbar(Border view)
+    {
+        if (_toolbar == null) return;
+        double left = Canvas.GetLeft(view), top = Canvas.GetTop(view);
+        Canvas.SetLeft(_toolbar, Math.Clamp(left + view.Width * .28, 1, Math.Max(1, _canvas.Width - _toolbar.Width - 2)));
+        Canvas.SetTop(_toolbar, top >= 39 ? top - 36 : Math.Min(top + view.Height + 5, _canvas.Height - 30));
+    }
+
+    private void CardToolbar(LayerClip item, Border view)
+    {
+        var card = item.Card!;
+        var buttons = Rail(1);
+        var toolbar = _toolbar = Tile(Chrome, 9);
+        toolbar.Width = 146; toolbar.Height = 29; toolbar.Child = buttons;
+        toolbar.Padding = new Thickness(4, 2, 4, 2);
+        toolbar.BorderBrush = ColorOf(Faint); toolbar.BorderThickness = new Thickness(.7);
+        toolbar.Translation = new System.Numerics.Vector3(0, 0, 9);
+        toolbar.Shadow = new ThemeShadow();
+        toolbar.Tapped += (_, e) => e.Handled = true;
+        _editPlane.Children.Add(toolbar);
+        PlaceToolbar(view);
+        buttons.Children.Add(Glyph("\uE70F", "直接改字", () => EditOnCanvas(item, view), 11, 23, Sub));
+        buttons.Children.Add(ActionKey(Copy("B", 13, Text, 710), "加粗", () => Modify(item with { Card = card with { Bold = !card.Bold } }), 23, 22, card.Bold ? Well : Chrome, 5));
+        Button type = null!;
+        type = Word("字体", "选择字体", () => FontMenu(type, item), 36, height: 22);
+        buttons.Children.Add(type);
+        var shade = Tile(card.Ink, 4); shade.Width = shade.Height = 12;
+        Button hue = null!;
+        hue = ActionKey(shade, "文字颜色", () => ColorMenu(hue, color => Modify(item with { Card = card with { Ink = color } })), 23, 23);
+        buttons.Children.Add(hue);
+        buttons.Children.Add(Glyph(card.HideDetail ? "eyeOff" : "eye", "显示或隐藏说明", () => Modify(item with { Card = card with { HideDetail = !card.HideDetail } }), 14, 22, Sub));
+    }
+
+    private void EditOnCanvas(LayerClip item, Border view)
+    {
+        if (_cardEditing || _tab != Inspector.Motion || CurrentCard != item) return;
+        _cardEditing = true;
+        var field = InlineText(item.Card!.Title, "步骤标题");
+        field.MaxLength = 64; field.Width = Math.Min(Math.Max(122, view.Width * .77), _canvas.Width);
+        field.BorderBrush = ColorOf(Blue); field.BorderThickness = new Thickness(1);
+        field.FontWeight = new Windows.UI.Text.FontWeight { Weight = 690 };
+        Canvas.SetLeft(field, Math.Clamp(Canvas.GetLeft(view) + view.Width * .28, 0, Math.Max(0, _canvas.Width - field.Width)));
+        Canvas.SetTop(field, Math.Clamp(Canvas.GetTop(view) + view.Height * .07, 0, Math.Max(0, _canvas.Height - field.Height)));
+        _editPlane.Children.Add(field);
+        bool finished = false;
+        void Finish(bool save)
+        {
+            if (finished) return;
+            finished = true; _cardEditing = false;
+            if (_editPlane.Children.Contains(field)) _editPlane.Children.Remove(field);
+            string value = field.Text.Trim();
+            if (save && value.Length > 0 && CurrentCard == item) Modify(item with { Card = item.Card with { Title = value } });
+        }
+        field.Tapped += (_, e) => e.Handled = true;
+        field.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Escape)) return;
+            e.Handled = true; Finish(e.Key == Windows.System.VirtualKey.Enter);
+        };
+        field.LostFocus += (_, _) => Finish(true);
+        field.Loaded += (_, _) => { field.Focus(FocusState.Programmatic); field.SelectAll(); };
+    }
+
+    private void ConnectPointer(Border view, LayerClip item)
+    {
+        double x = 0, y = 0, left = 0, top = 0;
+        bool changed = false;
+        view.Tapped += (_, e) => e.Handled = true;
+        view.DoubleTapped += (_, e) => { EditOnCanvas(item, view); e.Handled = true; };
+        view.PointerPressed += (_, e) =>
+        {
+            if (_movingCard != null || !Ready || _dialog || _clock.IsRunning) return;
+            var p = e.GetCurrentPoint(_motionPlane);
+            if (!p.Properties.IsLeftButtonPressed || !view.CapturePointer(e.Pointer)) return;
+            _chosenLayer = item.Id;
+            _tab = Inspector.Motion; _hideRight = false;
+            DrawInspector(); DrawTimeline(); PaintCards(true);
+            x = p.Position.X; y = p.Position.Y; left = Canvas.GetLeft(view); top = Canvas.GetTop(view);
+            changed = false; _movingCard = e.Pointer.PointerId; e.Handled = true;
+        };
+        view.PointerMoved += (_, e) =>
+        {
+            if (_movingCard != e.Pointer.PointerId) return;
+            var p = e.GetCurrentPoint(_motionPlane);
+            if (!p.Properties.IsLeftButtonPressed) { view.ReleasePointerCapture(e.Pointer); return; }
+            double dx = p.Position.X - x, dy = p.Position.Y - y;
+            if (!changed && dx * dx + dy * dy < 4) return;
+            changed = true;
+            Canvas.SetLeft(view, Math.Clamp(left + dx, 0, Math.Max(0, _canvas.Width - view.Width)));
+            Canvas.SetTop(view, Math.Clamp(top + dy, 0, Math.Max(0, _canvas.Height - view.Height)));
+            PlaceToolbar(view);
+            e.Handled = true;
+        };
+        view.PointerReleased += (_, e) =>
+        {
+            if (_movingCard != e.Pointer.PointerId) return;
+            _movingCard = null; view.ReleasePointerCapture(e.Pointer); e.Handled = true;
+            if (!changed) return;
+            int a = (int)Math.Round((Canvas.GetLeft(view) + view.Width / 2) * 100 / _canvas.Width);
+            int b = (int)Math.Round((Canvas.GetTop(view) + view.Height / 2) * 100 / _canvas.Height);
+            Modify(item with { Left = Math.Clamp(a, 0, 100), Top = Math.Clamp(b, 0, 100) });
+        };
+        view.PointerCaptureLost += (_, _) => { if (_movingCard != null) { _movingCard = null; PaintCards(true); } };
+        view.PointerCanceled += (_, _) => { _movingCard = null; PaintCards(true); };
+    }
+}

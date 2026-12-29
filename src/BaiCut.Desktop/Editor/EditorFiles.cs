@@ -13,9 +13,10 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private sealed record FileRef(Guid Id, string Path, long Length);
+    private sealed record FileRef(Guid Id, string Path, long Length, bool WithCursor = false);
     private sealed record ProjectFile(int Schema, string Name, FileRef[] Assets, EditClip[] Clips, CanvasLook Canvas,
-        EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null);
+        EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null, CaptionCue[]? Dialogue = null,
+        SubtitleLook? Typography = null, bool SubtitlesVisible = true);
     private CancellationTokenSource? _exportCancel;
     private bool _metadataChange;
     private int _schema;
@@ -70,25 +71,27 @@ internal sealed partial class EditorWindow
                 }
                 if (!append || _session == null)
                 {
-                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _tracks.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
+                    ResetConversation();
+                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
                     _name = Path.GetFileNameWithoutExtension(incoming[0].Path);
                     _folder = Path.GetDirectoryName(incoming[0].Path)!;
                     _metadataChange = false;
                     _zoom.Value = 1;
-                    _tab = Inspector.Canvas;
+                    _tab = Inspector.Canvas; _shelf = null;
                 }
                 foreach (var source in incoming)
                 {
                     if (_assets.TryAdd(source.Id, source)) { ReadMarkers(source); ReadFocus(source); }
                     if (_session == null)
                     {
-                        _session = new EditSession(source.Id, source.Duration);
+                        _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default);
+                        if (source.Pointer?.HasPath == true) _tab = Inspector.Pointer;
                         _savedState = _session.Current;
                     }
                     else
                     {
                         _position = _session.Current.Duration;
-                        _session.Append(source.Id, source.Duration);
+                        _session.Append(source.Id, source.Duration, source.Pointer?.Default);
                     }
                     await ReadCameraTrack(source, _position);
                 }
@@ -99,6 +102,12 @@ internal sealed partial class EditorWindow
             FollowCursor();
             await RebuildPreview();
             foreach (var asset in _assets.Values) StartThumbnails(asset);
+            if (!project && _autoSubtitles && _session != null && Edit.Clips.Count == 1 && Edit.Dialogue.Cues.Count == 0 &&
+                Program.Inspect == null && _assets[Edit.Clips[0].SourceId].HasAudio)
+            {
+                SwitchTab(Inspector.Captions);
+                _ = Recognize();
+            }
         }
         catch (Exception ex)
         {
@@ -191,12 +200,13 @@ internal sealed partial class EditorWindow
         string folder = Path.GetDirectoryName(path)!;
         string tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
         var snapshot = Edit;
-        var assets = _assets.Values.Select(a => new FileRef(a.Id, Path.GetRelativePath(folder, a.Path), a.Duration)).ToArray();
-        var referenced = snapshot.Layers.Select(x => new LayerReference(Path.GetRelativePath(folder, _tracks[x.MediaId].Source), x)).ToArray();
-        int schema = referenced.Length > 0 || snapshot.Look.Decorated ? 3 : snapshot.Clips.Any(c => c.Caption != null) ? 2 : 1;
+        var usingCursors = snapshot.Clips.Where(c => c.Pointer != null).Select(c => c.SourceId).ToHashSet();
+        var assets = _assets.Values.Select(a => new FileRef(a.Id, Path.GetRelativePath(folder, a.Path), a.Duration, usingCursors.Contains(a.Id) && a.Pointer?.HasPath == true)).ToArray();
+        var referenced = snapshot.Layers.Select(x => new LayerReference(x.Card == null ? Path.GetRelativePath(folder, _tracks[x.MediaId].Source) : "", x)).ToArray();
+        int schema = snapshot.Clips.Any(c => c.Pointer != null) ? 6 : snapshot.Layers.Any(l => l.Card != null) ? 5 : snapshot.Dialogue.Cues.Count > 0 || snapshot.Dialogue.Style != new SubtitleLook() || !snapshot.Dialogue.Visible ? 4 : referenced.Length > 0 || snapshot.Look.Decorated ? 3 : snapshot.Clips.Any(c => c.Caption != null) ? 2 : 1;
         bool same = string.Equals(path, _project, StringComparison.OrdinalIgnoreCase);
         if (same) schema = Math.Max(_schema, schema);
-        var file = new ProjectFile(schema, _name, assets, snapshot.Clips.ToArray(), snapshot.Look, _marks.ToArray(), _position, _session.Selected, referenced);
+        var file = new ProjectFile(schema, _name, assets, snapshot.Clips.ToArray(), snapshot.Look, _marks.ToArray(), _position, _session.Selected, referenced, snapshot.Dialogue.Cues.ToArray(), snapshot.Dialogue.Style, snapshot.Dialogue.Visible);
         try
         {
             if (assets.Length > 512 || file.Clips.Length > 10000 || file.Marks.Length > 20000)
@@ -242,7 +252,7 @@ internal sealed partial class EditorWindow
         var info = new FileInfo(path);
         if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
         var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException("工程版本不兼容或内容无效。");
         var assets = new Dictionary<Guid, VideoAsset>();
         foreach (var file in p.Assets)
@@ -252,15 +262,24 @@ internal sealed partial class EditorWindow
                 !Formats.Contains(Path.GetExtension(origin), StringComparer.OrdinalIgnoreCase) || !File.Exists(origin))
                 throw new InvalidDataException("请还原原始视频文件 " + Path.GetFileName(origin));
             var source = await VideoAsset.Load(origin, file.Id);
+            if (file.WithCursor && source.Pointer?.HasPath != true) throw new InvalidDataException("请还原与 " + Path.GetFileName(origin) + " 同名的 .cursor.json 文件，原工程未更改。");
             if (Math.Abs(source.Duration - file.Length) > 3000) throw new InvalidDataException("原视频时长已改变。");
             assets.Add(file.Id, source);
         }
+        foreach (var item in p.Clips)
+        {
+            if (item.Pointer is not { Mode: not LensMode.Fixed } || !assets.TryGetValue(item.SourceId, out var src)) continue;
+            if (src.Pointer == null || !src.Pointer.HasPath && (item.Pointer.Visible || item.Pointer.Mode == LensMode.Continuous))
+                throw new InvalidDataException("工程引用的指针轨迹缺失。请还原视频旁边的 .cursor.json 或 .focus.json，原工程未更改。");
+        }
         var layers = p.Layers ?? [];
         if (layers.Length > 2048 || layers.Select(x => x.Layer.MediaId).Distinct().Count() > 120) throw new InvalidDataException("工程图层过多。");
-        var session = new EditSession(assets.ToDictionary(x => x.Key, x => x.Value.Duration), p.Clips, p.Canvas, layers.Select(x => x.Layer));
+        var session = new EditSession(assets.ToDictionary(x => x.Key, x => x.Value.Duration), p.Clips, p.Canvas, layers.Select(x => x.Layer),
+            new CaptionTrack(p.Dialogue ?? [], p.Typography, p.SubtitlesVisible));
         var extra = new Dictionary<Guid, StudioTrack>();
         foreach (var item in layers)
         {
+            if (item.Layer.Card != null) continue;
             string local = Path.GetFullPath(item.Path, info.DirectoryName!);
             var allowed = item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
             if (local.StartsWith(@"\\", StringComparison.Ordinal) || !allowed.Contains(Path.GetExtension(local), StringComparer.OrdinalIgnoreCase) || !File.Exists(local))
@@ -277,10 +296,11 @@ internal sealed partial class EditorWindow
         session.Select(p.Selected);
         ResetThumbnails();
         _assets.Clear();
-        _clicks.Clear();
+        _clicks.Clear(); _paths.Clear();
         foreach (var entry in assets) { _assets.Add(entry.Key, entry.Value); ReadFocus(entry.Value); }
         _marks.Clear();
         _marks.AddRange(p.Marks.Where(m => assets.ContainsKey(m.SourceId)));
+        ResetConversation();
         _session = session;
         _savedState = session.Current;
         _metadataChange = false;
@@ -289,6 +309,9 @@ internal sealed partial class EditorWindow
         _lastWrite = info.LastWriteTimeUtc;
         _position = Math.Clamp(p.Position, 0, session.Current.Duration);
         _name = p.Name;
+        _shelf = session.Current.Dialogue.Cues.Count > 0 ? Inspector.Captions : null;
+        _tab = _shelf ?? (session.Selection.Pointer != null ? Inspector.Pointer : Inspector.Canvas);
+        _cueId = session.Current.Dialogue.At(_position)?.Id ?? session.Current.Dialogue.Cues.FirstOrDefault()?.Id;
         _folder = info.DirectoryName!;
         _zoom.Value = 1;
         SaveRecent(_project);
@@ -355,7 +378,7 @@ internal sealed partial class EditorWindow
             var choices = Enumerable.Range(1, Edit.Clips.Count).Select(i => "第 " + i + " 段").ToArray();
             var title = new TextBox { Header = "文件名", Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
             panel.Children.Add(title);
-            var codec = new ComboBox { Header = "格式", ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", "M4A  ·  仅音频" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var codec = new ComboBox { Header = "格式", ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", "M4A  ·  仅音频" }, SelectedIndex = _exportKind, HorizontalAlignment = HorizontalAlignment.Stretch };
             panel.Children.Add(codec);
             var ranges = Matrix([-1, 12, -1]);
             var from = Put(ranges, new ComboBox { Header = "起始片段", ItemsSource = choices, SelectedIndex = selection ? original.Selected : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
@@ -363,8 +386,8 @@ internal sealed partial class EditorWindow
             panel.Children.Add(ranges);
             EditSnapshot Range() => original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
             var row = Matrix([-1, 12, -1]);
-            var resolution = Put(row, new ComboBox { Header = "分辨率上限", ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = 1, HorizontalAlignment = HorizontalAlignment.Stretch });
-            var fps = Put(row, new ComboBox { Header = "帧率", ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = _assets.Values.First().Fps > 40 ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var resolution = Put(row, new ComboBox { Header = "分辨率上限", ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
+            var fps = Put(row, new ComboBox { Header = "帧率", ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = _exportRate > 0 ? _exportRate - 1 : _assets.Values.First().Fps > 40 ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
             panel.Children.Add(row);
             int[] limits = [720, 1080, 1440, 2160];
             var spec = Copy("", 12, Sub);
