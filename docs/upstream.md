@@ -17,7 +17,7 @@
 | `RecorderCore` | 66 个 Swift 文件，22,089 行。65 个导入 Foundation，1 个还导入 CryptoKit | 逐规则迁移，先做帧时钟、片段映射和边界测试。保留上游作为行为参照。没有引入 Swift 运行时 |
 | `DogSCApp` | 498 个 Swift 文件，165,360 行。其中 228 个导入 SwiftUI，214 个导入 AppKit，102 个导入 AVFoundation | Windows 原生实现交互、采集、预览、导出、权限和更新。首版集中于录制闭环 |
 | `MotionPixels` | 两个 C 文件用了 Clang 向量扩展和内建重排 | 只在动效缓存有实测瓶颈时考虑移植并做逐字节对照 |
-| `DogSCAgentProtocol`、`DogSCMCP` | 端点用 Darwin 文件锁，命令行依赖 Apple 的图像与类型框架 | 先定义可撤销编辑命令，AI 和外部接口后置。默认本地运行，不上传素材 |
+| `DogSCAgentProtocol`、`DogSCMCP` | 端点用 Darwin 文件锁，命令行依赖 Apple 的图像与类型框架 | Alpha 6 使用可撤销工具和本轮专用 MCP 管道。离线助手可用本机模型。外部模型须先确认，工具不给出原片路径和音视频 |
 | 字体、音效、图标及示例 | [字体有单独许可](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Resources/Fonts/README.md) | Windows 仓库未复制这些资源，首版使用系统字体和独立品牌 |
 
 ## 已锁定的行为与尚未移植的部分
@@ -26,7 +26,7 @@
 | --- | --- |
 | [RecorderSurfaceStyle](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/DesignSystem/RecorderSurfaceStyle.swift) 和 [RecorderIslandLayout](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Capture/RecorderIslandLayout.swift) | 参考准备、录制、收起三种布局和 225 ms 过渡，使用 WinUI 控件、独立矢量图形与 Windows 系统字体。原版摄像头位改为可用的鼠标指针开关，标记先写到视频旁的文本文件。窗口和显示器列表按 Windows 实际可用目标生成 |
 | [OutputFrameSchedule](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/OutputFrameSchedule.swift) | 90 kHz 整数编辑时钟，输出帧位于左闭右开区间，30/60 fps。Windows 用整数时长和相邻绝对端点计算 100 ns 时间，尾帧可被裁短 |
-| [TimelineMap](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/TimelineMap.swift) | 每次出现的片段有独立 ID。已覆盖原速、切点、删除间隙、重用、越界和溢出。变速、插入视频和定格仍待实现 |
+| [TimelineMap](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/TimelineMap.swift) | 每次出现的片段有独立 ID。已覆盖原速、切点、删除间隙、重用、越界和溢出。变速和定格调用本地处理器生成新素材，仍按原速映射素材内部时间 |
 | [AutoZoomPlanner](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/AutoZoomPlanner.swift) | 借鉴按素材和片段隔离镜头的规则。上游有丢弃最后一次点击的路径。Windows 仅过滤确认为录制停止控件的事件，保留热键停止前的真实点击 |
 | [CaptureStreamCadence](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Capture/CaptureStreamCadence.swift) | 录制保留原始时间戳。固定帧率网格只用于导出。macOS 表面池深度不直接沿用 |
 | [SharedPreviewEngine](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/MediaEngine/SharedPreviewEngine.swift) 和 [PreparedVideoCache](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Export/PreparedVideoCache.swift) | 预览与导出共享版本化场景快照。只缓存可重建的画面，按内容和依赖失效，后台任务给播放和录制让路 |
@@ -34,6 +34,20 @@
 | [RecordingRecoveryJournal](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Persistence/RecordingRecoveryJournal.swift) | 由单个写入者串行提交恢复记录，禁止迟到的心跳覆盖终态。Windows 需专测磁盘满、进程异常和掉电后的分段可读性 |
 
 [上游性能报告](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/docs/editor-performance.md) 的可取之处是分开测界面刷新、真实送显、交互、内存和缓存命中。Mac Studio 的耗时不作为 Windows 达标线。
+
+## Alpha 6 行为对照
+
+下面的路径均相对于上述固定提交。按专门入口的实际参数比对，避免把通用函数的后备值当成默认录制行为。
+
+| Mac 实现 | Windows 路径与差异 |
+| --- | --- |
+| [RecordingPointerFinalization](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Capture/RecordingPointerFinalization.swift#L38-L44) 和 [AutoZoomPlanner](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/AutoZoomPlanner.swift) | 录制入口传入 0.50 的提前量。默认过渡 700 毫秒，点击前 350 毫秒推近。倍率 1.6，保持 900 毫秒，连续活动间隔 1.4 秒，移动结束后保留 550 毫秒。Windows 会排除录制条本身，快捷键结束不丢最后一次内容点击。多次点击聚合与剪切衔接还有平台差异。 |
+| [PointerEventRecorder](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Capture/PointerEventRecorder.swift) | 上游鼠标移动事件上限 240 Hz。Windows 用独立 8 毫秒计时器采样，避免在 UI 或采集回调做工作。识别常用系统形状，不采集键入文字和系统级键盘提示。 |
+| [ProjectPointerTrack](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/ProjectPointerTrack.swift#L408-L473) 和 [ZoomAnimation](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/ZoomAnimation.swift) | 镜头 120 Hz，中央 56% 区域稳定，X/Y 独立判断，取景边界 30%。弹簧质量 2.4、刚度 210、阻尼 42。`FollowTrack` 按源段求值并在相同素材的连续切片间复用，WinRT 绝对合成时刻转为段内时刻后送入 Direct2D。 |
+| [PointerTrack](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/PointerTrack.swift) 和 [CursorRenderGeometry](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/CursorRenderGeometry.swift) | 前后两次弹簧滤波，点击位置校准。默认 130% 指针、按压和涟漪。四种动画分别 360、320、380、220 毫秒。Windows 以矢量轮廓、分层发光近似，未移植全部插画主题与运动预设。 |
+| [EditorInspectorView](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Editor/Inspector/EditorInspectorView.swift#L2118-L2148) | 选择运镜轨可切换自动与手动，拖动取景小图时显示焦点和裁剪范围，松手提交一次。普通视频也可手动定位。 |
+| `DogSCMCP`、`DogSCAgentProtocol` | 保留模型按需读工程、调用工具修改副本、读回、按轮撤销的流程。Windows 使用独立进程和仅当前用户的命名管道。支持本机 Qwen3、CLI 与兼容接口，工具名、参数及能力集以 `StudioCatalog` 为准。 |
+| `DogSCApp/Editor` 及公开工作区截图 | 参照标题栏、素材/校对面板、画布、右检查器、运镜曲线和字幕轨。步骤动效采用可序列化的模板字段，未嵌入执行任意网页的引擎。使用 WinUI 字体和独立绘制的矢量图标。 |
 
 ## 怎样跟踪后续版本
 

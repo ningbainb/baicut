@@ -1,0 +1,136 @@
+{
+  "preview": {
+    "width": 1920,
+    "height": 1080,
+    "clips": 500,
+    "pointerSamples": 2880,
+    "layoutMs": 68.8,
+    "playbackCpu": 7.74,
+    "mediaClockRate": 1,
+    "totalSeeks": 24,
+    "acknowledged": 24,
+    "seekMedianMs": 52.16,
+    "seekP95Ms": 61.74,
+    "fallback": 0,
+    "ackUiMedianMs": 53.59,
+    "ackUiP95Ms": 63.05,
+    "peakMiB": 743.28,
+    "phases": [
+      {
+        "phase": "idle",
+        "workingMiB": 186.93,
+        "privateMiB": 117.4,
+        "managedMiB": 2.65,
+        "handles": 2080
+      },
+      {
+        "phase": "source-ready",
+        "workingMiB": 709.07,
+        "privateMiB": 652.31,
+        "managedMiB": 2.18,
+        "handles": 4617
+      },
+      {
+        "phase": "500-clips",
+        "workingMiB": 696.23,
+        "privateMiB": 655.52,
+        "managedMiB": 3.72,
+        "handles": 4618
+      },
+      {
+        "phase": "playback",
+        "workingMiB": 619.54,
+        "privateMiB": 567.32,
+        "managedMiB": 2.8,
+        "handles": 4021
+      },
+      {
+        "phase": "seek-8",
+        "workingMiB": 469.59,
+        "privateMiB": 385.46,
+        "managedMiB": 2.82,
+        "handles": 4974
+      },
+      {
+        "phase": "seek-16",
+        "workingMiB": 464.58,
+        "privateMiB": 381.12,
+        "managedMiB": 2.81,
+        "handles": 4974
+      },
+      {
+        "phase": "seek-24",
+        "workingMiB": 462.65,
+        "privateMiB": 379.8,
+        "managedMiB": 2.31,
+        "handles": 4972
+      },
+      {
+        "phase": "idle-after",
+        "workingMiB": 459.91,
+        "privateMiB": 375.41,
+        "managedMiB": 2.35,
+        "handles": 4912
+      }
+    ]
+  },
+  "visible": {
+    "expected": 24,
+    "matches": 24,
+    "median": 145.83,
+    "p95": 161.3,
+    "maximum": 164.48,
+    "milliseconds": [
+      149.77,
+      161.3,
+      158.69,
+      145.83,
+      141.23,
+      164.48,
+      143.47,
+      140.23,
+      143.81,
+      148.01,
+      147.89,
+      159.55,
+      144.58,
+      150.61,
+      140.87,
+      148.6,
+      156.34,
+      137.58,
+      142.18,
+      130.93,
+      150.0,
+      154.21,
+      145.8,
+      135.51
+    ]
+  },
+  "inferenceBefore": {
+    "observations": 247,
+    "intervalMs": 150,
+    "parentPeakMiB": 1048.9,
+    "childPeaksMiB": [
+      2111.67,
+      2094.94,
+      34.8
+    ],
+    "jointSampleMaxMiB": 2744.91,
+    "endMiB": 832.91,
+    "endChildMiB": 0.0
+  },
+  "inferenceAfter": {
+    "observations": 256,
+    "intervalMs": 150,
+    "parentPeakMiB": 1062.66,
+    "childPeaksMiB": [
+      1396.12,
+      1383.2,
+      34.8
+    ],
+    "jointSampleMaxMiB": 2034.05,
+    "endMiB": 610.99,
+    "endChildMiB": 0.0
+  }
+}

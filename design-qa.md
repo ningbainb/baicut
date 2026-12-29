@@ -1,0 +1,41 @@
+# BaiCut Alpha 6 桌面界面复核
+
+Alpha 7 发包时在中文和空格路径下复核了两个发行包的录制条、设置和剪辑台入口。移动轻量包和合成样例后，可通过最近工程重新打开剪辑台。下方截图记录 Alpha 6 的界面基线，未覆盖 Alpha 7 的全部状态。
+
+## 比较基准
+
+- 原版取自 DogSC `f57b469` 的 [工作区](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/docs/images/editor.png) 和 [动效界面](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/docs/images/motion.png)，同级仓库的 `../dogsc/docs/images/editor.png` 与 `../dogsc/docs/images/motion.png`。另对照了 [光标与取景的 Swift 实现](docs/upstream.md#alpha-6-行为对照)。
+- macOS 参考图均为 2340 × 1530 像素，按 2× 还原至 1170 × 765 点。WinUI 诊断将窗口设为 1170 × 765 逻辑单位，200% 缩放，工作区原始客户区为 2314 × 1517 像素。边框占用的客户区差异按实际内容宽度归一化。无 CSS、DOM 或浏览器控制台。以下截图来自真实 XAML 视觉树，视频由 Windows 媒体解码器取帧。未截取桌面或用户素材。
+- 完整画布 [editor.png](docs/images/editor.png) 1060 × 694，打开素材与步骤卡 [motion.png](docs/images/motion.png) 1170 × 768，自动与手动构图 [follow.png](docs/images/follow.png) 及 [focus.png](docs/images/focus.png) 1170 × 768。字幕和助手分别见 [captions.png](docs/images/captions.png) 和 [assistant.png](docs/images/assistant.png)。比较时统一到同一客户区宽度，保留纵横比。合成示例使用自制的 Pulse 数据图，不比较素材内容。
+
+## 全景和局部
+
+![原生工作区](docs/images/editor.png)
+
+![展开素材与步骤卡](docs/images/motion.png)
+
+![自动取景](docs/images/follow.png)
+
+![手动取景](docs/images/focus.png)
+
+- 全景核对标题栏、左侧工具列、可收起的素材与文字面板、中央画布、右侧检查器、独立播放控制与时间线。动效状态保留素材双列网格、右侧布局和外观字段、画面上的浮动工具条与同色选中轨道。蓝色只标识主动作、选中项与播放头。
+- 局部核对 [初始录制条](docs/images/window.png) 和 [鼠标跟随设置](docs/images/pointer.png) 的相机入口、模式选择、说明与选中态。录制条主体设计 358 × 56 逻辑单位，截图含边缘空白与阴影。实机透明性沿用先前独立窗口验证，XAML 截图本身不能证明桌面合成边缘。
+- 取景对照显示首次点击焦点和手动位置，倍率从 1.6× 变到 1.85×。时间线曲线、取景小图、画布区域及检查器同步变化。拖动只在松手时提交。普通素材无轨迹时显示手动定位入口。
+
+## 迭代记录
+
+| 优先级 | 先前问题 | 修复与复核 |
+| --- | --- | --- |
+| P1 | 录制条边缘形成方框，按下拖动后释放不稳定 | 使用原生窗口区域、可见轮廓和指针捕获。先前已做实机边缘和按下松开复核。本次诊断复测移动 73 × 39 像素后释放，继续移动未带走窗口。见 [录制条](docs/images/window.png) |
+| P1 | 只有点击缩放，剪切后的镜头提前追到右侧 | 引入指针轨迹和独立取景，按合成时间减片段输出起点。逐帧解码与 6 个独立跳转验证通过，见[运镜](docs/images/follow.png)和[性能记录](docs/performance.md) |
+| P2 | 原有编辑器缺少与上游相近的工作区密度和双栏属性布局 | 重排标题栏、工具列、素材、监看控制、轨道与检查器。核对[默认工作区](docs/images/editor.png)、[动效](docs/images/motion.png)和[逐句校对](docs/images/captions.png) |
+| P2 | 录制条中间曾被指针选项占据，调整焦点入口难发现 | 中间恢复同步摄像头。「…」和来源列表均可选跟随方式。点击运镜轨出现自动和手动分段选项及可拖动取景图，见[选项](docs/images/pointer.png)和[手动构图](docs/images/focus.png) |
+
+## 验证与限制
+
+- 单独执行 `eng/check-ui.ps1` 及 `eng/test-desktop.ps1`，检查录制条、取消、倒计时、暂停、恢复、停止、缩略图与回看。编辑器诊断用合成项目检查回放跨切点、修改焦点、重开、单轮撤销、字幕、步骤卡、AI 提议和导出。检查运行日志无未处理异常。
+- P3 保留 Windows 字体度量、BaiCut 图标、部分控件间距及系统菜单。光标手势为矢量近似。参考图与实际客户端存在少量纵横比差异。没有做两台设备逐帧同步比较。尚需多屏、不同 DPI、触控、真实鼠标和超长工程回归。
+
+## Final result
+
+passed
