@@ -1,0 +1,525 @@
+{
+  "date": "2026-12-29",
+  "sourceCommit": "edc22ee2dcb2ce331382202310b99628c8a0698b",
+  "platform": {
+    "os": "Windows 11 x64 10.0.26300",
+    "cpu": "AMD Ryzen 7 6800H",
+    "gpu": "AMD Radeon(TM) Graphics",
+    "driver": "32.0.21045.35002",
+    "display": "2560x1600 120 Hz",
+    "dotnet": "10.0.405",
+    "ffmpeg": "9.0.2"
+  },
+  "workload": "Synthetic Direct3D 11 window, SDR, H.264 only. Source animation included. No live desktop, cursor, microphone or system audio.",
+  "captureMinUpdateIntervalZero": [
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 1797,
+          "samplesSubmitted": 1797,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.693,
+          "intervalP99Ms": 16.694,
+          "longestIntervalMs": 25.039
+        },
+        "displayHz": 120,
+        "sourcePresents": 1860,
+        "wallSeconds": 31.246,
+        "processCpuPercent": 1.37,
+        "peakWorkingSetMiB": 166.6
+      },
+      "decodedFrames": 1797,
+      "targetFps": 60,
+      "bitrateMbps": 23.96,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 59.9,
+      "fileBytes": 89881046,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1797,
+        "minimumTravelPerSecondPx": 40,
+        "intervalsOver50ms": 0,
+        "requestedMbps": 12.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 7140,
+          "samplesSubmitted": 7140,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.693,
+          "intervalP99Ms": 16.694,
+          "longestIntervalMs": 100.153
+        },
+        "displayHz": 120,
+        "sourcePresents": 7188,
+        "wallSeconds": 121.001,
+        "processCpuPercent": 1.03,
+        "peakWorkingSetMiB": 166.2
+      },
+      "decodedFrames": 7140,
+      "targetFps": 60,
+      "bitrateMbps": 23.8,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 120.0,
+      "decodedFps": 59.5,
+      "fileBytes": 357120820,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 7140,
+        "minimumTravelPerSecondPx": 58,
+        "intervalsOver50ms": 7,
+        "requestedMbps": 12.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 2560,
+          "height": 1440,
+          "framesReceived": 1737,
+          "samplesSubmitted": 1737,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 26.586,
+          "intervalP99Ms": 32.152,
+          "longestIntervalMs": 50.078
+        },
+        "displayHz": 120,
+        "sourcePresents": 1787,
+        "wallSeconds": 31.023,
+        "processCpuPercent": 1.33,
+        "peakWorkingSetMiB": 170.8
+      },
+      "decodedFrames": 1737,
+      "targetFps": 60,
+      "bitrateMbps": 41.18,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 57.9,
+      "fileBytes": 154430269,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1737,
+        "minimumTravelPerSecondPx": 57,
+        "intervalsOver50ms": 2,
+        "requestedMbps": 21.333
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 3840,
+          "height": 2160,
+          "framesReceived": 1775,
+          "samplesSubmitted": 1775,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.693,
+          "intervalP99Ms": 25.038,
+          "longestIntervalMs": 91.807
+        },
+        "displayHz": 120,
+        "sourcePresents": 1824,
+        "wallSeconds": 31.306,
+        "processCpuPercent": 1.57,
+        "peakWorkingSetMiB": 353.1
+      },
+      "decodedFrames": 1775,
+      "targetFps": 60,
+      "bitrateMbps": 94.67,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 59.17,
+      "fileBytes": 355030258,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1775,
+        "minimumTravelPerSecondPx": 46,
+        "intervalsOver50ms": 2,
+        "requestedMbps": 48.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 3840,
+          "height": 2160,
+          "framesReceived": 900,
+          "samplesSubmitted": 900,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 33.386,
+          "intervalP99Ms": 33.386,
+          "longestIntervalMs": 58.423
+        },
+        "displayHz": 120,
+        "sourcePresents": 926,
+        "wallSeconds": 31.071,
+        "processCpuPercent": 0.91,
+        "peakWorkingSetMiB": 239.1
+      },
+      "decodedFrames": 900,
+      "targetFps": 30,
+      "bitrateMbps": 24.0,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 30.0,
+      "fileBytes": 90015988,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/30000",
+        "timestampsContinuous": true,
+        "sampleCount": 900,
+        "minimumTravelPerSecondPx": 60,
+        "intervalsOver50ms": 2,
+        "requestedMbps": 24.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 899,
+          "samplesSubmitted": 899,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 33.386,
+          "intervalP99Ms": 33.387,
+          "longestIntervalMs": 50.076
+        },
+        "displayHz": 120,
+        "sourcePresents": 929,
+        "wallSeconds": 31.215,
+        "processCpuPercent": 0.8,
+        "peakWorkingSetMiB": 169.7
+      },
+      "decodedFrames": 899,
+      "targetFps": 30,
+      "bitrateMbps": 5.99,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 29.97,
+      "fileBytes": 22490834,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/30000",
+        "timestampsContinuous": true,
+        "sampleCount": 899,
+        "minimumTravelPerSecondPx": 52,
+        "intervalsOver50ms": 1,
+        "requestedMbps": 6.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 7172,
+          "samplesSubmitted": 7172,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.693,
+          "intervalP99Ms": 16.694,
+          "longestIntervalMs": 66.768
+        },
+        "displayHz": 120,
+        "sourcePresents": 7221,
+        "wallSeconds": 121.015,
+        "processCpuPercent": 1.08,
+        "peakWorkingSetMiB": 166.5
+      },
+      "decodedFrames": 7172,
+      "targetFps": 60,
+      "bitrateMbps": 23.91,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 120.0,
+      "decodedFps": 59.77,
+      "fileBytes": 358721916,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 7172,
+        "minimumTravelPerSecondPx": 57,
+        "intervalsOver50ms": 2,
+        "requestedMbps": 12.0
+      }
+    }
+  ],
+  "priorDefaultInterval": [
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 1767,
+          "samplesSubmitted": 1767,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.693,
+          "intervalP99Ms": 25.038,
+          "longestIntervalMs": 25.04
+        },
+        "displayHz": 120,
+        "sourcePresents": 1842,
+        "wallSeconds": 30.944,
+        "processCpuPercent": 1.01,
+        "peakWorkingSetMiB": 166.1
+      },
+      "decodedFrames": 1767,
+      "targetFps": 60,
+      "bitrateMbps": 23.56,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 58.9,
+      "fileBytes": 88380590,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1767,
+        "minimumTravelPerSecondPx": 59,
+        "intervalsOver50ms": 0,
+        "requestedMbps": 12.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 2560,
+          "height": 1440,
+          "framesReceived": 1679,
+          "samplesSubmitted": 1679,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 25.038,
+          "intervalP99Ms": 25.039,
+          "longestIntervalMs": 25.04
+        },
+        "displayHz": 120,
+        "sourcePresents": 1843,
+        "wallSeconds": 30.926,
+        "processCpuPercent": 1.39,
+        "peakWorkingSetMiB": 166.1
+      },
+      "decodedFrames": 1679,
+      "targetFps": 60,
+      "bitrateMbps": 39.8,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 55.97,
+      "fileBytes": 149273111,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1679,
+        "minimumTravelPerSecondPx": 60,
+        "intervalsOver50ms": 0,
+        "requestedMbps": 21.333
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 3840,
+          "height": 2160,
+          "framesReceived": 899,
+          "samplesSubmitted": 899,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 41.732,
+          "intervalP99Ms": 50.077,
+          "longestIntervalMs": 50.079
+        },
+        "displayHz": 120,
+        "sourcePresents": 925,
+        "wallSeconds": 31.056,
+        "processCpuPercent": 0.95,
+        "peakWorkingSetMiB": 239.1
+      },
+      "decodedFrames": 899,
+      "targetFps": 30,
+      "bitrateMbps": 23.97,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 29.97,
+      "fileBytes": 89916522,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/30000",
+        "timestampsContinuous": true,
+        "sampleCount": 899,
+        "minimumTravelPerSecondPx": 60,
+        "intervalsOver50ms": 33,
+        "requestedMbps": 24.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 3840,
+          "height": 2160,
+          "framesReceived": 1682,
+          "samplesSubmitted": 1682,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 25.038,
+          "intervalP99Ms": 25.039,
+          "longestIntervalMs": 25.041
+        },
+        "displayHz": 120,
+        "sourcePresents": 1845,
+        "wallSeconds": 31.096,
+        "processCpuPercent": 1.66,
+        "peakWorkingSetMiB": 270.4
+      },
+      "decodedFrames": 1682,
+      "targetFps": 60,
+      "bitrateMbps": 89.71,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 56.07,
+      "fileBytes": 336428796,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 1682,
+        "minimumTravelPerSecondPx": 59,
+        "intervalsOver50ms": 0,
+        "requestedMbps": 48.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 899,
+          "samplesSubmitted": 899,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 41.731,
+          "intervalP99Ms": 50.076,
+          "longestIntervalMs": 50.079
+        },
+        "displayHz": 120,
+        "sourcePresents": 927,
+        "wallSeconds": 31.147,
+        "processCpuPercent": 0.85,
+        "peakWorkingSetMiB": 172.9
+      },
+      "decodedFrames": 899,
+      "targetFps": 30,
+      "bitrateMbps": 5.99,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30.0,
+      "decodedFps": 29.97,
+      "fileBytes": 22491266,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/30000",
+        "timestampsContinuous": true,
+        "sampleCount": 899,
+        "minimumTravelPerSecondPx": 58,
+        "intervalsOver50ms": 14,
+        "requestedMbps": 6.0
+      }
+    },
+    {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 6687,
+          "samplesSubmitted": 6687,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 25.039,
+          "intervalP99Ms": 25.039,
+          "longestIntervalMs": 66.771
+        },
+        "displayHz": 120,
+        "sourcePresents": 7229,
+        "wallSeconds": 120.922,
+        "processCpuPercent": 0.97,
+        "peakWorkingSetMiB": 166.4
+      },
+      "decodedFrames": 6687,
+      "targetFps": 60,
+      "bitrateMbps": 22.29,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 120.0,
+      "decodedFps": 55.73,
+      "fileBytes": 334462054,
+      "verification": {
+        "profile": "High",
+        "timeBase": "1/60000",
+        "timestampsContinuous": true,
+        "sampleCount": 6687,
+        "minimumTravelPerSecondPx": 59,
+        "intervalsOver50ms": 2,
+        "requestedMbps": 12.0
+      }
+    }
+  ]
+}
