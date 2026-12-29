@@ -1,3 +1,5 @@
+using BaiCut.Core;
+using Vortice;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.MediaFoundation;
@@ -13,7 +15,8 @@ internal sealed class Nv12Converter : IDisposable
     private readonly ID3D11VideoProcessor _processor;
     private readonly VideoProcessorStream[] _stream = new VideoProcessorStream[1];
 
-    internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps)
+    internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps,
+        CaptureSize? canvas = null)
     {
         _video = device.QueryInterface<ID3D11VideoDevice>();
         try
@@ -26,8 +29,8 @@ internal sealed class Nv12Converter : IDisposable
                 OutputFrameRate = new Rational(fps, 1),
                 InputWidth = width,
                 InputHeight = height,
-                OutputWidth = width,
-                OutputHeight = height,
+                OutputWidth = (uint)(canvas?.Width ?? (int)width),
+                OutputHeight = (uint)(canvas?.Height ?? (int)height),
                 Usage = VideoUsage.OptimalSpeed
             });
             _processor = _video.CreateVideoProcessor(_enumerator, 0);
@@ -35,6 +38,16 @@ internal sealed class Nv12Converter : IDisposable
             _context.VideoProcessorSetStreamAutoProcessingMode(_processor, 0, false);
             _context.VideoProcessorSetStreamColorSpace1(_processor, 0, ColorSpaceType.RgbFullG22NoneP709);
             _context.VideoProcessorSetOutputColorSpace1(_processor, ColorSpaceType.YcbcrStudioG22LeftP709);
+            if (canvas is { } target)
+            {
+                var area = target.Fit((int)width, (int)height);
+                _context.VideoProcessorSetStreamSourceRect(_processor, 0, true, new RawRect(0, 0, (int)width, (int)height));
+                _context.VideoProcessorSetStreamDestRect(_processor, 0, true,
+                    new RawRect(area.X, area.Y, area.X + area.Width, area.Y + area.Height));
+                _context.VideoProcessorSetOutputTargetRect(_processor, true, new RawRect(0, 0, target.Width, target.Height));
+                _context.VideoProcessorSetOutputBackgroundColor(_processor, false,
+                    new VideoColor { Rgba = new VideoColorRgba { A = 1 } });
+            }
         }
         catch { Dispose(); throw; }
     }

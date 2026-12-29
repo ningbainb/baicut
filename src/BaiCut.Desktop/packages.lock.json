@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows10.0.26100": {
+      "Microsoft.Windows.SDK.BuildTools": {
+        "type": "Direct",
+        "requested": "[10.0.26100.9457, )",
+        "resolved": "10.0.26100.9457",
+        "contentHash": "l9cpRYSJzM7Qh7OgCGb6DgOKQ9UdgDSgMx8kxp13YUO3NeKne5ZrXIxp335IBcgXxp0FVNPFpBnLDJFbUcZLqQ=="
+      },
+      "Microsoft.WindowsAppSDK.WinUI": {
+        "type": "Direct",
+        "requested": "[2.7.2, )",
+        "resolved": "2.7.2",
+        "contentHash": "wTQLN18Ft4Y8/l+DF7xFQ6JUwdszBu8EcLofYya3787/GaOjqWku7bxOmbTNWn+SVpUCFa+ZbAXgXc38C3E1GQ==",
+        "dependencies": {
+          "Microsoft.Web.WebView2": "1.0.3719.77",
+          "Microsoft.WindowsAppSDK.Base": "2.7.2",
+          "Microsoft.WindowsAppSDK.Foundation": "2.7.2",
+          "Microsoft.WindowsAppSDK.InteractiveExperiences": "2.7.2"
+        }
+      },
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.3719.77",
+        "contentHash": "t+ucyKw5NTwMjsUrDF6R9Lk40lpcKQD1/HgyGFxl49tdA4h9dKlsj6FYGEmDRpFNfnTpENuTypMcdbrlkqBdDA=="
+      },
+      "Microsoft.Windows.SDK.BuildTools.MSIX": {
+        "type": "Transitive",
+        "resolved": "1.7.251221100",
+        "contentHash": "f4aIZJ0NUth2403oxrpR+9rxVzZVI6dabqB21u8ncnk8eJAKCs9m77E4iYAnvP1YwrRe4axz3f8+yUcttNSfEA=="
+      },
+      "Microsoft.WindowsAppSDK.Base": {
+        "type": "Transitive",
+        "resolved": "2.7.2",
+        "contentHash": "ltXVvJ/8ewrkDuJmv3fxP2xFzFy0vi/nAIC3EWpj3nJq3EBa3hYzGbemoQ+aPeIsThSxKFGZyC41f7Ue4dlwZw==",
+        "dependencies": {
+          "Microsoft.Windows.SDK.BuildTools": "10.0.26100.4654",
+          "Microsoft.Windows.SDK.BuildTools.MSIX": "1.7.251221100"
+        }
+      },
+      "Microsoft.WindowsAppSDK.Foundation": {
+        "type": "Transitive",
+        "resolved": "2.7.2",
+        "contentHash": "z650won19pptiQXR4qlYiCXmiDBMnVxPPEvp0HlOuYRAxZYX9LbjW0F+ZNbGNnNTwwWQIVNgIUj54rgHdDIq9A==",
+        "dependencies": {
+          "Microsoft.WindowsAppSDK.Base": "[2.7.2, 3.0.0)",
+          "Microsoft.WindowsAppSDK.InteractiveExperiences": "[2.7.2, 3.0.0)"
+        }
+      },
+      "Microsoft.WindowsAppSDK.InteractiveExperiences": {
+        "type": "Transitive",
+        "resolved": "2.7.2",
+        "contentHash": "x0S1gMmlseseHdSa3fGii7iBwnaCoDT1hrovdigqs5y4cRFnM/sP9uavQIg2ScNXTigAYWMV7pfoLg/6HpQ5zA==",
+        "dependencies": {
+          "Microsoft.WindowsAppSDK.Base": "2.7.2"
+        }
+      },
+      "NAudio.Core": {
+        "type": "Transitive",
+        "resolved": "2.4.0",
+        "contentHash": "VDXi1Wp1CUFgMxYyyajaG8sM9c9v5Mf2AdJkYUnksqwENSqVlrXsPe9l/mG55pNIv9eMYXGHiIxVuhS7+a3BQg=="
+      },
+      "NAudio.Wasapi": {
+        "type": "Transitive",
+        "resolved": "2.4.0",
+        "contentHash": "DKwpFzgJkUkge4sR+5t/DND1SbuHOJXQX3BBqnmd0n/zjM/CqBqbKA1wMXKIKdN2R1PtETVDu5C9ODPif37hhw==",
+        "dependencies": {
+          "NAudio.Core": "2.4.0"
+        }
+      },
+      "SharpGen.Runtime": {
+        "type": "Transitive",
+        "resolved": "2.4.2-beta",
+        "contentHash": "niTtWAUov1F7wZGAlVeEvW+Tnqvg5yTmhI7rxmYu2Utoyu2TbC9tWWpUpMs0PQg5lu5svoYpCAztNjxCqMFP/w=="
+      },
+      "SharpGen.Runtime.COM": {
+        "type": "Transitive",
+        "resolved": "2.4.2-beta",
+        "contentHash": "9lxDFMiepqo3lJQzMSjECCIONeCc2f3Drokgj6HtrTLZcJSftNgcLbD6/iXYj2iphkwgrZb1oLsDOZxoFZkawQ==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta"
+        }
+      },
+      "Vortice.Direct3D11": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "Xfr+UuSR5YlB0qEwed/mnUgBpva9UFYxwCUCs2jZCuyJ2G+pBJ+TLMju+QeatC2E+BzjxxFg/NXyIl9od4k5Aw==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "Vortice.DXGI": "3.9.0"
+        }
+      },
+      "Vortice.DirectX": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "SPJGnYtCowOBZ1fapulKOkon6Q6mMfut52H86rSPiqCgao9m4rL5RLrvhzh0vlcXtJHaAT78KDB615zZNkFPpQ==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "SharpGen.Runtime.COM": "2.4.2-beta",
+          "Vortice.Mathematics": "2.1.0"
+        }
+      },
+      "Vortice.DXGI": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "pbXmU1W/ta7SuKmLnGjrFCbhUSqLSZEFwpCblCWdb82b8OqVi38ndUYeyyOYT4ULdpoYx00gaxMmpo6zE0CLTA==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "Vortice.DirectX": "3.9.0"
+        }
+      },
+      "Vortice.Mathematics": {
+        "type": "Transitive",
+        "resolved": "2.1.0",
+        "contentHash": "KK+SjNSuKdP+zbavekubi+vaeb1Jo4k87ZF6CMkVWjr6RjJwc8peVtmgzXXDIMy4ZC3ZISyk3llY3q65ISOkBQ=="
+      },
+      "Vortice.MediaFoundation": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "Xyu/O7hJ5OEV1sGESH1sKpZhzhOly3LL8vdGbItoIl8gwaY5r9POrfe0m6KKwUKW24g6cJsLKy5NT1clzodJlA==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "Vortice.DirectX": "3.9.0"
+        }
+      },
+      "baicut.core": {
+        "type": "Project"
+      },
+      "baicut.media.windows": {
+        "type": "Project",
+        "dependencies": {
+          "BaiCut.Core": "[0.1.0-dev, )",
+          "NAudio.Wasapi": "[2.4.0, )",
+          "Vortice.Direct3D11": "[3.9.0, )",
+          "Vortice.MediaFoundation": "[3.9.0, )"
+        }
+      }
+    },
+    "net10.0-windows10.0.26100/win-x64": {
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.3719.77",
+        "contentHash": "t+ucyKw5NTwMjsUrDF6R9Lk40lpcKQD1/HgyGFxl49tdA4h9dKlsj6FYGEmDRpFNfnTpENuTypMcdbrlkqBdDA=="
+      },
+      "Microsoft.WindowsAppSDK.Foundation": {
+        "type": "Transitive",
+        "resolved": "2.7.2",
+        "contentHash": "z650won19pptiQXR4qlYiCXmiDBMnVxPPEvp0HlOuYRAxZYX9LbjW0F+ZNbGNnNTwwWQIVNgIUj54rgHdDIq9A==",
+        "dependencies": {
+          "Microsoft.WindowsAppSDK.Base": "[2.7.2, 3.0.0)",
+          "Microsoft.WindowsAppSDK.InteractiveExperiences": "[2.7.2, 3.0.0)"
+        }
+      }
+    }
+  }
+}

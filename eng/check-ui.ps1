@@ -1,0 +1,35 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([switch] $NoBuild)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+Push-Location (Split-Path -Parent $PSScriptRoot)
+try {
+    $dest = New-Item -ItemType Directory -Path ("artifacts/visual/" + [guid]::NewGuid().ToString("N")) -Force
+    if (-not $NoBuild) {
+        dotnet build src/BaiCut.Desktop -c Release -p:BaiCutDiagnostics=true --no-restore -v minimal
+        if ($LASTEXITCODE) { throw "UI build failed." }
+    }
+    $binary = (Resolve-Path -LiteralPath 'src/BaiCut.Desktop/bin/Release/net10.0-windows10.0.26100.0/win-x64/BaiCut.exe').Path
+    if (Test-Path -LiteralPath ./artifacts/verified-sample/synthetic.mp4) {
+        Copy-Item -LiteralPath ./artifacts/verified-sample/synthetic.mp4 -Destination (Join-Path $dest.FullName 'BaiCut.mp4')
+    } else {
+        # Generate a short, silent placeholder for testing the actual Windows thumbnail decoder.
+        ffmpeg -nostdin -n -v error -f lavfi -i 'testsrc2=size=640x360:rate=5' -an -t 6 -c:v libx264 -preset ultrafast (Join-Path $dest.FullName 'BaiCut.mp4')
+        if ($LASTEXITCODE) {throw "Cannot create the test video."}
+    }
+    $runner = Start-Process -FilePath $binary -ArgumentList "--check-ui `"$($dest.FullName)`"" -PassThru -WindowStyle Hidden
+    if (!$runner.WaitForExit(50000)) {
+        $runner.Kill()
+        throw 'UI diagnostic timed out.'
+    }
+    if (Test-Path (Join-Path $dest.FullName 'failure.txt')) { Get-Content (Join-Path $dest.FullName 'failure.txt') -Raw | Write-Host }
+    if ($runner.ExitCode) { throw "UI diagnostic failed with exit $($runner.ExitCode)." }
+    $trace=Get-Content -LiteralPath (Join-Path $dest.FullName 'trace.txt') -Raw
+    if ($trace -notmatch 'Thumbnail ready' -or $trace -notmatch 'Completed') {throw 'Missing decoded thumbnail or incomplete UI run.'}
+    foreach ($name in 'window','screen','settings','targets','countdown','live','paused','mini','review','dark','dark-settings') {
+        $path=Join-Path $dest.FullName "$name.png"
+        if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
+    }
+    Write-Host "Visual checks passed in $($dest.FullName)"
+} finally { Pop-Location }

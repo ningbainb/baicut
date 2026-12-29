@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <RootNamespace>BaiCut.Desktop</RootNamespace>
+    <AssemblyName>BaiCut</AssemblyName>
+    <Product>BaiCut</Product>
+    <Description>BaiCut 录制条</Description>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <WindowsPackageType>None</WindowsPackageType>
+    <UseWinUI>true</UseWinUI>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <DefineConstants Condition="'$(BaiCutDiagnostics)'=='true'">$(DefineConstants);BAICUT_DIAGNOSTICS</DefineConstants>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/BaiCut.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Update="Assets/BaiCut.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
+    <ProjectReference Include="../BaiCut.Core/BaiCut.Core.csproj" />
+    <ProjectReference Include="../BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
+  </ItemGroup>
+  <!-- The unpackaged WinUI targets create both files in the build output but do not
+       always include them in a custom publish directory. The templates live in App.xbf. -->
+  <Target Name="PublishBaiCutWinUIResources" AfterTargets="Publish">
+    <Copy SourceFiles="$(TargetDir)App.xbf;$(TargetDir)$(AssemblyName).pri"
+          DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

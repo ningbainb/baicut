@@ -1,0 +1,204 @@
+using System.Diagnostics;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class RecorderWindow
+{
+    private string? _shownWarning;
+
+    private void Pick()
+    {
+        if (Phase == RecorderPhase.Picking) { Dismiss(); return; }
+        if (!_flow.Begin()) return;
+        _toast = null;
+        _sheet = Sheet.Sources;
+        ReloadSources();
+    }
+
+    private void ReloadSources()
+    {
+        if (Program.Inspect == null)
+            _choices = _settings.Screen ? Native.Displays() : Native.ListWindows();
+#if BAICUT_DIAGNOSTICS
+        else if (Program.FixturePid != 0)
+            _choices = Native.ListWindows().Where(IsFixture).ToList();
+#endif
+        Render();
+    }
+
+    private static bool IsFixture(SourceChoice source) =>
+        Program.FixturePid != 0 && !source.Display && source.ProcessId == Program.FixturePid &&
+        source.Name == "BaiCut Fixture " + Path.GetFileName(Program.Inspect);
+
+    private void Choose(SourceChoice source)
+    {
+        if (Phase != RecorderPhase.Picking || source.Display != _settings.Screen ||
+            (Program.Inspect != null && !IsFixture(source))) return;
+        try
+        {
+            _selection = source.Open();
+            if (!_flow.Arm()) return;
+            _sheet = Sheet.None;
+            _sourceName = source.Name;
+            _choices = [];
+            if (!source.Display && Program.Inspect == null) Native.SetForegroundWindow(source.Handle);
+            if (_settings.Countdown == 0) { StartRecording(); return; }
+            _seconds = _settings.Countdown;
+            _countdown.Restart();
+            if (Program.Inspect == null) Native.RegisterHotKey(_hwnd, Native.CancelKey, 0x4000, 0x1B);
+            Render();
+        }
+        catch (Exception error) { _flow.Reset(); ShowError(Explain(error)); }
+    }
+
+    private void Tick()
+    {
+        if (_closing) return;
+        if (_toast is not null && Environment.TickCount64 >= _toastUntil)
+        {
+            _toast = null;
+            Render(false);
+        }
+        if (Phase == RecorderPhase.Countdown)
+        {
+            int seconds = _settings.Countdown - (int)_countdown.Elapsed.TotalSeconds;
+            if (seconds <= 0) { StartRecording(); return; }
+            if (seconds != _seconds && _clockText != null)
+            {
+                _seconds = seconds;
+                _clockText.Text = seconds.ToString();
+                if (_motion) FadeIn(_clockText, 175, 4);
+            }
+        }
+        if (_session is not { } capture) return;
+        if (capture.IsLive && !capture.Stopping && _flow.Live())
+        {
+            Render();
+            if (Program.Inspect == null && (!_stopHotKey || !_pauseHotKey)) Toast("快捷键已占用，请使用录制条");
+        }
+        if (Phase is RecorderPhase.Live or RecorderPhase.Paused)
+        {
+            string time = DisplayTime();
+            if (_clockText != null && _clockText.Text != time) _clockText.Text = time;
+            if (capture.Warning is { } warning && _shownWarning != warning)
+            {
+                _shownWarning = warning;
+                Toast(warning);
+            }
+            if (capture.Stopping) Stop();
+        }
+    }
+
+    private async void StartRecording()
+    {
+        if (_selection == null || !_flow.Start()) return;
+        _countdown.Stop();
+        _sheet = Sheet.None;
+        _toast = _shownWarning = null;
+        _markers.Clear();
+        _muted = _compact = false;
+        BindLiveKeys();
+        _settings.Save();
+        var selected = _selection;
+        _selection = null;
+        bool hide = selected.IsDisplay && !_canExclude;
+        if (hide && !_stopHotKey)
+        {
+            UnbindKeys();
+            _flow.Reset();
+            ShowError("无法隐藏录制条，停止快捷键也已被占用。请释放 Ctrl+Alt+R 后重试，或选择单个窗口。");
+            return;
+        }
+        try
+        {
+            var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
+                _settings.Cursor, _settings.SystemAudio, _microphone);
+            if (Program.Inspect != null)
+                options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
+            var capture = _session = new RecordingSession(selected, options);
+            Render();
+            if (hide) AppWindow.Hide();
+            var clip = await capture.RunAsync();
+            if (_markers.Count > 0)
+            {
+                try
+                {
+                    string markerPath = Path.ChangeExtension(clip.Path, ".markers.txt");
+                    using var stream = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write);
+                    using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(true));
+                    for (int i = 0; i < _markers.Count; i++)
+                        output.WriteLine($"{_markers[i]:hh\\:mm\\:ss\\.fff}  标记 {i + 1}");
+                }
+                catch (Exception) { clip = clip with { Warning = "视频已保存，时间标记文件未写入。" }; }
+            }
+            if (Program.Inspect != null) Program.Trace($"Saved {clip.Duration.Ticks} {clip.Submitted} {clip.Dropped} {clip.Skipped}");
+            _last = clip;
+            _flow.Complete();
+        }
+        catch (OperationCanceledException) { _flow.Reset(); }
+        catch (Exception error)
+        {
+            _flow.Reset();
+            _message = Explain(error);
+            _sheet = Sheet.Error;
+        }
+        finally
+        {
+            _session = null;
+            _compact = false;
+            UnbindKeys();
+            if (_closeAfterSave && _sheet != Sheet.Error) Quit();
+            else if (!_closing)
+            {
+                _closeAfterSave = false;
+                _toast = null;
+                if (hide) AppWindow.Show();
+                Activate();
+                Render();
+            }
+        }
+    }
+
+    private void Pause()
+    {
+        if (_session == null || _session.Stopping || !_flow.TogglePause()) return;
+        if (Program.Inspect != null) Program.Trace($"Toggle {Phase} {_session.Elapsed.Ticks} {Stopwatch.GetTimestamp()}");
+        if (Phase == RecorderPhase.Paused) _session.Pause();
+        else _session.Resume();
+        _sheet = Sheet.None;
+        _toast = null;
+        Render(false);
+    }
+
+    private void Stop()
+    {
+        if (!_flow.Stop()) return;
+        _session?.Stop();
+        if (Program.Inspect != null) Program.Trace($"Stop {_session?.Elapsed.Ticks} {Stopwatch.GetTimestamp()}");
+        _compact = false;
+        _sheet = Sheet.None;
+        _toast = null;
+        Render();
+    }
+
+    private static string Explain(Exception error) => error switch
+    {
+        UnauthorizedAccessException => "无法访问录制目标或保存位置，请检查权限并重试。",
+        IOException => "无法写入文件，请检查保存目录和磁盘剩余空间。",
+        NotSupportedException => error.Message,
+        TimeoutException => error.Message,
+        ArgumentOutOfRangeException => "当前画面尺寸不可用，请先还原窗口。",
+        InvalidOperationException => error.Message,
+        _ => $"当前目标或编码器不可用，请还原窗口或将画质调整到 720p、30 帧后重试。错误码 0x{error.HResult:X8}"
+    };
+
+    private void ShowError(string text)
+    {
+        _message = text;
+        _toast = null;
+        _sheet = Sheet.Error;
+        Render();
+    }
+}

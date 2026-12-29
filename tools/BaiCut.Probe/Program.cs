@@ -16,6 +16,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--fixture")
+            return SessionChecks.ShowFixture(Path.GetFullPath(args[1]));
+        if (args.Length == 2 && args[0] == "--exercise")
+            return SessionChecks.Run(Path.GetFullPath(args[1]));
         if (args.Length != 5 || args[0] != "--synthetic" ||
             !int.TryParse(args[1], out int seconds) || seconds is < 2 or > 120 ||
             !int.TryParse(args[2], out int height) || height is not (1080 or 1440 or 2160) ||
@@ -109,6 +113,8 @@ internal sealed class TestPattern : Form
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    internal void DestroyTestWindow() => DestroyHandle();
 
     public void PrepareWindow()
     {

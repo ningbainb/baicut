@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/BaiCut.Core/BaiCut.Core.csproj" />
+    <Project Path="src/BaiCut.Desktop/BaiCut.Desktop.csproj" />
     <Project Path="src/BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">

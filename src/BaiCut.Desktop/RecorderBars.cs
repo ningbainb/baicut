@@ -1,0 +1,221 @@
+using BaiCut.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class RecorderWindow
+{
+    private static Canvas Row(double width, double height) => new()
+        { Width = width, Height = height, Background = Empty };
+
+    private void Grip(Canvas row, int offset)
+    {
+        var icon = Icon("grip", Muted, 20);
+        icon.Opacity = .72;
+        var grip = Place(row, Center(icon, 20, row.Height - 4), offset, 2);
+        grip.Background = Empty;
+        grip.PointerEntered += (_, _) => icon.Opacity = 1;
+        grip.PointerExited += (_, _) => icon.Opacity = .72;
+        grip.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
+            {
+                e.Handled = true;
+                StartDrag();
+            }
+        };
+        ToolTipService.SetToolTip(grip, "拖动录制条");
+    }
+
+    private Button TakeKey(bool stopping, int side)
+    {
+        var backing = new Grid
+        {
+            Width = side, Height = side, Background = Accent,
+            CornerRadius = stopping ? new CornerRadius(side * .29) : new CornerRadius(11, 19, 19, 11)
+        };
+        if (stopping)
+            backing.Children.Add(Box(side / 3d, side / 3d, 2.6, Inverse));
+        else
+        {
+            backing.Children.Add(new Ellipse { Width = 19, Height = 19, Stroke = Inverse, StrokeThickness = 1.55 });
+            backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
+        }
+        string hint = stopping ? (_stopHotKey ? "停止并保存  Ctrl+Alt+R" : "停止并保存")
+            : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
+        var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
+        b.PointerEntered += (_, _) => backing.Opacity = .88;
+        b.PointerExited += (_, _) => backing.Opacity = 1;
+        return b;
+    }
+
+    private Canvas IdleBar()
+    {
+        var bar = Row(358, 56);
+        var picker = Row(91, 40);
+        var mode = Row(64, 32);
+        Place(mode, Icon(_settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
+        Place(mode, Center(Label(_settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
+        Place(picker, mode, 2, 4);
+        Place(picker, Icon("selector", Secondary), 65, 10);
+        var key = Key(picker, 91, 40, "切换录制模式，也可滚动切换", () => SwitchMode(1));
+        key.PointerWheelChanged += (_, args) =>
+        {
+            int delta = args.GetCurrentPoint(key).Properties.MouseWheelDelta;
+            if (delta != 0) SwitchMode(delta > 0 ? -1 : 1);
+            args.Handled = true;
+        };
+        Place(bar, key, 8, 8);
+        if (_motion && _wheelDirection != 0) FadeIn(mode, 205, 12 * _wheelDirection);
+        Place(bar, Box(1, 20, .5, Hairline), 103, 18);
+
+        void Input(int x, string glyph, string label, bool on, Action change)
+        {
+            var icon = Icon(glyph, on ? TextInk : Muted, 18, !on);
+            var button = Key(icon, 40, 40, label + (on ? " · 已开启" : " · 已关闭"), () =>
+            {
+                change();
+                if (Phase == RecorderPhase.Picking) _flow.Cancel();
+                _sheet = Sheet.None;
+                _toast = null;
+                _settings.Save();
+                Render(false);
+            });
+            Place(bar, button, x - 20, 8);
+        }
+        Input(126, "mic", "麦克风", _microphone, () => _microphone = !_microphone);
+        Input(170, "cursor", "录制鼠标指针", _settings.Cursor, () => _settings.Cursor = !_settings.Cursor);
+        Input(214, "speaker", "全部系统声音", _settings.SystemAudio, () => _settings.SystemAudio = !_settings.SystemAudio);
+        Place(bar, Key(Icon("more", Secondary, 15), 40, 40, "录制设置", Settings,
+            _sheet == Sheet.Settings ? Wash : null), 238, 8);
+        Place(bar, TakeKey(false, 38), 288, 6);
+        Grip(bar, 334);
+        return bar;
+    }
+
+    private void SwitchMode(int direction)
+    {
+        if (Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
+        _wheelDirection = direction;
+        _settings.Screen = !_settings.Screen;
+        _settings.Save();
+        _toast = null;
+        if (_sheet == Sheet.Sources) ReloadSources();
+        else Render();
+    }
+
+    private void Settings()
+    {
+        if (Phase == RecorderPhase.Picking) _flow.Cancel();
+        _toast = null;
+        _sheet = _sheet == Sheet.Settings ? Sheet.None : Sheet.Settings;
+        Render();
+    }
+
+    private Canvas LiveBar()
+    {
+        bool paused = Phase == RecorderPhase.Paused;
+        int height = _compact ? 40 : 48;
+        var bar = Row(_compact ? 162 : 300, height);
+        var time = Row(_compact ? 76 : 90, height - 8);
+        double center = (height - 8) / 2d;
+        double dotX = _compact ? 10 : 18;
+        var indicator = Place(time, new Grid
+        {
+            Width = 18, Height = 18, Background = paused ? Well : Wash, CornerRadius = new CornerRadius(9)
+        }, dotX - 9, center - 9);
+        if (paused) indicator.Children.Add(Icon("pause", Secondary, 13));
+        else indicator.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Accent });
+        if (!paused)
+        {
+            var ring = Place(time, new Ellipse { Width = 23, Height = 23, Stroke = Accent,
+                StrokeThickness = 1.3, IsHitTestVisible = false }, dotX - 11.5, center - 11.5);
+            if (_motion) Pulse(ring);
+            else ring.Opacity = .16;
+        }
+        _clockText = Label(DisplayTime(), _compact ? 13 : 15, TextInk, 650);
+        _clockText.FontFamily = new FontFamily("Segoe UI Variable Display");
+        Typography.SetNumeralAlignment(_clockText, FontNumeralAlignment.Tabular);
+        Place(time, Center(_clockText, _compact ? 55 : 61, time.Height), _compact ? 20 : 30, 0);
+        Place(bar, Key(time, time.Width, time.Height, _compact ? "展开录制条" : "收起录制条", ToggleCompact),
+            _compact ? 4 : 8, 4);
+        if (!_compact)
+        {
+            var audio = _settings.SystemAudio || _microphone;
+            Place(bar, Key(Icon(_microphone ? "mic" : "speaker", audio && !_muted ? TextInk : Muted, 16,
+                !audio || _muted), 30, 34,
+                !audio ? "本次为静音录制" : _muted ? "恢复录制声音" : "静音所有录制声音", () =>
+                {
+                    if (!audio) { Toast("本次未开启录音"); return; }
+                    _muted = !_muted;
+                    _session?.SetMuted(_muted);
+                    Toast(_muted ? "已静音" : "已恢复录音");
+                }), 97, 7);
+            Place(bar, Key(Icon("flag", _markers.Count == 0 ? Secondary : Accent, 16), 32, 34,
+                "添加时间标记", AddMarker), 128, 7);
+            Place(bar, Key(Icon("more", Secondary, 14), 32, 34, "录制信息", () =>
+            {
+                _toast = null;
+                _sheet = _sheet == Sheet.Details ? Sheet.None : Sheet.Details;
+                Render();
+            }, _sheet == Sheet.Details ? Wash : null), 198, 7);
+        }
+        Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, _compact ? 14 : 15),
+            _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey ? "  Ctrl+Alt+P" : ""), Pause),
+            _compact ? 80 : 163, (height - 32) / 2);
+        Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 108 : 233, 3);
+        Grip(bar, _compact ? 141 : 274);
+        return bar;
+    }
+
+    private void ToggleCompact()
+    {
+        _compact = !_compact;
+        _sheet = Sheet.None;
+        _toast = null;
+        Render();
+    }
+
+    private void AddMarker()
+    {
+        if (_session == null) return;
+        _markers.Add(_session.Elapsed);
+        Toast($"已添加标记 {_markers.Count}   ·   {DisplayTime()}");
+    }
+
+    private string DisplayTime()
+    {
+        var t = _session?.Elapsed ?? TimeSpan.Zero;
+        string text = t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
+        if (_clockText != null)
+            _clockText.FontSize = t.TotalHours >= 1 ? (_compact ? 10.5 : 12) : _compact ? 13 : 15;
+        return text;
+    }
+
+    private Canvas CountdownBar()
+    {
+        var bar = Row(244, 48);
+        var dial = Place(bar, Box(32, 32, 16, Wash), 10, 8);
+        _clockText = Label(_seconds.ToString(), 17, Accent, 700);
+        dial.Child = Center(_clockText, 32, 32);
+        Place(bar, Center(Label("即将录制", 13, TextInk, 600), 71, 48), 43, 0);
+        Place(bar, Key(Label("立即开始", 12.5, Inverse, 600), 78, 32, "立即开始", StartRecording,
+            Accent, Accent, 9, false), 118, 8);
+        Place(bar, Key(Icon("close", Secondary, 16), 32, 32, "取消  Esc", Dismiss, Soft, Well, 16), 203, 8);
+        return bar;
+    }
+
+    private Canvas ProgressBar()
+    {
+        bool saving = Phase == RecorderPhase.Saving;
+        var bar = Row(224, 48);
+        Place(bar, new ProgressRing { IsActive = true, Width = 20, Height = 20, Foreground = Accent }, 18, 14);
+        Place(bar, Center(Label(saving ? "正在保存录制…" : "正在准备录制…", 13, TextInk, 600), 132, 48), 40, 0);
+        if (!saving) Place(bar, Key(Icon("close", Secondary, 16), 30, 30, "取消录制", Stop, Soft, Well, 15), 186, 9);
+        return bar;
+    }
+}
