@@ -31,7 +31,7 @@ internal sealed partial class EditorWindow : Window
     private readonly Border _toastBox = Tile(0x192334, 10);
     private readonly TextBlock _toastText = Copy("", 13, White, 520);
     private readonly ProgressRing _busy = new() { Width = 30, Height = 30, Foreground = ColorOf(AccentBlue), Visibility = Visibility.Collapsed };
-    private readonly Dictionary<Guid,VideoAsset> _assets = [];
+    private readonly Dictionary<Guid, VideoAsset> _assets = [];
     private readonly Dictionary<Inspector, Button> _nav = [];
     private readonly DispatcherQueueTimer _clock;
     private readonly List<Button> _needsMedia = [];
@@ -45,7 +45,7 @@ internal sealed partial class EditorWindow : Window
     private Inspector _tab = Inspector.Canvas;
     private Button _undoKey = null!, _redoKey = null!, _exportKey = null!, _saveKey = null!;
     private FrameworkElement _welcome = null!;
-    private enum Inspector { Library, Canvas, Clip, Audio, Marks }
+    private enum Inspector { Library, Canvas, Clip, Captions, Audio, Marks }
     private bool Dirty => _session != null && (_metadataChange || _savedState != _session.Current);
     private EditSnapshot Edit => _session!.Current;
     private bool Ready => !_closed && _session != null && !_loading;
@@ -54,7 +54,7 @@ internal sealed partial class EditorWindow : Window
     {
         Title = "BaiCut · 剪辑";
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        string icon = Path.Combine(AppContext.BaseDirectory, "Assets","BaiCut.ico");
+        string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         _root.Background = ColorOf(White);
         _root.RequestedTheme = ElementTheme.Light;
@@ -72,13 +72,13 @@ internal sealed partial class EditorWindow : Window
         BuildTimeline();
         _inspector.Background = ColorOf(White);
         _inspector.BorderBrush = ColorOf(Faint);
-        _inspector.BorderThickness = new Thickness(1,0,0,0);
+        _inspector.BorderThickness = new Thickness(1, 0, 0, 0);
         _toastBox.HorizontalAlignment = HorizontalAlignment.Center;
         _toastBox.VerticalAlignment = VerticalAlignment.Bottom;
-        _toastBox.Margin = new Thickness(20,0,20,66);
+        _toastBox.Margin = new Thickness(20, 0, 20, 66);
         _toastBox.MaxWidth = 540;
         _toastBox.Child = _toastText;
-        _toastBox.Padding = new Thickness(17,10,17,10);
+        _toastBox.Padding = new Thickness(17, 10, 17, 10);
         _toastBox.Visibility = Visibility.Collapsed;
         _toastBox.IsHitTestVisible = false;
         _toastText.TextWrapping = TextWrapping.Wrap;
@@ -140,11 +140,11 @@ internal sealed partial class EditorWindow : Window
         int height = Math.Min((int)(910 * dpi), (int)(work.Height * .955));
         int x = work.Left + (work.Width - width) / 2, y = work.Top + (work.Height - height) / 2;
         if (Program.EditorCheck != null) { x = -5000; y = -2800; }
-        AppWindow.MoveAndResize(new RectInt32(x,y,width,height));
+        AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
         if (AppWindow.Presenter is OverlappedPresenter p)
         {
-            p.PreferredMinimumWidth = (int)(925*dpi);
-            p.PreferredMinimumHeight = (int)(580*dpi);
+            p.PreferredMinimumWidth = (int)(925 * dpi);
+            p.PreferredMinimumHeight = (int)(580 * dpi);
         }
         Activate();
 #if BAICUT_DIAGNOSTICS
@@ -155,63 +155,63 @@ internal sealed partial class EditorWindow : Window
 
     private void BuildHeader()
     {
-        var head = Put(_root, Matrix([0,-1,0,137]));
+        var head = Put(_root, Matrix([0, -1, 0, 137]));
         head.BorderBrush = ColorOf(Faint);
-        head.BorderThickness = new Thickness(0,0,0,1);
+        head.BorderThickness = new Thickness(0, 0, 0, 1);
         var left = Put(head, Rail(9));
-        left.Margin = new Thickness(15,0,0,0);
-        var logo = new Image { Width=25,Height=25, Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Assets","BaiCut.png"))) };
+        left.Margin = new Thickness(15, 0, 0, 0);
+        var logo = new Image { Width = 25, Height = 25, Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.png"))) };
         left.Children.Add(logo);
-        _title.MaxWidth=245;
+        _title.MaxWidth = 245;
         left.Children.Add(_title);
-        left.Children.Add(Tool("\uE70F","重命名项目",() => _ = RenameProject(),13,26));
-        left.Children.Add(Tool("\uE8B7","打开视频或工程  Ctrl+O",() => _ = ChooseFiles(false),15,28));
-        _saveKey = Tool("\uE74E","保存工程  Ctrl+S",() => _ = SaveProject(),15,28);
+        left.Children.Add(Tool("\uE70F", "重命名项目", () => _ = RenameProject(), 13, 26));
+        left.Children.Add(Tool("\uE8B7", "打开视频或工程  Ctrl+O", () => _ = ChooseFiles(false), 15, 28));
+        _saveKey = Tool("\uE74E", "保存工程  Ctrl+S", () => _ = SaveProject(), 15, 28);
         left.Children.Add(_saveKey);
         var drag = Put(head, new Grid { Background = ColorOf(White, 0) }, 1);
-        _status.Margin = new Thickness(12,0,0,0);
+        _status.Margin = new Thickness(12, 0, 0, 0);
         drag.Children.Add(_status);
         SetTitleBar(drag);
-        var right = Put(head, Rail(6),2);
-        right.Margin=new Thickness(0,0,12,0);
-        right.Children.Add(Word("录制","打开录制条",StartRecorder,76,"\uE7C8"));
+        var right = Put(head, Rail(6), 2);
+        right.Margin = new Thickness(0, 0, 12, 0);
+        right.Children.Add(Word("录制", "打开录制条", StartRecorder, 76, "\uE7C8"));
         right.Children.Add(Line(true));
-        _undoKey=Tool("\uE7A7","撤销  Ctrl+Z",() => History(false));
-        _redoKey=Tool("\uE7A6","重做  Ctrl+Y",() => History(true));
+        _undoKey = Tool("\uE7A7", "撤销  Ctrl+Z", () => History(false));
+        _redoKey = Tool("\uE7A6", "重做  Ctrl+Y", () => History(true));
         right.Children.Add(_undoKey);
         right.Children.Add(_redoKey);
         right.Children.Add(Line(true));
-        _exportKey=Word("导出","导出 MP4  Ctrl+E",() => _ = ExportDialog(),88,"\uE8A7",true,33);
+        _exportKey = Word("导出", "导出 MP4  Ctrl+E", () => _ = ExportDialog(), 88, "\uE8A7", true, 33);
         right.Children.Add(_exportKey);
     }
 
     private void BuildNav()
     {
-        var container=Put(_body, Matrix(rows:[-1,0]));
-        container.BorderBrush=ColorOf(Faint);
-        container.BorderThickness=new Thickness(0,0,1,0);
-        var list = Put(container, Rail(7,true));
-        list.Margin = new Thickness(5,10,5,0);
-        foreach (var (tab,name,icon) in new (Inspector,string,string)[]
+        var container = Put(_body, Matrix(rows: [-1, 0]));
+        container.BorderBrush = ColorOf(Faint);
+        container.BorderThickness = new Thickness(0, 0, 1, 0);
+        var list = Put(container, Rail(4, true));
+        list.Margin = new Thickness(5, 10, 5, 0);
+        foreach (var (tab, name, icon) in new (Inspector, string, string)[]
         {
-            (Inspector.Library,"素材","\uE8B9"), (Inspector.Canvas,"画布","\uE790"), (Inspector.Clip,"片段","\uE8C6"),
+            (Inspector.Library,"素材","\uE8B9"), (Inspector.Captions,"文字","\uE8D2"), (Inspector.Canvas,"画布","\uE790"), (Inspector.Clip,"片段","\uE8C6"),
             (Inspector.Audio,"声音","\uE767"), (Inspector.Marks,"标记","\uE7C3")
         })
         {
-            var label=Rail(4,true);
-            label.VerticalAlignment=VerticalAlignment.Center;
-            var glyph=Symbol(icon,18);
-            glyph.HorizontalAlignment=HorizontalAlignment.Center;
-            var caption=Copy(name,11,Text,540);
-            caption.HorizontalAlignment=HorizontalAlignment.Center;
+            var label = Rail(4, true);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var glyph = Symbol(icon, 18);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            var caption = Copy(name, 11, Text, 540);
+            caption.HorizontalAlignment = HorizontalAlignment.Center;
             label.Children.Add(glyph);
             label.Children.Add(caption);
-            var button=ActionKey(label,name,() => SwitchTab(tab),50,52);
+            var button = ActionKey(label, name, () => SwitchTab(tab), 50, 48);
             list.Children.Add(button);
-            _nav.Add(tab,button);
+            _nav.Add(tab, button);
         }
-        var help=Put(container,Tool("\uE897","键盘快捷键",() => _ = Help()),0,1);
-        help.Margin=new Thickness(0,4,0,9);
+        var help = Put(container, Tool("\uE897", "键盘快捷键", () => _ = Help()), 0, 1);
+        help.Margin = new Thickness(0, 4, 0, 9);
     }
 
     private void StartRecorder()
@@ -222,7 +222,7 @@ internal sealed partial class EditorWindow : Window
 
     private void SwitchTab(Inspector tab)
     {
-        _tab=tab;
+        _tab = tab;
         DrawInspector();
     }
 
@@ -236,11 +236,11 @@ internal sealed partial class EditorWindow : Window
         _canvas.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
         _busy.Visibility = _loading ? Visibility.Visible : Visibility.Collapsed;
         _busy.IsActive = _loading;
-        Enable(_saveKey,Ready);
-        Enable(_exportKey,Ready);
-        Enable(_undoKey,Ready && _session!.CanUndo);
-        Enable(_redoKey,Ready && _session!.CanRedo);
-        foreach(var key in _needsMedia) Enable(key, Ready);
+        Enable(_saveKey, Ready);
+        Enable(_exportKey, Ready);
+        Enable(_undoKey, Ready && _session!.CanUndo);
+        Enable(_redoKey, Ready && _session!.CanRedo);
+        foreach (var key in _needsMedia) Enable(key, Ready);
         DrawInspector();
         DrawTimeline();
         FitStage();
@@ -263,24 +263,30 @@ internal sealed partial class EditorWindow : Window
         _dialog = true;
         try
         {
-            await new ContentDialog { XamlRoot = _root.XamlRoot, Title = "键盘快捷键", CloseButtonText = "完成",
-                Content = "空格    播放或暂停\n← / →    上一帧或下一帧\nS 或 Ctrl+B    在播放头分割\n[ / ]    从播放头裁去左侧或右侧\nDelete    删除片段并合拢\nCtrl+D    复制片段\nCtrl+Z / Ctrl+Y    撤销或重做\nCtrl+O / Ctrl+S    打开或保存工程\nCtrl+E    导出 MP4" }.ShowAsync();
+            await new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "键盘快捷键",
+                CloseButtonText = "完成",
+                Content = "空格    播放或暂停\n← / →    上一帧或下一帧\nS 或 Ctrl+B    在播放头分割\n[ / ]    从播放头裁去左侧或右侧\nDelete    删除片段并合拢\nCtrl+D    复制片段\nCtrl+Z / Ctrl+Y    撤销或重做\nCtrl+O / Ctrl+S    打开或保存工程\nCtrl+T    编辑文字\nCtrl+E    导出 MP4"
+            }.ShowAsync();
         }
-        finally { _dialog=false; }
+        finally { _dialog = false; }
     }
 
-    private void OnEditorKey(object sender,KeyRoutedEventArgs e)
+    private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
-        if (_dialog || _closed || _loading || e.OriginalSource is TextBox) return;
-        bool ctrl=(Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(WinKey.Control) &
-            Windows.UI.Core.CoreVirtualKeyStates.Down)!=0;
+        if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
+        bool ctrl = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(WinKey.Control) &
+            Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
         if (ctrl)
         {
-            switch(e.Key)
+            switch (e.Key)
             {
                 case WinKey.O: _ = ChooseFiles(false); break;
                 case WinKey.S: _ = SaveProject(); break;
                 case WinKey.E: _ = ExportDialog(); break;
+                case WinKey.T: SwitchTab(Inspector.Captions); break;
                 case WinKey.D: Change(EditOp.Duplicate); break;
                 case WinKey.B: Change(EditOp.Split); break;
                 case WinKey.Z: History(false); break;
@@ -290,13 +296,13 @@ internal sealed partial class EditorWindow : Window
         }
         else
         {
-            switch(e.Key)
+            switch (e.Key)
             {
                 case WinKey.Space: TogglePlay(); break;
                 case WinKey.Left: Step(-1); break;
                 case WinKey.Right: Step(1); break;
                 case WinKey.Home: Seek(0); break;
-                case WinKey.End: if(Ready) Seek(Edit.Duration); break;
+                case WinKey.End: if (Ready) Seek(Edit.Duration); break;
                 case WinKey.S: Change(EditOp.Split); break;
                 case WinKey.Delete: case WinKey.Back: Change(EditOp.Delete); break;
                 case (WinKey)219: Change(EditOp.CutLeft); break;
@@ -304,6 +310,6 @@ internal sealed partial class EditorWindow : Window
                 default: return;
             }
         }
-        e.Handled=true;
+        e.Handled = true;
     }
 }

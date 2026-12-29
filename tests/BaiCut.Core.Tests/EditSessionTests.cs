@@ -26,6 +26,26 @@ public sealed class EditSessionTests
     }
 
     [Fact]
+    public void SplitRetainsCaptionWithoutChangingDecodedMedia()
+    {
+        var edits = Start();
+        var initial = edits.Current;
+        var title = new ClipText("BaiCut", 1, 2, 1);
+        Assert.True(edits.SetText(title));
+        Assert.True(edits.Split(225_000));
+        Assert.Equal(title, edits.Selection.Caption);
+        Assert.True(edits.Current.SamePlaybackAs(initial));
+        Assert.True(edits.SetText(null));
+        Assert.True(edits.Current.SamePlaybackAs(initial));
+        Assert.True(edits.Trim(12000, 0));
+        Assert.False(edits.Current.SamePlaybackAs(initial));
+        Assert.True(edits.Undo());
+        Assert.True(edits.Current.SamePlaybackAs(initial));
+        Assert.True(edits.SetVolume(.5));
+        Assert.False(edits.Current.SamePlaybackAs(initial));
+    }
+
+    [Fact]
     public void TrimAndDuplicateNeverTouchSourceAndHistoryStaysValid()
     {
         var session = Start();

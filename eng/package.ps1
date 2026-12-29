@@ -18,7 +18,7 @@ try {
     }
     dotnet publish src/BaiCut.Desktop/BaiCut.Desktop.csproj -c Release -r win-x64 --self-contained true --no-restore -p:BaiCutDiagnostics=false -p:DebugType=None -p:DebugSymbols=false -p:PublishSingleFile=false -o $folder
     if ($LASTEXITCODE) { throw 'Desktop publish failed.' }
-    foreach ($item in 'BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Microsoft.UI.Xaml.dll','coreclr.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll') {
+    foreach ($item in 'BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Assets/BaiCut.png','Microsoft.UI.Xaml.dll','coreclr.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $folder $item))) {throw "Missing $item"}
     }
     $exe=Join-Path $folder 'BaiCut.exe'

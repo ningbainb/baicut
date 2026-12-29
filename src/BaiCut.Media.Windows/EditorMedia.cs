@@ -175,8 +175,10 @@ public static class EditorMedia
         title = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
         if (title.Length > 100) title = title[..100];
         if (title.Length == 0) title = "BaiCut";
+        var cueAssets = new List<string>();
         try
         {
+            await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
             using (File.Open(tmp, FileMode.CreateNew)) { }
             var target = await StorageFile.GetFileFromPathAsync(tmp);
             var render = sequence.RenderToFileAsync(target, MediaTrimmingPreference.Precise, profile);
@@ -194,6 +196,10 @@ public static class EditorMedia
         }
         finally
         {
+            foreach (string cue in cueAssets)
+            {
+                try { File.Delete(cue); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
             if (File.Exists(tmp)) File.Delete(tmp);
         }
     }

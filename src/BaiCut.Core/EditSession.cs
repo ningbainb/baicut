@@ -2,7 +2,8 @@ using System.Collections.ObjectModel;
 
 namespace BaiCut.Core;
 
-public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1);
+public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0);
+public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null);
 public readonly record struct CanvasLook(int Aspect, int Padding, int Background)
 {
     public CaptureSize Output(int width, int height, int limit)
@@ -44,6 +45,9 @@ public sealed class EditSnapshot
             throw new ArgumentOutOfRangeException(nameof(look));
         if (array.Any(c => !double.IsFinite(c.Volume) || c.Volume is < 0 or > 1))
             throw new ArgumentOutOfRangeException(nameof(clips));
+        if (array.Any(c => c.Caption is { } t && (t.Value is not { Length: > 0 and <= 120 } ||
+            t.Placement is < 0 or > 2 || t.Color is < 0 or > 3 || t.Size is < 0 or > 2)))
+            throw new ArgumentException("Invalid caption.", nameof(clips));
         Look = look;
         Map = new TimelineMap(lengths, array.Select(c => new Cut(c.Id, c.SourceId, c.Start, c.Length)));
         Clips = Array.AsReadOnly(array);
@@ -58,6 +62,27 @@ public sealed class EditSnapshot
     }
 
     public long At(int index) => _starts[index];
+
+    // Different cut boundaries can represent identical video/audio samples. Walk both
+    // timelines together so a split, caption change, or its undo keeps the player alive.
+    public bool SamePlaybackAs(EditSnapshot other)
+    {
+        if (Duration != other.Duration) return false;
+        long position = 0;
+        int i = 0, j = 0;
+        while (position < Duration)
+        {
+            var a = Clips[i];
+            var b = other.Clips[j];
+            if (a.SourceId != b.SourceId || a.Volume != b.Volume ||
+                a.Start - At(i) != b.Start - other.At(j)) return false;
+            long endA = At(i) + a.Length, endB = other.At(j) + b.Length;
+            position = Math.Min(endA, endB);
+            if (endA == position) i++;
+            if (endB == position) j++;
+        }
+        return true;
+    }
 }
 
 public sealed class EditSession
@@ -156,6 +181,7 @@ public sealed class EditSession
         return Apply(clips, Selected);
     }
 
+    public bool SetText(ClipText? text) => Replace(Selection with { Caption = text });
     public bool SetVolume(double volume) => Replace(Selection with { Volume = Math.Clamp(volume, 0, 1) });
     public bool SetCanvas(CanvasLook look) => look != Current.Look && Apply(Current.Clips, Selected, look);
 

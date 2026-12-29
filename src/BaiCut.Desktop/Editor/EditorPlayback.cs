@@ -12,113 +12,130 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private readonly Grid _picture = new() { HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center };
+    private readonly Grid _picture = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private bool _bakedCanvas;
-    private readonly TextBlock _now = Copy("00:00.00",12,Text,600), _length = Copy("/ 00:00.00",12,Sub);
-    private readonly Slider _scrub = new() { Minimum=0,Maximum=1,Value=0,Height=30,MinHeight=0,StepFrequency=.0001,IsThumbToolTipEnabled=false };
-    private readonly FontIcon _playIcon=Symbol("\uE768",15,White);
-    private readonly FontIcon _soundIcon=Symbol("\uE767",15);
-    private readonly TextBlock _rateText=Copy("1×",12.5,Text,600);
-    private readonly TextBlock _aspectText=Copy("原始",12,AccentBlue,550);
-    private readonly Image _still = new() { Stretch=Stretch.Uniform, IsHitTestVisible=false };
+    private readonly TextBlock _now = Copy("00:00.00", 12, Text, 600), _length = Copy("/ 00:00.00", 12, Sub);
+    private readonly Slider _scrub = new() { Minimum = 0, Maximum = 1, Value = 0, Height = 30, MinHeight = 0, StepFrequency = .0001, IsThumbToolTipEnabled = false };
+    private readonly FontIcon _playIcon = Symbol("\uE768", 15, White);
+    private readonly FontIcon _soundIcon = Symbol("\uE767", 15);
+    private readonly TextBlock _rateText = Copy("1×", 12.5, Text, 600);
+    private readonly TextBlock _aspectText = Copy("原始", 12, AccentBlue, 550);
+    private readonly Image _still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private MediaPlayer? _player;
     private MediaSource? _media;
     private MediaComposition? _sequence;
-    private bool _settingScrub,_opening,_resumePlay,_seeking,_mute,_loop;
-    private double _master=1, _speed=1;
+    private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
+    private double _master = 1, _speed = 1;
     private int _revision, _seekSerial;
-    private static readonly string[] Ratios=["原始","16:9","9:16","1:1","4:3"];
+    private static readonly string[] Ratios = ["原始", "16:9", "9:16", "1:1", "4:3"];
     private bool Playing => _player?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
 
     private void BuildStage()
     {
-        var region=Put(_body,Matrix(rows:[-1,16,43]),1);
-        region.Background=ColorOf(0xF1F2F4);
-        Put(region,_stage);
-        _stage.Margin=new Thickness(16,12,16,4);
-        _canvas.HorizontalAlignment=HorizontalAlignment.Center;
-        _canvas.VerticalAlignment=VerticalAlignment.Center;
-        var frame=new Grid();
-        _video.IsHitTestVisible=false;
+        var region = Put(_body, Matrix(rows: [-1, 16, 43]), 1);
+        region.Background = ColorOf(0xF1F2F4);
+        Put(region, _stage);
+        _stage.Margin = new Thickness(16, 12, 16, 4);
+        _canvas.HorizontalAlignment = HorizontalAlignment.Center;
+        _canvas.VerticalAlignment = VerticalAlignment.Center;
+        var frame = new Grid();
+        _video.IsHitTestVisible = false;
         _picture.Children.Add(_video);
         _picture.Children.Add(_still);
         frame.Children.Add(_picture);
-        _canvas.Child=frame;
-        _canvas.Tapped+=(_,_)=>TogglePlay();
-        _canvas.Visibility=Visibility.Collapsed;
+        frame.Children.Add(_captionView);
+        _canvas.Child = frame;
+        _canvas.Tapped += (_, _) => TogglePlay();
+        _canvas.Visibility = Visibility.Collapsed;
         _stage.Children.Add(_canvas);
-        _welcome=Welcome();
+        _welcome = Welcome();
         _stage.Children.Add(_welcome);
         _stage.Children.Add(_busy);
-        Put(region,_scrub,0,1);
-        _scrub.Margin=new Thickness(19,-8,19,-8);
-        _scrub.Foreground=ColorOf(AccentBlue);
-        _scrub.ValueChanged+=(_,args)=>
+        Put(region, _scrub, 0, 1);
+        _scrub.Margin = new Thickness(19, -8, 19, -8);
+        _scrub.Foreground = ColorOf(AccentBlue);
+        _scrub.ValueChanged += (_, args) =>
         {
-            if (!_settingScrub && Ready) Seek((long)(args.NewValue*Edit.Duration));
+            if (!_settingScrub && Ready) Seek((long)(args.NewValue * Edit.Duration));
         };
-        var controls=Put(region,Matrix([-1,136,-1]),0,2);
-        controls.Margin=new Thickness(16,0,16,4);
-        var left=Put(controls,Rail(6));
-        _now.FontFamily=_length.FontFamily=new FontFamily("Consolas");
+        var controls = Put(region, Matrix([-1, 136, -1]), 0, 2);
+        controls.Margin = new Thickness(16, 0, 16, 4);
+        var left = Put(controls, Rail(6));
+        _now.FontFamily = _length.FontFamily = new FontFamily("Consolas");
         left.Children.Add(_now);
         left.Children.Add(_length);
         left.Children.Add(Line(true));
-        var aspect = ActionKey(_aspectText,"画布比例",()=>SwitchTab(Inspector.Canvas),43,27);
+        var aspect = ActionKey(_aspectText, "画布比例", () => SwitchTab(Inspector.Canvas), 43, 27);
         left.Children.Add(aspect);
-        var center=Put(controls,Rail(7),1);
-        center.HorizontalAlignment=HorizontalAlignment.Center;
-        var back=Tool("\uE892","上一帧  ←",()=>Step(-1),13,28);
-        var play=ActionKey(_playIcon,"播放或暂停  空格",TogglePlay,32,32,Text,16);
-        var forward=Tool("\uE893","下一帧  →",()=>Step(1),13,28);
-        foreach(var control in new[]{back,play,forward}) {center.Children.Add(control);_needsMedia.Add(control);}
-        var right=Put(controls,Rail(5),2);
-        right.HorizontalAlignment=HorizontalAlignment.Right;
-        Button rate=null!;
-        rate=ActionKey(_rateText,"预览速度",()=>Menu(rate,new[]{.5,1,1.25,1.5,2}.Select(v =>
-            ($"{v:0.##}×  预览", (Action)(() => { _speed=v; _rateText.Text=$"{v:0.##}×"; if (_player!=null) _player.PlaybackSession.PlaybackRate=v; })))),40,28);
+        var center = Put(controls, Rail(7), 1);
+        center.HorizontalAlignment = HorizontalAlignment.Center;
+        var back = Tool("\uE892", "上一帧  ←", () => Step(-1), 13, 28);
+        var play = ActionKey(_playIcon, "播放或暂停  空格", TogglePlay, 32, 32, Text, 16);
+        var forward = Tool("\uE893", "下一帧  →", () => Step(1), 13, 28);
+        foreach (var control in new[] { back, play, forward }) { center.Children.Add(control); _needsMedia.Add(control); }
+        var right = Put(controls, Rail(5), 2);
+        right.HorizontalAlignment = HorizontalAlignment.Right;
+        Button rate = null!;
+        rate = ActionKey(_rateText, "预览速度", () => Menu(rate, new[] { .5, 1, 1.25, 1.5, 2 }.Select(v =>
+            ($"{v:0.##}×  预览", (Action)(() => { _speed = v; _rateText.Text = $"{v:0.##}×"; if (_player != null) _player.PlaybackSession.PlaybackRate = v; })))), 40, 28);
         right.Children.Add(rate);
-        var repeatIcon=Symbol("\uE8EE",15);
-        right.Children.Add(ActionKey(repeatIcon,"循环播放",() =>
+        var repeatIcon = Symbol("\uE8EE", 15);
+        right.Children.Add(ActionKey(repeatIcon, "循环播放", () =>
         {
-            _loop=!_loop;
-            repeatIcon.Foreground=ColorOf(_loop ? AccentBlue:Text);
-            if(_player!=null) _player.IsLoopingEnabled=_loop;
-        },28,28));
-        right.Children.Add(ActionKey(_soundIcon,"预览静音",() =>
+            _loop = !_loop;
+            repeatIcon.Foreground = ColorOf(_loop ? AccentBlue : Text);
+            if (_player != null) _player.IsLoopingEnabled = _loop;
+        }, 28, 28));
+        right.Children.Add(ActionKey(_soundIcon, "预览静音", () =>
         {
-            _mute=!_mute;
+            _mute = !_mute;
             UpdateSound();
-        },29,29));
-        var volume=new Slider { Width=75,Height=30, MinHeight=0, Minimum=0, Maximum=100,Value=100,
-            IsThumbToolTipEnabled=false,Foreground=ColorOf(AccentBlue),VerticalAlignment=VerticalAlignment.Center };
-        volume.ValueChanged+=(_,e)=>{_master=e.NewValue/100;_mute=false;UpdateSound();};
+        }, 29, 29));
+        var volume = new Slider
+        {
+            Width = 75,
+            Height = 30,
+            MinHeight = 0,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 100,
+            IsThumbToolTipEnabled = false,
+            Foreground = ColorOf(AccentBlue),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        volume.ValueChanged += (_, e) => { _master = e.NewValue / 100; _mute = false; UpdateSound(); };
         right.Children.Add(volume);
     }
 
     private Grid Welcome()
     {
-        var empty=new Grid { Background=ColorOf(0xF6F7F9), CornerRadius=new CornerRadius(12),
-            BorderBrush=ColorOf(0xDDE2EA),BorderThickness=new Thickness(1),Margin=new Thickness(6) };
-        var call=Rail(10,true);
-        call.VerticalAlignment=VerticalAlignment.Center;
-        call.HorizontalAlignment=HorizontalAlignment.Center;
-        var tile=Tile(Tint,16);
-        tile.Height=tile.Width=54;
-        tile.HorizontalAlignment=HorizontalAlignment.Center;
-        tile.Child=Symbol("\uE8B9",25,AccentBlue);
+        var empty = new Grid
+        {
+            Background = ColorOf(0xF6F7F9),
+            CornerRadius = new CornerRadius(12),
+            BorderBrush = ColorOf(0xDDE2EA),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(6)
+        };
+        var call = Rail(10, true);
+        call.VerticalAlignment = VerticalAlignment.Center;
+        call.HorizontalAlignment = HorizontalAlignment.Center;
+        var tile = Tile(Tint, 16);
+        tile.Height = tile.Width = 54;
+        tile.HorizontalAlignment = HorizontalAlignment.Center;
+        tile.Child = Symbol("\uE8B9", 25, AccentBlue);
         call.Children.Add(tile);
-        var headline=Copy("拖入视频开始剪辑",19,Text,620);
-        headline.HorizontalAlignment=HorizontalAlignment.Center;
+        var headline = Copy("拖入视频开始剪辑", 19, Text, 620);
+        headline.HorizontalAlignment = HorizontalAlignment.Center;
         call.Children.Add(headline);
-        var hint=Copy("打开视频文件，或继续上次保存的工程",12,Sub);
-        hint.HorizontalAlignment=HorizontalAlignment.Center;
+        var hint = Copy("打开视频文件，或继续上次保存的工程", 12, Sub);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
         call.Children.Add(hint);
-        var actions=Rail(10);
-        actions.HorizontalAlignment=HorizontalAlignment.Center;
-        actions.Margin=new Thickness(0,8,0,0);
-        actions.Children.Add(Word("打开文件","打开视频或工程",()=>_=ChooseFiles(false),115,"\uE8B7",true,36));
-        actions.Children.Add(Word("录制屏幕","打开录制条",StartRecorder,110,"\uE7C8",false,36,White));
+        var actions = Rail(10);
+        actions.HorizontalAlignment = HorizontalAlignment.Center;
+        actions.Margin = new Thickness(0, 8, 0, 0);
+        actions.Children.Add(Word("打开文件", "打开视频或工程", () => _ = ChooseFiles(false), 115, "\uE8B7", true, 36));
+        actions.Children.Add(Word("录制屏幕", "打开录制条", StartRecorder, 110, "\uE7C8", false, 36, White));
         call.Children.Add(actions);
         empty.Children.Add(call);
         return empty;
@@ -126,212 +143,216 @@ internal sealed partial class EditorWindow
 
     private void UpdateSound()
     {
-        _soundIcon.Glyph=(_mute || _master==0)?"\uE74F":"\uE767";
+        _soundIcon.Glyph = (_mute || _master == 0) ? "\uE74F" : "\uE767";
         if (_player == null) return;
-        _player.IsMuted=_mute || Program.EditorCheck!=null;
-        _player.Volume=_master;
+        _player.IsMuted = _mute || Program.EditorCheck != null;
+        _player.Volume = _master;
     }
 
     private void FitStage()
     {
-        if(_session==null || _stage.ActualWidth<1 || _stage.ActualHeight<1) return;
-        var size=EditorMedia.Size(Edit,_assets,1080);
-        double scale=Math.Min(_stage.ActualWidth/size.Width,_stage.ActualHeight/size.Height);
-        _canvas.Width=Math.Max(1,Math.Floor(size.Width*scale));
-        _canvas.Height=Math.Max(1,Math.Floor(size.Height*scale));
-        _aspectText.Text=Ratios[Edit.Look.Aspect];
+        if (_session == null || _stage.ActualWidth < 1 || _stage.ActualHeight < 1) return;
+        var size = EditorMedia.Size(Edit, _assets, 1080);
+        double scale = Math.Min(_stage.ActualWidth / size.Width, _stage.ActualHeight / size.Height);
+        _canvas.Width = Math.Max(1, Math.Floor(size.Width * scale));
+        _canvas.Height = Math.Max(1, Math.Floor(size.Height * scale));
+        _aspectText.Text = Ratios[Edit.Look.Aspect];
         var source = _assets[Edit.Clips[0].SourceId];
-        var fit = Edit.Look.Frame(size,source.Width,source.Height);
+        var fit = Edit.Look.Frame(size, source.Width, source.Height);
         _picture.Width = _bakedCanvas ? _canvas.Width : fit.Width * scale;
         _picture.Height = _bakedCanvas ? _canvas.Height : fit.Height * scale;
         var color = EditorMedia.Swatches[Edit.Look.Background];
-        var brush=new LinearGradientBrush { StartPoint=new Windows.Foundation.Point(0,0),EndPoint=new Windows.Foundation.Point(1,1) };
-        brush.GradientStops.Add(new GradientStop{Color=Paint(color.Start),Offset=0});
-        brush.GradientStops.Add(new GradientStop{Color=Paint(color.End),Offset=1});
-        _canvas.Background=brush;
+        var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
+        brush.GradientStops.Add(new GradientStop { Color = Paint(color.Start), Offset = 0 });
+        brush.GradientStops.Add(new GradientStop { Color = Paint(color.End), Offset = 1 });
+        _canvas.Background = brush;
+        CaptionUI(true);
     }
 
     private void ReleasePlayer()
     {
         _clock.Stop();
         _seekSerial++;
-        _seeking=false;
-        if (_player!=null)
+        _seeking = false;
+        if (_player != null)
         {
             _player.Pause();
-            _player.Source=null;
+            _player.Source = null;
             _video.SetMediaPlayer(null);
             _player.Dispose();
         }
         _media?.Dispose();
-        _player=null;
-        _media=null;
-        _sequence=null;
+        _player = null;
+        _media = null;
+        _sequence = null;
+        _loadedEdit = null;
     }
 
-    private async Task RebuildPreview(bool play=false)
+    private async Task RebuildPreview(bool play = false)
     {
-        if (_session==null || _closed) return;
-        int generation=++_revision;
-        _resumePlay=play;
-        _opening=true;
+        if (_session == null || _closed) return;
+        int generation = ++_revision;
+        _resumePlay = play;
+        _opening = true;
         ReleasePlayer();
-        _playIcon.Glyph="\uE768";
-        _still.Source=null;
+        _playIcon.Glyph = "\uE768";
+        _still.Source = null;
         try
         {
-            var state=Edit;
-            var sources=new Dictionary<Guid,VideoAsset>(_assets);
-            var first=sources[state.Clips[0].SourceId];
-            _bakedCanvas=state.Clips.Any(c=>
+            var state = Edit;
+            var sources = new Dictionary<Guid, VideoAsset>(_assets);
+            var first = sources[state.Clips[0].SourceId];
+            _bakedCanvas = state.Clips.Any(c =>
             {
-                var item=sources[c.SourceId];
-                return Math.Abs((double)item.Width/item.Height-(double)first.Width/first.Height)>.002;
+                var item = sources[c.SourceId];
+                return Math.Abs((double)item.Width / item.Height - (double)first.Width / first.Height) > .002;
             });
-            var size=_bakedCanvas ? EditorMedia.Size(state,sources,720) : CaptureSize.FromSource(first.Width,first.Height,720);
+            var size = _bakedCanvas ? EditorMedia.Size(state, sources, 720) : CaptureSize.FromSource(first.Width, first.Height, 720);
             FitStage();
             // Uniform sources can use a native video plane for the cut sequence. Reframing
             // updates XAML geometry immediately without rebuilding or restarting the decoder.
-            var sequence=_bakedCanvas ? await EditorMedia.Compose(state,sources,size) : EditorMedia.Plain(state,sources);
-            if (_closed || generation!=_revision) return;
-            _sequence=sequence;
-            var stream=sequence.GeneratePreviewMediaStreamSource(size.Width,size.Height);
-            if(stream==null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
-            _media=MediaSource.CreateFromMediaStreamSource(stream);
-            var player=_player=new MediaPlayer { AutoPlay=false, IsLoopingEnabled=_loop, IsMuted=true };
+            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size) : EditorMedia.Plain(state, sources);
+            if (_closed || generation != _revision) return;
+            _sequence = sequence;
+            _loadedEdit = state;
+            var stream = sequence.GeneratePreviewMediaStreamSource(size.Width, size.Height);
+            if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
+            _media = MediaSource.CreateFromMediaStreamSource(stream);
+            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop, IsMuted = true };
             _video.SetMediaPlayer(player);
             UpdateSound();
-            player.MediaOpened+=(_,_)=>DispatcherQueue.TryEnqueue(()=>
+            player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
-                if(_closed || generation!=_revision) return;
-                _opening=false;
+                if (_closed || generation != _revision) return;
+                _opening = false;
                 try
                 {
-                    player.PlaybackSession.PlaybackRate=_speed;
+                    player.PlaybackSession.PlaybackRate = _speed;
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
-                    if(_resumePlay) Play();
+                    if (_resumePlay) Play();
                 }
-                catch(Exception ex) { Notify(ex.Message); }
+                catch (Exception ex) { Notify(ex.Message); }
             });
-            player.MediaEnded+=(_,_)=>DispatcherQueue.TryEnqueue(()=>
+            player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
-                if(_closed || generation!=_revision || _loop) return;
+                if (_closed || generation != _revision || _loop) return;
                 PausePlayback();
-                _position=Edit.Duration;
+                _position = Edit.Duration;
                 PositionUI();
             });
-            player.MediaFailed+=(_,e)=>
+            player.MediaFailed += (_, e) =>
             {
-                string msg=e.ErrorMessage;
-                DispatcherQueue.TryEnqueue(()=>
+                string msg = e.ErrorMessage;
+                DispatcherQueue.TryEnqueue(() =>
                 {
-                    if(_closed || generation!=_revision) return;
-                    _opening=false;
-                    Program.Trace("Media failed "+msg);
-                    Notify("预览失败，请检查系统解码器。"+msg);
+                    if (_closed || generation != _revision) return;
+                    _opening = false;
+                    Program.Trace("Media failed " + msg);
+                    Notify("预览失败，请检查系统解码器。" + msg);
                 });
             };
-            player.Source=_media;
-            if (!_bakedCanvas && !play) _=PosterAsync(sequence,size,generation,_seekSerial);
+            player.Source = _media;
+            if (!_bakedCanvas && !play) _ = PosterAsync(sequence, size, generation, _seekSerial);
         }
-        catch(Exception ex)
+        catch (Exception ex)
         {
-            if(generation==_revision) { _opening=false;Notify("无法加载视频预览。"+ex.Message);Program.Trace(ex.ToString()); }
+            if (generation == _revision) { _opening = false; Notify("无法加载视频预览。" + ex.Message); Program.Trace(ex.ToString()); }
         }
     }
 
-    private async Task PosterAsync(MediaComposition sequence,CaptureSize size,int generation,int serial)
+    private async Task PosterAsync(MediaComposition sequence, CaptureSize size, int generation, int serial)
     {
         try
         {
-            using var thumb=await sequence.Clone().GetThumbnailAsync(EditSession.Time(_position),size.Width,size.Height,VideoFramePrecision.NearestFrame);
-            var image=new BitmapImage();
+            using var thumb = await sequence.Clone().GetThumbnailAsync(EditSession.Time(_position), size.Width, size.Height, VideoFramePrecision.NearestFrame);
+            var image = new BitmapImage();
             await image.SetSourceAsync(thumb);
-            if(!_closed && generation==_revision && serial==_seekSerial && !Playing) _still.Source=image;
+            if (!_closed && generation == _revision && serial == _seekSerial && !Playing) _still.Source = image;
         }
-        catch(Exception error){Program.Trace("Poster "+error.Message);}
+        catch (Exception error) { Program.Trace("Poster " + error.Message); }
     }
 
     private void TogglePlay()
     {
-        if(!Ready) return;
-        if (_opening) { _resumePlay=!_resumePlay;return; }
+        if (!Ready) return;
+        if (_opening) { _resumePlay = !_resumePlay; return; }
         if (Playing || _clock.IsRunning) PausePlayback(); else Play();
     }
 
     private void Play()
     {
-        if (_player==null || _session==null) return;
-        if(_position>=Edit.Duration-100) _position=0;
+        if (_player == null || _session == null) return;
+        if (_position >= Edit.Duration - 100) _position = 0;
         SetMediaPosition();
-        _still.Source=null;
+        _still.Source = null;
         _player.Play();
-        _playIcon.Glyph="\uE769";
+        _playIcon.Glyph = "\uE769";
         _clock.Start();
     }
 
     private void PausePlayback()
     {
-        _resumePlay=false;
+        _resumePlay = false;
         _clock.Stop();
         _player?.Pause();
-        _playIcon.Glyph="\uE768";
+        _playIcon.Glyph = "\uE768";
     }
 
     private void PlaybackTick()
     {
-        if (_player==null || _session==null || _opening || _seeking || !Playing) return;
-        _position=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
+        if (_player == null || _session == null || _opening || _seeking || !Playing) return;
+        _position = Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position), 0, Edit.Duration);
         PositionUI();
         FollowCursor();
     }
 
     private void Step(int direction)
     {
-        if(!Ready) return;
+        if (!Ready) return;
         PausePlayback();
-        var source=_assets[Edit.Clips[Edit.Find(_position)].SourceId];
-        long step=(long)Math.Round(90_000.0 / Math.Clamp(source.Fps,1,240));
-        Seek(_position+direction*step);
+        var source = _assets[Edit.Clips[Edit.Find(_position)].SourceId];
+        long step = (long)Math.Round(90_000.0 / Math.Clamp(source.Fps, 1, 240));
+        Seek(_position + direction * step);
     }
 
     private void Seek(long target)
     {
-        if(_session==null || _closed) return;
-        _position=Math.Clamp(target,0,Edit.Duration);
-        _still.Source=null;
+        if (_session == null || _closed) return;
+        _position = Math.Clamp(target, 0, Edit.Duration);
+        _still.Source = null;
         PositionUI();
-        if(_opening || _player==null || _seeking) return;
-        _seeking=true;
-        _=FlushSeek(++_seekSerial);
+        if (_opening || _player == null || _seeking) return;
+        _seeking = true;
+        _ = FlushSeek(++_seekSerial);
     }
 
     private async Task FlushSeek(int serial)
     {
         await Task.Delay(16);
-        if (_closed || _seekSerial!=serial) return;
-        _seeking=false;
+        if (_closed || _seekSerial != serial) return;
+        _seeking = false;
         SetMediaPosition();
     }
 
     private void SetMediaPosition()
     {
-        if(_player==null || _session==null || _opening) return;
-        _player.PlaybackSession.Position=EditSession.Time(Math.Clamp(_position,0,Math.Max(0,Edit.Duration-1)));
+        if (_player == null || _session == null || _opening) return;
+        _player.PlaybackSession.Position = EditSession.Time(Math.Clamp(_position, 0, Math.Max(0, Edit.Duration - 1)));
     }
 
     private void PositionUI()
     {
-        long duration=_session?.Current.Duration ?? 0;
-        string current=Stamp(_position,true);
-        if (_now.Text!=current) _now.Text=current;
-        string total="/ "+Stamp(duration,true);
-        if(_length.Text!=total) _length.Text=total;
-        _settingScrub=true;
-        _scrub.IsEnabled=duration>0;
-        _scrub.Value=duration>0?(double)_position/duration:0;
-        _settingScrub=false;
+        long duration = _session?.Current.Duration ?? 0;
+        string current = Stamp(_position, true);
+        if (_now.Text != current) _now.Text = current;
+        string total = "/ " + Stamp(duration, true);
+        if (_length.Text != total) _length.Text = total;
+        _settingScrub = true;
+        _scrub.IsEnabled = duration > 0;
+        _scrub.Value = duration > 0 ? (double)_position / duration : 0;
+        _settingScrub = false;
         PlaceCursor();
+        CaptionUI();
     }
 }

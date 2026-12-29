@@ -11,26 +11,37 @@ internal sealed partial class EditorWindow
 {
     private const uint White = 0xFFFFFF, Paper = 0xF4F5F7, Text = 0x191D25, Sub = 0x687180,
         Faint = 0xE6E8EC, AccentBlue = 0x285CC1, Tint = 0xE8F0FF;
-    private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16),(byte)(hex >> 8),(byte)hex);
+    private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     private static SolidColorBrush ColorOf(uint hex, byte a = 255) => new(Paint(hex, a));
 
     private static TextBlock Copy(string text, double size = 13, uint color = Text, ushort weight = 450) => new()
     {
-        Text = text, FontSize = size, Foreground = ColorOf(color), FontWeight = new FontWeight { Weight = weight },
-        FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"), VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false,
+        Text = text,
+        FontSize = size,
+        Foreground = ColorOf(color),
+        FontWeight = new FontWeight { Weight = weight },
+        FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+        VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextWrapping = TextWrapping.NoWrap,
+        IsHitTestVisible = false,
         IsTextScaleFactorEnabled = false
     };
 
     private static FontIcon Symbol(string glyph, double size = 16, uint color = Text) => new()
     {
-        Glyph = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = size,
-        Foreground = ColorOf(color), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center
+        Glyph = glyph,
+        FontFamily = new FontFamily("Segoe Fluent Icons"),
+        FontSize = size,
+        Foreground = ColorOf(color),
+        IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Center
     };
 
     private static StackPanel Rail(double gap = 0, bool vertical = false) => new()
     {
-        Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal, Spacing = gap,
+        Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal,
+        Spacing = gap,
         VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center
     };
 
@@ -59,9 +70,9 @@ internal sealed partial class EditorWindow
     }
 
     private static Border Tile(uint color, double radius = 0) => new()
-        { Background = ColorOf(color), CornerRadius = new CornerRadius(radius) };
+    { Background = ColorOf(color), CornerRadius = new CornerRadius(radius) };
     private static Border Line(bool vertical = false) => new()
-        { Background = ColorOf(Faint), Width = vertical ? 1 : double.NaN, Height = vertical ? 19 : 1 };
+    { Background = ColorOf(Faint), Width = vertical ? 1 : double.NaN, Height = vertical ? 19 : 1 };
 
     private static Button ActionKey(UIElement face, string hint, Action run, double width = 32, double height = 32,
         uint? fill = null, double radius = 8)
@@ -70,9 +81,13 @@ internal sealed partial class EditorWindow
         var over = ColorOf(fill == AccentBlue ? 0x1C4EA9u : fill == Text ? 0x343B49u : 0xE9EDF4u);
         var key = new Button
         {
-            Style = (Style)Application.Current.Resources["BarButton"], Content = face, Height = height,
-            Width = width <= 0 ? double.NaN : width, CornerRadius = new CornerRadius(radius),
-            Background = rest, VerticalAlignment = VerticalAlignment.Center,
+            Style = (Style)Application.Current.Resources["BarButton"],
+            Content = face,
+            Height = height,
+            Width = width <= 0 ? double.NaN : width,
+            CornerRadius = new CornerRadius(radius),
+            Background = rest,
+            VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = width <= 0 ? HorizontalAlignment.Stretch : HorizontalAlignment.Center
         };
         key.PointerEntered += (_, _) => key.Background = over;
@@ -100,8 +115,14 @@ internal sealed partial class EditorWindow
 
     private static Border Badge(string caption)
     {
-        var badge = new Border { Background = ColorOf(0x121B2E, 182), CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(6,2,6,2), Child = Copy(caption, 11, White, 600), IsHitTestVisible = false };
+        var badge = new Border
+        {
+            Background = ColorOf(0x121B2E, 182),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 2, 6, 2),
+            Child = Copy(caption, 11, White, 600),
+            IsHitTestVisible = false
+        };
         return badge;
     }
 
