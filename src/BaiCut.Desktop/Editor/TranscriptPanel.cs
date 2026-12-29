@@ -57,6 +57,7 @@ internal sealed partial class EditorWindow
     private IEnumerable<(string Label, Action Action)> CaptionMenu()
     {
         yield return ("自动识别字幕…", () => _ = Recognize());
+        yield return ("按语音校准字幕", () => _ = AlignVoice());
         yield return ("生成英文第二语言", () => _ = TranslateAll("英语"));
         yield return ("翻译为简体中文", () => _ = TranslateAll("简体中文"));
         yield return ("查找字幕", () =>

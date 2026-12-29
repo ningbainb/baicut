@@ -47,7 +47,8 @@ internal sealed partial class EditorWindow
         if (Program.Inspect == null)
             try
             {
-                if (ModelClient.Find(Engine.Codex) != null) _options = new(Engine.Codex);
+                if (ModelClient.Find(Engine.Codex) != null)
+                    _options = new(Engine.Codex, CodexCatalog.Installed().Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : "");
                 if (File.Exists(AISettingsFile) && new FileInfo(AISettingsFile).Length <= 16384)
                 {
                     var preferences = JsonSerializer.Deserialize<ModelOptions>(File.ReadAllText(AISettingsFile), JsonSerializerOptions.Web);
@@ -57,7 +58,7 @@ internal sealed partial class EditorWindow
             catch (Exception) { }
         var header = Put(_chatPanel, Matrix([-1, 31]));
         header.Margin = new Thickness(11, 8, 11, 0);
-        _engine = Put(header, Word("本机 Qwen3", "选择 AI 服务与模型", () => _ = AISettings(), 0, height: 28, fill: Well));
+        _engine = Put(header, Word(CodexCatalog.Label(_options), "选择 AI 服务与模型", () => _ = AISettings(), 0, height: 28, fill: Well));
         Put(header, Glyph("\uE710", "新对话", () =>
         {
             if (Working) return;
@@ -112,7 +113,7 @@ internal sealed partial class EditorWindow
         _assistantStop?.Cancel(); _voiceStop?.Cancel();
         _turnPreview = null; _runs.Clear(); _approvedModel = null;
         _aiPlan = null; _offerTrack = null; _lastAI = null; _zoomAssets.Clear(); _bubbles.Clear();
-        _selectedSteps = []; _instruction.Text = ""; _evidence = null; _evidenceSource = null;
+        _selectedSteps = []; _instruction.Text = ""; _evidence = null; _evidenceSource = null; _wordAudio = null; _recognitionWords = [];
         _cueCache.Clear(); _cueId = null; _indexed = null; _cueLocked = false;
     }
 
@@ -127,7 +128,7 @@ internal sealed partial class EditorWindow
     private void RefreshChat()
     {
         if (_closed || _shelf != Inspector.Assistant) return;
-        _engine.Content = Copy(ModelClient.Name(_options.Engine) + "   ﹀", 11.7, Text, 590);
+        _engine.Content = Copy(CodexCatalog.Label(_options) + "   ﹀", 11.7, Text, 590);
         _engine.IsEnabled = !Working;
         _instruction.IsReadOnly = Working;
         _ask.Content = Mark(Working ? "\uE71A" : "\uE74A", 14, White);
@@ -240,20 +241,34 @@ internal sealed partial class EditorWindow
             var model = new TextBox { Header = "模型名称", PlaceholderText = "留空使用 CLI 默认模型", Text = _options.Model, MaxLength = 120 };
             var endpoint = new TextBox { Header = "兼容 OpenAI 的服务地址", Text = _options.Endpoint, MaxLength = 400 };
             var key = new PasswordBox { Header = "API 密钥，仅本次进程使用", Password = _options.Key, MaxLength = 2048 };
-            form.Children.Add(model); form.Children.Add(endpoint); form.Children.Add(key);
+            form.Children.Add(model);
+            var catalog = CodexCatalog.Installed();
+            var picks = Matrix([-1, 6, -1]);
+            Put(picks, Word("GPT-6-Luna", "使用 Codex 的 GPT-6-Luna", () => model.Text = CodexCatalog.Luna, 0, height: 28, fill: Tint));
+            IEnumerable<(string Label, Action Action)> AvailableModels()
+            {
+                yield return ("CLI 默认模型", () => model.Text = "");
+                foreach (var id in catalog.Where(m => m != CodexCatalog.Luna))
+                    yield return (CodexCatalog.DisplayName(id), () => model.Text = id);
+            }
+            Button choose = null!;
+            choose = Put(picks, Word("其他模型  ﹀", "读取本机 Codex 的模型列表", () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
+            form.Children.Add(picks);
+            form.Children.Add(endpoint); form.Children.Add(key);
             var modeSwitch = new CheckBox { Content = "应用前先看方案", IsChecked = _options.ReviewFirst };
             form.Children.Add(modeSwitch);
             void Display()
             {
                 var mode = (Engine)provider.SelectedIndex;
                 modeSwitch.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
+                picks.Visibility = mode == Engine.Codex ? Visibility.Visible : Visibility.Collapsed;
                 model.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
                 endpoint.Visibility = key.Visibility = mode == Engine.Compatible ? Visibility.Visible : Visibility.Collapsed;
                 details.Text = mode == Engine.Offline ? "内置 Qwen3 1.7B 在电脑上运行。输入与字幕不离开本机。" :
                     mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。" :
                     "使用本机 CLI 登录状态。提交前需确认发送内容，服务可能产生费用。请先在终端完成登录。";
             }
-            provider.SelectionChanged += (_, _) => { Display(); model.Text = ""; }; Display();
+            provider.SelectionChanged += (_, _) => { Display(); model.Text = (Engine)provider.SelectedIndex == Engine.Codex && catalog.Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : ""; }; Display();
             var result = await new ContentDialog { XamlRoot = _root.XamlRoot, Title = "AI 设置", Content = form, PrimaryButtonText = "保存", CloseButtonText = "取消" }.ShowAsync();
             if (result != ContentDialogResult.Primary) return;
             var selected = (Engine)provider.SelectedIndex;

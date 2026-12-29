@@ -46,7 +46,8 @@ try {
     ffmpeg -v error -nostdin -n -stream_loop -1 -i "$dest/sample.mp4" -i "$dest/fixture.wav" -map 0:v -map 1:a -c:v copy -c:a aac -b:a 128k -ar 48000 -shortest "$dest/speech.mp4"
     if ($LASTEXITCODE){throw 'Could not create synthetic speech video.'}
     $runner=Start-Process -FilePath "$bin/BaiCut.exe" -WindowStyle Hidden -ArgumentList ('--check-editor "'+$dest+'"') -PassThru
-    if(!$runner.WaitForExit(300000)){ $runner.Kill($true);throw 'Editor timed out.' }
+    . "$PSScriptRoot/watch-resources.ps1"
+    Wait-BaiCutDiagnostic $runner $dest 300
     Get-Content -LiteralPath "$dest/trace.txt" -Tail 20
     if(Test-Path "$dest/failure.txt"){Get-Content "$dest/failure.txt" -TotalCount 10;throw 'Diagnostic failure.'}
     if($runner.ExitCode -ne 0 -or !(Test-Path "$dest/dialogue-result.mp4")){throw 'Missing result.'}

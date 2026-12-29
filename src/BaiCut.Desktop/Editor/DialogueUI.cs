@@ -161,6 +161,19 @@ internal sealed partial class EditorWindow
             panel.Children.Add(second);
             var timing = Copy($"{Stamp(cue.Start, true)} – {Stamp(cue.End, true)}", 10.5, Sub);
             panel.Children.Add(timing);
+            if (_wordAudio != null && Edit.SameAudioAs(_wordAudio))
+            {
+                int lo = 0, hi = _recognitionWords.Length;
+                while (lo < hi) { int mid = (lo + hi) / 2; if (_recognitionWords[mid].End <= cue.Start) lo = mid + 1; else hi = mid; }
+                var words = _recognitionWords.Skip(lo).TakeWhile(t => t.Start < cue.End).Take(80).ToArray();
+                if (words.Length > 1)
+                {
+                    Button pick = null!;
+                    pick = Word("按词定位    ﹀", "按真实识别时间定位到词", () => Menu(pick, words.Select(w =>
+                        (Stamp(w.Start, true) + "   " + w.Text.Trim(), (Action)(() => { PausePlayback(); Seek(w.Start); FollowCursor(true); })))), 0, height: 25, fill: Well);
+                    panel.Children.Add(pick);
+                }
+            }
             var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(270); timer.IsRepeating = false;
             bool changed = false;
             void Commit()

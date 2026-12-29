@@ -53,6 +53,16 @@ public static class LocalLanguageModel
     // representation ASCII on every language pack, including machines using CP936.
     private static readonly string EditingWire = string.Concat(Editing.Select(c => c < 128 ? c.ToString() : $"\\u{(int)c:X4}"));
 
+    // Count the actual templated prompt, including examples, before reserving KV buffers.
+    // Leave a small guard for BOS/EOS and round up to the backend's cache page size.
+    public static uint ContextTokens(int prompt, int output)
+    {
+        long need = (long)prompt + output + 32;
+        if (prompt < 0 || output < 1 || need > 16384)
+            throw new InvalidDataException("这次输入超过本机模型可用的上下文，请缩短输入或分段处理。");
+        return (uint)Math.Max(512, (need + 255) / 256 * 256);
+    }
+
     public static async Task<string> Generate(string path, ModelRequest request, CancellationToken cancel)
     {
         if (!File.Exists(path)) throw new FileNotFoundException("未找到本机 AI 模型。");
@@ -83,8 +93,11 @@ public static class LocalLanguageModel
             prompt = $"<|im_start|>system\n{Safe(request.System)}<|im_end|>\n{demos}\n<|im_start|>user\n{Safe(request.Input)}<|im_end|>\n<|im_start|>assistant\n";
         }
         int threads = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
-        var options = new ModelParams(path) { ContextSize = 8192, GpuLayerCount = 0, Threads = threads, BatchThreads = threads, BatchSize = 256, UBatchSize = 256 };
+        var options = new ModelParams(path) { GpuLayerCount = 0, Threads = threads, BatchThreads = threads, BatchSize = 256, UBatchSize = 256 };
         using var weights = LLamaWeights.LoadFromFile(options);
+        cancel.ThrowIfCancellationRequested();
+        int promptTokens = weights.Tokenize(prompt, true, true, Encoding.UTF8).Length;
+        options.ContextSize = ContextTokens(promptTokens, request.MaxTokens);
         var executor = new StatelessExecutor(weights, options);
         using var pipeline = new DefaultSamplingPipeline { Temperature = .08f, Seed = 42, Grammar = request.Structured ? new Grammar(request.LocalPlan ? EditingWire : Syntax, "root") : null };
         var parameters = new InferenceParams { MaxTokens = request.MaxTokens, SamplingPipeline = pipeline, AntiPrompts = ["<|im_end|>"] };

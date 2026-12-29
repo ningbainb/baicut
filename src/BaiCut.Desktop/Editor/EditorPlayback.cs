@@ -27,7 +27,8 @@ internal sealed partial class EditorWindow
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
     private double _master = 1, _speed = 1;
-    private int _revision, _seekSerial, _posterRevision;
+    private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
+    private long _sentAt;
     private CaptureSize _previewPixels;
     private static readonly string[] Ratios = ["原始", "16:9", "9:16", "1:1", "4:3"];
     private bool Playing => _player?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
@@ -192,6 +193,16 @@ internal sealed partial class EditorWindow
             var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop, IsMuted = true };
             _video.SetMediaPlayer(player);
             UpdateSound();
+            player.PlaybackSession.SeekCompleted += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed || generation != _revision || player != _player || _opening || _seeking || _clock.IsRunning) return;
+                try
+                {
+                    if (Math.Abs(EditSession.Ticks(player.PlaybackSession.Position) - _position) <= 3000)
+                        _completedSeek = _seekSerial;
+                }
+                catch (ObjectDisposedException) { }
+            });
             player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
                 if (_closed || generation != _revision) return;
@@ -341,12 +352,11 @@ internal sealed partial class EditorWindow
 
     private void PausePlayback()
     {
-        bool paused = _clock.IsRunning;
         _resumePlay = false;
         _clock.Stop();
         _player?.Pause();
         PlayFace(false);
-        if (paused) _ = RefreshStoppedFrame();
+        // The native plane retains its last frame on pause.
     }
 
     private void PlaybackTick()
@@ -378,29 +388,41 @@ internal sealed partial class EditorWindow
         ClearPoster();
         PositionUI();
         if (_opening || _player == null || _seeking) return;
-        _seeking = true;
-        _ = FlushSeek(++_seekSerial);
+        int serial = ++_seekSerial;
+        long elapsed = Environment.TickCount64 - _sentAt;
+        if (elapsed >= 24 || _sentAt == 0) SendSeek();
+        else
+        {
+            _seeking = true;
+            _ = FlushSeek(serial, (int)(24 - elapsed));
+        }
     }
 
-    private async Task FlushSeek(int serial)
+    private async Task FlushSeek(int serial, int wait)
     {
-        await Task.Delay(16);
+        await Task.Delay(wait);
         if (_closed || _seekSerial != serial) return;
+        SendSeek();
+    }
+
+    private void SendSeek()
+    {
         _seeking = false;
+        _sentAt = Environment.TickCount64;
         SetMediaPosition();
         if (!_clock.IsRunning) _ = RefreshStoppedFrame();
     }
 
-    // The native player owns live seeking. Resolve one full-quality paused image only after
-    // input settles, so rapid pointer movement cannot queue up decodes or replace live frames.
+    // Native playback renders the actual paused frame on a completed seek. Start a
+    // second decoder only if the driver did not acknowledge a settled request.
     private async Task RefreshStoppedFrame()
     {
         int id = ++_posterRevision, generation = _revision, serial = _seekSerial;
         if (_closed || _opening || _clock.IsRunning) return;
-        await Task.Delay(115);
+        await Task.Delay(250);
         for (int n = 0; n < 10 && !_closed && _posterRevision == id && !_clock.IsRunning && Playing; n++) await Task.Delay(25);
         if (_closed || _opening || _session == null || _sequence == null || _clock.IsRunning || Playing ||
-            _posterRevision != id || generation != _revision || serial != _seekSerial || _scrubPointer != null ||
+            _completedSeek == serial || _posterRevision != id || generation != _revision || serial != _seekSerial || _scrubPointer != null ||
             _still.Source != null || _layerPoster.Child != null) return;
         if (_bakedCanvas) await StackPoster(Edit, new(_assets), new(_tracks), _previewPixels, generation, serial);
         else await PosterAsync(_sequence, _previewPixels, generation, serial);

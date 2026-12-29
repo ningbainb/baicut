@@ -413,6 +413,7 @@ internal sealed partial class EditorWindow
         int edge = _edge;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
+        if (_seeking && edge == 0) { _seekSerial++; SendSeek(); }
         if (edge == 4) { DrawTimeline(); return; }
         if (Math.Abs(edge) == 3 && Ready && _movingCue is { } moving)
         {

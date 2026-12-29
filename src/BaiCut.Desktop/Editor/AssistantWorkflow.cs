@@ -18,7 +18,7 @@ internal sealed partial class EditorWindow
     {
         if (options.Engine == Engine.Offline || _approvedModel == options) return true;
         if (Program.Inspect != null) return false;
-        var name = options.Engine == Engine.Compatible ? ModelClient.Endpoint(options.Endpoint).Host : ModelClient.Name(options.Engine);
+        var name = options.Engine == Engine.Compatible ? ModelClient.Endpoint(options.Endpoint).Host : CodexCatalog.Label(options);
         var text = $"允许 {name} 读取本工程的对话、时间线、字幕（现有 {lines} 句）、本地语音转写、标记与点击坐标，并编辑本轮副本。不会附上原始视频、音频、截图或素材路径。服务可能联网并计费。";
         if (options.Engine != Engine.Compatible) text += " CLI 沿用本机登录，在单独的工作目录运行。";
         if (!options.ReviewFirst) text += " 完成后自动应用，可一次撤销。";

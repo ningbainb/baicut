@@ -21,7 +21,7 @@ internal sealed partial class EditorWindow
     private string _vocabulary = "";
     private static string PreferenceFile => Path.Combine(ProjectHome, "editor.json");
     private sealed record Preferences(bool Dark, int Quality, int ExportKind, int ExportSize, int ExportRate,
-        bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "");
+        bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "", bool PreferMic = true);
 
     private void ReadPreferences()
     {
@@ -35,6 +35,7 @@ internal sealed partial class EditorWindow
             _exportKind = Math.Clamp(p.ExportKind, 0, 2); _exportSize = Math.Clamp(p.ExportSize, 0, 3);
             _exportRate = Math.Clamp(p.ExportRate, 0, 2); _snapping = p.Snap; _autoSubtitles = p.AutoSubtitles;
             _languageChoice = Math.Clamp(p.Language, 0, Languages.Length - 1); _accurate = p.Accurate; _gapMs = Math.Clamp(p.GapMs, 330, 3000);
+            _preferMic = p.PreferMic;
             _vocabulary = p.Vocabulary is { Length: <= 240 } ? p.Vocabulary : "";
             _dark = p.Dark;
         }
@@ -48,7 +49,7 @@ internal sealed partial class EditorWindow
         {
             Directory.CreateDirectory(ProjectHome);
             string file = Path.Combine(ProjectHome, "." + Guid.NewGuid().ToString("N") + ".tmp");
-            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary);
+            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic);
             File.WriteAllText(file, JsonSerializer.Serialize(p, JsonSerializerOptions.Web)); File.Move(file, PreferenceFile, true);
         }
         catch (Exception) { Notify("当前设置生效，但无法写入本机。"); }
@@ -252,15 +253,18 @@ internal sealed partial class EditorWindow
             var panel = Rail(10, true); panel.Width = 340;
             var lang = SelectBox("识别语言", Languages.Select(x => x.Name).ToArray(), _languageChoice);
             var quality = SelectBox("本机语音识别", ["快速 · 按语句分析", "精细 · 完整上下文"], _accurate ? 1 : 0);
+            var voiceSource = SelectBox("识别声源", ["解说优先 · 优先麦克风", "录制混音 · 保留系统声"], _preferMic ? 0 : 1);
             var hints = new TextBox { Header = "识别提示词 · 本地翻译可填 原文=译文", Text = _vocabulary, MaxLength = 240, PlaceholderText = "例如 白剪辑=BaiCut，更多词用逗号隔开" };
             var auto = new CheckBox { Content = "打开有声视频后自动识别字幕", IsChecked = _autoSubtitles };
             var silence = new Slider { Header = "保留短停顿，压缩超过此毫秒数的停顿", Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
             var snap = new CheckBox { Content = "时间线自动吸附", IsChecked = _snapping };
-            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap);
+            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap);
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "剪辑设置", Content = new ScrollViewer { Content = panel, MaxHeight = 400 }, PrimaryButtonText = "保存", SecondaryButtonText = "AI 设置", CloseButtonText = "取消" };
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.Secondary) { _dialog = false; await AISettings(); return; }
             if (result != ContentDialogResult.Primary) return;
+            _preferMic = voiceSource.SelectedIndex == 0;
+            _evidenceSource = null; _wordAudio = null; _recognitionWords = [];
             _vocabulary = hints.Text.Trim();
             _autoSubtitles = auto.IsChecked == true; _accurate = quality.SelectedIndex == 1; _languageChoice = lang.SelectedIndex;
             _snapping = snap.IsChecked == true; _gapMs = (int)silence.Value;

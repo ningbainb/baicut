@@ -18,6 +18,42 @@ internal sealed partial class EditorWindow
     private SpeechEvidence? _evidence;
     private EditSnapshot? _evidenceSource;
     private bool _preferMic = true;
+    private SpeechWord[] _recognitionWords = [];
+    private EditSnapshot? _wordAudio;
+
+    private async Task AlignVoice()
+    {
+        if (!Ready || Working || _dialog) return;
+        if (_cueLocked) { Notify("请先解锁字幕轨。"); return; }
+        var before = Edit;
+        if (before.Dialogue.Cues.Count == 0) { Notify("请先识别或导入字幕。"); return; }
+        using var stop = new CancellationTokenSource();
+        _voiceStop = stop;
+        PausePlayback();
+        RefreshTranscript();
+        try
+        {
+            var progress = new Progress<SpeechProgress>(p => { if (_voiceStop == stop) { _voiceText.Text = p.Step; _voiceProgress.Value = p.Fraction; } });
+            var report = await AnalyzeSpeech(before, false, false, progress, stop.Token);
+            if (!Ready || before != Edit || _cueLocked || stop.IsCancellationRequested) return;
+            var aligned = SpeechTiming.Align(before.Dialogue, report.Evidence);
+            if (aligned == before.Dialogue) { Notify("没有可收紧的静音边缘。"); return; }
+            int changed = aligned.Cues.Zip(before.Dialogue.Cues).Count(pair => pair.First != pair.Second);
+            CommitDialogue(aligned);
+            DrawInspector();
+            Notify($"已按语音边界校准 {changed} 句，文字和译文保持不变。");
+        }
+        catch (OperationCanceledException) { Notify("已取消校准。"); }
+        catch (Exception e) { Notify("校准未完成。" + e.Message); }
+        finally { _voiceStop = null; if (!_closed) RefreshTranscript(); }
+    }
+
+    private static string? MicrophoneFile(string video)
+    {
+        string mic = Path.ChangeExtension(video, ".mic.m4a");
+        return File.Exists(mic) && File.Exists(Path.ChangeExtension(video, ".system.m4a")) &&
+            !File.GetAttributes(mic).HasFlag(FileAttributes.ReparsePoint) ? mic : null;
+    }
 
     private bool HasSound(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset>? media = null) => state.Clips.Any(c => (media ?? _assets)[c.SourceId].HasAudio && c.Volume > 0) ||
         state.Layers.Any(x => x.Volume > 0 && _tracks[x.MediaId].HasAudio);
@@ -38,19 +74,36 @@ internal sealed partial class EditorWindow
                 !snapshot.Layers.Any(x => x.Volume > 0 && _tracks[x.MediaId].HasAudio))
             {
                 input = first.Path;
-                string mic = Path.ChangeExtension(input, ".mic.m4a");
-                if (_preferMic && File.Exists(mic) && File.Exists(Path.ChangeExtension(input, ".system.m4a")) &&
-                    !File.GetAttributes(mic).HasFlag(FileAttributes.ReparsePoint)) input = mic;
+                if (_preferMic) input = MicrophoneFile(input) ?? input;
             }
             if (input == null)
             {
                 progress.Report(new("准备当前时间线的声音", 0));
                 scratch = Path.Combine(Path.GetTempPath(), "BaiCut-speech-" + Guid.NewGuid().ToString("N"));
-                input = await EditorMedia.Export(snapshot, new Dictionary<Guid, VideoAsset>(clips), 720, 30, scratch, "analysis",
-                    null, cancel, new Dictionary<Guid, StudioTrack>(_tracks), ExportCodec.Audio);
+                var tracks = new Dictionary<Guid, StudioTrack>(_tracks);
+                var stems = new Dictionary<Guid, SpeechStem>();
+                if (_preferMic)
+                    foreach (var source in snapshot.Clips.Where(c => c.Volume > 0).Select(c => c.SourceId).Distinct())
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        if (MicrophoneFile(clips[source].Path) is not { } mic) continue;
+                        try
+                        {
+                            var item = await StudioTrack.Load(mic, LayerType.Mic);
+                            var id = Guid.NewGuid(); tracks[id] = item;
+                            stems[source] = new(id, item.Duration);
+                        }
+                        catch (Exception e) when (e is IOException or ArgumentException or System.Runtime.InteropServices.COMException)
+                        { Program.Trace("Mic stem unavailable, keeping program audio."); }
+                    }
+                var analysis = SpeechMix.Select(snapshot, _preferMic, stems,
+                    snapshot.Clips.Any(c => c.Volume > 0 && clips[c.SourceId].HasAudio));
+                input = await EditorMedia.Export(analysis, new Dictionary<Guid, VideoAsset>(clips), 720, 30, scratch, "analysis",
+                    null, cancel, tracks, ExportCodec.Audio);
             }
             var settings = new RecognitionSettings(Languages[_languageChoice].Code, english, FullContext: _accurate, Vocabulary: _vocabulary.Replace("=", "，"));
             var result = await SpeechReader.Read(input, snapshot.Duration, transcribe ? SpeechReader.ModelPath : null, settings, progress, cancel);
+            if (transcribe && !english) { _recognitionWords = result.Words; _wordAudio = snapshot; }
             _evidence = result.Evidence;
             _evidenceSource = snapshot;
             return result;

@@ -1,0 +1,109 @@
+using System.Diagnostics;
+using System.Text.Json;
+using BaiCut.Media.Windows;
+
+namespace BaiCut.Probe;
+
+// Exercise the exact desktop RecordingSession with a private, non-activating D3D source.
+// Intentionally no selectable window, monitor, hardware audio input or pointer.
+internal static class EnduranceChecks
+{
+    private sealed record Sample(double Second, double WorkingMiB, double PrivateMiB, double ManagedMiB, double Cpu, long Drops, int Handles);
+
+    public static int Run(string folder, int seconds)
+    {
+        if (!Directory.Exists(folder) || !Guid.TryParseExact(Path.GetFileName(folder), "N", out _) ||
+            seconds is < 5 or > 3600 || Directory.EnumerateFiles(folder, "*.mp4").Any()) return 2;
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        using var source = new TestPattern(1920, 1080) { Text = "BaiCut endurance pattern" };
+        int exit = 1;
+        source.Shown += async (_, _) =>
+        {
+            try
+            {
+                source.PrepareWindow();
+                nint hwnd = source.Handle;
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 60));
+                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token));
+                using var process = Process.GetCurrentProcess();
+                var watch = Stopwatch.StartNew();
+                var cpuStart = process.TotalProcessorTime;
+                double Cpu() => Math.Round(100 * (process.TotalProcessorTime - cpuStart).TotalSeconds /
+                    Math.Max(.001, watch.Elapsed.TotalSeconds) / Environment.ProcessorCount, 3);
+                var seen = new List<Sample>();
+                var recording = new RecordingSession(RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut test window"),
+                    new RecordingOptions(folder, 60, 1080, false, false, false));
+                var result = recording.RunAsync();
+                try
+                {
+                    using var log = new StreamWriter(Path.Combine(folder, "samples.jsonl")) { AutoFlush = true };
+                    while (!result.IsCompleted && !recording.IsLive)
+                        await Task.Delay(16, deadline.Token);
+                    while (!result.IsCompleted && !recording.Stopping)
+                    {
+                        if (drawing.IsCompleted) { await drawing; throw new InvalidOperationException("Target closed too early."); }
+                        process.Refresh();
+                        double time = recording.Elapsed.TotalSeconds;
+                        static double MiB(long bytes) => Math.Round(bytes / 1048576d, 2);
+                        var sample = new Sample(Math.Round(time, 3), MiB(process.WorkingSet64), MiB(process.PrivateMemorySize64),
+                            MiB(GC.GetTotalMemory(false)), Cpu(), recording.Dropped, process.HandleCount);
+                        seen.Add(sample);
+                        await log.WriteLineAsync(JsonSerializer.Serialize(sample, JsonSerializerOptions.Web));
+                        if (time >= seconds || File.Exists(Path.Combine(folder, "stop"))) break;
+                        await Task.Delay(TimeSpan.FromSeconds(Math.Min(1, seconds - time)), deadline.Token);
+                    }
+                }
+                finally
+                {
+                    recording.Stop();
+                    await deadline.CancelAsync();
+                    await drawing;
+                }
+
+                var clip = await result.WaitAsync(TimeSpan.FromSeconds(30));
+                process.Refresh();
+                static double? Mid(IEnumerable<double> values)
+                {
+                    var array = values.Order().ToArray();
+                    return array.Length == 0 ? null : Math.Round((array[(array.Length - 1) / 2] + array[array.Length / 2]) / 2, 3);
+                }
+                var early = seen.Where(p => p.Second >= 60 && p.Second < 360).ToArray();
+                var late = seen.Where(p => p.Second >= seconds - 300).ToArray();
+                double? first = seconds >= 660 ? Mid(early.Select(s => s.WorkingMiB)) : null;
+                double? last = seconds >= 660 ? Mid(late.Select(s => s.WorkingMiB)) : null;
+                var stats = new
+                {
+                    targetSeconds = seconds,
+                    captureSeconds = Math.Round(clip.Duration.TotalSeconds, 6),
+                    clip.Adapter,
+                    clip.Size.Width,
+                    clip.Size.Height,
+                    clip.Audio,
+                    clip.Received,
+                    clip.Submitted,
+                    clip.Dropped,
+                    clip.Skipped,
+                    clip.Resizes,
+                    clip.Warning,
+                    displayHz = source.RefreshRate,
+                    sourcePresents = source.Presents,
+                    averageCpu = Cpu(),
+                    peakWorkingMiB = Math.Round(process.PeakWorkingSet64 / 1048576d, 2),
+                    earlyMedianMiB = first,
+                    lastMedianMiB = last,
+                    deltaMiB = last.HasValue && first.HasValue ? (double?)Math.Round(last.Value - first.Value, 3) : null,
+                    firstHandles = early.FirstOrDefault()?.Handles,
+                    lastHandles = late.LastOrDefault()?.Handles,
+                    peakPrivateMiB = seen.Max(s => s.PrivateMiB),
+                    peakManagedMiB = seen.Max(s => s.ManagedMiB)
+                };
+                await File.WriteAllTextAsync(Path.Combine(folder, "capture.json"), JsonSerializer.Serialize(stats, JsonSerializerOptions.Web));
+                exit = clip.Warning == null && Math.Abs(clip.Duration.TotalSeconds - seconds) < .5 ? 0 : 1;
+            }
+            catch (Exception e) { Console.Error.WriteLine(e); }
+            finally { source.Close(); }
+        };
+        Application.Run(source);
+        return exit;
+    }
+}

@@ -37,7 +37,7 @@ internal sealed partial class EditorWindow
             {
                 var monitor = new Progress<SpeechProgress>(p => { if (!token.IsCancellationRequested) ChatProgress(p.Step, p.Fraction); });
                 var result = await AnalyzeSpeech(state, words, false, monitor, token, files);
-                return new(result.Evidence, result.Cues);
+                return new(result.Evidence, result.Cues) { Words = result.Words };
             },
             Render = async (kind, clip, x, y, value, token) =>
             {

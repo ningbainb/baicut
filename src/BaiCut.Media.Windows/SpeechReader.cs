@@ -11,7 +11,10 @@ namespace BaiCut.Media.Windows;
 
 public sealed record RecognitionSettings(string Language = "zh", bool English = false, float? Gate = null, bool FullContext = false, string Vocabulary = "");
 public sealed record SpeechProgress(string Step, double Fraction, int Count = 0);
-public sealed record SpeechReport(SpeechEvidence Evidence, CaptionCue[] Cues, long Milliseconds);
+public sealed record SpeechReport(SpeechEvidence Evidence, CaptionCue[] Cues, long Milliseconds)
+{
+    public SpeechWord[] Words { get; init; } = [];
+}
 
 /// <summary>Two passes over bounded 16 kHz PCM, one prepared model. Never record an input device.</summary>
 public static partial class SpeechReader
@@ -101,6 +104,7 @@ public static partial class SpeechReader
         cancel.ThrowIfCancellationRequested();
         using var factory = WhisperFactory.FromPath(model);
         var lines = new List<CaptionCue>();
+        var wordTimes = new List<SpeechWord>();
         for (int i = 0; i < windows.Count; i++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -133,18 +137,30 @@ public static partial class SpeechReader
                 builder.WithAudioContextSize(Math.Clamp((samples.Length + 319) / 320 + 142, 346, 1500));
             builder.WithProgressHandler(value => progress?.Report(new("正在本机识别", .15 + .84 * (slot + Math.Clamp(value / 100d, 0, 1)) / windows.Count)));
             using var processor = builder.Build();
-            var chunks = new List<(string Text, long Start, long End, double? Confidence)>();
-            await foreach (var segment in processor.ProcessAsync(samples, cancel).ConfigureAwait(false))
+            var chunks = new List<(string Text, long Start, long End, double? Confidence, SpeechWord[] Words)>();
+            await processor.ProcessWithUtf8HandlerAsync(samples, segment =>
             {
-                string text = segment.Text.Trim();
-                if (text.Length == 0 || text.Contains('\0')) continue;
-                if (!settings.English && (settings.Language == "zh" || segment.Language == "zh")) text = Simplified(text);
+                string original = Encoding.UTF8.GetString(segment.TextUtf8).Trim();
+                if (original.Length == 0 || original.Contains('\0')) return;
+                bool zh = !settings.English && (settings.Language == "zh" || segment.LanguageUtf8.SequenceEqual("zh"u8));
+                string text = zh ? Simplified(original) : original;
                 if (text.Length > 240) text = text[..240];
                 long from = Math.Clamp(begin + EditSession.Ticks(segment.Start), slice.Start, slice.End);
                 long until = Math.Clamp(begin + EditSession.Ticks(segment.End), from, slice.End);
                 double? confidence = float.IsFinite(segment.Probability) ? Math.Clamp(segment.Probability, 0, 1) : null;
-                chunks.Add((text, from, until, confidence));
-            }
+                // The native clock counts 10 ms units. BPE pieces can split a UTF-8
+                // character, so consume raw bytes while the native callback owns them.
+                var tokens = new WordAssembler();
+                for (int k = 0; k < segment.TokenCount; k++)
+                {
+                    var piece = segment.GetToken(k);
+                    if (piece.Start < 0 || piece.End < 0) continue;
+                    tokens.Add(piece.TextUtf8, begin + piece.Start * 900, begin + piece.End * 900);
+                }
+                var words = tokens.Finish(original, from, until);
+                if (zh) for (int k = 0; k < words.Length; k++) words[k] = words[k] with { Text = Simplified(words[k].Text) };
+                chunks.Add((text, from, until, confidence, words));
+            }, cancel).ConfigureAwait(false);
             for (int j = 0; j < chunks.Count; j++)
             {
                 var c = chunks[j];
@@ -156,12 +172,23 @@ public static partial class SpeechReader
                         lines[^1] = lines[^1] with { Text = lines[^1].Text + c.Text, End = Math.Max(lines[^1].End, until) };
                     continue;
                 }
+                int wordStart = wordTimes.Count;
+                foreach (var word in c.Words)
+                {
+                    var part = word with { Start = Math.Max(from, word.Start), End = Math.Min(until, word.End) };
+                    if (part.Start < part.End) wordTimes.Add(part);
+                }
+                if (wordTimes.Count == wordStart) wordTimes.Add(new(from, until, c.Text));
+                // Keep detected phrase attacks/releases. Only use token boundaries
+                // for interior segmentation so pauses and music cannot stretch a line.
+                if (j > 0) from = Math.Max(from, wordTimes[wordStart].Start);
+                if (j < chunks.Count - 1) until = Math.Min(until, wordTimes[^1].End);
                 lines.Add(new(Guid.NewGuid(), from, until, c.Text, "", c.Confidence));
             }
             progress?.Report(new($"语音片段  {i + 1} / {windows.Count}", .15 + .84 * (i + 1) / windows.Count, lines.Count));
         }
         progress?.Report(new("识别完成", 1, lines.Count));
-        return new(proof, lines.ToArray(), timer.ElapsedMilliseconds);
+        return new(proof, lines.ToArray(), timer.ElapsedMilliseconds) { Words = wordTimes.ToArray() };
     }
 
     // Preserve each take even if the recognition engine would collapse consecutive repetitions.

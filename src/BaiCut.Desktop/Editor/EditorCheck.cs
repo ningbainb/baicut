@@ -19,6 +19,7 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"preview.bench"))){await CheckPreviewTiming(folder);return;}
             await Task.Delay(300);
             Program.Trace("Editor visible");
             await Inspection.SaveAsync(_root,folder,"empty");
@@ -101,7 +102,10 @@ internal sealed partial class EditorWindow
                 await WaitUntil(()=>_position>185000,"Follow playback");
                 PausePlayback();
                 Seek(120000);
-                await WaitUntil(()=>_still.Source!=null,"Follow seek left");
+                await WaitUntil(()=>_completedSeek==_seekSerial || _still.Source!=null,"Follow seek left");
+                // RenderTargetBitmap cannot include the native player's hardware plane.
+                // Decode this one still explicitly for the test screenshot.
+                if(_still.Source==null && _sequence!=null)await PosterAsync(_sequence,_previewPixels,_revision,_seekSerial);
                 await Task.Delay(190);
                 await Inspection.SaveAsync(_root,folder,"follow-left",1170);
                 var original=Edit;
@@ -201,13 +205,21 @@ internal sealed partial class EditorWindow
                 var existing = _player;
                 if(!await Recognize() || Edit.Dialogue.Cues.Count!=4 || _player!=existing)
                     throw new InvalidOperationException("Recognition or decoder reuse failed.");
-                Program.Trace("Transcribed four cues");
+                if(_recognitionWords.Length<=4 || _recognitionWords.Any(w=>w.Start>=w.End || w.Text.Contains('\uFFFD')) ||
+                    !_recognitionWords.Zip(_recognitionWords.Skip(1)).All(n=>n.First.End<=n.Second.Start))
+                    throw new InvalidOperationException("Missing or invalid speech word timings.");
+                Program.Trace($"Transcribed four cues, {_recognitionWords.Length} words");
+                await File.WriteAllTextAsync(Path.Combine(folder,"synthetic-words.json"),System.Text.Json.JsonSerializer.Serialize(_recognitionWords));
+                await Task.Delay(600);
+                Program.Trace("Offline translation");
                 await TranslateAll("英语");
                 if(_aiPlan?.Changes.Count!=4)throw new InvalidOperationException("Translation failed. "+_bubbles.Last().Text);
                 await ApplyAgent(false);
                 if(Edit.Dialogue.Cues.Any(c=>c.Secondary.Length==0))throw new InvalidOperationException("Missing translations.");
                 Program.Trace("Translated four cues");
                 var translated=Edit;
+                await Task.Delay(600);
+                Program.Trace("Offline edit");
                 await Generate("去掉重复的讲解，保留最后一次，把画布改成竖屏。",false,null);
                 if(_aiPlan==null || !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Cut) ||
                     !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Scene && x.Id==4))throw new InvalidOperationException("Ungrounded proposal. "+_bubbles.Last().Text);
@@ -218,6 +230,7 @@ internal sealed partial class EditorWindow
                 History(false);
                 if(Edit!=translated)throw new InvalidOperationException("Undo failed.");
                 Program.Trace("AI proposal applied and rolled back in one step");
+                await Task.Delay(1500);
                 await SmartCut();
                 if(_aiPlan==null || _aiPlan.Changes.Count<4)throw new InvalidOperationException("Missing silence cuts.");
                 await ApplyAgent(false);

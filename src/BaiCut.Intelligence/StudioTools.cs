@@ -5,7 +5,11 @@ using BaiCut.Core;
 namespace BaiCut.Intelligence;
 
 public sealed record StudioSource(Guid Id, int Width, int Height, double Fps, bool Audio);
-public sealed record StudioSpeech(SpeechEvidence Evidence, CaptionCue[] Cues);
+public sealed record StudioSpeech(SpeechEvidence Evidence, CaptionCue[] Cues)
+{
+    public SpeechWord[] Words { get; init; } = [];
+    public string AnalysisId { get; } = Guid.NewGuid().ToString("N");
+}
 public sealed record RenderedSource(Guid Id, long Duration);
 
 // The only operations available to a provider. All values use the working cut's clock.
@@ -57,6 +61,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         "timeline_cut" => "剪切并合拢轨道",
         "subtitles_get" => "读取字幕",
         "subtitles_style" => "调整字幕样式",
+        "subtitles_align_to_speech" => "按语音校准字幕",
         "settings_set" => "调整画布",
         "pointer_events" => "读取点击位置",
         "pointer_update" => "调整鼠标和运镜",
@@ -82,7 +87,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         if (writing)
         {
             draft.Check(p.GetProperty("revision").GetString() ?? "");
-            if (LockVideo && name is not ("subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
+            if (LockVideo && name is not ("subtitles_align_to_speech" or "subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
                 throw new InvalidOperationException("画面轨已锁定。");
             if (LockCaptions && name is not ("pointer_update" or "settings_set" or "layer_update" or "zoom_add" or "motion3d_add" or "highlight_add"))
                 throw new InvalidOperationException("字幕轨已锁定。");
@@ -108,6 +113,12 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         {
             if (!double.IsFinite(t) || t < 0 || t > Sec(state.Duration) + .00001) throw new InvalidDataException("时间超出当前剪辑。");
             return Math.Min(state.Duration, (long)Math.Round(t * 90000));
+        }
+        void CheckAnalysis()
+        {
+            if (p.TryGetProperty("analysisId", out var id) && (_sound == null || _analyzed == null || !_words ||
+                id.GetString() != _sound.AnalysisId || !state.SameAudioAs(_analyzed)))
+                throw new InvalidOperationException("转写已变化，请重新调用 audio_transcribe 获取词编号。");
         }
         int offset = Math.Clamp(Int("offset", 0), 0, 1000000), count = Math.Clamp(Int("count", 60), 1, 100);
         var look = state.Look;
@@ -255,8 +266,20 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
             case "subtitles_get": return new { revision, total = lines.Count, cues = Texts(lines, offset, count) };
             case "audio_transcribe":
                 {
+                    CheckAnalysis();
                     var speech = await Listen(true, token);
-                    return new { revision, total = speech.Cues.Length, cues = Texts(speech.Cues, offset, count) };
+                    int from = Math.Clamp(Int("fromWord", 0), 0, speech.Words.Length);
+                    int end = Math.Min(from + 180, speech.Words.Length);
+                    return new
+                    {
+                        revision,
+                        analysisId = speech.AnalysisId,
+                        total = speech.Cues.Length,
+                        cues = Texts(speech.Cues, offset, count),
+                        wordCount = speech.Words.Length,
+                        nextWord = end < speech.Words.Length ? (int?)end : null,
+                        words = speech.Words.Skip(from).Take(end - from).Select((w, i) => new { i = i + from, s = Sec(w.Start), e = Sec(w.End), t = w.Text })
+                    };
                 }
             case "audio_analyze_edits":
                 {
@@ -341,9 +364,25 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                 }
             case "subtitles_set_from_words":
                 {
+                    CheckAnalysis();
                     var speech = await Listen(true, token);
                     if (speech.Cues.Length == 0) throw new InvalidOperationException("未识别出人声。");
-                    draft.Update(revision, "识别字幕", s => s.SetDialogue(new(speech.Cues, style)));
+                    var cues = speech.Cues;
+                    if (p.TryGetProperty("cues", out _))
+                    {
+                        if (!p.TryGetProperty("analysisId", out _)) throw new InvalidOperationException("按词编号生成字幕前请传入 audio_transcribe 的 analysisId。");
+                        cues = ArrayOf("cues").Select(c => SpeechTiming.Line(speech.Words, c.GetProperty("from").GetInt32(), c.GetProperty("to").GetInt32(),
+                            c.TryGetProperty("text", out var text) ? text.GetString() : null, c.TryGetProperty("secondary", out var second) ? second.GetString() : null)).ToArray();
+                    }
+                    draft.Update(revision, "识别字幕", s => s.SetDialogue(new(cues, style)));
+                    break;
+                }
+            case "subtitles_align_to_speech":
+                {
+                    var evidence = await Listen(false, token);
+                    var aligned = SpeechTiming.Align(state.Dialogue, evidence.Evidence);
+                    if (aligned == state.Dialogue) return new { revision, adjusted = false };
+                    draft.Update(revision, "按语音校准字幕", s => s.SetDialogue(aligned));
                     break;
                 }
             case "subtitles_set":

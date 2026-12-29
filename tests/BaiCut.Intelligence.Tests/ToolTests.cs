@@ -23,6 +23,57 @@ public class ToolTests
     private static Task<object> Run(StudioTools tools, string name, object input) => tools.Call(name, JsonSerializer.SerializeToElement(input), CancellationToken.None);
 
     [Fact]
+    public async Task ToolsCanChooseRecognizedWordRangesAndPinTheTranscript()
+    {
+        var session = new EditSession(Guid.NewGuid(), 900000);
+        var initial = Sample();
+        var speech = new StudioSpeech(new(900000, [new(90000, 270000)], -40), [new(Guid.NewGuid(), 90000, 270000, "手动剪辑。")])
+        {
+            Words = [new(90000, 165000, "手动"), new(175000, 270000, "剪辑。")]
+        };
+        var tools = new StudioTools(new(session), 0, new())
+        {
+            Analyze = (_, _, _) => Task.FromResult(speech),
+            HasSound = true,
+            Sources = initial.Sources,
+            Clicks = _ => [],
+            Marks = _ => [],
+            Render = initial.Render
+        };
+        var read = JsonSerializer.SerializeToElement(await Run(tools, "audio_transcribe", new { fromWord = 1 }));
+        var analysis = read.GetProperty("analysisId").GetString();
+        Assert.Equal("剪辑。", read.GetProperty("words")[0].GetProperty("t").GetString());
+        await Run(tools, "subtitles_set_from_words", new { revision = tools.Draft.Revision, analysisId = analysis, cues = new[] { new { from = 1, to = 1, secondary = "Edit." } } });
+        var cue = Assert.Single(tools.Draft.State.Dialogue.Cues);
+        Assert.Equal(175000, cue.Start);
+        Assert.Equal("剪辑。", cue.Text);
+        Assert.Equal("Edit.", cue.Secondary);
+        await Run(tools, "timeline_cut", new { revision = tools.Draft.Revision, ranges = new[] { new { start = 0, end = .5 } } });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(tools, "audio_transcribe", new { analysisId = analysis }));
+    }
+
+    [Fact]
+    public async Task CanRefineQuietCaptionEdgesWithoutRewritingWords()
+    {
+        var tools = Sample();
+        await Run(tools, "subtitles_set", new { revision = tools.Draft.Revision, cues = new[] { new { start = 0, end = 2.5, text = "测试", second = "Test" } } });
+        await Run(tools, "subtitles_align_to_speech", new { revision = tools.Draft.Revision });
+        var cue = Assert.Single(tools.Draft.State.Dialogue.Cues);
+        Assert.Equal("Test", cue.Secondary);
+        Assert.InRange(cue.Start, 85000, 90000);
+        Assert.InRange(cue.End, 180000, 185000);
+    }
+
+    [Fact]
+    public void CodexModelMenuOnlyUsesVisibleCatalogEntriesAndDoesNotOverrideCustomSettings()
+    {
+        var options = CodexCatalog.Read("""{"models":[{"slug":"gpt-6-luna","visibility":"list"},{"slug":"private","visibility":"hide"},{"slug":"extra","visibility":"list","supported_in_api":false},{"slug":"with space"}]}""");
+        Assert.Equal(["gpt-6-luna"], options);
+        Assert.Equal("Codex · GPT-6-Luna", CodexCatalog.Label(new(Engine.Codex, "gpt-6-luna")));
+        Assert.Equal("Codex · custom", CodexCatalog.Label(new(Engine.Codex, "custom")));
+    }
+
+    [Fact]
     public async Task ToolsReadBackTheNewRevisionBeforeEditingSubtitles()
     {
         var tools = Sample();
