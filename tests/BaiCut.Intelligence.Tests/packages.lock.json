@@ -49,11 +49,6 @@
           "System.Numerics.Tensors": "11.0.1"
         }
       },
-      "LLamaSharp.Backend.Cpu": {
-        "type": "Transitive",
-        "resolved": "1.1.2",
-        "contentHash": "NdUbD6GrrzRYJLaaIg038kDsClILJmJK1vhJMK1kxsa0efeWWSNYmgnYnL62yv17yfh555VhpA5mMidubJlrBg=="
-      },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
         "resolved": "11.0.1",
@@ -182,8 +177,7 @@
         "type": "Project",
         "dependencies": {
           "BaiCut.Core": "[0.1.0-alpha.6, )",
-          "LLamaSharp": "[1.1.2, )",
-          "LLamaSharp.Backend.Cpu": "[1.1.2, )"
+          "LLamaSharp": "[1.1.2, )"
         }
       }
     }

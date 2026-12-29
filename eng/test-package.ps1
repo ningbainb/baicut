@@ -33,6 +33,35 @@ try {
     $env:DOTNET_ROOT=$null
     $env:DOTNET_CLI_HOME=$null
     $env:Path=[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')
+    # Exercise the shipped CPU kernels and bundled weights, offline with invented dialogue.
+    $info=[Diagnostics.ProcessStartInfo]::new($binary)
+    $info.ArgumentList.Add('--baicut-inference')
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardInput=$true
+    $info.RedirectStandardOutput=$true
+    $info.RedirectStandardError=$true
+    $info.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+    $info.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
+    $info.WorkingDirectory=$prod
+    $request=@{
+        system='只返回 JSON 剪辑建议，格式 {"message":"简介","edits":[{"op":"remove","n":2}]}。去掉重复的前一句。'
+        input='第1句大家好。第2句请打开画面。第3句请打开画面。'
+        maxTokens=145
+        structured=$true
+    } | ConvertTo-Json -Compress
+    $worker=[Diagnostics.Process]::Start($info)
+    try {
+        $output=$worker.StandardOutput.ReadToEndAsync()
+        $errorText=$worker.StandardError.ReadToEndAsync()
+        $worker.StandardInput.WriteLine($request)
+        $worker.StandardInput.Close()
+        if(!$worker.WaitForExit(90000)){ $worker.Kill($true); throw 'Offline inference timed out.' }
+        if($worker.ExitCode){ throw "Offline inference worker exited $($worker.ExitCode) $($errorText.Result)" }
+        $plan=$output.Result | ConvertFrom-Json
+        if($null -eq $plan.edits -or !$plan.message){ throw 'Invalid offline editing result.' }
+        Write-Host "Offline model produced a structured response with $($plan.edits.Count) edits."
+    } finally { $worker.Dispose() }
     $app=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'

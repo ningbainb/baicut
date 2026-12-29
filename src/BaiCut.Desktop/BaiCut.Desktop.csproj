@@ -22,6 +22,8 @@
   <ItemGroup>
     <Content Update="Assets/BaiCut.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="Assets/BaiCut.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Its build-only props need the executable's RID when copying native backends. -->
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.2" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
     <ProjectReference Include="../BaiCut.Core/BaiCut.Core.csproj" />
@@ -38,6 +40,12 @@
   <!-- The unpackaged WinUI targets create both files in the build output but do not
        always include them in a custom publish directory. The templates live in App.xbf. -->
   <Target Name="PublishBaiCutWinUIResources" AfterTargets="Publish">
+    <ItemGroup>
+      <BaiCutCpuLibrary Include="$(PkgLLamaSharp_Backend_Cpu)\LLamaSharpRuntimes\$(RuntimeIdentifier)\native\**\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BaiCutCpuLibrary)"
+          DestinationFiles="@(BaiCutCpuLibrary->'$(PublishDir)runtimes\$(RuntimeIdentifier)\native\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetDir)App.xbf;$(TargetDir)$(AssemblyName).pri"
           DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
