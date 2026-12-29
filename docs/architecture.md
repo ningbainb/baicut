@@ -8,6 +8,12 @@
 
 **技术选型**　Windows 11 x64 优先，[.NET 10 LTS](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) 与 C# 负责界面、会话和编辑模型。界面采用 WinUI 3，预览接入 SwapChainPanel。媒体代码通过 WinRT 和 Vortice 调 Windows 原生 API，GPU 保管视频像素。先做模块化单进程，媒体模块不引用 UI，UI 线程不参与逐帧处理。工程、时间线和媒体后端分开演进。
 
+## 0.1.0-alpha.2 · 桌面浮层
+
+首次发布时，XAML 控件截图的四周透明，但本机 WinUI 宿主仍画出白色的矩形边框。浮层现在用 [SetWindowRgn](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowrgn) 对实际窗口应用可见区域。由 ClientToScreen 与 GetWindowRect 计算客户区偏移，对齐物理像素和 DPI。在主条、弹层各自的圆角区域上取并集。系统接管设置成功的区域句柄。软阴影放在不激活、输入穿透的分层窗口中。按轮廓复用预乘透明度位图，拖动只移动窗口。整屏录制时，如果无法排除阴影则隐藏阴影。
+
+把手只在自身被按下时启动一次手势。PointerMoved 使用实际屏幕位置，持有鼠标期间还有 8 毫秒的计时器检查物理主键与当前位置，处理移动合并和松手消息丢失。通过 [GetAsyncKeyState](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate) 和系统主键映射判断按住状态。移动相对初始按下点计算，避免累计取整。结束后停止计时器、释放指针捕获，保留最新位置。没有持久输入钩子。
+
 ## 备选方案的取舍
 
 | 方案 | 能保留的能力 | 主要代价与决定 |

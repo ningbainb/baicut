@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.1 · Windows 录屏测试版**。Bai + Cut，意为「Bai 剪辑」。第一版可以从悬浮条选择一个窗口或一整块显示器，录制本地 MP4，暂停、加时间标记并回看。剪辑工作台将在录制和恢复流程稳定后接入。
+**BaiCut 0.1.0-alpha.2 · Windows 录屏测试版**。Bai + Cut，意为「Bai 剪辑」。第一版可以从悬浮条选择一个窗口或一整块显示器，录制本地 MP4，暂停、加时间标记并回看。剪辑工作台将在录制和恢复流程稳定后接入。
 
 <img src="docs/images/window.png" width="398" alt="BaiCut 初始录制条，麦克风和系统声音均关闭"><br>
 <img src="docs/images/live.png" width="340" alt="录制中的完整工具条">
@@ -10,13 +10,14 @@
 
 ## 开始试录
 
-1. Windows 11 x64 上解压便携包，双击 `BaiCut.exe`。请保留完整目录。右端的竖线可以拖动整条工具栏。
+1. Windows 11 x64 上解压便携包，双击 `BaiCut.exe`。请保留完整目录。按住右端竖线移动录制条，松开立即停止。单击后移动鼠标不会带走工具栏。
 2. 点击左端在「窗口」与「屏幕」间切换。确认麦克风、鼠标和系统声音。首次启动默认只录画面和指针。点「…」可改目录、主题、倒计时、分辨率和帧率。
-3. 点蓝色圆形录制键，选择具体目标。倒计时默认 3 秒，可直接开始或按 Esc 取消。窗口请保持还原。整屏录制会包含通知。
+3. 点蓝色圆形录制键，选择具体目标。倒计时默认 3 秒，点击蓝色数字立即开始，点左侧关闭键或按 Esc 取消。窗口请保持还原。整屏录制会包含通知。
 4. 点击时间可切换紧凑模式。`Ctrl+Alt+F9` 暂停或继续，`Ctrl+Alt+F10` 停止。被占用时尝试 Ctrl+Shift 组合，录制中点「…」查看生效按键。随时可用蓝色方块停止。
 5. 保存后点缩略图播放、复制文件、在资源管理器中定位或再录一段。默认位置是系统「视频」库下的 `BaiCut` 目录。旗帜标记保存在视频旁的 `.markers.txt`。
 
 <img src="docs/images/dark.png" width="398" alt="深色录制条"><br>
+<img src="docs/images/countdown.png" width="264" alt="可跳过的倒计时"><br>
 <img src="docs/images/review.png" width="344" alt="自生成测试片的回看面板">
 
 ## 当前边界
@@ -54,6 +55,6 @@ $zip = Get-ChildItem artifacts/packages -Recurse -Filter '*.zip' | Sort-Object L
 pwsh -File ./eng/test-package.ps1 -Archive $zip.FullName
 ```
 
-自动检查只使用自建素材和指定的测试进程，不会录制真实桌面或访问音频设备。录制条自动化使用受限的诊断构建，与发布版本共用录制逻辑。便携包拒绝诊断参数。构建、测试成片与 ZIP 均位于 `artifacts/`，不进 Git。
+可选的 `pwsh -File ./eng/test-surface.ps1` 在交互桌面短暂显示自建纯色底板，比较录制条外侧像素和窗口命中结果，不移动鼠标或保存桌面图像。常规自动检查只使用自建素材和指定的测试进程，不会录制真实桌面或访问音频设备。录制条自动化使用受限的诊断构建，与发布版本共用录制逻辑。便携包拒绝诊断参数。构建、测试成片与 ZIP 均位于 `artifacts/`，不进 Git。
 
 开发前阅读[协作约定](CONTRIBUTING.md)。项目独立维护，参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc)，保留[上游 MIT 许可](third_party/dogsc/LICENSE)和[第三方说明](THIRD_PARTY_NOTICES.md)。
