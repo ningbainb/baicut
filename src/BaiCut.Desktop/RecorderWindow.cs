@@ -51,7 +51,7 @@ internal sealed partial class RecorderWindow : Window
 
     internal RecorderWindow()
     {
-        Title = "BaiCut";
+        Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.ico");
         if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);

@@ -100,7 +100,7 @@ internal static class Native
 
     internal static void RevealExisting()
     {
-        var window = FindWindow(null, "BaiCut");
+        var window = FindWindow(null, AppStorage.Portable ? "BaiCut 便携版" : "BaiCut");
         if (window == 0) return;
         ShowWindow(window, 9);
         SetForegroundWindow(window);

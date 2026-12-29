@@ -22,7 +22,7 @@ internal sealed partial class EditorWindow
     private int _schema;
     private DateTime _lastWrite;
     private static string[] Formats => [".mp4", ".mov", ".m4v", ".wmv", ".mkv", ".avi", ".webm"];
-    private static string ProjectHome => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut");
+    private static string ProjectHome => AppStorage.Home;
     private static string RecentPath => Path.Combine(ProjectHome, "last-project.txt");
 
     private async Task ChooseFiles(bool append)
@@ -242,7 +242,7 @@ internal sealed partial class EditorWindow
         try
         {
             Directory.CreateDirectory(ProjectHome);
-            File.WriteAllText(RecentPath, path);
+            File.WriteAllText(RecentPath, AppStorage.StorePath(path));
         }
         catch (Exception) { }
     }

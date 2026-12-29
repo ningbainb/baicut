@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaiCut.Core;
+using BaiCut.Media.Windows;
 
 namespace BaiCut.Desktop;
 
@@ -21,13 +22,13 @@ internal sealed class RecorderSettings
 
     public static string DefaultFolder()
     {
+        if (AppStorage.Portable) return Path.Combine(AppContext.BaseDirectory, "Recordings");
         string root = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
         return Path.Combine(root, "BaiCut");
     }
 
-    private static string SettingsFile => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut", "recorder.json");
+    private static string SettingsFile => Path.Combine(AppStorage.Home, "recorder.json");
 
     public static RecorderSettings Load()
     {
@@ -40,6 +41,7 @@ internal sealed class RecorderSettings
             if (result.Fps is not (30 or 60)) result.Fps = 60;
             if (result.Countdown is not (0 or 3 or 5)) result.Countdown = 3;
             if (result.Resolution is not (0 or 720 or 1080 or 1440)) result.Resolution = 1080;
+            result.Folder = AppStorage.RestorePath(result.Folder);
             if (string.IsNullOrWhiteSpace(result.Folder) || !Path.IsPathFullyQualified(result.Folder)) result.Folder = DefaultFolder();
             return result;
         }
@@ -53,7 +55,9 @@ internal sealed class RecorderSettings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
             string tmp = SettingsFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonSerializerOptions.Web));
+            var state = (RecorderSettings)MemberwiseClone();
+            state.Folder = AppStorage.StorePath(Folder);
+            File.WriteAllText(tmp, JsonSerializer.Serialize(state, JsonSerializerOptions.Web));
             File.Move(tmp, SettingsFile, true);
             return true;
         }

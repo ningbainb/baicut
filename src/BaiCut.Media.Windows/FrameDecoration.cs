@@ -10,7 +10,7 @@ public static class FrameDecoration
     public static async Task<StorageFile> Get(CanvasLook look, CaptureSize size, FrameRect rect)
     {
         string name = $"frame-v1-{size.Width}x{size.Height}-{rect.X}-{rect.Y}-{rect.Width}-{rect.Height}-{look.Background}-{look.Radius}-{look.Shadow}-{(look.Chrome ? 1 : 0)}.png";
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut", "CanvasCache");
+        string folder = Path.Combine(AppStorage.Home, "CanvasCache");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, name);
         if (!File.Exists(path))

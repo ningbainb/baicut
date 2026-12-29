@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string] $Destination = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '.local-tools/speech'),
-    [switch] $Offline
+    [switch] $Offline,
+    [switch] $SpeechOnly
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -17,6 +18,7 @@ function Assert-BaiCutWeight([string] $Path, [hashtable] $Item) {
 }
 $base=(New-Item -ItemType Directory -Force -Path $Destination).FullName
 foreach ($item in $models) {
+    if ($SpeechOnly -and $item.File -like '*.gguf') { continue }
     $file=Join-Path $base $item.File
     if (Test-Path -LiteralPath $file) {
         Assert-BaiCutWeight $file $item

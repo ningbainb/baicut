@@ -47,12 +47,12 @@ internal sealed partial class EditorWindow
         if (Program.Inspect == null)
             try
             {
-                if (ModelClient.Find(Engine.Codex) != null)
+                if (ModelClient.Find(Engine.Codex) != null || !LocalLanguageModel.Available)
                     _options = new(Engine.Codex, CodexCatalog.Installed().Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : "");
                 if (File.Exists(AISettingsFile) && new FileInfo(AISettingsFile).Length <= 16384)
                 {
                     var preferences = JsonSerializer.Deserialize<ModelOptions>(File.ReadAllText(AISettingsFile), JsonSerializerOptions.Web);
-                    if (preferences != null && Enum.IsDefined(preferences.Engine)) _options = preferences with { Key = "" };
+                    if (preferences != null && Enum.IsDefined(preferences.Engine) && (preferences.Engine != Engine.Offline || LocalLanguageModel.Available)) _options = preferences with { Key = "" };
                 }
             }
             catch (Exception) { }
@@ -235,8 +235,9 @@ internal sealed partial class EditorWindow
         try
         {
             var form = Rail(9, true); form.Width = 378;
-            var names = Enum.GetValues<Engine>().Select(x => ModelClient.Name(x) + (x == Engine.Compatible ? "" : ModelClient.Find(x) != null ? "  ·  已检测到" : "  ·  未检测到")).ToArray();
-            var provider = SelectBox("剪辑助手", names, (int)_options.Engine); form.Children.Add(provider);
+            var engines = Enum.GetValues<Engine>().Where(e => e != Engine.Offline || LocalLanguageModel.Available || Program.Inspect != null).ToArray();
+            var names = engines.Select(x => ModelClient.Name(x) + (x == Engine.Compatible ? "" : ModelClient.Find(x) != null ? "  ·  已检测到" : "  ·  未检测到")).ToArray();
+            var provider = SelectBox("剪辑助手", names, Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
             var details = Tip(""); form.Children.Add(details);
             var model = new TextBox { Header = "模型名称", PlaceholderText = "留空使用 CLI 默认模型", Text = _options.Model, MaxLength = 120 };
             var endpoint = new TextBox { Header = "兼容 OpenAI 的服务地址", Text = _options.Endpoint, MaxLength = 400 };
@@ -259,7 +260,7 @@ internal sealed partial class EditorWindow
             form.Children.Add(modeSwitch);
             void Display()
             {
-                var mode = (Engine)provider.SelectedIndex;
+                var mode = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
                 modeSwitch.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
                 picks.Visibility = mode == Engine.Codex ? Visibility.Visible : Visibility.Collapsed;
                 model.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
@@ -268,10 +269,10 @@ internal sealed partial class EditorWindow
                     mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。" :
                     "使用本机 CLI 登录状态。提交前需确认发送内容，服务可能产生费用。请先在终端完成登录。";
             }
-            provider.SelectionChanged += (_, _) => { Display(); model.Text = (Engine)provider.SelectedIndex == Engine.Codex && catalog.Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : ""; }; Display();
+            provider.SelectionChanged += (_, _) => { Display(); model.Text = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)] == Engine.Codex && catalog.Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : ""; }; Display();
             var result = await new ContentDialog { XamlRoot = _root.XamlRoot, Title = "AI 设置", Content = form, PrimaryButtonText = "保存", CloseButtonText = "取消" }.ShowAsync();
             if (result != ContentDialogResult.Primary) return;
-            var selected = (Engine)provider.SelectedIndex;
+            var selected = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
             if (selected == Engine.Compatible)
             {
                 ModelClient.Endpoint(endpoint.Text);

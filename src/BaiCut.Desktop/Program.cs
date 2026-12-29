@@ -25,6 +25,9 @@ internal static class Program
     {
         if (args is ["--baicut-mcp", var channel]) return Intelligence.EditorBridge.Stdio(channel).GetAwaiter().GetResult();
         if (args is ["--baicut-inference"]) return Intelligence.LocalLanguageModel.Worker().GetAwaiter().GetResult();
+        if (args.Length == 0 && BaiCut.Media.Windows.AppStorage.Portable &&
+            string.Equals(Path.GetFileName(Environment.ProcessPath), "BaiCut.Editor.exe", StringComparison.OrdinalIgnoreCase))
+            Editing = true;
         if (args.Length > 0 && args[0] == "--check-editor")
         {
 #if BAICUT_DIAGNOSTICS
@@ -66,7 +69,7 @@ internal static class Program
             return 2;
 #endif
         }
-        using var single = new Mutex(true, Inspect == null && !Editing ? @"Local\BaiCut.Desktop.Main" : null, out bool first);
+        using var single = new Mutex(true, Inspect == null && !Editing ? (BaiCut.Media.Windows.AppStorage.Portable ? @"Local\BaiCut.Desktop.Portable" : @"Local\BaiCut.Desktop.Main") : null, out bool first);
         if (!first && Inspect == null)
         {
             Native.RevealExisting();

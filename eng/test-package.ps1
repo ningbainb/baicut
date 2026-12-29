@@ -8,7 +8,12 @@ Set-StrictMode -Version Latest
 $zip=Get-Item -LiteralPath $Archive
 $expected=(Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expected) {throw 'Checksum mismatch.'}
-if (Get-Process BaiCut -ErrorAction SilentlyContinue) {throw 'Close the existing instance before testing the package.'}
+$portable=$zip.BaseName -like '*-portable-win-x64'
+foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
+    if(!$running.Path){continue}
+    $activePortable=Test-Path -LiteralPath (Join-Path (Split-Path -Parent $running.Path) 'BaiCut.portable')
+    if($activePortable -eq $portable){throw 'A matching copy of the recorder is already open.'}
+}
 $base=Split-Path -Parent $PSScriptRoot
 $unpack=(New-Item -ItemType Directory -Path (Join-Path $base ("artifacts/unpacked/测试 目录 "+[guid]::NewGuid().ToString('N'))) -Force).FullName
 [IO.Compression.ZipFile]::ExtractToDirectory($zip.FullName,$unpack)
@@ -33,6 +38,12 @@ try {
     $env:DOTNET_ROOT=$null
     $env:DOTNET_CLI_HOME=$null
     $env:Path=[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')
+    if($portable) {
+        if(!(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.portable')) -or
+            !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe')) -or
+            (Get-ChildItem -LiteralPath (Join-Path $prod 'Models') -Filter '*.gguf')){throw 'Invalid portable layout.'}
+        & "$PSScriptRoot/get-models.ps1" -Destination (Join-Path $prod 'Models') -Offline -SpeechOnly | Out-Null
+    } else {
     # Exercise the shipped CPU kernels and bundled weights, offline with invented dialogue.
     $info=[Diagnostics.ProcessStartInfo]::new($binary)
     $info.ArgumentList.Add('--baicut-inference')
@@ -62,6 +73,7 @@ try {
         if($null -eq $plan.edits -or !$plan.message){ throw 'Invalid offline editing result.' }
         Write-Host "Offline model produced a structured response with $($plan.edits.Count) edits."
     } finally { $worker.Dispose() }
+    }
     $app=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'
@@ -70,9 +82,25 @@ try {
     Invoke-BarControl '录制设置'
     $null=Wait-BarControl '退出 BaiCut'
     $null=Wait-BarControl '帧率 60 fps'
+    if($portable) {
+        Invoke-BarControl '帧率 30 fps'
+        $profile=Join-Path $prod 'Data/recorder.json'
+        $deadline=[Diagnostics.Stopwatch]::StartNew()
+        while(!(Test-Path -LiteralPath $profile) -and $deadline.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(80)}
+        $prefs=Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
+        if($prefs.folder -ne '@app/Recordings' -or $prefs.fps -ne 30){throw 'Portable settings did not use a relative path.'}
+        Write-Host 'Local Data and portable relative recording path verified.'
+    }
     Invoke-BarControl '退出 BaiCut'
     if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
     Write-Host "Self-contained release opened settings and exited cleanly. $binary"
+    if($portable) {
+        $app=Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
+        $null=Wait-BarControl 'AI 剪辑*' 15000
+        Write-Host 'Editor launcher opened the native workspace.'
+        $null=$app.CloseMainWindow()
+        if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
+    }
 } finally {
     $env:DOTNET_ROOT=$dotnet
     $env:DOTNET_CLI_HOME=$homePath

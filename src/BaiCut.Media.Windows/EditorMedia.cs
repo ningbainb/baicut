@@ -194,7 +194,7 @@ public static class EditorMedia
     private static async Task<MediaClip> Backdrop(CaptureSize size, int index, TimeSpan duration)
     {
         var (a, b) = Swatches[index];
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut", "CanvasCache");
+        string directory = Path.Combine(AppStorage.Home, "CanvasCache");
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, $"{size.Width}x{size.Height}-{a:X6}-{b:X6}.png");
         if (!File.Exists(path))

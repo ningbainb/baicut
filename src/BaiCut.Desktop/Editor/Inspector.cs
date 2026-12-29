@@ -133,7 +133,7 @@ internal sealed partial class EditorWindow
             {
                 if (Program.EditorCheck == null && File.Exists(RecentPath))
                 {
-                    var recent = File.ReadAllText(RecentPath);
+                    var recent = BaiCut.Media.Windows.AppStorage.RestorePath(File.ReadAllText(RecentPath));
                     if (File.Exists(recent))
                     {
                         column.Children.Add(Line()); column.Children.Add(Copy("最近编辑", 12, Sub, 550));

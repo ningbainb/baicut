@@ -30,4 +30,41 @@ try {
     if(Test-Path -LiteralPath "$dest/failure.txt"){Get-Content -LiteralPath "$dest/failure.txt" -First 8}
     if($runner.ExitCode -or !(Test-Path -LiteralPath "$dest/preview.json")){throw 'Preview diagnostic failed.'}
     Get-Content -LiteralPath "$dest/preview.json" -Raw
+    if($CheckPixels){
+        # Compare the actual synthetic WinUI window as composed by Windows,
+        # independently of the player's much earlier SeekCompleted event.
+        $movie=Get-ChildItem -LiteralPath $dest -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
+        $profile=Get-Content "$dest/preview.json" -Raw |ConvertFrom-Json
+        $frames=(ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of json $movie|ConvertFrom-Json).frames
+        if($LASTEXITCODE){throw 'Cannot read compositor timestamps.'}
+        $tile=Join-Path $dest ([Guid]::NewGuid().ToString('N')+'.rgb')
+        try {
+            ffmpeg -nostdin -n -v error -xerror -i $movie -vf 'crop=64:64:iw*0.39:ih*0.28,scale=1:1:flags=area,format=rgb24' -fps_mode passthrough -enc_time_base demux -f rawvideo $tile
+            if($LASTEXITCODE){throw 'Cannot decode compositor colours.'}
+            $rgb=[IO.File]::ReadAllBytes($tile)
+        } finally {if(Test-Path -LiteralPath $tile){Remove-Item -LiteralPath $tile}}
+        if($frames.Count*3 -ne $rgb.Length){throw 'Invalid compositor sample count.'}
+        $delays=@()
+        $changes=@()
+        $prior=-1
+        for($i=0;$i -lt $frames.Count;$i++){
+            $at=[double]$frames[$i].pts_time
+            $group=$rgb[(3*$i)..(3*$i+2)]
+            $color=[array]::IndexOf($group,[byte](($group | Measure-Object -Maximum).Maximum))
+            if($group[$color]-[Math]::Max($group[($color+1)%3],$group[($color+2)%3]) -lt 100){continue}
+            if($prior -ne $color){$prior=$color;$changes+=@([pscustomobject]@{at=$at;color=$color})}
+        }
+        for($n=0;$n -lt $profile.observed.Count;$n++){
+            $seek=$profile.observed[$n]
+            $next=if($n+1 -lt $profile.observed.Count){ $profile.observed[$n+1].time }else{[double]::PositiveInfinity}
+            $match=$changes|Where-Object {$_.at -ge $seek.time -and $_.at -lt $next -and $_.color -eq $seek.channel} |Select-Object -First 1
+            if($null -ne $match){$delays+=[Math]::Round(($match.at-$seek.time)*1000,2)}
+        }
+        if($delays.Count -eq 0){throw 'No expected frame transitions in the synthetic player.'}
+        $sorted=@($delays|Sort-Object)
+        $observed=[ordered]@{expected=$profile.observed.Count;matches=$delays.Count;median=$sorted[[Math]::Ceiling($sorted.Count/2)-1];p95=$sorted[[Math]::Ceiling($sorted.Count*.95)-1];maximum=$sorted[-1];milliseconds=$delays}
+        $observed|ConvertTo-Json -Compress |Set-Content "$dest/visible.json" -Encoding utf8NoBOM
+        $observed|ConvertTo-Json -Compress
+        if($delays.Count -ne $profile.observed.Count){ Write-Host ($changes|ConvertTo-Json -Compress); throw 'Missing synthetic screen transitions.' }
+    }
 } finally {Pop-Location}
