@@ -41,6 +41,7 @@ try {
     if($portable) {
         if(!(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.portable')) -or
             !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe')) -or
+            !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.pri')) -or
             (Get-ChildItem -LiteralPath (Join-Path $prod 'Models') -Filter '*.gguf')){throw 'Invalid portable layout.'}
         & "$PSScriptRoot/get-models.ps1" -Destination (Join-Path $prod 'Models') -Offline -SpeechOnly | Out-Null
     } else {
@@ -94,13 +95,15 @@ try {
     Invoke-BarControl '退出 BaiCut'
     if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
     Write-Host "Self-contained release opened settings and exited cleanly. $binary"
-    if($portable) {
-        $app=Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
-        $null=Wait-BarControl 'AI 剪辑*' 15000
-        Write-Host 'Editor launcher opened the native workspace.'
-        $null=$app.CloseMainWindow()
-        if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
+    $app=if($portable) {
+        Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
+    } else {
+        Start-Process -FilePath $binary -ArgumentList '--editor' -PassThru -WindowStyle Hidden
     }
+    $null=Wait-BarControl 'AI 剪辑*' 15000
+    Write-Host 'Editor launcher opened the native workspace.'
+    $null=$app.CloseMainWindow()
+    if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
 } finally {
     $env:DOTNET_ROOT=$dotnet
     $env:DOTNET_CLI_HOME=$homePath

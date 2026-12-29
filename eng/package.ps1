@@ -34,6 +34,8 @@ try {
     if ($Portable) {
         [IO.File]::WriteAllText((Join-Path $folder 'BaiCut.portable'),"portable-v1",[Text.Encoding]::ASCII)
         Copy-Item -LiteralPath $exe -Destination (Join-Path $folder 'BaiCut.Editor.exe')
+        # Unpackaged WinUI resolves the default resource index by executable name.
+        Copy-Item -LiteralPath (Join-Path $folder 'BaiCut.pri') -Destination (Join-Path $folder 'BaiCut.Editor.pri')
         $guide=Get-Content -LiteralPath 'docs/quickstart.txt' -Encoding utf8 -Raw
         $guide=$guide.Replace('Windows 11 x64 便携测试版','Windows 11 x64 轻量便携版')
         $guide=$guide.Replace('默认保存到系统视频库下的 BaiCut。','默认保存到程序旁的 Recordings 文件夹。')
