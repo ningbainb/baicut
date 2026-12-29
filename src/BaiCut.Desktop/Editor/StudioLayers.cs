@@ -1,0 +1,345 @@
+using System.Text;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private sealed record LayerReference(string Path, LayerClip Layer);
+    private readonly Dictionary<Guid, StudioTrack> _tracks = [];
+    private Guid? _chosenLayer;
+    private DeviceTake? _take;
+    private long _takeAt;
+    private bool _cancelStart, _takeBusy, _takeCamera, _lastMute, _lastLoop;
+    private readonly List<UIElement> _takeLocked = [];
+    private double _takeSpeed;
+    private readonly Border _takeStatus = Tile(0xB5353C, 10);
+    private readonly TextBlock _takeTimer = Copy("", 12, White, 620);
+    private static readonly string[] Photos = [".png", ".jpg", ".jpeg", ".bmp"];
+    private static readonly string[] Sounds = [".wav", ".mp3", ".aac", ".m4a", ".wma", ".flac"];
+
+    private void SetupTakeControls()
+    {
+        _takeStatus.Visibility = Visibility.Collapsed;
+        _takeStatus.HorizontalAlignment = HorizontalAlignment.Center;
+        _takeStatus.VerticalAlignment = VerticalAlignment.Top;
+        _takeStatus.Margin = new Thickness(0, 13, 0, 0);
+        _takeStatus.Padding = new Thickness(14, 5, 6, 5);
+        var panel = Rail(8);
+        panel.Children.Add(_takeTimer);
+        panel.Children.Add(Word("停止", "停止并添加到工程", () => _ = FinishTake(true), 64, fill: White));
+        panel.Children.Add(Word("放弃", "放弃本次录制", () => _ = FinishTake(false), 64, fill: White));
+        _takeStatus.Child = panel;
+        Put(_root, _takeStatus, 0, 1);
+    }
+
+    private async Task BeginTake(bool camera)
+    {
+        if (!Ready || _dialog || _take != null || _takeBusy || Program.Inspect != null) return;
+        if (_opening || _player == null) { Notify("请等待预览就绪。"); return; }
+        if (Edit.Duration - _position < 9000) { Notify("请先将播放头移到要开始录制的位置。"); return; }
+        _takeBusy = true;
+        _cancelStart = false;
+        _dialog = true;
+        PausePlayback();
+        _takeAt = _position;
+        _lastMute = _mute;
+        _lastLoop = _loop;
+        _takeCamera = camera;
+        _takeStatus.Visibility = Visibility.Visible;
+        _takeTimer.Text = camera ? "正在打开摄像头…" : "正在打开麦克风…";
+        _takeSpeed = _speed;
+        foreach (var item in _root.Children)
+        {
+            if (item != _takeStatus && item.IsHitTestVisible) { _takeLocked.Add(item); item.IsHitTestVisible = false; }
+        }
+        try
+        {
+            _take = new DeviceTake();
+            await _take.Start(_folder, camera, true, () => _cancelStart);
+            if (_cancelStart)
+            {
+                _takeBusy = false;
+                await FinishTake(false);
+                return;
+            }
+            _mute = true;
+            _loop = false;
+            _player.IsLoopingEnabled = false;
+            _speed = 1;
+            _player.PlaybackSession.PlaybackRate = 1;
+            UpdateSound();
+            Play();
+            _takeBusy = false;
+        }
+        catch (Exception ex)
+        {
+            _takeBusy = false;
+            if (_take != null) await FinishTake(false);
+            else
+            {
+                _dialog = false;
+                _takeStatus.Visibility = Visibility.Collapsed;
+                foreach (var item in _takeLocked) item.IsHitTestVisible = true;
+                _takeLocked.Clear();
+            }
+            if (!_cancelStart) Notify("无法开始录制，请检查设备权限和保存位置。" + ex.Message);
+        }
+    }
+
+    private async Task FinishTake(bool keep)
+    {
+        if (_takeBusy)
+        {
+            if (_take != null) _cancelStart = true;
+            return;
+        }
+        if (_take == null) return;
+        _takeBusy = true;
+        PausePlayback();
+        _takeTimer.Text = "正在收尾…";
+        var take = _take;
+        _take = null;
+        try
+        {
+            string? path = await take.Stop(keep);
+            if (keep && path != null)
+                await AddLayer(path, _takeCamera ? LayerType.Video : LayerType.Narration, _takeAt);
+        }
+        catch (Exception ex) { Notify("录制未能加入工程。" + ex.Message); }
+        finally
+        {
+            _takeBusy = false;
+            _dialog = false;
+            _takeStatus.Visibility = Visibility.Collapsed;
+            foreach (var item in _takeLocked) item.IsHitTestVisible = true;
+            _takeLocked.Clear();
+            _speed = _takeSpeed;
+            if (_player != null && !_opening) _player.PlaybackSession.PlaybackRate = _speed;
+            _mute = _lastMute;
+            _loop = _lastLoop;
+            if (_player != null) _player.IsLoopingEnabled = _loop;
+            UpdateSound();
+        }
+    }
+
+    private async Task<string?> PickLocal(string[] extensions)
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+        foreach (string item in extensions) picker.FileTypeFilter.Add(item);
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    private async Task ImportTrack(bool audio)
+    {
+        if (!Ready || _dialog) return;
+        _dialog = true;
+        PausePlayback();
+        try
+        {
+            var path = await PickLocal(audio ? Sounds : [.. Formats, .. Photos]);
+            if (path == null) return;
+            var kind = audio ? LayerType.Audio : Photos.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) ? LayerType.Photo : LayerType.Video;
+            await AddLayer(path, kind, Math.Min(_position, Edit.Duration - 1));
+        }
+        catch (Exception ex) { Notify("素材无法添加。" + ex.Message); }
+        finally { _dialog = false; }
+    }
+
+    private async Task AddLayer(string path, LayerType kind, long start, long offset = 0)
+    {
+        if (_session == null) return;
+        if (Edit.Layers.Count >= 2048 || Edit.Layers.Select(x => x.MediaId).Distinct().Count() >= 120) throw new InvalidOperationException("图层已达 120 个。");
+        var asset = await StudioTrack.Load(path, kind);
+        if (_closed) return;
+        if (Edit.Duration - start < 3000) start = 0;
+        long length = Math.Min(Edit.Duration - start, asset.Duration - offset);
+        if (length < 1) throw new InvalidOperationException("图层没有有效时长。");
+        var id = Guid.NewGuid();
+        var item = new LayerClip(id, kind, start, length, offset, kind == LayerType.Audio ? .38 : 1);
+        _tracks.Add(id, asset);
+        _session.SetLayer(item);
+        _chosenLayer = id;
+        _tab = Inspector.Layers;
+        Changed(start);
+    }
+
+    private void LayerPanel(StackPanel panel)
+    {
+        Pair(panel, "＋ 画中画", "＋ 本地音频", () => _ = ImportTrack(false), () => _ = ImportTrack(true));
+        Pair(panel, "录旁白", "录摄像头", () => _ = BeginTake(false), () => _ = BeginTake(true));
+        var tip = Copy("从播放头开始。录旁白会启用麦克风，录摄像头会同时启用麦克风。", 11.5, Sub);
+        tip.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(tip);
+        if (Edit.Layers.Count == 0) return;
+        panel.Children.Add(Line());
+        var item = Edit.Layers.FirstOrDefault(x => x.Id == _chosenLayer) ?? Edit.Layers.Last();
+        var track = _tracks[item.MediaId];
+        string Title(LayerClip layer) => layer.Kind switch { LayerType.Mic => "麦克风", LayerType.SystemSound => "系统声", LayerType.Photo => "图片", LayerType.Narration => "旁白", LayerType.Video => "画中画", _ => "音频" };
+        var choose = new ComboBox
+        {
+            ItemsSource = Edit.Layers.Select((c, i) => $"{i + 1}   {Title(c)}  ·  {Path.GetFileName(_tracks[c.MediaId].Source)}").ToArray(),
+            SelectedIndex = Edit.Layers.IndexOf(item),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxWidth = 228
+        };
+        choose.SelectionChanged += (_, _) =>
+        {
+            if (choose.SelectedIndex < 0 || choose.SelectedIndex >= Edit.Layers.Count) return;
+            _chosenLayer = Edit.Layers[choose.SelectedIndex].Id; DrawInspector();
+        };
+        panel.Children.Add(choose);
+        void Commit(LayerClip layer)
+        {
+            if (!Ready || !Edit.Layers.Contains(item)) return;
+            if (_session!.SetLayer(layer)) { _chosenLayer = layer.Id; Changed(Math.Min(layer.Start, Edit.Duration)); }
+        }
+        panel.Children.Add(Copy($"{Stamp(item.Start, true)}  –  {Stamp(item.Start + item.Length, true)}", 12, Sub));
+        Pair(panel, "定位开头", "移到播放头", () => { Seek(item.Start); FollowCursor(true); }, () =>
+        {
+            if (Edit.Duration - _position < 3000) { Notify("播放头已到末尾。"); return; }
+            Commit(item with { Start = _position, Length = Math.Min(Edit.Duration - _position, item.Length) });
+        });
+        Pair(panel, "从此开始", "到此结束", () =>
+        {
+            if (_position < item.Start || _position >= item.Start + item.Length - 3000) { Notify("请在图层时间范围内定位。"); return; }
+            long delta = _position - item.Start;
+            Commit(item with { Start = _position, Length = item.Length - delta, Offset = item.Offset + delta });
+        }, () =>
+        {
+            long duration = Math.Min(_position - item.Start, track.Duration - item.Offset);
+            if (duration < 3000) { Notify("请把播放头放在图层开始之后。"); return; }
+            Commit(item with { Length = duration });
+        });
+        if (!item.AudioOnly)
+        {
+            panel.Children.Add(Copy("画面大小", 12, Text, 600));
+            Adjust(panel, 5, 100, item.Scale, "%", v => Commit(item with { Scale = v }));
+            panel.Children.Add(Copy("画中画位置", 12, Text, 600));
+            var group = Matrix([-1, -1, -1], [28, 28, 28]);
+            int[] points = [6, 50, 94];
+            for (int n = 0; n < 9; n++)
+            {
+                int x = points[n % 3], y = points[n / 3];
+                bool active = item.Left == x && item.Top == y;
+                var dot = Tile(active ? AccentBlue : Sub, 2); dot.Height = 8; dot.Width = 12;
+                Put(group, ActionKey(dot, "调整画中画位置 " + (n + 1), () => Commit(item with { Left = x, Top = y }), 68, 24, active ? Tint : Paper, 6), n % 3, n / 3);
+            }
+            panel.Children.Add(group);
+            panel.Children.Add(Copy("不透明度", 12, Text, 600));
+            Adjust(panel, 0, 100, item.Opacity, "%", v => Commit(item with { Opacity = v }));
+        }
+        if (track.HasAudio)
+        {
+            panel.Children.Add(Copy("图层音量", 12, Text, 600));
+            Adjust(panel, 0, 100, (int)Math.Round(item.Volume * 100), "%", v => Commit(item with { Volume = v / 100d }));
+        }
+        panel.Children.Add(Word("移除图层", "从工程中移除，不删除原文件", () =>
+        {
+            if (_session!.RemoveLayer(item.Id)) { _chosenLayer = null; Changed(_position); }
+        }, 0, "\uE74D", false, 32, Paper));
+    }
+
+    private async Task SplitSound(VideoAsset source)
+    {
+        if (!Ready || _dialog) return;
+        _dialog = true;
+        PausePlayback();
+        var session = _session!;
+        var clip = session.Selection;
+        try
+        {
+            var mic = await StudioTrack.Load(Path.ChangeExtension(source.Path, ".mic.m4a"), LayerType.Mic);
+            var desktop = await StudioTrack.Load(Path.ChangeExtension(source.Path, ".system.m4a"), LayerType.SystemSound);
+            if (Math.Abs(mic.Duration - source.Duration) > 9000 || Math.Abs(desktop.Duration - source.Duration) > 9000)
+                throw new InvalidDataException("分轨时长与录屏不一致。");
+            var mid = Guid.NewGuid();
+            var sid = Guid.NewGuid();
+            if (_closed || session != _session || session.Selection != clip) return;
+            if (!session.SetStems(mid, sid)) { Notify("当前范围已有独立音轨，或音轨数已达上限。"); return; }
+            _tracks[mid] = mic;
+            _tracks[sid] = desktop;
+            _chosenLayer = mid;
+            Changed(_position);
+            Notify("已静音选中片段的原混音，可单独调整两路音量。");
+        }
+        catch (Exception ex) { Notify("声音分轨无法加载。" + ex.Message); }
+        finally { _dialog = false; }
+    }
+
+    private void AudioLayers(StackPanel panel, VideoAsset source)
+    {
+        var session = _session!;
+        long start = Edit.At(session.Selected), end = start + session.Selection.Length;
+        var tracks = Edit.Layers.Where(x => x.Start < end && x.Start + x.Length > start && _tracks[x.MediaId].HasAudio).ToArray();
+        if (!tracks.Any(x => x.Kind is LayerType.Mic or LayerType.SystemSound) &&
+            File.Exists(Path.ChangeExtension(source.Path, ".mic.m4a")) && File.Exists(Path.ChangeExtension(source.Path, ".system.m4a")))
+            panel.Children.Add(Word("拆分麦克风和系统声音", "将当前片段切换为两路可编辑音轨", () => _ = SplitSound(source), 0, fill: Tint));
+        foreach (var layer in tracks.Take(16))
+        {
+            string name = layer.Kind switch
+            {
+                LayerType.Mic => "麦克风",
+                LayerType.SystemSound => "系统声音",
+                LayerType.Narration => "旁白",
+                _ => Path.GetFileName(_tracks[layer.MediaId].Source)
+            };
+            var header = Matrix([-1, 32]);
+            Put(header, Copy(name, 12.5, Text, 580));
+            Put(header, Tool("\uE70F", "编辑音轨", () => { _chosenLayer = layer.Id; SwitchTab(Inspector.Layers); }, 12, 25), 1);
+            panel.Children.Add(header);
+            Adjust(panel, 0, 100, (int)Math.Round(layer.Volume * 100), "%", v =>
+            {
+                if (Ready && _session == session && Edit.Layers.Contains(layer) && session.SetLayer(layer with { Volume = v / 100d }))
+                    Changed(_position);
+            });
+        }
+    }
+
+    private async Task ImportSrt(string? supplied = null)
+    {
+        if (!Ready || _dialog) return;
+        _dialog = true;
+        PausePlayback();
+        try
+        {
+            var file = supplied ?? await PickLocal([".srt"]);
+            if (file == null) return;
+            if (new FileInfo(file).Length > 3 * 1024 * 1024) throw new InvalidDataException("请选择小于 3 MB 的 UTF-8 字幕。");
+            var cues = Subtitles.Parse(await File.ReadAllTextAsync(file, new UTF8Encoding(false, true)));
+            if (!_session!.ApplySubtitles(cues)) { Notify("字幕不在视频时间范围内。"); return; }
+            _session.Select(Edit.Find(cues[0].Start));
+            Changed(cues[0].Start);
+            Notify($"已导入字幕，可按 Ctrl+Z 整体撤销。");
+        }
+        catch (Exception ex) { Notify("字幕导入失败。" + ex.Message); }
+        finally { _dialog = false; }
+    }
+
+    private async Task ExportSrt()
+    {
+        if (!Ready || _dialog) return;
+        _dialog = true;
+        try
+        {
+            string text = Subtitles.Encode(Edit);
+            if (string.IsNullOrWhiteSpace(text)) { Notify("还没有字幕。"); return; }
+            var picker = new FileSavePicker { SuggestedFileName = SafeName(_name), SuggestedStartLocation = PickerLocationId.VideosLibrary };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.FileTypeChoices.Add("SRT 字幕", new List<string> { ".srt" });
+            if (await picker.PickSaveFileAsync() is { } file && file.FileType.Equals(".srt", StringComparison.OrdinalIgnoreCase))
+            {
+                await File.WriteAllTextAsync(file.Path, text, new UTF8Encoding(true));
+                Notify("已导出 UTF-8 字幕。");
+            }
+        }
+        catch (Exception ex) { Notify(ex.Message); }
+        finally { _dialog = false; }
+    }
+}

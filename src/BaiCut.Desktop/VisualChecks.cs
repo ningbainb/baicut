@@ -33,6 +33,10 @@ internal sealed partial class RecorderWindow
             _settings.SystemAudio = true;
             SwitchMode(1);
             await Save("screen");
+            SwitchMode(1);
+            if (!_settings.Region || !_settings.Screen) throw new InvalidOperationException("Region switch failed.");
+            await Save("region");
+            SwitchMode(-1);
             _sheet = Sheet.Settings;
             await Save("settings");
             _sheet = Sheet.None;

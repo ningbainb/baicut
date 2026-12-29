@@ -38,7 +38,7 @@ internal sealed partial class RecorderWindow : Window
     private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen;
     private bool _canExclude;
     private const string DefaultStopKey = "Ctrl+Alt+F10", DefaultPauseKey = "Ctrl+Alt+F9";
-    private string? _stopHotKey, _pauseHotKey;
+    private string? _stopHotKey, _pauseHotKey, _markerKey;
     private int _seconds, _wheelDirection;
     private string? _message, _toast, _sourceName;
     private long _toastUntil;
@@ -268,6 +268,7 @@ internal sealed partial class RecorderWindow : Window
         Native.UnregisterHotKey(_hwnd, Native.CancelKey);
         _stopHotKey = Bind(Native.StopKey, VirtualKey.F10, DefaultStopKey);
         _pauseHotKey = Bind(Native.PauseKey, VirtualKey.F9, DefaultPauseKey);
+        _markerKey = Bind(Native.MarkKey, VirtualKey.M, "Ctrl+Alt+M");
 
         string? Bind(int action, VirtualKey key, string primary)
         {
@@ -279,9 +280,9 @@ internal sealed partial class RecorderWindow : Window
 
     private void UnbindKeys()
     {
-        foreach (int key in new[] { Native.StopKey, Native.PauseKey, Native.CancelKey })
+        foreach (int key in new[] { Native.StopKey, Native.PauseKey, Native.CancelKey, Native.MarkKey })
             Native.UnregisterHotKey(_hwnd, key);
-        _stopHotKey = _pauseHotKey = null;
+        _stopHotKey = _pauseHotKey = _markerKey = null;
     }
 
     private nint WindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
@@ -292,6 +293,7 @@ internal sealed partial class RecorderWindow : Window
             {
                 if (key == Native.StopKey) Stop();
                 if (key == Native.PauseKey) Pause();
+                if (key == Native.MarkKey && Phase is RecorderPhase.Live or RecorderPhase.Paused) AddMarker();
                 if (key == Native.CancelKey && Phase == RecorderPhase.Countdown) Dismiss();
             });
             return 0;

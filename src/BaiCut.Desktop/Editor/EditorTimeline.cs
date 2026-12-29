@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
@@ -22,7 +24,12 @@ internal sealed partial class EditorWindow
         ZoomMode = ZoomMode.Disabled
     };
     private readonly Dictionary<Guid, ImageSource[]> _thumbs = [];
-    private readonly List<Border> _stripFaces = [];
+    private readonly Dictionary<int, Border> _stripFaces = [];
+    private int _highlighted = -1, _packed;
+    private Border? _smallSelection;
+    private double _lastViewport;
+    private bool _scrollPending;
+    private long _newBoundary;
     private readonly CancellationTokenSource _thumbCancel = new();
     private readonly HashSet<Guid> _thumbQueue = [];
     private readonly SemaphoreSlim _decodeSlots = new(2, 2);
@@ -82,6 +89,10 @@ internal sealed partial class EditorWindow
         tools.Children.Add(Line(true));
         var mark = Tool("\uE7C3", "在当前位置添加标记", AddPoint, 15, 31);
         tools.Children.Add(mark); _needsMedia.Add(mark);
+        var mic = Tool("\uE720", "从播放头录制旁白，启用麦克风", () => _ = BeginTake(false), 15, 31);
+        tools.Children.Add(mic); _needsMedia.Add(mic);
+        var extra = Tool("\uE81E", "画中画与配音", () => SwitchTab(Inspector.Layers), 15, 31);
+        tools.Children.Add(extra); _needsMedia.Add(extra);
         _timing.Margin = new Thickness(13, 0, 0, 0);
         Put(top, _timing, 1);
         var zoom = Put(top, Rail(4), 2);
@@ -109,6 +120,17 @@ internal sealed partial class EditorWindow
         _scroll.Content = _timeline;
         Put(panel, _scroll, 1, 2);
         _scroll.SizeChanged += (_, _) => DrawTimeline();
+        _scroll.ViewChanged += (_, _) =>
+        {
+            if (_closed || _scrollPending || _scrubPointer != null || _session == null ||
+                Math.Abs(_scroll.HorizontalOffset - _lastViewport) < 230) return;
+            _scrollPending = true;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                _scrollPending = false;
+                if (_scrubPointer == null) DrawTimeline();
+            });
+        };
         _timeline.PointerPressed += TimelineDown;
         _timeline.PointerMoved += TimelineMove;
         _timeline.PointerReleased += TimelineUp;
@@ -136,6 +158,12 @@ internal sealed partial class EditorWindow
     {
         if (_closed) return;
         _stripFaces.Clear();
+        _smallSelection = null;
+        _packed = 0;
+        _highlighted = -1;
+        _lastViewport = _scroll.HorizontalOffset;
+        double low = Math.Max(0, _lastViewport - 345);
+        double high = _lastViewport + Math.Max(200, _scroll.ActualWidth) + 345;
         _timeline.Children.Clear();
         _cursor = null;
         _trimMask = null;
@@ -161,7 +189,8 @@ internal sealed partial class EditorWindow
         for (int n = 0; n * step < seconds; n++)
         {
             double x = Lead + n * step * _trackWidth / seconds;
-            if (x > _timeline.Width - 43) break;
+            if (x > _timeline.Width - 43 || x > high) break;
+            if (x < low - 140) continue;
             var mark = Copy(Stamp((long)Math.Round(n * step * 90000), step < 1), 10.5, Sub, 500);
             mark.FontFamily = new FontFamily("Consolas");
             Pin(_timeline, mark, x, 6);
@@ -174,6 +203,7 @@ internal sealed partial class EditorWindow
         }
         foreach (var (_, spot) in VisibleMarks())
         {
+            if (X(spot) < low || X(spot) > high) continue;
             Pin(_timeline, new Border
             {
                 Width = 7,
@@ -185,16 +215,40 @@ internal sealed partial class EditorWindow
             }, X(spot) - 3.5, 20);
         }
         int remaining = 180;
-        for (int index = 0; index < edit.Clips.Count; index++)
+        int first = edit.Find(T(low)), last = edit.Find(T(high));
+        // At this scale the smallest cuts are only a few pixels wide. Rasterize them
+        // into a single, viewport-sized strip. Hit testing still uses 90 kHz time.
+        int origin = (int)low;
+        int pixels = Math.Clamp((int)Math.Ceiling(Math.Min(high, _timeline.Width)) - origin, 1, 8192);
+        const int rows = 120;
+        uint[]? dense = null;
+        void Fill(int x, int stop, int y, int height, uint color)
+        {
+            for (int row = y; row < y + height; row++)
+                Array.Fill(dense!, color, row * pixels + x, stop - x);
+        }
+        for (int index = first; index <= last; index++)
         {
             EditClip clip = edit.Clips[index];
             double left = X(edit.At(index));
+            double naturalWidth = clip.Length * _trackWidth / edit.Duration;
+            if (naturalWidth <= 14 && left < origin + pixels)
+            {
+                dense ??= new uint[checked(rows * pixels)];
+                _packed++;
+                int x = Math.Clamp((int)Math.Floor(left) - origin, 0, pixels - 1);
+                int stop = Math.Clamp((int)Math.Floor(left + naturalWidth) - origin - (naturalWidth >= 3 ? 1 : 0), x + 1, pixels);
+                if (clip.Caption != null) Fill(x, stop, 0, 19, 0xFFB1CCFA);
+                Fill(x, stop, 23, 66, index % 2 == 0 ? 0xFF344E76u : 0xFF43628Bu);
+                Fill(x, stop, 94, 23, _assets[clip.SourceId].HasAudio && clip.Volume > .001 ? 0xFFB3E6DAu : 0xFFE2E7EFu);
+                continue;
+            }
             double width = Math.Max(2, clip.Length * _trackWidth / edit.Duration - 2);
             var strip = Tile(0xD5DEEB, 7);
             strip.Height = 66; strip.Width = width; strip.IsHitTestVisible = false;
             var inner = new Grid { CornerRadius = new CornerRadius(6), Background = ColorOf(0x253858) };
             strip.Child = inner;
-            if (_thumbs.TryGetValue(clip.SourceId, out var frames) && frames.Length > 0 && remaining > 0)
+            if (width >= 12 && _thumbs.TryGetValue(clip.SourceId, out var frames) && frames.Length > 0 && remaining > 0)
             {
                 var imageRail = Matrix();
                 int count = Math.Clamp((int)Math.Ceiling(width / 104), 1, Math.Min(remaining, 48));
@@ -222,17 +276,19 @@ internal sealed partial class EditorWindow
                 duration.Margin = new Thickness(6);
                 inner.Children.Add(duration);
             }
-            if (clip.Caption is { } caption && width > 30)
+            if (clip.Caption is { } caption)
             {
                 var cue = Tile(Tint, 4);
                 cue.Width = width; cue.Height = 19; cue.IsHitTestVisible = false;
                 var title = Copy("T   " + caption.Value.Replace('\n', ' '), 10.5, AccentBlue, 560);
                 title.Margin = new Thickness(7, 0, 5, 0);
-                cue.Child = title;
+                if (width >= 30) cue.Child = title;
                 Pin(_timeline, cue, left, 32);
             }
             Pin(_timeline, strip, left, 55);
-            _stripFaces.Add(strip);
+            _stripFaces.Add(index, strip);
+            strip.BorderBrush = ColorOf(0xC9D1DF);
+            strip.BorderThickness = new Thickness(.5);
             bool sound = _assets[clip.SourceId].HasAudio && clip.Volume > .001;
             var audio = Tile(sound ? 0xD9EFE9u : 0xECEEF2u, 5);
             audio.Width = width; audio.Height = 23; audio.IsHitTestVisible = false;
@@ -244,6 +300,24 @@ internal sealed partial class EditorWindow
                 audio.Child = audioLabel;
             }
             Pin(_timeline, audio, left, 126);
+        }
+        if (dense != null)
+        {
+            var picture = new WriteableBitmap(pixels, rows);
+            using (var stream = picture.PixelBuffer.AsStream())
+                stream.Write(MemoryMarshal.AsBytes(dense.AsSpan()));
+            picture.Invalidate();
+            Pin(_timeline, new Image { Source = picture, Width = pixels, Height = rows, Stretch = Stretch.Fill, IsHitTestVisible = false }, origin, 32);
+            _smallSelection = Pin(_timeline, new Border { Height = 66, Background = ColorOf(0x65B4FF), IsHitTestVisible = false }, 0, 55);
+        }
+        foreach (var track in edit.Layers)
+        {
+            if (track.Start >= edit.Duration || X(track.Start) > high || X(track.Start + track.Length) < low) continue;
+            var segment = Tile(track.AudioOnly ? 0x288879u : 0x8548CFu, 2);
+            segment.IsHitTestVisible = false;
+            segment.Width = Math.Max(2, X(Math.Min(track.Start + track.Length, edit.Duration)) - X(track.Start));
+            segment.Height = 4;
+            Pin(_timeline, segment, X(track.Start), track.AudioOnly ? 149 : 121);
         }
         HighlightSelection();
         _trimMask = Pin(_timeline, new Border
@@ -262,10 +336,23 @@ internal sealed partial class EditorWindow
 
     private void HighlightSelection()
     {
-        for (int n = 0; n < _stripFaces.Count; n++)
+        if (_stripFaces.TryGetValue(_highlighted, out var last))
         {
-            _stripFaces[n].BorderBrush = ColorOf(n == _session?.Selected ? AccentBlue : 0xC9D1DFu);
-            _stripFaces[n].BorderThickness = new Thickness(n == _session?.Selected ? 2.5 : .5);
+            last.BorderBrush = ColorOf(0xC9D1DF);
+            last.BorderThickness = new Thickness(.5);
+        }
+        _highlighted = _session?.Selected ?? -1;
+        if (_smallSelection != null && _session != null)
+        {
+            double width = _session.Selection.Length * _trackWidth / Edit.Duration;
+            _smallSelection.Visibility = width <= 14 ? Visibility.Visible : Visibility.Collapsed;
+            _smallSelection.Width = Math.Max(2, width);
+            Canvas.SetLeft(_smallSelection, X(Edit.At(_highlighted)));
+        }
+        if (_stripFaces.TryGetValue(_highlighted, out var selected))
+        {
+            selected.BorderBrush = ColorOf(AccentBlue);
+            selected.BorderThickness = new Thickness(2.5);
         }
     }
 
@@ -281,7 +368,22 @@ internal sealed partial class EditorWindow
         _edge = 0;
         var index = _session!.Selected;
         var x1 = X(Edit.At(index)); var x2 = X(Edit.At(index) + _session.Selection.Length);
-        if (p.Y is >= 55 and <= 122 && x2 - x1 > 32)
+        if (p.Y is >= 55 and < 120 && KeyIsDown(Windows.System.VirtualKey.Menu))
+        {
+            _scrubPointer = null;
+            _timeline.ReleasePointerCapture(e.Pointer);
+            Seek(at);
+            Change(EditOp.Split);
+            e.Handled = true;
+            return;
+        }
+        if (p.Y is >= 30 and < 53 && _session.Selection.Caption != null && x2 - x1 > 18)
+        {
+            if (Math.Abs(p.X - x1) <= 7 && index > 0) _edge = -2;
+            else if (Math.Abs(p.X - x2) <= 7 && index + 1 < Edit.Clips.Count) _edge = 2;
+            _newBoundary = _edge < 0 ? Edit.At(index) : Edit.At(index) + _session.Selection.Length;
+        }
+        if (p.Y is >= 55 and < 120 && x2 - x1 > 32)
         {
             if (Math.Abs(p.X - x1) <= 7) _edge = -1;
             else if (Math.Abs(p.X - x2) <= 7) _edge = 1;
@@ -290,7 +392,10 @@ internal sealed partial class EditorWindow
         if (_edge == 0)
         {
             _session.Select(Edit.Find(at));
-            if (p.Y >= 124) _tab = Inspector.Audio;
+            var layer = p.Y is >= 120 and <= 125 or >= 146
+                ? Edit.Layers.LastOrDefault(l => l.AudioOnly == (p.Y >= 146) && l.Start <= at && l.Start + l.Length > at) : null;
+            if (layer != null) { _chosenLayer = layer.Id; _tab = Inspector.Layers; }
+            else if (p.Y >= 124) _tab = Inspector.Audio;
             else if (p.Y is >= 30 and < 52) _tab = Inspector.Captions;
             HighlightSelection();
             DrawInspector();
@@ -306,6 +411,12 @@ internal sealed partial class EditorWindow
         if (_edge == 0) { Seek(T(pos.X)); return; }
         int n = _session!.Selected;
         long start = Edit.At(n), end = start + _session.Selection.Length;
+        if (Math.Abs(_edge) == 2)
+        {
+            _newBoundary = T(pos.X);
+            Seek(_newBoundary);
+            return;
+        }
         long at = Math.Clamp(T(pos.X), start, end);
         _trimTicks = _edge < 0 ? at - start : end - at;
         if (_trimMask != null)
@@ -323,7 +434,13 @@ internal sealed partial class EditorWindow
         int edge = _edge;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
-        if (edge != 0 && _trimTicks > 0 && Ready)
+        if (Math.Abs(edge) == 2 && Ready)
+        {
+            int right = _session!.Selected + (edge < 0 ? 0 : 1);
+            if (_session.SlideBoundary(right, _newBoundary)) Changed(_newBoundary);
+            else if (_newBoundary != Edit.At(right)) Notify("只能在相邻连续画面之间调整字幕时间。");
+        }
+        else if (edge != 0 && _trimTicks > 0 && Ready)
         {
             long before = Edit.At(_session!.Selected);
             if (_session.Trim(edge < 0 ? _trimTicks : 0, edge > 0 ? _trimTicks : 0)) Changed(before);

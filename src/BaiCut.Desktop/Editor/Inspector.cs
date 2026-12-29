@@ -55,7 +55,7 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
-        if (_loadedEdit is { } loaded && _player != null && (!_bakedCanvas || loaded.Look == Edit.Look) &&
+        if (_loadedEdit is { } loaded && _player != null && ((!_bakedCanvas && !Edit.Look.Decorated) || loaded.Look == Edit.Look) &&
             Edit.SamePlaybackAs(loaded))
         {
             _loadedEdit = Edit;
@@ -73,7 +73,7 @@ internal sealed partial class EditorWindow
     private void ChangeLook(CanvasLook look)
     {
         if (!Ready || !_session!.SetCanvas(look)) return;
-        if (_bakedCanvas) { Changed(_position); return; }
+        if (_bakedCanvas || look.Decorated) { Changed(_position); return; }
         FitStage();
         DrawInspector();
         _status.Text = "有未保存的更改";
@@ -99,10 +99,16 @@ internal sealed partial class EditorWindow
             foreach (var point in Edit.Map.Occurrences(m.SourceId, m.Ticks)) yield return (m, point.Ticks);
     }
 
+    private Inspector? _renderedTab;
     private void DrawInspector()
     {
         if (_closed) return;
+        double previous = _renderedTab == _tab && _inspector.Children.Count > 0 && _inspector.Children[0] is ScrollViewer old
+            ? old.VerticalOffset : 0;
+        _renderedTab = _tab;
+        RefreshTranscript();
         _inspector.Children.Clear();
+        if (_tab != Inspector.Effects || _session == null) _aim.Visibility = Visibility.Collapsed;
         foreach (var (tab, key) in _nav)
         {
             bool active = tab == _tab;
@@ -121,7 +127,8 @@ internal sealed partial class EditorWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         _inspector.Children.Add(scroll);
-        string heading = _tab switch { Inspector.Library => "素材", Inspector.Captions => "标题与字幕", Inspector.Canvas => "画布", Inspector.Audio => "声音", Inspector.Clip => "片段", _ => "标记" };
+        if (previous > 1) scroll.Loaded += (_, _) => scroll.ChangeView(null, previous, null, true);
+        string heading = _tab switch { Inspector.Library => "素材", Inspector.Layers => "画中画与配音", Inspector.Effects => "画面与时间", Inspector.Captions => "标题与字幕", Inspector.Canvas => "画布", Inspector.Audio => "声音", Inspector.Clip => "片段", _ => "标记" };
         var head = Matrix([-1, 0]);
         Put(head, Copy(heading, 16, Text, 660));
         Put(head, Tool("\uE710", "添加视频", () => _ = ChooseFiles(true), 14, 27), 1);
@@ -130,6 +137,7 @@ internal sealed partial class EditorWindow
         if (_session == null)
         {
             column.Children.Add(Copy("项目素材", 12, Sub, 550));
+            column.Children.Add(Word("摄像头口播", "录制独立摄像头视频，可选提词器", () => _ = RecordCamera(), 0, "\uE714", false, 37, Tint));
             column.Children.Add(Word("导入视频", "选择一个或多个视频", () => _ = ChooseFiles(true), 0, "\uE8B9", false, 37, Paper));
             column.Children.Add(Word("打开工程", "打开已有剪辑工程", () => _ = ChooseFiles(false), 0, "\uE8B7", false, 37, Paper));
             try
@@ -151,7 +159,7 @@ internal sealed partial class EditorWindow
         var s = _session;
         var selected = s.Selection;
         var asset = _assets[selected.SourceId];
-        if (_tab != Inspector.Library && _tab != Inspector.Marks)
+        if (_tab != Inspector.Library && _tab != Inspector.Marks && _tab != Inspector.Layers)
         {
             var summary = Rail(9);
             var chip = Tile(Tint, 5); chip.Padding = new Thickness(6, 4, 6, 4);
@@ -162,7 +170,14 @@ internal sealed partial class EditorWindow
         }
         switch (_tab)
         {
+            case Inspector.Layers:
+                LayerPanel(column);
+                break;
+            case Inspector.Effects:
+                EffectsPanel(column);
+                break;
             case Inspector.Library:
+                column.Children.Add(Word("摄像头口播", "录制独立摄像头视频，可选提词器", () => _ = RecordCamera(), 0, "\uE714", false, 35, Tint));
                 column.Children.Add(Word("添加视频", "导入并追加到时间线", () => _ = ChooseFiles(true), 0, "\uE8B7", false, 35, Paper));
                 foreach (var entry in _assets.Values)
                 {
@@ -189,6 +204,7 @@ internal sealed partial class EditorWindow
                 TextInspector(column);
                 break;
             case Inspector.Clip:
+                column.Children.Add(Word("导出选中片段", "导出选中片段  Alt+X", () => _ = ExportDialog(true), 0, fill: Tint));
                 var label = Copy(Path.GetFileName(asset.Path), 13, Text, 600); label.MaxWidth = 226;
                 column.Children.Add(label);
                 column.Children.Add(Copy($"{asset.Width} × {asset.Height}  ·  {asset.Fps:0.##} fps", 12, Sub));
@@ -200,6 +216,8 @@ internal sealed partial class EditorWindow
                 column.Children.Add(Copy("拖动选中片段的边缘也可裁剪。", 11.5, Sub));
                 break;
             case Inspector.Audio:
+                Pair(column, "添加音频", "录制旁白", () => _ = ImportTrack(true), () => _ = BeginTake(false));
+                AudioLayers(column, asset);
                 column.Children.Add(Copy(asset.HasAudio ? "片段音量" : "当前视频没有声音轨道", 13, Text, 600));
                 if (asset.HasAudio)
                 {
@@ -237,7 +255,7 @@ internal sealed partial class EditorWindow
         host.Children.Add(row);
     }
 
-    private static void Adjust(StackPanel panel, int min, int max, int value, string suffix, Action<int> change)
+    private static void Adjust(StackPanel panel, int min, int max, int value, string suffix, Action<int> change, bool immediate = false)
     {
         var row = Matrix([-1, 48]);
         var slider = Put(row, new Slider
@@ -255,12 +273,13 @@ internal sealed partial class EditorWindow
         var timer = slider.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(190); timer.IsRepeating = false;
         timer.Tick += (_, _) => { if (slider.IsLoaded) change((int)slider.Value); };
-        slider.ValueChanged += (_, e) => { text.Text = $"{e.NewValue:F0}" + suffix; timer.Stop(); timer.Start(); };
+        slider.ValueChanged += (_, e) => { text.Text = $"{e.NewValue:F0}" + suffix; if (immediate) change((int)e.NewValue); else { timer.Stop(); timer.Start(); } };
         panel.Children.Add(row);
     }
 
     private void CanvasPanel(StackPanel panel, CanvasLook look)
     {
+        SceneControls(panel, look);
         panel.Children.Add(Copy("画布比例", 12.5, Text, 610));
         var ratios = Matrix([-1, -1, -1, -1, -1]);
         ratios.Background = ColorOf(Paper); ratios.CornerRadius = new CornerRadius(8);
@@ -295,7 +314,20 @@ internal sealed partial class EditorWindow
         }
         panel.Children.Add(palette);
         panel.Children.Add(Copy("画面边距", 12.5, Text, 610));
-        Adjust(panel, 0, 30, look.Padding, "%", v => ChangeLook(look with { Padding = v }));
+        Adjust(panel, 0, 30, look.Padding, "%", v => ChangeLook(look with { Padding = v, Chrome = look.Chrome && v >= 5 }));
+        var corners = Matrix([-1, 0]);
+        Put(corners, Copy("画面圆角", 12.5, Text, 610));
+        Put(corners, Word(look.Chrome ? "关闭窗框" : "加窗框", "切换简洁窗口外框", () =>
+            ChangeLook(look with
+            {
+                Chrome = !look.Chrome,
+                Padding = look.Chrome ? look.Padding : Math.Max(7, look.Padding),
+                Radius = look.Chrome ? look.Radius : Math.Max(2, look.Radius)
+            }), 74, height: 27, fill: look.Chrome ? Tint : Paper), 1);
+        panel.Children.Add(corners);
+        Adjust(panel, 0, 12, look.Radius, "%", v => ChangeLook(look with { Radius = v }));
+        panel.Children.Add(Copy("阴影强度", 12.5, Text, 610));
+        Adjust(panel, 0, 100, look.Shadow, "%", v => ChangeLook(look with { Shadow = v, Padding = v > 0 && look.Padding == 0 ? 8 : look.Padding }));
         panel.Children.Add(Line());
         panel.Children.Add(Word("恢复原始画布", "清除背景边距并还原比例", () => ChangeLook(default), 0, fill: Paper));
     }

@@ -10,7 +10,7 @@ namespace BaiCut.Desktop;
 internal sealed partial class RecorderWindow
 {
     private static Canvas Row(double width, double height) => new()
-        { Width = width, Height = height, Background = Empty };
+    { Width = width, Height = height, Background = Empty };
 
     private sealed partial class DragHandle : Grid
     {
@@ -21,8 +21,13 @@ internal sealed partial class RecorderWindow
     private void Grip(Canvas row, int offset)
     {
         var grip = Place(row, new DragHandle { Width = 22, Height = row.Height - 4, Background = Empty }, offset - 1, 2);
-        var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2.5,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var marks = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2.5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         var tall = Box(1.6, 13, .8, Muted);
         var shortMark = Box(1.6, 9, .8, Muted);
         marks.IsHitTestVisible = false;
@@ -53,7 +58,9 @@ internal sealed partial class RecorderWindow
     {
         var backing = new Grid
         {
-            Width = side, Height = side, Background = Accent,
+            Width = side,
+            Height = side,
+            Background = Accent,
             CornerRadius = stopping ? new CornerRadius(side * .29) : new CornerRadius(11, 19, 19, 11)
         };
         if (stopping)
@@ -64,7 +71,7 @@ internal sealed partial class RecorderWindow
             backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
         }
         string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
-            : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
+            : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
         b.PointerExited += (_, _) => backing.Opacity = 1;
@@ -76,8 +83,8 @@ internal sealed partial class RecorderWindow
         var bar = Row(358, 56);
         var picker = Row(91, 40);
         var mode = Row(64, 32);
-        Place(mode, Icon(_settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
-        Place(mode, Center(Label(_settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
+        Place(mode, Icon(_settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
+        Place(mode, Center(Label(_settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
         Place(picker, mode, 2, 4);
         Place(picker, Icon("selector", Secondary), 65, 10);
         var key = Key(picker, 91, 40, "切换录制模式，也可滚动切换", () => SwitchMode(1));
@@ -106,7 +113,7 @@ internal sealed partial class RecorderWindow
             Place(bar, button, x - 22, 6);
         }
         Input(126, "mic", "麦克风", _microphone, () => _microphone = !_microphone);
-        Input(170, "cursor", "录制鼠标指针", _settings.Cursor, () => _settings.Cursor = !_settings.Cursor);
+        Input(170, "camera", "同步录制摄像头 · 独立画中画", _camera, () => _camera = !_camera);
         Input(214, "speaker", "全部系统声音", _settings.SystemAudio, () => _settings.SystemAudio = !_settings.SystemAudio);
         Place(bar, Key(Icon("more", Secondary, 15), 40, 40, "录制设置", Settings,
             _sheet == Sheet.Settings ? Wash : null), 238, 8);
@@ -119,7 +126,10 @@ internal sealed partial class RecorderWindow
     {
         if (Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
         _wheelDirection = direction;
-        _settings.Screen = !_settings.Screen;
+        int current = _settings.Region ? 2 : _settings.Screen ? 1 : 0;
+        int next = (current + direction + 3) % 3;
+        _settings.Screen = next != 0;
+        _settings.Region = next == 2;
         _settings.Save();
         _toast = null;
         if (_sheet == Sheet.Sources) ReloadSources();
@@ -146,14 +156,23 @@ internal sealed partial class RecorderWindow
         double ringSize = _compact ? 18 : 23;
         var indicator = Place(time, new Grid
         {
-            Width = dotSize, Height = dotSize, Background = paused ? Well : Wash, CornerRadius = new CornerRadius(dotSize / 2)
+            Width = dotSize,
+            Height = dotSize,
+            Background = paused ? Well : Wash,
+            CornerRadius = new CornerRadius(dotSize / 2)
         }, dotX - dotSize / 2, center - dotSize / 2);
         if (paused) indicator.Children.Add(Icon("pause", Secondary, 13));
         else indicator.Children.Add(new Ellipse { Width = _compact ? 6 : 8, Height = _compact ? 6 : 8, Fill = Accent });
         if (!paused)
         {
-            var ring = Place(time, new Ellipse { Width = ringSize, Height = ringSize, Stroke = Accent,
-                StrokeThickness = 1.3, IsHitTestVisible = false }, dotX - ringSize / 2, center - ringSize / 2);
+            var ring = Place(time, new Ellipse
+            {
+                Width = ringSize,
+                Height = ringSize,
+                Stroke = Accent,
+                StrokeThickness = 1.3,
+                IsHitTestVisible = false
+            }, dotX - ringSize / 2, center - ringSize / 2);
             if (_motion) Pulse(ring);
             else ring.Opacity = .16;
         }
@@ -176,8 +195,8 @@ internal sealed partial class RecorderWindow
                     Toast(_muted ? "已静音" : "已恢复录音");
                 }), 97, 7);
             Place(bar, Key(Icon("flag", _markers.Count == 0 ? Secondary : Accent, 16), 32, 34,
-                "添加时间标记", AddMarker), 128, 7);
-            Place(bar, Key(Icon("more", Secondary, 14), 32, 34, "录制信息", () =>
+                "添加时间标记" + (_markerKey != null ? "  " + _markerKey : ""), AddMarker), 128, 7);
+            Place(bar, Key(Icon(_camera ? "camera" : "more", _camera ? Accent : Secondary, 14), 32, 34, _camera ? "正在同步录制摄像头 · 录制信息" : "录制信息", () =>
             {
                 _toast = null;
                 _sheet = _sheet == Sheet.Details ? Sheet.None : Sheet.Details;
@@ -225,10 +244,16 @@ internal sealed partial class RecorderWindow
         var dial = Row(36, 36);
         var ring = new ProgressRing
         {
-            Width = 28, Height = 28, IsIndeterminate = false, IsActive = true,
-            Foreground = Inverse, Background = Ink(Dark ? 0x09182Fu : 0xFFFFFFu, 60),
-            Minimum = 0, Maximum = Math.Max(1, _settings.Countdown),
-            Value = _seconds, IsHitTestVisible = false
+            Width = 28,
+            Height = 28,
+            IsIndeterminate = false,
+            IsActive = true,
+            Foreground = Inverse,
+            Background = Ink(Dark ? 0x09182Fu : 0xFFFFFFu, 60),
+            Minimum = 0,
+            Maximum = Math.Max(1, _settings.Countdown),
+            Value = _seconds,
+            IsHitTestVisible = false
         };
         _countdownRing = Place(dial, ring, 4, 4);
         _clockText = Label(_seconds.ToString(), 14.5, Inverse, 700);

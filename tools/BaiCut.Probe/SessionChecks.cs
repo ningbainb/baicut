@@ -50,6 +50,9 @@ internal static class SessionChecks
                     bool audio = index == 1;
                     var settings = new RecordingOptions(folder, index == 0 ? 60 : 30, 720, false)
                     {
+                        Crop = index == 0 ? new Core.FrameRect(160, 90, 960, 540) : null,
+                        KeepStems = audio,
+                        TestSystem = audio ? WriteSystemPulses : null,
                         TestSignal = audio ? WriteTestPulses : null
                     };
                     var target = RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut synthetic fixture");
@@ -101,7 +104,7 @@ internal static class SessionChecks
                         if (index == 1 && result.Resizes < 1) throw new InvalidOperationException("No resize handled.");
                         if (Math.Abs(result.Duration.TotalSeconds - wall + (index == 0 ? .8 : 0)) > .42)
                             throw new InvalidOperationException($"Wall time mismatch {wall} vs {result.Duration}.");
-                        if (!File.Exists(result.Path) || result.Audio != audio || result.Size.Width != 1280 || result.Size.Height != 720)
+                        if (!File.Exists(result.Path) || result.Audio != audio || result.Size.Width != (settings.Crop?.Width ?? 1280) || result.Size.Height != (settings.Crop?.Height ?? 720))
                             throw new InvalidOperationException("Unexpected result.");
                         results.Add(new
                         {
@@ -137,6 +140,14 @@ internal static class SessionChecks
     }
 
     // Short, deterministic synchronization impulses. No speaker or microphone access.
+    private static void WriteSystemPulses(long first, short[] samples)
+    {
+        Array.Clear(samples);
+        for (int i = 0; i < samples.Length / 2; i++)
+            if ((first + i) % 24000 is >= 3600 and < 3640)
+                samples[2 * i] = samples[2 * i + 1] = 1800;
+    }
+
     private static void WriteTestPulses(long first, short[] samples)
     {
         Array.Clear(samples);

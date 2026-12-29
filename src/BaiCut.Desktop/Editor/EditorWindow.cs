@@ -45,7 +45,7 @@ internal sealed partial class EditorWindow : Window
     private Inspector _tab = Inspector.Canvas;
     private Button _undoKey = null!, _redoKey = null!, _exportKey = null!, _saveKey = null!;
     private FrameworkElement _welcome = null!;
-    private enum Inspector { Library, Canvas, Clip, Captions, Audio, Marks }
+    private enum Inspector { Library, Canvas, Clip, Captions, Audio, Marks, Layers, Effects }
     private bool Dirty => _session != null && (_metadataChange || _savedState != _session.Current);
     private EditSnapshot Edit => _session!.Current;
     private bool Ready => !_closed && _session != null && !_loading;
@@ -67,9 +67,11 @@ internal sealed partial class EditorWindow : Window
         Put(_root, _body, 0, 1);
         BuildHeader();
         BuildNav();
+        BuildTranscript();
         BuildStage();
         Put(_body, _inspector, 2);
         BuildTimeline();
+        SetupTakeControls();
         _inspector.Background = ColorOf(White);
         _inspector.BorderBrush = ColorOf(Faint);
         _inspector.BorderThickness = new Thickness(1, 0, 0, 0);
@@ -102,15 +104,31 @@ internal sealed partial class EditorWindow : Window
             try
             {
                 var items = await e.DataView.GetStorageItemsAsync();
-                await ImportMany(items.OfType<StorageFile>().Select(f => f.Path).ToArray());
+                string[] paths = items.OfType<StorageFile>().Select(f => f.Path).ToArray();
+                if (Ready && !_dialog && paths.Length == 1)
+                {
+                    string ext = Path.GetExtension(paths[0]).ToLowerInvariant();
+                    if (ext == ".srt") { await ImportSrt(paths[0]); return; }
+                    if (Photos.Contains(ext) || Sounds.Contains(ext))
+                    {
+                        _dialog = true;
+                        PausePlayback();
+                        try { await AddLayer(paths[0], Photos.Contains(ext) ? LayerType.Photo : LayerType.Audio, _position); }
+                        finally { _dialog = false; }
+                        return;
+                    }
+                }
+                await ImportMany(paths);
             }
             catch (Exception ex) { Notify(ex.Message); }
         };
-        _root.SizeChanged += (_, _) => FitStage();
+        _root.SizeChanged += (_, _) => { RefreshTranscript(); FitStage(); };
         _stage.SizeChanged += (_, _) => FitStage();
-        AppWindow.Closing += (_, e) =>
+        AppWindow.Closing += (sender, e) =>
         {
             if (_allowClose || Program.EditorCheck != null) return;
+            if (_talking != null) { e.Cancel = true; _talking.Hide(); return; }
+            if (_take != null || _takeBusy) { e.Cancel = true; _ = FinishTake(true); return; }
             if (_exportCancel != null) { e.Cancel = true; Notify("请先取消或完成导出。"); return; }
             if (Dirty || _dialog || _loading)
             {
@@ -188,14 +206,22 @@ internal sealed partial class EditorWindow : Window
     private void BuildNav()
     {
         var container = Put(_body, Matrix(rows: [-1, 0]));
+        container.Width = 62;
+        container.HorizontalAlignment = HorizontalAlignment.Left;
         container.BorderBrush = ColorOf(Faint);
         container.BorderThickness = new Thickness(0, 0, 1, 0);
-        var list = Put(container, Rail(4, true));
+        var list = Rail(3, true);
+        Put(container, new ScrollViewer
+        {
+            Content = list,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
+        });
         list.Margin = new Thickness(5, 10, 5, 0);
         foreach (var (tab, name, icon) in new (Inspector, string, string)[]
         {
             (Inspector.Library,"素材","\uE8B9"), (Inspector.Captions,"文字","\uE8D2"), (Inspector.Canvas,"画布","\uE790"), (Inspector.Clip,"片段","\uE8C6"),
-            (Inspector.Audio,"声音","\uE767"), (Inspector.Marks,"标记","\uE7C3")
+            (Inspector.Layers,"叠加","\uE81E"), (Inspector.Effects,"效果","\uE721"), (Inspector.Audio,"声音","\uE767"), (Inspector.Marks,"标记","\uE7C3")
         })
         {
             var label = Rail(4, true);
@@ -206,7 +232,7 @@ internal sealed partial class EditorWindow : Window
             caption.HorizontalAlignment = HorizontalAlignment.Center;
             label.Children.Add(glyph);
             label.Children.Add(caption);
-            var button = ActionKey(label, name, () => SwitchTab(tab), 50, 48);
+            var button = ActionKey(label, name, () => SwitchTab(tab), 50, 43);
             list.Children.Add(button);
             _nav.Add(tab, button);
         }
@@ -222,6 +248,13 @@ internal sealed partial class EditorWindow : Window
 
     private void SwitchTab(Inspector tab)
     {
+        if (Ready && tab is Inspector.Effects or Inspector.Captions)
+        {
+            PausePlayback();
+            int selected = Edit.Find(_position);
+            _session!.Select(selected);
+            HighlightSelection();
+        }
         _tab = tab;
         DrawInspector();
     }
@@ -268,23 +301,44 @@ internal sealed partial class EditorWindow : Window
                 XamlRoot = _root.XamlRoot,
                 Title = "键盘快捷键",
                 CloseButtonText = "完成",
-                Content = "空格    播放或暂停\n← / →    上一帧或下一帧\nS 或 Ctrl+B    在播放头分割\n[ / ]    从播放头裁去左侧或右侧\nDelete    删除片段并合拢\nCtrl+D    复制片段\nCtrl+Z / Ctrl+Y    撤销或重做\nCtrl+O / Ctrl+S    打开或保存工程\nCtrl+T    编辑文字\nCtrl+E    导出 MP4"
+                Content = "空格    播放或暂停\n← / →    上一帧或下一帧\nS 或 Ctrl+B    在播放头分割\nAlt + 单击画面轨    在鼠标位置分割\nQ / W    裁去左侧或右侧\nD 或 Delete    删除片段并合拢\nCtrl+D    复制片段\nCtrl+C / Ctrl+V    复制、粘贴片段\nCtrl+Shift+V    粘贴音量与文字样式\nCtrl+Z / Ctrl+Y    撤销或重做\nCtrl+O / Ctrl+S    打开或保存工程\nCtrl+Shift+S    另存工程\nCtrl+T    编辑文字\nCtrl+E    导出项目\nAlt+X    导出选中片段"
             }.ShowAsync();
         }
         finally { _dialog = false; }
     }
 
+    private EditClip? _clipboardClip;
+    private static bool KeyIsDown(WinKey key) => (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+        & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
+        if (_take != null && e.Key is WinKey.Escape or WinKey.Space)
+        {
+            e.Handled = true; _ = FinishTake(e.Key == WinKey.Space); return;
+        }
         if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
-        bool ctrl = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(WinKey.Control) &
-            Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        bool ctrl = KeyIsDown(WinKey.Control);
+        if (e.Key == WinKey.X && KeyIsDown(WinKey.Menu)) { e.Handled = true; _ = ExportDialog(true); return; }
         if (ctrl)
         {
             switch (e.Key)
             {
                 case WinKey.O: _ = ChooseFiles(false); break;
-                case WinKey.S: _ = SaveProject(); break;
+                case WinKey.I: _ = ChooseFiles(true); break;
+                case WinKey.C:
+                    if (Ready) { _clipboardClip = _session!.Selection; Notify("已复制选中片段。"); }
+                    break;
+                case WinKey.V:
+                    if (!Ready || _clipboardClip is not { } copied) break;
+                    if (KeyIsDown(WinKey.Shift) || KeyIsDown(WinKey.Menu))
+                    {
+                        if (_session!.PasteStyle(copied)) Changed(_position);
+                    }
+                    else if (_session!.CopyAfter(copied)) Changed(Edit.At(_session.Selected));
+                    else Notify("当前工程中没有这段素材。");
+                    break;
+                case WinKey.S: _ = SaveProject(KeyIsDown(WinKey.Shift)); break;
                 case WinKey.E: _ = ExportDialog(); break;
                 case WinKey.T: SwitchTab(Inspector.Captions); break;
                 case WinKey.D: Change(EditOp.Duplicate); break;
@@ -304,9 +358,9 @@ internal sealed partial class EditorWindow : Window
                 case WinKey.Home: Seek(0); break;
                 case WinKey.End: if (Ready) Seek(Edit.Duration); break;
                 case WinKey.S: Change(EditOp.Split); break;
-                case WinKey.Delete: case WinKey.Back: Change(EditOp.Delete); break;
-                case (WinKey)219: Change(EditOp.CutLeft); break;
-                case (WinKey)221: Change(EditOp.CutRight); break;
+                case WinKey.D: case WinKey.Delete: case WinKey.Back: Change(EditOp.Delete); break;
+                case WinKey.Q: case (WinKey)219: Change(EditOp.CutLeft); break;
+                case WinKey.W: case (WinKey)221: Change(EditOp.CutRight); break;
                 default: return;
             }
         }

@@ -6,6 +6,9 @@ internal sealed class RecorderSettings
 {
     public bool Dark { get; set; }
     public bool Screen { get; set; }
+    public bool Region { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AutoFocus { get; set; }
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
     public int Fps { get; set; } = 60;
@@ -29,6 +32,7 @@ internal sealed class RecorderSettings
         {
             if (!File.Exists(SettingsFile) || new FileInfo(SettingsFile).Length > 64 * 1024) return new();
             var result = JsonSerializer.Deserialize<RecorderSettings>(File.ReadAllText(SettingsFile), JsonSerializerOptions.Web) ?? new();
+            if (result.Region) result.Screen = true;
             if (result.Fps is not (30 or 60)) result.Fps = 60;
             if (result.Countdown is not (0 or 3 or 5)) result.Countdown = 3;
             if (result.Resolution is not (0 or 720 or 1080 or 1440)) result.Resolution = 1080;

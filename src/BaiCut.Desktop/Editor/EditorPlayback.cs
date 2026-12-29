@@ -21,6 +21,7 @@ internal sealed partial class EditorWindow
     private readonly TextBlock _rateText = Copy("1×", 12.5, Text, 600);
     private readonly TextBlock _aspectText = Copy("原始", 12, AccentBlue, 550);
     private readonly Image _still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+    private readonly Viewbox _layerPoster = new() { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private MediaPlayer? _player;
     private MediaSource? _media;
     private MediaComposition? _sequence;
@@ -43,7 +44,10 @@ internal sealed partial class EditorWindow
         _picture.Children.Add(_video);
         _picture.Children.Add(_still);
         frame.Children.Add(_picture);
+        frame.Children.Add(_layerPoster);
         frame.Children.Add(_captionView);
+        PrepareAim();
+        frame.Children.Add(_aim);
         _canvas.Child = frame;
         _canvas.Tapped += (_, _) => TogglePlay();
         _canvas.Visibility = Visibility.Collapsed;
@@ -196,13 +200,13 @@ internal sealed partial class EditorWindow
         _opening = true;
         ReleasePlayer();
         _playIcon.Glyph = "\uE768";
-        _still.Source = null;
+        ClearPoster();
         try
         {
             var state = Edit;
             var sources = new Dictionary<Guid, VideoAsset>(_assets);
             var first = sources[state.Clips[0].SourceId];
-            _bakedCanvas = state.Clips.Any(c =>
+            _bakedCanvas = state.Look.Decorated || state.Layers.Any(layer => !layer.AudioOnly) || state.Clips.Any(c =>
             {
                 var item = sources[c.SourceId];
                 return Math.Abs((double)item.Width / item.Height - (double)first.Width / first.Height) > .002;
@@ -211,7 +215,9 @@ internal sealed partial class EditorWindow
             FitStage();
             // Uniform sources can use a native video plane for the cut sequence. Reframing
             // updates XAML geometry immediately without rebuilding or restarting the decoder.
+            var extra = new Dictionary<Guid, StudioTrack>(_tracks);
             var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size) : EditorMedia.Plain(state, sources);
+            await StudioTrack.Attach(sequence, state, size, extra);
             if (_closed || generation != _revision) return;
             _sequence = sequence;
             _loadedEdit = state;
@@ -240,8 +246,9 @@ internal sealed partial class EditorWindow
                 PausePlayback();
                 _position = Edit.Duration;
                 PositionUI();
+                if (_take != null) _ = FinishTake(true);
             });
-            player.MediaFailed += (_, e) =>
+            player.MediaFailed += (sender, e) =>
             {
                 string msg = e.ErrorMessage;
                 DispatcherQueue.TryEnqueue(() =>
@@ -249,16 +256,89 @@ internal sealed partial class EditorWindow
                     if (_closed || generation != _revision) return;
                     _opening = false;
                     Program.Trace("Media failed " + msg);
+                    if (_take != null) _ = FinishTake(true);
                     Notify("预览失败，请检查系统解码器。" + msg);
                 });
             };
             player.Source = _media;
-            if (!_bakedCanvas && !play) _ = PosterAsync(sequence, size, generation, _seekSerial);
+            if (!play)
+            {
+                if (_bakedCanvas) _ = StackPoster(state, sources, extra, size, generation, _seekSerial);
+                else _ = PosterAsync(sequence, size, generation, _seekSerial);
+            }
         }
         catch (Exception ex)
         {
             if (generation == _revision) { _opening = false; Notify("无法加载视频预览。" + ex.Message); Program.Trace(ex.ToString()); }
         }
+    }
+
+    private void ClearPoster()
+    {
+        _still.Source = null;
+        _picture.Opacity = 1;
+        _layerPoster.Visibility = Visibility.Collapsed;
+        _layerPoster.Child = null;
+    }
+
+    // Windows composition thumbnails omit overlay layers. Build only the stopped frame
+    // from the same media coordinates as the export, then release it on playback.
+    private async Task StackPoster(EditSnapshot state, Dictionary<Guid, VideoAsset> assets, Dictionary<Guid, StudioTrack> tracks,
+        CaptureSize size, int generation, int serial)
+    {
+        bool Stale() => _closed || generation != _revision || serial != _seekSerial || _clock.IsRunning || Playing;
+        try
+        {
+            long at = Math.Min(_position, state.Duration - 1);
+            var point = state.Map.Resolve(at)!.Value;
+            var source = assets[point.SourceId];
+            var canvas = new Canvas { Width = size.Width, Height = size.Height };
+            async Task AddFrame(MediaComposition? view, long time, FrameRect rect, double opacity = 1, string? photo = null)
+            {
+                var image = new BitmapImage { DecodePixelWidth = rect.Width };
+                if (view != null)
+                {
+                    using var thumb = await view.GetThumbnailAsync(EditSession.Time(time), rect.Width, rect.Height, VideoFramePrecision.NearestFrame);
+                    await image.SetSourceAsync(thumb);
+                }
+                else
+                {
+                    var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(photo!);
+                    using var stream = await file.OpenReadAsync();
+                    await image.SetSourceAsync(stream);
+                }
+                Pin(canvas, new Image
+                {
+                    Source = image,
+                    Width = rect.Width,
+                    Height = rect.Height,
+                    Stretch = Stretch.Fill,
+                    Opacity = opacity
+                }, rect.X, rect.Y);
+            }
+            var mainRect = state.Look.Frame(size, source.Width, source.Height);
+            await AddFrame(source.Original(), point.Ticks, mainRect);
+            if (state.Look.Decorated)
+            {
+                var frame = await FrameDecoration.Get(state.Look, size, mainRect);
+                await AddFrame(null, 0, new(0, 0, size.Width, size.Height), 1, frame.Path);
+            }
+            foreach (var layer in state.Layers)
+            {
+                if (Stale()) return;
+                if (layer.AudioOnly || layer.Start > at || at >= layer.Start + layer.Length || layer.Opacity == 0) continue;
+                var track = tracks[layer.MediaId];
+                var rect = track.Frame(layer, size);
+                long tick = at - layer.Start + layer.Offset;
+                if (tick >= track.Duration) continue;
+                await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(), tick, rect, layer.Opacity / 100d, track.Source);
+            }
+            if (Stale()) return;
+            _layerPoster.Child = canvas;
+            _layerPoster.Visibility = Visibility.Visible;
+            _picture.Opacity = 0;
+        }
+        catch (Exception ex) { Program.Trace("Layer poster " + ex.Message); }
     }
 
     private async Task PosterAsync(MediaComposition sequence, CaptureSize size, int generation, int serial)
@@ -268,7 +348,7 @@ internal sealed partial class EditorWindow
             using var thumb = await sequence.Clone().GetThumbnailAsync(EditSession.Time(_position), size.Width, size.Height, VideoFramePrecision.NearestFrame);
             var image = new BitmapImage();
             await image.SetSourceAsync(thumb);
-            if (!_closed && generation == _revision && serial == _seekSerial && !Playing) _still.Source = image;
+            if (!_closed && generation == _revision && serial == _seekSerial && !_clock.IsRunning && !Playing) _still.Source = image;
         }
         catch (Exception error) { Program.Trace("Poster " + error.Message); }
     }
@@ -285,7 +365,7 @@ internal sealed partial class EditorWindow
         if (_player == null || _session == null) return;
         if (_position >= Edit.Duration - 100) _position = 0;
         SetMediaPosition();
-        _still.Source = null;
+        ClearPoster();
         _player.Play();
         _playIcon.Glyph = "\uE769";
         _clock.Start();
@@ -304,6 +384,11 @@ internal sealed partial class EditorWindow
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
         _position = Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position), 0, Edit.Duration);
         PositionUI();
+        if (_take != null)
+        {
+            _takeTimer.Text = (_takeCamera ? "正在录制摄像头  " : "正在录制旁白  ") + Stamp(_position - _takeAt, true);
+            if (_take.Failure != null) { Notify(_take.Failure); _ = FinishTake(true); }
+        }
         FollowCursor();
     }
 
@@ -320,7 +405,7 @@ internal sealed partial class EditorWindow
     {
         if (_session == null || _closed) return;
         _position = Math.Clamp(target, 0, Edit.Duration);
-        _still.Source = null;
+        ClearPoster();
         PositionUI();
         if (_opening || _player == null || _seeking) return;
         _seeking = true;

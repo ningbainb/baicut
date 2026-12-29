@@ -73,16 +73,28 @@ public static class EditorMedia
         return edit.Look.Output(source.Width, source.Height, resolution);
     }
 
+    private static IEnumerable<EditClip> Consecutive(EditSnapshot edit)
+    {
+        var prior = edit.Clips[0];
+        foreach (var cut in edit.Clips.Skip(1))
+        {
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.Start + prior.Length == cut.Start)
+                prior = prior with { Length = prior.Length + cut.Length };
+            else { yield return prior; prior = cut; }
+        }
+        yield return prior;
+    }
+
     public static MediaComposition Plain(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files)
     {
         var sequence = new MediaComposition();
-        foreach (var cut in edit.Clips) sequence.Clips.Add(files[cut.SourceId].Extract(cut));
+        foreach (var cut in Consecutive(edit)) sequence.Clips.Add(files[cut.SourceId].Extract(cut));
         return sequence;
     }
 
     public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size)
     {
-        bool overlay = edit.Look.Padding > 0 || edit.Clips.Any(clip =>
+        bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip =>
         {
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;
@@ -90,8 +102,10 @@ public static class EditorMedia
         if (!overlay) return Plain(edit, files);
         var sequence = new MediaComposition();
         var layer = new MediaOverlayLayer();
+        var decoration = edit.Look.Decorated ? new MediaOverlayLayer() : null;
+        var decorations = new List<(FrameRect Frame, TimeSpan Start, TimeSpan Duration)>();
         TimeSpan delay = TimeSpan.Zero;
-        foreach (var cut in edit.Clips)
+        foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
             var clip = source.Extract(cut);
@@ -102,10 +116,30 @@ public static class EditorMedia
                 Delay = delay
             };
             layer.Overlays.Add(track);
+            if (decoration != null)
+            {
+                if (decorations.Count > 0 && decorations[^1].Frame == rect)
+                {
+                    var previous = decorations[^1];
+                    decorations[^1] = (rect, previous.Start, previous.Duration + clip.TrimmedDuration);
+                }
+                else decorations.Add((rect, delay, clip.TrimmedDuration));
+            }
             delay += clip.TrimmedDuration;
         }
         sequence.Clips.Add(await Backdrop(size, edit.Look.Background, delay));
         sequence.OverlayLayers.Add(layer);
+        if (decoration != null)
+        {
+            foreach (var (frame, start, duration) in decorations)
+            {
+                var file = await FrameDecoration.Get(edit.Look, size, frame);
+                var overlayClip = await MediaClip.CreateFromImageFileAsync(file, duration);
+                decoration.Overlays.Add(new MediaOverlay(overlayClip, new Rect(0, 0, size.Width, size.Height), 1)
+                { Delay = start, AudioEnabled = false });
+            }
+            sequence.OverlayLayers.Add(decoration);
+        }
         return sequence;
     }
 
@@ -155,13 +189,17 @@ public static class EditorMedia
     }
 
     public static async Task<string> Export(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
-        int resolution, int fps, string directory, string title, IProgress<double>? progress, CancellationToken token)
+        int resolution, int fps, string directory, string title, IProgress<double>? progress, CancellationToken token,
+        IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
         token.ThrowIfCancellationRequested();
         var size = Size(edit, files, resolution);
         var sequence = await Compose(edit, files, size);
-        var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
+        await StudioTrack.Attach(sequence, edit, size, tracks);
+        bool audio = edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
+            edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);
+        var profile = codec == ExportCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
         profile.Video.Width = (uint)size.Width;
         profile.Video.Height = (uint)size.Height;
         profile.Video.FrameRate.Numerator = (uint)fps;
@@ -169,16 +207,22 @@ public static class EditorMedia
         profile.Video.PixelAspectRatio.Numerator = 1;
         profile.Video.PixelAspectRatio.Denominator = 1;
         profile.Video.Bitrate = (uint)Math.Clamp((long)size.Width * size.Height * fps / 9, 1_500_000L, 56_000_000L);
-        if (!edit.Clips.Any(c => files[c.SourceId].HasAudio)) profile.Audio = null;
+        if (!audio) profile.Audio = null;
+        if (codec == ExportCodec.Audio)
+        {
+            if (!audio) throw new InvalidOperationException("当前范围没有音轨。");
+            profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
+        }
+        string extension = codec == ExportCodec.Audio ? ".m4a" : ".mp4";
         Directory.CreateDirectory(directory);
-        string tmp = Path.Combine(directory, $".baicut-{Guid.NewGuid():N}.partial.mp4");
+        string tmp = Path.Combine(directory, $".baicut-{Guid.NewGuid():N}.partial{extension}");
         title = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
         if (title.Length > 100) title = title[..100];
         if (title.Length == 0) title = "BaiCut";
         var cueAssets = new List<string>();
         try
         {
-            await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
+            if (codec != ExportCodec.Audio) await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
             using (File.Open(tmp, FileMode.CreateNew)) { }
             var target = await StorageFile.GetFileFromPathAsync(tmp);
             var render = sequence.RenderToFileAsync(target, MediaTrimmingPreference.Precise, profile);
@@ -188,7 +232,7 @@ public static class EditorMedia
             token.ThrowIfCancellationRequested();
             for (int n = 1; n <= 999; n++)
             {
-                var output = Path.Combine(directory, title + (n == 1 ? "" : $" ({n})") + ".mp4");
+                var output = Path.Combine(directory, title + (n == 1 ? "" : $" ({n})") + extension);
                 try { File.Move(tmp, output, false); return output; }
                 catch (IOException) when (File.Exists(output)) { }
             }

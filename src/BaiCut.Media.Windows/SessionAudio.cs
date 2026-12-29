@@ -19,6 +19,10 @@ internal sealed class SessionAudio : IDisposable
     private readonly List<WasapiCapture> _devices = [];
     private readonly AudioRing? _microphone, _system;
     private readonly Action<long, short[]>? _testSignal;
+    private AudioStems? _stems;
+    private readonly bool _keepStems;
+    private readonly Action<long, short[]>? _systemTest;
+    private readonly short[] _testBuffer = new short[2 * Block];
     private long _cursor;
     private volatile bool _disposing;
 
@@ -27,6 +31,8 @@ internal sealed class SessionAudio : IDisposable
         _clock = clock;
         _warn = warn;
         _testSignal = options.TestSignal;
+        _systemTest = options.TestSystem;
+        _keepStems = options.KeepStems;
         if (_testSignal is not null) return;
         if (options.Microphone) _microphone = StartInput(false);
         if (options.SystemAudio) _system = StartInput(true);
@@ -97,6 +103,28 @@ internal sealed class SessionAudio : IDisposable
         return stream;
     }
 
+    internal AudioStems? OpenStems(string partial)
+    {
+        if (!_keepStems || ((_microphone == null || _system == null) && (_testSignal == null || _systemTest == null))) return null;
+        return _stems = new AudioStems(partial, _warn);
+    }
+
+    internal static IMFSample MakeSample(short[] data, int frames, long cursor)
+    {
+        using var buffer = MFCreateMemoryBuffer(frames * 4);
+        buffer.Lock(out var address, out _, out _);
+        try { Marshal.Copy(data, 0, address, frames * 2); }
+        finally { buffer.Unlock(); }
+        buffer.CurrentLength = frames * 4;
+        var sample = MFCreateSample();
+        sample.AddBuffer(buffer);
+        sample.SampleTime = cursor * TimeSpan.TicksPerSecond / Hz;
+        sample.SampleDuration = (cursor + frames) * TimeSpan.TicksPerSecond / Hz - sample.SampleTime;
+        return sample;
+    }
+
+    internal void CommitStems(string path) => _stems?.Commit(path);
+
     internal void WriteThrough(long endTicks, bool final, Action<IMFSample>? send)
     {
         if (send is null) return;
@@ -105,18 +133,20 @@ internal sealed class SessionAudio : IDisposable
         {
             int frames = (int)Math.Min(Block, end - _cursor);
             var slice = _samples.AsSpan(0, 2 * frames);
-            if (_testSignal is not null) _testSignal(_cursor, _samples);
+            _stems?.Write(_cursor, frames, _microphone, _system, _testSignal, _systemTest);
+            if (_testSignal is not null)
+            {
+                _testSignal(_cursor, _samples);
+                if (_systemTest != null)
+                {
+                    _systemTest(_cursor, _testBuffer);
+                    for (int i = 0; i < slice.Length; i++)
+                        slice[i] = (short)Math.Clamp(slice[i] + _testBuffer[i], short.MinValue, short.MaxValue);
+                }
+            }
             else AudioRing.Mix(_microphone, _system, _cursor, slice);
-            using var buffer = MFCreateMemoryBuffer(frames * 4);
-            buffer.Lock(out var address, out _, out _);
-            try { Marshal.Copy(_samples, 0, address, frames * 2); }
-            finally { buffer.Unlock(); }
-            buffer.CurrentLength = frames * 4;
-            using var sample = MFCreateSample();
-            sample.AddBuffer(buffer);
-            sample.SampleTime = _cursor * TimeSpan.TicksPerSecond / Hz;
+            using var sample = MakeSample(_samples, frames, _cursor);
             _cursor += frames;
-            sample.SampleDuration = _cursor * TimeSpan.TicksPerSecond / Hz - sample.SampleTime;
             send(sample);
         }
     }

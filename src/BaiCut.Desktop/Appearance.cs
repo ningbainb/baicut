@@ -62,19 +62,29 @@ internal sealed partial class RecorderWindow
 
     private static Border Box(double width, double height, double radius, Brush fill) => new()
     {
-        Width = width, Height = height, Background = fill, CornerRadius = new CornerRadius(radius)
+        Width = width,
+        Height = height,
+        Background = fill,
+        CornerRadius = new CornerRadius(radius)
     };
 
     private TextBlock Label(string text, double size = 13, Brush? color = null, int weight = 500,
         double width = double.NaN, double height = double.NaN) => new()
-    {
-        Text = text, FontSize = size, FontWeight = new FontWeight { Weight = (ushort)weight },
-        FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
-        Foreground = color ?? TextInk, VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap,
-        Width = width, Height = height, IsTextScaleFactorEnabled = false,
-        TextLineBounds = TextLineBounds.Tight, IsHitTestVisible = false
-    };
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = new FontWeight { Weight = (ushort)weight },
+            FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+            Foreground = color ?? TextInk,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            Width = width,
+            Height = height,
+            IsTextScaleFactorEnabled = false,
+            TextLineBounds = TextLineBounds.Tight,
+            IsHitTestVisible = false
+        };
 
     private static Grid Center(FrameworkElement child, double width, double height)
     {
@@ -92,8 +102,12 @@ internal sealed partial class RecorderWindow
         var hot = hover ?? Wash;
         var b = new Button
         {
-            Style = (Style)Application.Current.Resources["BarButton"], Content = child, Width = width, Height = height,
-            Background = rest, CornerRadius = new CornerRadius(radius),
+            Style = (Style)Application.Current.Resources["BarButton"],
+            Content = child,
+            Width = width,
+            Height = height,
+            Background = rest,
+            CornerRadius = new CornerRadius(radius),
             RenderTransformOrigin = new Windows.Foundation.Point(.5, .5),
             RenderTransform = new ScaleTransform()
         };
@@ -124,9 +138,12 @@ internal sealed partial class RecorderWindow
         var story = new Storyboard();
         var glow = new DoubleAnimation
         {
-            From = .06, To = .32, Duration = new Duration(TimeSpan.FromMilliseconds(960)),
+            From = .06,
+            To = .32,
+            Duration = new Duration(TimeSpan.FromMilliseconds(960)),
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
-            AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
         };
         Storyboard.SetTarget(glow, ring);
         Storyboard.SetTargetProperty(glow, "Opacity");
@@ -140,7 +157,9 @@ internal sealed partial class RecorderWindow
         var story = new Storyboard();
         var fade = new DoubleAnimation
         {
-            From = 0.12, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
+            From = 0.12,
+            To = 1,
+            Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         Storyboard.SetTarget(fade, element);
@@ -152,7 +171,9 @@ internal sealed partial class RecorderWindow
             element.RenderTransform = motion;
             var move = new DoubleAnimation
             {
-                From = travel, To = 0, Duration = fade.Duration,
+                From = travel,
+                To = 0,
+                Duration = fade.Duration,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             Storyboard.SetTarget(move, motion);
@@ -169,17 +190,24 @@ internal sealed partial class RecorderWindow
         var glyph = new Canvas { Width = size, Height = size, IsHitTestVisible = false };
         var c = Place(glyph, new Canvas
         {
-            Width = 20, Height = 20, RenderTransform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 }
+            Width = 20,
+            Height = 20,
+            RenderTransform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 }
         }, 0, 0);
         void Dot(double x, double y, double r) => Place(c, new Ellipse
-            { Width = r * 2, Height = r * 2, Fill = color }, x - r, y - r);
+        { Width = r * 2, Height = r * 2, Fill = color }, x - r, y - r);
         void Rect(double x, double y, double w, double h, double r, bool fill = false, bool tint = false)
         {
             if (tint) Place(c, new Rectangle { Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = color, Opacity = .16 }, x, y);
             Place(c, new Rectangle
             {
-                Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = fill ? color : null,
-                Stroke = fill ? null : color, StrokeThickness = fill ? 0 : 1.55
+                Width = w,
+                Height = h,
+                RadiusX = r,
+                RadiusY = r,
+                Fill = fill ? color : null,
+                Stroke = fill ? null : color,
+                StrokeThickness = fill ? 0 : 1.55
             }, x, y);
         }
         void Line(string geometry, bool filled = false, double opacity = 1)
@@ -204,6 +232,9 @@ internal sealed partial class RecorderWindow
                 Line("M3 7.5H17");
                 Dot(5.5, 5.6, .78); Dot(7.9, 5.6, .78);
                 break;
+            case "region":
+                Line("M2 7V3H6 M14 3H18V7 M18 13V17H14 M6 17H2V13 M6.5 10H13.5 M10 6.5V13.5");
+                break;
             case "monitor":
                 Rect(1.7, 3.5, 16.6, 11.7, 2.8, tint: true);
                 Line("M10 14.5V17 M7 17H13");
@@ -212,6 +243,10 @@ internal sealed partial class RecorderWindow
             case "mic":
                 Rect(7, 2.3, 6, 10.5, 3, tint: true);
                 Line("M4.5 9.7C4.5 16.9 15.5 16.9 15.5 9.7 M10 15.3V17.5");
+                break;
+            case "camera":
+                Rect(1.9, 5.4, 11.3, 9.3, 2.3, tint: true);
+                Line("M13.4 8.5L17.9 5.9V14.1L13.4 11.5");
                 break;
             case "cursor":
                 const string pointer = "M3.4 2.8L16 9.1L10.9 10.6L14.5 15.8L12.1 17.5L8.5 12.2L5.6 16.5Z";
@@ -242,7 +277,7 @@ internal sealed partial class RecorderWindow
             case "grip": Rect(6, 3.4, 1.9, 13.2, .95, true); Rect(10.6, 5.2, 1.85, 9.6, .9, true); break;
             case "warning": Line("M10 3L18 17H2Z M10 8V11"); Dot(10, 14, .85); break;
         }
-        if (muted && name is "mic" or "cursor") Line("M3.5 3.5L16.5 16.5");
+        if (muted && name is "mic" or "cursor" or "camera") Line("M3.5 3.5L16.5 16.5");
         return glyph;
     }
 }

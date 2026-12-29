@@ -38,7 +38,7 @@ internal static class Native
     }
 
     internal const uint HotKey = 0x0312;
-    internal const int StopKey = 21, PauseKey = 22, CancelKey = 23;
+    internal const int StopKey = 21, PauseKey = 22, CancelKey = 23, MarkKey = 24;
     internal delegate nint SubclassProc(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint data);
     private delegate bool EnumWindowsProc(nint hwnd, nint param);
     private delegate bool EnumMonitorsProc(nint monitor, nint dc, nint rect, nint data);
@@ -92,7 +92,8 @@ internal static class Native
     [DllImport("comctl32.dll")] internal static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc callback, nuint id);
     [DllImport("comctl32.dll")] internal static extern nint DefSubclassProc(nint hwnd, uint msg, nuint wparam, nint lparam);
     [DllImport("user32.dll")] internal static extern bool ClientToScreen(nint hwnd, ref PointInt32 point);
-    [DllImport("user32.dll")] internal static extern bool SetWindowPos(nint hwnd, nint after,
+    [DllImport("user32.dll")]
+    internal static extern bool SetWindowPos(nint hwnd, nint after,
         int x, int y, int width, int height, uint flags);
 
     internal static void RevealExisting()
@@ -109,6 +110,50 @@ internal static class Native
         nint monitor = hwnd == 0 ? MonitorFromPoint(mouse, 2) : MonitorFromWindow(hwnd, 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         return GetMonitorInfo(monitor, ref info) ? info.Work : new Rect { Right = 1280, Bottom = 720 };
+    }
+
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(PointInt32 point);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int ExtendedBounds(nint hwnd, int attribute, out Rect frame, int size);
+
+    internal static bool TryCapturePoint(SourceChoice target, BaiCut.Core.FrameRect? crop, out double x, out double y)
+    {
+        x = y = 0;
+        if (!GetCursorPos(out var cursor)) return false;
+        nint root = GetAncestor(WindowFromPoint(cursor), 2);
+        if (root == 0 || GetWindowThreadProcessId(root, out var pid) == 0 || pid == Environment.ProcessId) return false;
+        Rect frame;
+        if (target.Display)
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(target.Handle, ref info)) return false;
+            frame = info.Monitor;
+            if (crop is { } rect)
+            {
+                frame.Left += rect.X;
+                frame.Top += rect.Y;
+                frame.Right = frame.Left + rect.Width;
+                frame.Bottom = frame.Top + rect.Height;
+            }
+        }
+        else
+        {
+            if (root != target.Handle || pid != target.ProcessId || GetForegroundWindow() != root) return false;
+            if (ExtendedBounds(root, 9, out frame, Marshal.SizeOf<Rect>()) != 0 && !GetWindowRect(root, out frame)) return false;
+        }
+        if (frame.Width <= 0 || frame.Height <= 0 || cursor.X < frame.Left || cursor.Y < frame.Top ||
+            cursor.X >= frame.Right || cursor.Y >= frame.Bottom) return false;
+        x = Math.Round((cursor.X - frame.Left) / (double)frame.Width, 5);
+        y = Math.Round((cursor.Y - frame.Top) / (double)frame.Height, 5);
+        return true;
+    }
+
+    internal static Rect DisplayBounds(nint monitor)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException("显示器已断开。");
+        return info.Monitor;
     }
 
     internal static List<SourceChoice> Displays()

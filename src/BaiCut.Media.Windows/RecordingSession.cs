@@ -54,7 +54,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     {
         if (!GraphicsCaptureSession.IsSupported()) throw new NotSupportedException("当前系统不支持屏幕录制。");
         var initial = target.Item.Size;
-        var size = CaptureSize.FromSource(initial.Width, initial.Height, options.Resolution);
+        if (options.Crop is { } crop && !CaptureRegion.Contains(initial.Width, initial.Height, crop))
+            throw new InvalidOperationException("显示器尺寸已改变，请重新框选。");
+        var size = CaptureSize.FromSource(options.Crop?.Width ?? initial.Width, options.Crop?.Height ?? initial.Height, options.Resolution);
         if (size.Width < 64 || size.Height < 64) throw new InvalidOperationException("窗口过小，请放大后重新选择。");
         if (options.Fps is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(options.Fps));
         string directory = Path.GetFullPath(options.Directory);
@@ -84,8 +86,11 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             var mux = HardwareH264.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
                 partial, audio.Enabled, false, (allocator, send, sendAudio) =>
                 {
-                    using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps);
-                    return Pump(converter, frames, session, audio, send, sendAudio, directory);
+                    using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop);
+                    using var stems = audio.OpenStems(partial);
+                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory);
+                    stems?.Finish();
+                    return report;
                 });
 
             if (new FileInfo(partial).Length < 128) throw new InvalidDataException("录制文件没有有效内容。");
@@ -95,7 +100,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 string path = Path.Combine(directory, filename + ".mp4");
                 try
                 {
+                    if (options.KeepStems && (File.Exists(Path.ChangeExtension(path, ".mic.m4a")) ||
+                        File.Exists(Path.ChangeExtension(path, ".system.m4a")))) continue;
                     File.Move(partial, path, false);
+                    audio.CommitStems(path);
                     return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
                         mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description);
                 }
@@ -213,7 +221,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     }
 
     private sealed class VideoBridge(RecordingSession owner, ID3D11Device device, ID3D11DeviceContext context,
-        IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps) : IDisposable
+        IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps, FrameRect? crop) : IDisposable
     {
         private SizeInt32 _size = initial;
         private readonly FramePacer _pacer = new(fps);
@@ -242,6 +250,13 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                             Enqueue(frame);
                             return;
                         }
+                    }
+                    if (crop != null)
+                    {
+                        owner.Warn("屏幕尺寸已改变，区域录制已停止。");
+                        owner.Stop();
+                        Finish();
+                        return;
                     }
                     _converter?.Dispose();
                     _converter = null;
@@ -282,7 +297,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             try
             {
                 using var texture = CaptureInterop.GetTexture(frame.Surface);
-                _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas);
+                _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop);
                 _converter.Convert(texture, sample);
                 sample.SampleTime = pts;
                 if (Ready.TryAdd(sample))

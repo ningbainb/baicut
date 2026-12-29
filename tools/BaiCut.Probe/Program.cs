@@ -16,6 +16,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--studio")
+            return StudioChecks.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult();
         if (args.Length == 2 && args[0] == "--fixture")
             return SessionChecks.ShowFixture(Path.GetFullPath(args[1]));
         if (args.Length == 2 && args[0] == "--exercise")

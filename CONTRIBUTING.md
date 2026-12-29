@@ -19,7 +19,7 @@
 
 ## 版本和发布
 
-- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.4`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
+- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.5`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
 - 用 GitHub Milestone 追踪版本和未关闭的 P0。发布前更新 [CHANGELOG.md](CHANGELOG.md)，记录用户可见变化、兼容范围、升级步骤和已知限制。标签应指向通过验收的提交。
 - 基础 CI 只做构建与测试。没有自动发布、签名、上传或更新服务。签名凭据、用户工程、屏幕帧、音频、外部助手令牌和私有路径不得进入提交、日志或附件。公开分发另行确认。
 - 如果升级失败，保留旧安装包和迁移前备份，优先回退应用，再从备份另存恢复。不要让旧程序覆盖新版清单。

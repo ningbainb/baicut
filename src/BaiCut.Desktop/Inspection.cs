@@ -7,10 +7,15 @@ namespace BaiCut.Desktop;
 
 internal static class Inspection
 {
-    public static async Task SaveAsync(FrameworkElement root, string folder, string name)
+    public static async Task SaveAsync(FrameworkElement root, string folder, string name, int width = 0)
     {
         var bitmap = new RenderTargetBitmap();
-        await bitmap.RenderAsync(root);
+        if (width>0)
+        {
+            int logical = Math.Max(1,(int)Math.Round(width / root.XamlRoot.RasterizationScale));
+            await bitmap.RenderAsync(root,logical,(int)Math.Round(logical*root.ActualHeight/root.ActualWidth));
+        }
+        else await bitmap.RenderAsync(root);
         var buffer = await bitmap.GetPixelsAsync();
         using var reader = Windows.Storage.Streams.DataReader.FromBuffer(buffer);
         var pixels = new byte[buffer.Length];

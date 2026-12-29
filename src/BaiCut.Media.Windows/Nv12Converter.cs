@@ -16,7 +16,7 @@ internal sealed class Nv12Converter : IDisposable
     private readonly VideoProcessorStream[] _stream = new VideoProcessorStream[1];
 
     internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps,
-        CaptureSize? canvas = null)
+        CaptureSize? canvas = null, FrameRect? crop = null)
     {
         _video = device.QueryInterface<ID3D11VideoDevice>();
         try
@@ -40,8 +40,10 @@ internal sealed class Nv12Converter : IDisposable
             _context.VideoProcessorSetOutputColorSpace1(_processor, ColorSpaceType.YcbcrStudioG22LeftP709);
             if (canvas is { } target)
             {
-                var area = target.Fit((int)width, (int)height);
-                _context.VideoProcessorSetStreamSourceRect(_processor, 0, true, new RawRect(0, 0, (int)width, (int)height));
+                var source = crop ?? new FrameRect(0, 0, (int)width, (int)height);
+                var area = target.Fit(source.Width, source.Height);
+                _context.VideoProcessorSetStreamSourceRect(_processor, 0, true,
+                    new RawRect(source.X, source.Y, source.X + source.Width, source.Y + source.Height));
                 _context.VideoProcessorSetStreamDestRect(_processor, 0, true,
                     new RawRect(area.X, area.Y, area.X + area.Width, area.Y + area.Height));
                 _context.VideoProcessorSetOutputTargetRect(_processor, true, new RawRect(0, 0, target.Width, target.Height));

@@ -32,16 +32,38 @@ internal sealed partial class RecorderWindow
         Program.FixturePid != 0 && !source.Display && source.ProcessId == Program.FixturePid &&
         source.Name == "BaiCut Fixture " + Path.GetFileName(Program.Inspect);
 
-    private void Choose(SourceChoice source)
+    private FrameRect? _crop;
+    private SourceChoice? _activeSource;
+
+    private async void Choose(SourceChoice source)
     {
         if (Phase != RecorderPhase.Picking || source.Display != _settings.Screen ||
             (Program.Inspect != null && !IsFixture(source))) return;
         try
         {
+            _crop = null;
+            if (_settings.Screen && _settings.Region)
+            {
+                var screen = Native.DisplayBounds(source.Handle);
+                _sheet = Sheet.None;
+                _shadow.Hide();
+                AppWindow.Hide();
+                try
+                {
+                    using var picker = new RegionPicker(screen);
+                    _crop = await picker.Select();
+                }
+                finally { if (!_closing) { AppWindow.Show(); Activate(); } }
+                if (_closing) return;
+                if (_crop == null) { Dismiss(); return; }
+                var after = Native.DisplayBounds(source.Handle);
+                if (!after.Equals(screen)) throw new InvalidOperationException("显示器已变化，请重新框选。");
+            }
             _selection = source.Open();
+            _activeSource = source;
             if (!_flow.Arm()) return;
             _sheet = Sheet.None;
-            _sourceName = source.Name;
+            _sourceName = _crop is { } box ? $"区域 · {box.Width} × {box.Height}" : source.Name;
             _choices = [];
             if (!source.Display && Program.Inspect == null) Native.SetForegroundWindow(source.Handle);
             if (_settings.Countdown == 0) { StartRecording(); return; }
@@ -77,6 +99,8 @@ internal sealed partial class RecorderWindow
         if (_session is not { } capture) return;
         if (capture.IsLive && !capture.Stopping && _flow.Live())
         {
+            if (_startedCamera != 0)
+                _offset = Math.Max(0, EditSession.Ticks(Stopwatch.GetElapsedTime(_startedCamera) - capture.Elapsed));
             Render();
             if (Program.Inspect == null && (_stopHotKey != DefaultStopKey || _pauseHotKey != DefaultPauseKey))
                 Toast($"暂停  {_pauseHotKey ?? "用按钮"}   ·   停止  {_stopHotKey ?? "用按钮"}");
@@ -89,6 +113,11 @@ internal sealed partial class RecorderWindow
             {
                 _shownWarning = warning;
                 Toast(warning);
+            }
+            if (_cameraTake?.Failure != null && _stoppingCamera == null)
+            {
+                _stoppingCamera = _cameraTake.Stop(true);
+                Toast("摄像头已中断，屏幕仍在录制。");
             }
             if (capture.Stopping) Stop();
         }
@@ -118,14 +147,17 @@ internal sealed partial class RecorderWindow
         try
         {
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
-                _settings.Cursor, _settings.SystemAudio, _microphone);
+                _settings.Cursor, _settings.SystemAudio, _microphone)
+            { Crop = _crop, KeepStems = _settings.SystemAudio && _microphone };
             if (Program.Inspect != null)
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
             _screenCapture = selected.IsDisplay;
             var capture = _session = new RecordingSession(selected, options);
             Render();
             if (hide) AppWindow.Hide();
+            await StartExtras();
             var clip = await capture.RunAsync();
+            clip = await SaveExtras(clip);
             if (_markers.Count > 0)
             {
                 try
@@ -151,6 +183,7 @@ internal sealed partial class RecorderWindow
         }
         finally
         {
+            await ReleaseExtras();
             _session = null;
             if (_canExclude) Native.SetWindowDisplayAffinity(_hwnd, 0);
             _canExclude = _screenCapture = false;
@@ -174,6 +207,8 @@ internal sealed partial class RecorderWindow
         if (Program.Inspect != null) Program.Trace($"Toggle {Phase} {_session.Elapsed.Ticks} {Stopwatch.GetTimestamp()}");
         if (Phase == RecorderPhase.Paused) _session.Pause();
         else _session.Resume();
+        if (_cameraTake != null && _stoppingCamera == null)
+            _ = _cameraTake.SetPaused(Phase == RecorderPhase.Paused);
         _sheet = Sheet.None;
         _toast = null;
         Render(false);
@@ -183,6 +218,7 @@ internal sealed partial class RecorderWindow
     {
         if (!_flow.Stop()) return;
         _session?.Stop();
+        StopExtras(_session?.IsLive == true);
         if (Program.Inspect != null) Program.Trace($"Stop {_session?.Elapsed.Ticks} {Stopwatch.GetTimestamp()}");
         _compact = false;
         _sheet = Sheet.None;

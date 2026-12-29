@@ -28,4 +28,9 @@ artifacts/
 *.raw
 *.zip
 *.msix
+*.baicut.json
+*.focus.json
+*.camera.json
+*.markers.txt
+*.srt
 *.exe

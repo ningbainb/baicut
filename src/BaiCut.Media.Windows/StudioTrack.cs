@@ -1,0 +1,111 @@
+using BaiCut.Core;
+using Windows.Foundation;
+using Windows.Media.Editing;
+using Windows.Storage;
+
+namespace BaiCut.Media.Windows;
+
+public enum ExportCodec { H264, Hevc, Audio }
+
+/// <summary>Read-only layer asset. Timing and visual transforms live in the edit snapshot.</summary>
+public sealed class StudioTrack
+{
+    private readonly StorageFile _file;
+    private readonly BackgroundAudioTrack? _audio;
+    private readonly MediaClip? _video;
+    public string Source => _file.Path;
+    public long Duration { get; }
+    public LayerType Kind { get; }
+    public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
+    private readonly int _width, _height;
+
+    private StudioTrack(StorageFile file, LayerType kind, BackgroundAudioTrack? audio, MediaClip? video, int width, int height)
+    {
+        _file = file;
+        Kind = kind;
+        _audio = audio;
+        _video = video;
+        _width = Math.Max(2, width);
+        _height = Math.Max(2, height);
+        Duration = kind == LayerType.Photo ? long.MaxValue : EditSession.Ticks(audio?.OriginalDuration ?? video!.OriginalDuration);
+        if (Duration < 1) throw new InvalidDataException("图层素材为空。");
+    }
+
+    public static async Task<StudioTrack> Load(string path, LayerType kind)
+    {
+        var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+        if (kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound)
+            return new StudioTrack(file, kind, await BackgroundAudioTrack.CreateFromFileAsync(file), null, 0, 0);
+        if (kind == LayerType.Photo)
+        {
+            var props = await file.Properties.GetImagePropertiesAsync();
+            if (props.Width == 0 || props.Height == 0) throw new InvalidDataException("图片格式不可用。");
+            return new StudioTrack(file, kind, null, null, (int)props.Width, (int)props.Height);
+        }
+        var source = await MediaClip.CreateFromFileAsync(file);
+        var video = source.GetVideoEncodingProperties();
+        return new StudioTrack(file, kind, null, source, (int)video.Width, (int)video.Height);
+    }
+
+    public FrameRect Frame(LayerClip cut, CaptureSize size)
+    {
+        int w = Math.Max(2, size.Width * cut.Scale / 100 & ~1);
+        int h = Math.Max(2, size.Height * cut.Scale / 100 & ~1);
+        var fit = new CaptureSize(w, h).Fit(_width, _height);
+        int left = (size.Width - fit.Width) * cut.Left / 100 & ~1;
+        int top = (size.Height - fit.Height) * cut.Top / 100 & ~1;
+        return new(left, top, fit.Width, fit.Height);
+    }
+
+    public MediaComposition VideoOnly()
+    {
+        if (_video == null) throw new InvalidOperationException("该轨道没有视频。");
+        var view = new MediaComposition();
+        view.Clips.Add(_video.Clone());
+        return view;
+    }
+
+    public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size,
+        IReadOnlyDictionary<Guid, StudioTrack>? assets)
+    {
+        foreach (var item in edit.Layers)
+        {
+            if (assets == null || !assets.TryGetValue(item.MediaId, out var asset) || asset.Kind != item.Kind)
+                throw new InvalidDataException("找不到工程使用的音频或画中画文件。");
+            var cut = item.Intersect(0, edit.Duration);
+            if (cut == null) continue;
+            long amount = Math.Min(cut.Length, asset.Duration - cut.Offset);
+            if (amount <= 0) continue;
+            var duration = EditSession.Time(amount);
+            var start = EditSession.Time(cut.Start);
+            var offset = EditSession.Time(cut.Offset);
+            if (asset._audio is { } source)
+            {
+                var track = source.Clone();
+                track.Delay = start;
+                track.TrimTimeFromStart = offset;
+                if (track.OriginalDuration > offset + duration) track.TrimTimeFromEnd = track.OriginalDuration - offset - duration;
+                track.Volume = cut.Volume;
+                sequence.BackgroundAudioTracks.Add(track);
+                continue;
+            }
+            MediaClip clip;
+            if (item.Kind == LayerType.Photo) clip = await MediaClip.CreateFromImageFileAsync(asset._file, duration);
+            else
+            {
+                clip = asset._video!.Clone();
+                clip.TrimTimeFromStart = offset;
+                if (clip.OriginalDuration > offset + duration) clip.TrimTimeFromEnd = clip.OriginalDuration - offset - duration;
+                clip.Volume = cut.Volume;
+            }
+            var fit = asset.Frame(cut, size);
+            var layer = new MediaOverlayLayer();
+            layer.Overlays.Add(new MediaOverlay(clip, new Rect(fit.X, fit.Y, fit.Width, fit.Height), cut.Opacity / 100d)
+            {
+                Delay = start,
+                AudioEnabled = asset.HasAudio && cut.Volume > 0
+            });
+            sequence.OverlayLayers.Add(layer);
+        }
+    }
+}

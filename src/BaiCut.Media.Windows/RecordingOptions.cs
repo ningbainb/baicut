@@ -8,6 +8,9 @@ namespace BaiCut.Media.Windows;
 public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolution = 1080,
     bool Cursor = true, bool SystemAudio = false, bool Microphone = false)
 {
+    public FrameRect? Crop { get; init; }
+    public bool KeepStems { get; init; }
+    internal Action<long, short[]>? TestSystem { get; init; }
     internal Action<long, short[]>? TestSignal { get; init; }
 }
 

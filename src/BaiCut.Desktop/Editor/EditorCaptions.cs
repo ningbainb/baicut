@@ -123,8 +123,17 @@ internal sealed partial class EditorWindow
         Put(buttons, Word("应用文字", "将文字写入选中片段", () => Set(new ClipText(box.Text.Trim(), placement, style, font)), 0, null, true, 34));
         Put(buttons, Word("移除", "移除当前片段文字", () => Set(null), 0, fill: Paper), 2);
         panel.Children.Add(buttons);
-        var hint = Copy("文字跟随当前片段。用 S 分割可以调整显示时段。", 11.5, Sub);
+        var hint = Copy("拖动选中字幕的两端可调整相邻字幕时间，画面时长不变。", 11.5, Sub);
         hint.TextWrapping = TextWrapping.Wrap;
         panel.Children.Add(hint);
+        if (_transcript.Visibility == Visibility.Collapsed) Pair(panel, "导入 SRT", "导出 SRT", () => _ = ImportSrt(), () => _ = ExportSrt());
+        if (Edit.Clips.Any(x => x.Caption != null))
+            panel.Children.Add(Word("统一全部字幕样式", "统一位置、大小和底色，保留原文", () =>
+            {
+                if (session.StyleCaptions(placement, style, font)) Changed(_position);
+            }, 0, fill: Tint));
+        var srtHint = Copy("导入会替换时间线文字，可整体撤销。", 11, Sub);
+        srtHint.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(srtHint);
     }
 }

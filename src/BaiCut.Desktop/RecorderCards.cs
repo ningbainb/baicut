@@ -72,7 +72,7 @@ internal sealed partial class RecorderWindow
 
     private Canvas SettingsCard()
     {
-        var card = Row(312, 371);
+        var card = Row(312, 413);
         TitleRow(card, "录制设置", Dismiss);
         var path = Row(288, 41);
         Place(path, Icon("folder", Secondary, 16), 8, 12);
@@ -96,16 +96,22 @@ internal sealed partial class RecorderWindow
             _settings.Save();
             Render(false);
         }), 256, 246);
-        Place(card, TextSlot($"MP4 · H.264    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 277);
-        Divider(card, 310);
+        Place(card, TextSlot("记录点击位置 · 用于自动缩放", 228, 34, 12.5), 20, 283);
+        Place(card, Toggle("仅记录画面内的点击时间和位置", _settings.AutoFocus, () =>
+        {
+            _settings.AutoFocus = !_settings.AutoFocus;
+            Render(false);
+        }), 256, 285);
+        Place(card, TextSlot($"MP4 · H.264    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 319);
+        Divider(card, 352);
         Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? "切换到浅色" : "切换到深色",
-            () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, 323);
-        Place(card, Key(Icon("folder", Secondary, 17), 34, 34, "打开保存目录", OpenFolder), 53, 323);
-        Place(card, Key(Label("剪辑台", 12.5, Accent, 600), 72, 34, "打开剪辑台", () => OpenEditor(null), Wash, Well, 10), 94, 323);
+            () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, 365);
+        Place(card, Key(Icon("folder", Secondary, 17), 34, 34, "打开保存目录", OpenFolder), 53, 365);
+        Place(card, Key(Label("剪辑台", 12.5, Accent, 600), 72, 34, "打开剪辑台", () => OpenEditor(null), Wash, Well, 10), 94, 365);
         var exit = Row(96, 30);
         Place(exit, Icon("power", TextInk, 16), 4, 7);
         Place(exit, TextSlot("退出 BaiCut", 72, 30, 12.5, TextInk, 600), 26, 0);
-        Place(card, Key(exit, 114, 34, "退出 BaiCut", Quit, Soft, Well, 10, false), 178, 323);
+        Place(card, Key(exit, 114, 34, "退出 BaiCut", Quit, Soft, Well, 10, false), 178, 365);
         return card;
     }
 
@@ -134,7 +140,7 @@ internal sealed partial class RecorderWindow
     {
         int height = Math.Min(5, Math.Max(1, _choices.Count)) * 53;
         var card = Row(358, 112 + height);
-        TitleRow(card, _settings.Screen ? "选择要录制的屏幕" : "选择要录制的窗口", Dismiss);
+        TitleRow(card, _settings.Region ? "选择显示器，再拖动框选" : _settings.Screen ? "选择要录制的屏幕" : "选择要录制的窗口", Dismiss);
         var items = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1 };
         if (_choices.Count == 0)
             items.Children.Add(TextSlot(_settings.Screen ? "未检测到显示器" : "请先打开或还原一个窗口",
@@ -147,19 +153,23 @@ internal sealed partial class RecorderWindow
             Place(face, TextSlot(item.Name, 242, 23, 13.5, TextInk, 600), 51, 5);
             Place(face, TextSlot(item.Subtitle, 240, 17, 11.5, Secondary, 450), 51, 28);
             Place(face, Icon("arrow", Muted, 14), 299, 19);
-            items.Children.Add(Key(face, 326, 52, item.Name + " · 点击录制", () => Choose(item)));
+            items.Children.Add(Key(face, 326, 52, item.Name + (_settings.Region ? " · 框选区域" : " · 点击录制"), () => Choose(item)));
         }
         var scroller = new ScrollViewer
         {
-            Content = items, Width = 338, Height = height, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            Content = items,
+            Width = 338,
+            Height = height,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         Place(card, scroller, 10, 53);
         Divider(card, 59 + height);
-        string start = _settings.Countdown > 0 ? $"点击后 {_settings.Countdown} 秒开录" : "点击即录";
-        string audio = _microphone && _settings.SystemAudio ? "麦克风和系统声" :
+        string start = _settings.Region ? "框选后确认" : _settings.Countdown > 0 ? $"点击后 {_settings.Countdown} 秒开录" : "点击即录";
+        string audio = _microphone && _settings.SystemAudio ? "双声轨" :
             _microphone ? "麦克风" : _settings.SystemAudio ? "全部系统声" : "无声音";
-        Place(card, TextSlot($"{start}  ·  {audio}", 249, 34, 11.5, Secondary, 500), 19, 67 + height);
+        Place(card, TextSlot($"{start}  ·  {audio}" + (_camera ? "  ·  摄像头" : ""), 257, 34, 11.5, Secondary, 500), 19, 67 + height);
         Place(card, Key(Label("刷新", 12.5, Accent, 600), 54, 30, "刷新列表", ReloadSources, Wash, Well, 9, false),
             285, 69 + height);
         return card;
@@ -170,7 +180,7 @@ internal sealed partial class RecorderWindow
         var card = Row(312, 210);
         TitleRow(card, "录制信息", Dismiss);
         Place(card, TextSlot(_sourceName ?? "BaiCut", 274, 30, 13, TextInk, 600), 20, 51);
-        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  MP4", 272, 24, 12, Secondary), 20, 80);
+        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  MP4" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
         Divider(card, 115);
         Place(card, TextSlot("暂停 / 继续", 110, 32), 20, 126);
         Place(card, TextSlot(_pauseHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
@@ -284,7 +294,7 @@ internal sealed partial class RecorderWindow
         catch (Exception ex)
         {
             AppWindow.Show();
-            ShowError("无法打开剪辑台。"+ex.Message);
+            ShowError("无法打开剪辑台。" + ex.Message);
         }
     }
 

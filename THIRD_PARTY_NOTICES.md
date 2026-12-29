@@ -45,4 +45,4 @@ SOFTWARE.
 
 - 便携包内附 .NET 运行时、Windows App SDK、WinUI 3 以及传递依赖 WebView2 SDK 文件。各运行时自带的许可与声明复制在 `third_party/` 下，`third_party/packages.txt` 列出本次编译的依赖版本。WinUI 界面使用原生 XAML 控件。
 - Microsoft.Windows.SDK.NET.Ref 的 Windows SDK 投影和 WinRT.Runtime 随应用发布，© Microsoft Corporation. All rights reserved. [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL)。
-- 系统媒体组件由 Windows 提供。FFmpeg 和 ffprobe 仅用于开发机测试，便携包不包含它们。公开分发前需按实际清单复核组件、编解码器和素材授权。
+- 系统媒体组件由 Windows 提供。便携包不捆绑 FFmpeg 或 ffprobe。可选的片段效果通过独立进程调用用户 PATH 里的 [FFmpeg](https://ffmpeg.org/) 可执行文件，优先尝试 h264_mf，可回退到该外部构建的 libx264。ffprobe 仅作开发验证。公开分发前需按实际清单复核组件、编解码器和素材授权。

@@ -1,0 +1,95 @@
+using Windows.Media.Capture;
+using Windows.Media.Devices;
+using Windows.Media.MediaProperties;
+using Windows.Storage;
+
+namespace BaiCut.Media.Windows;
+
+/// <summary>One explicitly requested local microphone or camera take. Device lifetime is limited to this take.</summary>
+public sealed class DeviceTake : IAsyncDisposable
+{
+    private readonly MediaCapture _device = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private string? _path;
+    private bool _recording, _paused, _disposed, _created;
+    public string? Failure { get; private set; }
+
+    public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null)
+    {
+        if (!camera && !microphone) throw new ArgumentException("需要选择输入设备。");
+        if (_disposed || _path != null) throw new InvalidOperationException();
+        Directory.CreateDirectory(folder);
+        _device.Failed += (_, e) => Failure = e.Message;
+        _device.RecordLimitationExceeded += _ => Failure = "设备已达到录制时长限制。";
+        await _device.InitializeAsync(new MediaCaptureInitializationSettings
+        {
+            StreamingCaptureMode = camera ? (microphone ? StreamingCaptureMode.AudioAndVideo : StreamingCaptureMode.Video) : StreamingCaptureMode.Audio
+        });
+        if (_disposed) throw new ObjectDisposedException(nameof(DeviceTake));
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        string tag = camera ? "摄像头" : "旁白";
+        string extension = camera ? ".mp4" : ".m4a";
+        _path = Path.Combine(folder, $"BaiCut {tag} {DateTime.Now:yyyy-MM-dd HH-mm-ss}-{Guid.NewGuid().ToString("N")[..8]}{extension}");
+        using (File.Open(_path, FileMode.CreateNew, FileAccess.Write)) { _created = true; }
+        var file = await StorageFile.GetFileFromPathAsync(_path);
+        var profile = camera ? MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD720p) : MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
+        if (!microphone) profile.Audio = null;
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        await _device.StartRecordToStorageFileAsync(profile, file);
+        _recording = true;
+    }
+
+    public global::Windows.Media.Core.MediaSource? Preview()
+    {
+        if (!_recording || _disposed) return null;
+        var source = _device.FrameSources.Values.FirstOrDefault(x =>
+            x.Info.SourceKind == global::Windows.Media.Capture.Frames.MediaFrameSourceKind.Color &&
+            x.Info.MediaStreamType == MediaStreamType.VideoPreview);
+        return source == null ? null : global::Windows.Media.Core.MediaSource.CreateFromMediaFrameSource(source);
+    }
+
+    public async Task SetPaused(bool paused)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (!_recording || _disposed || paused == _paused) return;
+            if (paused) await _device.PauseRecordAsync(MediaCapturePauseBehavior.RetainHardwareResources);
+            else await _device.ResumeRecordAsync();
+            _paused = paused;
+        }
+        catch (Exception ex) { Failure = ex.Message; }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<string?> Stop(bool keep = true)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_disposed) return null;
+            try
+            {
+                if (_recording) { _recording = false; await _device.StopRecordAsync(); }
+            }
+            finally
+            {
+                _disposed = true;
+                _device.Dispose();
+            }
+            if (!_created || string.IsNullOrEmpty(_path)) return null;
+            if (!keep || new FileInfo(_path).Length == 0)
+            {
+                File.Delete(_path);
+                return null;
+            }
+            return _path;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_disposed) await Stop();
+    }
+}
