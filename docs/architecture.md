@@ -1,12 +1,12 @@
 # BaiCut Windows 架构决策 0001
 
-2026-12-29 · 适用于 v0.1 与 v0.2。0.1.0-alpha.1 已在单机验证 WinUI 录制条、窗口和整屏采集。音频已接入并用合成信号验证封装，真实设备、项目恢复和编辑器仍待验收。
+2026-12-29 · 适用于 v0.1 与 v0.2。0.1.0-alpha.1 已在单机验证 WinUI 录制条、窗口和整屏采集。音频已接入并用合成信号验证封装，真实设备和项目恢复仍待验收。Alpha 3 与 4 加入编辑器、工程保存、原生 MP4 导出和片段文字。
 
 ## 先做哪一件事
 
 第一条用户路径是选一个窗口，录下一段带讲解的操作，停止后能回放，异常退出后尽量找回原片。第二条路径是剪掉一次口误，让镜头跟随有效点击，再导出可分享的 MP4。录制稳定性和恢复优先于主题、字幕、摄像头、插件和 AI。
 
-**技术选型**　Windows 11 x64 优先，[.NET 10 LTS](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) 与 C# 负责界面、会话和编辑模型。界面采用 WinUI 3，预览接入 SwapChainPanel。媒体代码通过 WinRT 和 Vortice 调 Windows 原生 API，GPU 保管视频像素。先做模块化单进程，媒体模块不引用 UI，UI 线程不参与逐帧处理。工程、时间线和媒体后端分开演进。
+**技术选型**　Windows 11 x64 优先，[.NET 10 LTS](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) 与 C# 负责界面、会话和编辑模型。界面采用 WinUI 3。当前编辑器使用 MediaPlayerElement 承载系统媒体预览，自定义 SwapChainPanel 留给后续需要直接合成纹理的场景。媒体代码通过 WinRT 和 Vortice 调 Windows 原生 API，GPU 保管视频像素。录制条与剪辑台使用同一程序的两个启动模式，编辑器独立进程从成片路径打开，无需传送整帧。媒体模块不引用 UI，UI 线程不参与视频逐帧处理。工程、时间线和媒体后端分开演进。
 
 ## 0.1.0-alpha.2 · 桌面浮层
 
@@ -47,7 +47,7 @@ flowchart LR
 | `BaiCut.Media.Windows` | 设备、帧池、GPU 转换、编码线程和样本生命周期。对上层只报告状态、路径和统计 | 已接入显式选择的窗口与显示器、窗口缩放、可选音频、可变帧率 MP4 |
 | `BaiCut.Probe` | 构造独立、无焦点的 Direct3D 测试窗口，报告资源使用。WinForms 只提供测试 HWND | 已实现。无桌面、外部窗口、麦克风或键盘采集入口 |
 | `BaiCut.Desktop` | WinUI 3 悬浮条、选源、倒计时、状态、快捷键和回看 | 已在 [#1](https://github.com/ningbainb/baicut/issues/1) 对应版本实现录制主流程，原型只保存 MP4 和可选时间标记 |
-| 工程存储 | 工程版本、撤销、命令日志、恢复、媒体引用 | [#4](https://github.com/ningbainb/baicut/issues/4) 计划引入，当前未实现 |
+| 工程存储 | 版本、撤销、媒体引用与恢复 | 支持 JSON 编辑快照与本地媒体引用。录制分段和异常恢复仍见 [#4](https://github.com/ningbainb/baicut/issues/4) |
 | 编辑、场景和导出 | UI 发送意图，消费不可变快照。预览和成片共用同一个时间线求值器 | [#6](https://github.com/ningbainb/baicut/issues/6) 到 [#8](https://github.com/ningbainb/baicut/issues/8) |
 
 ### 录制数据路径
@@ -64,9 +64,16 @@ flowchart LR
 
 **后续音频方案**　[WASAPI 共享模式 loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) 和麦克风分轨，保留采样序号和时钟锚点。工程混音以 48 kHz 为目标，持续测量偏差，必要时缓慢重采样。静音和断开保留时间缺口，不能将后续音频提前。默认不录麦克风，用户可以单独开关各轨。见 [#3](https://github.com/ningbainb/baicut/issues/3)。
 
-### 剪辑与预览
+### 现在可用的剪辑与预览
 
-- 编辑时钟每秒 90,000 个整数刻度。30/60 fps 分别为 3,000/1,500 刻度。片段用 `[start,end)`。素材 ID 标识文件，片段 ID 标识该素材的一次使用。绝对端点换算到 100 ns，不累计舍入。核心的帧调度不用于限制实时采集回调。
+- 编辑采用 90 kHz 的不可变 EditSnapshot。片段记录来源、入点、长度、音量和可选文字。撤销和重做使用有界快照栈。播放头通过二分查找定位片段。分割、文字变化及等价撤销时比较两侧时间线的连续源区间和音量，可以复用已有原生播放器。
+- 预览使用 [Windows MediaComposition 和 MediaPlayerElement](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/media-compositions-and-editing)。合并短时间内的拖动请求，每次只取最新位置。单一宽高比使用缩小的视频预览层，画布比例、背景和边距可直接调整排版。多宽高比的片段采用系统叠加层。时间轴按素材异步取样缩略图，同时最多两路，播放时只更新位置和当前文字。
+- 导出将同一快照翻译为系统媒体片段。原画布无需边距时直接拼接，其他情况按画布像素计算每段位置。文字由同一排版器生成，预览最多缓存 12 种字幕图层，导出将文字与对应片段的时段对齐。原始媒体不经 UI 回读。完成封装后在输出目录无覆盖改名。
+- 当前工程使用 .baicut.json，保存原视频路径、轨道、画布、标记和选区。无文字使用版本 1，有文字使用版本 2。新版读取两种版本，旧版遇到未知版本拒绝载入。保存通过同目录临时文件替换。原片需要单独保留。文件式工程与后续可搬移的 .baicut 目录分开演进。
+
+### 后续剪辑与预览目标
+
+- 编辑时钟保持每秒 90,000 个整数刻度。30/60 fps 分别为 3,000/1,500 刻度。片段用 `[start,end)`。素材 ID 标识文件，片段 ID 标识该素材的一次使用。绝对端点换算到 100 ns，不累计舍入。核心的帧调度不用于限制实时采集回调。
 - 编辑命令生成新快照，持久化与撤销指向同一修订号。当前快照的播放点查用二分查找，不逐帧扫描全部素材。反向查找用于少量标记。批量导入高频指针事件时按来源索引并按片段切片，避免每个事件都遍历全部剪辑。
 - 录制时尽可能分离光标与原片。记录帧时刻的物理坐标、来源变换与明确点击，输出时再映射到裁剪后的归一化空间。真实切点不插值穿越，停止按钮事件不生成镜头。首版不采集键入文字。窗口变化、负坐标和多屏 DPI 是必要回归场景。
 - 预览取最新请求，拖动切换用代次编号丢弃过期解码结果。播放用 [SwapChainPanel](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.swapchainpanel) 直接承载 DXGI 交换链，时间线虚拟化，画布效果在 GPU 内合成。预览可以降低分辨率，导出按原片和输出帧调度逐帧计算。两者共用取景、字幕布局与镜头函数。

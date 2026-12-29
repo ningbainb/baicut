@@ -1,6 +1,6 @@
 # 迭代计划
 
-已完成第一版可试录的 Windows x64 便携包 0.1.0-alpha.1。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+已完成可录制、基础剪辑和导出 MP4 的 Windows x64 便携包 0.1.0-alpha.4。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
 
 ## v0.1.0　先保证能录、能停、能找回
 
@@ -14,6 +14,8 @@
 **首次内测**　已从 #1 和 #2 接入系统窗口、显示器的显式选择及 WGC 录制。首版支持取消、开始、暂停、时间标记、停止、查看成片及可选混音。下一步优先用不同显示器和驱动做长录测试，补齐设备切换、编码降级提示、系统声音与麦克风实测、分段保存与中断恢复。各项在满足原验收条件前保持开放。
 
 ## v0.2.0　剪掉一次口误，跟随一次点击
+
+Alpha 3 和 4 提前交付了 #6 与 #8 的可试用部分，包括多素材、分割、裁剪、删除、音量、文字、画布、重开与导出。自定义 GPU 预览、500 片段性能及自动跟随光标仍在本里程碑。
 
 - [#6 时间线与预览](https://github.com/ningbainb/baicut/issues/6) 依赖 v1 工程格式。完成分割、删除、撤销和重开。用实际送显时间衡量卡顿。
 - [#7 点击和自动运镜](https://github.com/ningbainb/baicut/issues/7) 依赖指针与视频时钟对齐。移动焦点、调倍率、删除镜头均不改原片。快捷键结束时保留最后一次内容点击。

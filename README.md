@@ -1,6 +1,8 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.2 · Windows 录屏测试版**。Bai + Cut，意为「Bai 剪辑」。第一版可以从悬浮条选择一个窗口或一整块显示器，录制本地 MP4，暂停、加时间标记并回看。剪辑工作台将在录制和恢复流程稳定后接入。
+**BaiCut 0.1.0-alpha.4 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。可以录制窗口或整块显示器，直接进入剪辑台，也可以导入本地视频进行非破坏性剪辑、添加文字、调整画布并导出 MP4。
+
+<img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，包含实际合成素材、中文字幕和两段时间线">
 
 <img src="docs/images/window.png" width="398" alt="BaiCut 初始录制条，麦克风和系统声音均关闭"><br>
 <img src="docs/images/live.png" width="340" alt="录制中的完整工具条">
@@ -20,12 +22,25 @@
 <img src="docs/images/countdown.png" width="264" alt="可跳过的倒计时"><br>
 <img src="docs/images/review.png" width="344" alt="自生成测试片的回看面板">
 
+## 剪辑台
+
+从「… → 剪辑台」打开，录完也可以直接点「开始剪辑」。如果单独运行，请使用 `BaiCut.exe --editor` 或将视频拖到程序图标上。打开项目后，可继续向时间线追加视频。
+
+| 操作 | 方法 |
+| --- | --- |
+| 预览 | 空格播放或暂停，左右方向键逐帧定位，拖动时间线或播放进度条。右下方调整预览速度和监听音量 |
+| 剪切 | 播放头放在片段内按 S 或 Ctrl+B 分割。选中一段按 Delete 删除并自动合拢。拖动选中片段两端裁剪，或按左右方括号裁掉播放头一侧 |
+| 排序与撤销 | Ctrl+D 复制，左右移动按钮调整顺序，Ctrl+Z 撤销、Ctrl+Y 重做 |
+| 字幕与标题 | Ctrl+T 输入文字，在右侧调整位置、大小、颜色，点「应用文字」。文字随片段移动和导出，需要限制时段时先分割 |
+| 画布与声音 | 选择原始、16∶9、9∶16、方形或 4∶3，设置背景与边距。「声音」面板可调节单个片段音量 |
+| 工程与导出 | Ctrl+S 保存 .baicut.json，Ctrl+O 重开，Ctrl+E 导出 MP4。同名视频自动编号，工程仅引用素材，不包含原始视频 |
+
 ## 当前边界
 
 - 使用原生 WinUI 3。录制条有 358 × 56、300 × 48、162 × 40 三种逻辑尺寸，提供浅色和深色。相对 DogSC 用鼠标指针开关替代暂未实现的摄像头。按屏幕缩放调整物理像素。
 - 默认等比限制在 1080p、目标 60 fps，不放大小窗口。支持 30 fps、720p、1440p 和原始尺寸（最大 4K 边界）。图像静止时减少编码帧数。输出为本地 SDR H.264 MP4。硬件编码优先，应用允许系统回退，独立探针可强制硬件编码。
 - 系统声音为默认输出设备的全局声音，即使只录窗口也包含其他应用。麦克风使用默认输入，每次重启后关闭。两路开启时混成单条 48 kHz AAC。实际设备需先试录确认。
-- 暂无独立音轨、摄像头、时间线界面、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。便携包未签名，仅用于内部测试。
+- 当前编辑器为单条视频序列，支持多素材、手动字幕、背景和片段音量。尚无自动识别、自动运镜、独立音轨、摄像头、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。便携包未签名，仅用于内部测试。
 
 ## 代码与验证
 
@@ -50,6 +65,7 @@ pwsh -File ./eng/test-capture.ps1 -Size 1080p -Fps 60 -Seconds 30 -RequireRealti
 pwsh -File ./eng/test-live.ps1
 pwsh -File ./eng/check-ui.ps1
 pwsh -File ./eng/test-desktop.ps1 -Seconds 60
+pwsh -File ./eng/test-editor.ps1
 pwsh -File ./eng/package.ps1
 $zip = Get-ChildItem artifacts/packages -Recurse -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 pwsh -File ./eng/test-package.ps1 -Archive $zip.FullName
