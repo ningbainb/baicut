@@ -24,6 +24,7 @@
 
 | 依据 | 当前约定 |
 | --- | --- |
+| [RecorderSurfaceStyle](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/DesignSystem/RecorderSurfaceStyle.swift) 和 [RecorderIslandLayout](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Capture/RecorderIslandLayout.swift) | 参考准备、录制、收起三种布局和 225 ms 过渡，使用 WinUI 控件、独立矢量图形与 Windows 系统字体。原版摄像头位改为可用的鼠标指针开关，标记先写到视频旁的文本文件。窗口和显示器列表按 Windows 实际可用目标生成 |
 | [OutputFrameSchedule](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/OutputFrameSchedule.swift) | 90 kHz 整数编辑时钟，输出帧位于左闭右开区间，30/60 fps。Windows 用整数时长和相邻绝对端点计算 100 ns 时间，尾帧可被裁短 |
 | [TimelineMap](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/TimelineMap.swift) | 每次出现的片段有独立 ID。已覆盖原速、切点、删除间隙、重用、越界和溢出。变速、插入视频和定格仍待实现 |
 | [AutoZoomPlanner](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/AutoZoomPlanner.swift) | 借鉴按素材和片段隔离镜头的规则。上游有丢弃最后一次点击的路径。Windows 仅过滤确认为录制停止控件的事件，保留热键停止前的真实点击 |

@@ -1,6 +1,6 @@
 # BaiCut Windows 架构决策 0001
 
-2026-12-29 · 适用于 v0.1 与 v0.2。录制通路已做单机验证。桌面框架、音频、项目恢复和编辑器属于设计决策，仍需通过各自的验收。
+2026-12-29 · 适用于 v0.1 与 v0.2。0.1.0-alpha.1 已在单机验证 WinUI 录制条、窗口和整屏采集。音频已接入并用合成信号验证封装，真实设备、项目恢复和编辑器仍待验收。
 
 ## 先做哪一件事
 
@@ -38,22 +38,25 @@ flowchart LR
 | 模块 | 拥有的数据与职责 | 当前状态 |
 | --- | --- | --- |
 | `BaiCut.Core` | 纯计算。源 ID、片段 ID、有效区间、输出时钟。不能引用 Windows、GPU、文件系统或 UI | 已实现原速时间线、点查、反向查询和 30/60 fps 帧调度 |
-| `BaiCut.Media.Windows` | 设备、帧池、GPU 转换、编码线程和样本生命周期。对上层只报告状态、路径和统计 | 已实现固定大小的本进程窗口硬件试录，仅视频 |
+| `BaiCut.Media.Windows` | 设备、帧池、GPU 转换、编码线程和样本生命周期。对上层只报告状态、路径和统计 | 已接入显式选择的窗口与显示器、窗口缩放、可选音频、可变帧率 MP4 |
 | `BaiCut.Probe` | 构造独立、无焦点的 Direct3D 测试窗口，报告资源使用。WinForms 只提供测试 HWND | 已实现。无桌面、外部窗口、麦克风或键盘采集入口 |
-| 应用会话与工程存储 | 会话状态机、工程版本、撤销、命令日志、恢复、媒体引用 | 由 [#1](https://github.com/ningbainb/baicut/issues/1) 和 [#4](https://github.com/ningbainb/baicut/issues/4) 引入，不预建空工程 |
-| 桌面、场景和导出 | UI 发送意图，消费不可变快照。预览和成片共用同一个时间线求值器 | [#6](https://github.com/ningbainb/baicut/issues/6) 到 [#8](https://github.com/ningbainb/baicut/issues/8) |
+| `BaiCut.Desktop` | WinUI 3 悬浮条、选源、倒计时、状态、快捷键和回看 | 已在 [#1](https://github.com/ningbainb/baicut/issues/1) 对应版本实现录制主流程，原型只保存 MP4 和可选时间标记 |
+| 工程存储 | 工程版本、撤销、命令日志、恢复、媒体引用 | [#4](https://github.com/ningbainb/baicut/issues/4) 计划引入，当前未实现 |
+| 编辑、场景和导出 | UI 发送意图，消费不可变快照。预览和成片共用同一个时间线求值器 | [#6](https://github.com/ningbainb/baicut/issues/6) 到 [#8](https://github.com/ningbainb/baicut/issues/8) |
 
 ### 录制数据路径
 
-1. 用户确认目标后固定会话 ID、来源、音轨、物理像素区域和期望规格。`Idle → Preparing → Recording → Finalizing → Complete / RecoverableFailure`。停止和失败收尾幂等，迟到回调不得修改新会话。取消选窗、目标关闭或权限拒绝时禁止自动切换到整屏。
+1. 用户确认目标后固定会话 ID、来源、音轨、物理像素区域和期望规格。`Idle → Picking → Countdown → Starting → Live ⇄ Paused → Saving → Review`。停止和失败收尾幂等，迟到回调不得修改新会话。取消选窗、目标关闭或权限拒绝时禁止自动切换到整屏。
 2. [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) 的空闲线程帧池交付 BGRA 纹理及 QPC 时间。借用的纹理仅在这一帧有效。试验使用 3 个 WGC 缓冲、4 至 12 个自有 NV12 样本和容量 6 的待写队列。回调只校验、提交 GPU 转换、尝试入队。编码器写盘在独立工作线程，最后一个引用释放时样本回池。
-3. [D3D11 视频处理器](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorblt) 将 SDR BGRA 转为 BT.709 NV12。应用不在 CPU 读取整帧。转换和驱动内部仍可能复制，不能宣称全链路零拷贝。初期只测 SDR，HDR 需显式色调映射或提示用户切换。尺寸变化先结束当前段，重建设备资源和转换矩形，禁止输出未定义边缘。
-4. [Media Foundation Sink Writer](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-sink-writer-d3d-manager) 绑定同一个 DXGI 设备管理器。测试启用硬件 MFT，并用 [仅允许硬件转换的属性](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-readwrite-use-only-hardware-transforms) 禁止静默软件回退。这项诊断需要 Windows 11 25H2 起的能力，早期系统和驱动降级由 [#2](https://github.com/ningbainb/baicut/issues/2) 单独验证。
+3. [D3D11 视频处理器](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorblt) 将 SDR BGRA 转为 BT.709 NV12。应用不在 CPU 读取整帧。转换和驱动内部仍可能复制，不能宣称全链路零拷贝。初期只测 SDR，HDR 需显式色调映射或提示用户切换。窗口尺寸变化时归还当前表面、重建帧池与视频处理器，保持输出画布固定，等比缩放并填充黑边。
+4. [Media Foundation Sink Writer](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-sink-writer-d3d-manager) 绑定同一个 DXGI 设备管理器。测试启用硬件 MFT，并用 [仅允许硬件转换的属性](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-readwrite-use-only-hardware-transforms) 禁止静默软件回退。这项诊断需要 Windows 11 25H2 起的能力。桌面端启用硬件优先，允许系统选择可用编码器，尚未实现逐文件硬编标识。早期系统和驱动降级由 [#2](https://github.com/ningbainb/baicut/issues/2) 单独验证。
 5. 生产版先探测能力，再试编码和解码一小段。60 帧压力过高时，先停预渲染和缩略图，再提示选择 30 帧或降低分辨率。降级前展示实际规格。无硬编时需明确提示、验证系统软件编码可承受的档位。设备丢失则封存已完成的段。编解码能力不能从显卡名称直接推断。
 
-**时钟约定**　来源保持可变帧率。用会话起点统一 [WGC 的 SystemRelativeTime](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) 和音频设备时间，采集层保存原始精度。用下一帧的绝对时间确定上一帧的时长，尾帧对齐停止时刻。静屏无新画面时延长上一张画面，不把没有内容变化计作掉帧。现有探针为持续运动的合成源设计，5 秒无帧判失败，生产录制需另外处理静屏。
+**时钟约定**　来源保持可变帧率。用会话起点统一 [WGC 的 SystemRelativeTime](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) 和音频设备时间，采集层保存原始精度。用下一帧的绝对时间确定上一帧的时长，尾帧对齐停止时刻。静屏无新画面时延长上一张画面，不把没有内容变化计作掉帧。桌面会话在首帧到达后开始计时。主动节流发生在 GPU 色彩转换之前。静止超过约半秒，用保留的 NV12 样本在 GPU 上补一个维持画面的样本，避免高频重复编码。暂停从统一时钟中扣除。
 
-**音频方案**　[WASAPI 共享模式 loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) 和麦克风分轨，保留采样序号和时钟锚点。工程混音以 48 kHz 为目标，持续测量偏差，必要时缓慢重采样。静音和断开保留时间缺口，不能将后续音频提前。默认不录麦克风，用户可以单独开关各轨。见 [#3](https://github.com/ningbainb/baicut/issues/3)。
+**测试版音频**　用 NAudio.Wasapi 接入默认麦克风与系统回环，均需用户开启。每路为 48 kHz、双声道、16 位 PCM，以回调结束时刻估计包起点。3 秒环形缓冲按有效录制时间索引，预留 125 毫秒写入延迟。跨过暂停或静音边界的旧样本被截去，无信号区补零，混合后编码成一条 160 kbps AAC。视频与音频写入同一个临时 MP4，成功关闭封装后同目录无覆盖改名。音频采集没有经过真实设备的长时间漂移校准。
+
+**后续音频方案**　[WASAPI 共享模式 loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) 和麦克风分轨，保留采样序号和时钟锚点。工程混音以 48 kHz 为目标，持续测量偏差，必要时缓慢重采样。静音和断开保留时间缺口，不能将后续音频提前。默认不录麦克风，用户可以单独开关各轨。见 [#3](https://github.com/ningbainb/baicut/issues/3)。
 
 ### 剪辑与预览
 
