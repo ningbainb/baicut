@@ -1,0 +1,29 @@
+name: 故障或性能退化
+description: 提供可复现的场景、系统版本和脱敏数据
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现
+      description: 说明录制来源、分辨率、帧率和操作步骤。只提供合成素材或脱敏信息。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际结果
+      description: 如为性能问题，请附相同场景前后数据、时间戳或计数。不要上传真实桌面录像。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: BaiCat 版本或提交、Windows 版本、显卡与驱动
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响范围及临时解决办法
+      description: 请说明能否恢复原片或重新打开工程。

@@ -1,0 +1,22 @@
+name: 迭代需求
+description: 从用户操作拆出一个可验证的改动
+labels: [enhancement]
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 用户希望完成的操作
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: 至少一条正常路径和一条失败或边界路径。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围、依赖和风险
+      description: 是否影响工程格式、撤销、音画同步、隐私或性能。

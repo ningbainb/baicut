@@ -1,0 +1,70 @@
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.MediaFoundation;
+
+namespace Baicat.Media.Windows;
+
+/// <summary>Convert the borrowed WGC surface into an allocator-owned video sample on the GPU.</summary>
+internal sealed class Nv12Converter : IDisposable
+{
+    private readonly ID3D11VideoDevice _video;
+    private readonly ID3D11VideoContext1 _context;
+    private readonly ID3D11VideoProcessorEnumerator _enumerator;
+    private readonly ID3D11VideoProcessor _processor;
+    private readonly VideoProcessorStream[] _stream = new VideoProcessorStream[1];
+
+    internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps)
+    {
+        _video = device.QueryInterface<ID3D11VideoDevice>();
+        try
+        {
+            _context = context.QueryInterface<ID3D11VideoContext1>();
+            _enumerator = _video.CreateVideoProcessorEnumerator(new VideoProcessorContentDescription
+            {
+                InputFrameFormat = VideoFrameFormat.Progressive,
+                InputFrameRate = new Rational(fps, 1),
+                OutputFrameRate = new Rational(fps, 1),
+                InputWidth = width,
+                InputHeight = height,
+                OutputWidth = width,
+                OutputHeight = height,
+                Usage = VideoUsage.OptimalSpeed
+            });
+            _processor = _video.CreateVideoProcessor(_enumerator, 0);
+            _context.VideoProcessorSetStreamFrameFormat(_processor, 0, VideoFrameFormat.Progressive);
+            _context.VideoProcessorSetStreamAutoProcessingMode(_processor, 0, false);
+            _context.VideoProcessorSetStreamColorSpace1(_processor, 0, ColorSpaceType.RgbFullG22NoneP709);
+            _context.VideoProcessorSetOutputColorSpace1(_processor, ColorSpaceType.YcbcrStudioG22LeftP709);
+        }
+        catch { Dispose(); throw; }
+    }
+
+    internal void Convert(ID3D11Texture2D source, IMFSample sample)
+    {
+        using var buffer = sample.GetBufferByIndex(0);
+        using var dxgi = buffer.QueryInterface<IMFDXGIBuffer>();
+        using var destination = new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
+        using var input = _video.CreateVideoProcessorInputView(source, _enumerator,
+            new VideoProcessorInputViewDescription { ViewDimension = VideoProcessorInputViewDimension.Texture2D });
+        var view = new VideoProcessorOutputViewDescription { ViewDimension = VideoProcessorOutputViewDimension.Texture2D };
+        if (destination.Description.ArraySize > 1)
+        {
+            view.ViewDimension = VideoProcessorOutputViewDimension.Texture2DArray;
+            view.Texture2DArray.FirstArraySlice = dxgi.SubresourceIndex;
+            view.Texture2DArray.ArraySize = 1;
+        }
+        using var output = _video.CreateVideoProcessorOutputView(destination, _enumerator, view);
+        _stream[0] = new VideoProcessorStream { Enable = true, InputSurface = input };
+        _context.VideoProcessorBlt(_processor, output, 0, _stream).CheckError();
+        using var plane = buffer.QueryInterface<IMF2DBuffer>();
+        buffer.CurrentLength = plane.ContiguousLength;
+    }
+
+    public void Dispose()
+    {
+        _processor?.Dispose();
+        _enumerator?.Dispose();
+        _context?.Dispose();
+        _video.Dispose();
+    }
+}

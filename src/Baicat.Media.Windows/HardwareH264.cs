@@ -1,0 +1,75 @@
+using Vortice.Direct3D11;
+using Vortice.MediaFoundation;
+using static Vortice.MediaFoundation.MediaFactory;
+using Keys = Vortice.MediaFoundation.MediaTypeAttributeKeys;
+using SinkKeys = Vortice.MediaFoundation.SinkWriterAttributeKeys;
+
+namespace Baicat.Media.Windows;
+
+/// <summary>Require the device-matched hardware path for this diagnostic.</summary>
+internal static class HardwareH264
+{
+    // MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS, mfreadwrite.h (not projected by Vortice 3.9).
+    private static readonly Guid HardwareOnly = new("f9074427-bf8b-4f69-bbaf-524969056fb6");
+
+    internal static CaptureReport Record(ID3D11Device device, uint width, uint height, uint fps, string destination,
+        Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, CaptureReport> pump)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26200))
+            throw new PlatformNotSupportedException("The hardware-only probe requires Windows 11 25H2 or later.");
+        MFStartup().CheckError();
+        try { return RecordCore(device, width, height, fps, destination, pump); }
+        finally { MFShutdown().CheckError(); }
+    }
+
+    private static CaptureReport RecordCore(ID3D11Device device, uint width, uint height, uint fps, string destination,
+        Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, CaptureReport> pump)
+    {
+        using var manager = MFCreateDXGIDeviceManager();
+        manager.ResetDevice(device).CheckError();
+        using var settings = MFCreateAttributes(4);
+        settings.Set(SinkKeys.D3DManager, manager).CheckError();
+        settings.Set(SinkKeys.ReadwriteEnableHardwareTransforms, true).CheckError();
+        settings.Set(HardwareOnly, true).CheckError();
+        settings.Set(SinkKeys.LowLatency, true).CheckError();
+
+        using var output = MFCreateMediaType();
+        SetVideoType(output, VideoFormatGuids.H264, width, height, fps);
+        output.Set(Keys.Mpeg2Profile, 100U).CheckError(); // H.264 High Profile
+        uint bitrate = checked((uint)(12_000_000L * width * height * fps / (1920 * 1080 * 60)));
+        output.Set(Keys.AvgBitrate, bitrate).CheckError();
+        using var input = MFCreateMediaType();
+        SetVideoType(input, VideoFormatGuids.NV12, width, height, fps);
+        input.Set(Keys.AllSamplesIndependent, true).CheckError();
+
+        using var memory = MFCreateAttributes(1);
+        memory.Set(TransformAttributeKeys.D3D11Bindflags, (uint)BindFlags.RenderTarget).CheckError();
+        using var allocator = new IMFVideoSampleAllocatorEx(
+            MFCreateVideoSampleAllocatorEx(typeof(IMFVideoSampleAllocatorEx).GUID));
+        allocator.SetDirectXManager(manager);
+        allocator.InitializeSampleAllocatorEx(4, 12, memory, input);
+
+        using var file = MFCreateFile(FileAccessMode.MfAccessModeReadwrite, FileOpenMode.MfOpenModeFailIfExist,
+            FileFlags.None, destination);
+        using var writer = MFCreateSinkWriterFromURL(destination, file, settings);
+        int stream = writer.AddStream(output);
+        writer.SetInputMediaType(stream, input, null);
+        writer.BeginWriting();
+        var report = pump(allocator, sample => writer.WriteSample(stream, sample));
+        writer.Finalize();
+        return report;
+    }
+
+    private static void SetVideoType(IMFMediaType type, Guid subtype, uint width, uint height, uint fps)
+    {
+        type.Set(Keys.MajorType, MediaTypeGuids.Video).CheckError();
+        type.Set(Keys.Subtype, subtype).CheckError();
+        type.Set(Keys.InterlaceMode, (uint)VideoInterlaceMode.Progressive).CheckError();
+        type.Set(Keys.VideoPrimaries, (uint)VideoPrimaries.Bt709).CheckError();
+        type.Set(Keys.TransferFunction, (uint)VideoTransferFunction.Func709).CheckError();
+        type.Set(Keys.YuvMatrix, (uint)VideoTransferMatrix.Bt709).CheckError();
+        MFSetAttributeSize(type, Keys.FrameSize, width, height).CheckError();
+        MFSetAttributeRatio(type, Keys.FrameRate, fps, 1).CheckError();
+        MFSetAttributeRatio(type, Keys.PixelAspectRatio, 1, 1).CheckError();
+    }
+}
