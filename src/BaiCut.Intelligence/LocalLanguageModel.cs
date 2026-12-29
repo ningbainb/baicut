@@ -109,7 +109,11 @@ public static class LocalLanguageModel
             var task = JsonSerializer.Deserialize<ModelRequest>(line, JsonSerializerOptions.Web);
             if (task == null || !task.Structured) return 2;
             using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            string value = await Generate(ModelPath, task, stop.Token);
+            // Only this disposable worker changes directory. An ANSI marshaller in the
+            // native loader can corrupt absolute paths on Chinese Windows. Keep the
+            // GGUF path ASCII while Windows resolves the parent directory as Unicode.
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+            string value = await Generate(Path.Combine("Models", ModelName), task, stop.Token);
             await using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
             await output.WriteAsync(value);
             return 0;

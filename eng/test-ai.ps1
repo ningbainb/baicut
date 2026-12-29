@@ -1,7 +1,7 @@
 #requires -Version 7.2
 # Entirely local. A Chinese SAPI voice writes to a file, never to a device.
 [CmdletBinding()]
-param([switch] $NoBuild, [switch] $Offline, [string] $ModelCache)
+param([switch] $NoBuild, [switch] $Offline, [string] $ModelCache, [switch] $UnicodePath)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -20,6 +20,13 @@ try {
     }
     & "$PSScriptRoot/get-models.ps1" -Offline -Destination $models | Out-Null
     $dest=(New-Item -ItemType Directory -Path ("artifacts/editor/"+[Guid]::NewGuid().ToString("N")) -Force).FullName
+    if($UnicodePath) {
+        $relocated=(New-Item -ItemType Directory -Path "$dest/中文路径 空格" -Force).FullName
+        Get-ChildItem -LiteralPath $bin -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $relocated -Recurse
+        }
+        $bin=$relocated
+    }
     Write-Host "Synthetic speech test $dest"
     $voice=New-Object -ComObject SAPI.SpVoice
     $available=$voice.GetVoices('Language=804')
