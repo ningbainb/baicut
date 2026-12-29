@@ -76,6 +76,9 @@ internal static class Native
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(PointInt32 point, uint flags);
     [DllImport("user32.dll")] internal static extern bool GetCursorPos(out PointInt32 point);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    internal static bool PrimaryButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0;
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
@@ -88,8 +91,9 @@ internal static class Native
     [DllImport("comctl32.dll")] internal static extern bool SetWindowSubclass(nint hwnd, SubclassProc callback, nuint id, nuint data);
     [DllImport("comctl32.dll")] internal static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc callback, nuint id);
     [DllImport("comctl32.dll")] internal static extern nint DefSubclassProc(nint hwnd, uint msg, nuint wparam, nint lparam);
-    [DllImport("user32.dll")] internal static extern bool ReleaseCapture();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern nint SendMessage(nint hwnd, uint msg, nuint wparam, nint lparam);
+    [DllImport("user32.dll")] internal static extern bool ClientToScreen(nint hwnd, ref PointInt32 point);
+    [DllImport("user32.dll")] internal static extern bool SetWindowPos(nint hwnd, nint after,
+        int x, int y, int width, int height, uint flags);
 
     internal static void RevealExisting()
     {

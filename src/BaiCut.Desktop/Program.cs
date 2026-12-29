@@ -9,6 +9,7 @@ internal static class Program
 {
     internal static string? Inspect { get; private set; }
     internal static uint FixturePid { get; private set; }
+    internal static bool SurfaceCheck { get; private set; }
     private static RecorderApp? _app;
     internal static void Trace(string s)
     {
@@ -18,7 +19,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] is "--check-ui" or "--check-actions")
+        if (args.Length > 0 && args[0] is "--check-ui" or "--check-actions" or "--check-surface")
         {
 #if BAICUT_DIAGNOSTICS
             if (args.Length < 2 || !Directory.Exists(args[1])) return 2;
@@ -31,6 +32,7 @@ internal static class Program
                 FixturePid = id;
             }
             else if (args.Length != 2) return 2;
+            SurfaceCheck = args[0] == "--check-surface";
             Inspect = Path.GetFullPath(args[1]);
 #else
             return 2;

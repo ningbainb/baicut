@@ -56,7 +56,7 @@ internal sealed partial class RecorderWindow
     private void Tick()
     {
         if (_closing) return;
-        if (_toast is not null && Environment.TickCount64 >= _toastUntil)
+        if (!_dragging && _toast is not null && Environment.TickCount64 >= _toastUntil)
         {
             _toast = null;
             Render(false);
@@ -65,6 +65,8 @@ internal sealed partial class RecorderWindow
         {
             int seconds = _settings.Countdown - (int)_countdown.Elapsed.TotalSeconds;
             if (seconds <= 0) { StartRecording(); return; }
+            if (_countdownRing != null)
+                _countdownRing.Value = _motion ? _settings.Countdown - _countdown.Elapsed.TotalSeconds : seconds;
             if (seconds != _seconds && _clockText != null)
             {
                 _seconds = seconds;
@@ -104,6 +106,7 @@ internal sealed partial class RecorderWindow
         _settings.Save();
         var selected = _selection;
         _selection = null;
+        _canExclude = selected.IsDisplay && Native.SetWindowDisplayAffinity(_hwnd, 0x11);
         bool hide = selected.IsDisplay && !_canExclude;
         if (hide && _stopHotKey != DefaultStopKey)
         {
@@ -118,6 +121,7 @@ internal sealed partial class RecorderWindow
                 _settings.Cursor, _settings.SystemAudio, _microphone);
             if (Program.Inspect != null)
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
+            _screenCapture = selected.IsDisplay;
             var capture = _session = new RecordingSession(selected, options);
             Render();
             if (hide) AppWindow.Hide();
@@ -148,6 +152,8 @@ internal sealed partial class RecorderWindow
         finally
         {
             _session = null;
+            if (_canExclude) Native.SetWindowDisplayAffinity(_hwnd, 0);
+            _canExclude = _screenCapture = false;
             _compact = false;
             UnbindKeys();
             if (_closeAfterSave && _sheet != Sheet.Error) Quit();

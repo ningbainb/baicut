@@ -20,6 +20,16 @@ internal sealed partial class RecorderWindow
             await Task.Delay(350);
             Program.Trace($"Display affinity = {_canExclude}, DPI = {_scale}");
             await Save("window");
+            var start = AppWindow.Position;
+            _drag.Begin(42, 700, 116, start.X, start.Y);
+            MoveHeldPanel(42, new Windows.Graphics.PointInt32(773, 155));
+            var moved = AppWindow.Position;
+            EndDrag(42);
+            MoveHeldPanel(42, new Windows.Graphics.PointInt32(910, 200));
+            if (moved.X != start.X + 73 || moved.Y != start.Y + 39 ||
+                AppWindow.Position.X != moved.X || AppWindow.Position.Y != moved.Y)
+                throw new InvalidOperationException("Press-relative window movement or release failed.");
+            Program.Trace("Native move +73,+39 and release verified");
             _settings.SystemAudio = true;
             SwitchMode(1);
             await Save("screen");

@@ -12,23 +12,41 @@ internal sealed partial class RecorderWindow
     private static Canvas Row(double width, double height) => new()
         { Width = width, Height = height, Background = Empty };
 
+    private sealed partial class DragHandle : Grid
+    {
+        internal DragHandle() => ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(
+            Microsoft.UI.Input.InputSystemCursorShape.SizeAll);
+    }
+
     private void Grip(Canvas row, int offset)
     {
-        var icon = Icon("grip", Muted, 20);
-        icon.Opacity = .72;
-        var grip = Place(row, Center(icon, 20, row.Height - 4), offset, 2);
-        grip.Background = Empty;
-        grip.PointerEntered += (_, _) => icon.Opacity = 1;
-        grip.PointerExited += (_, _) => icon.Opacity = .72;
-        grip.PointerPressed += (_, e) =>
+        var grip = Place(row, new DragHandle { Width = 22, Height = row.Height - 4, Background = Empty }, offset - 1, 2);
+        var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2.5,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var tall = Box(1.6, 13, .8, Muted);
+        var shortMark = Box(1.6, 9, .8, Muted);
+        marks.IsHitTestVisible = false;
+        marks.Opacity = .72;
+        marks.Children.Add(tall);
+        marks.Children.Add(shortMark);
+        grip.Children.Add(marks);
+        void Hover(bool over)
         {
-            if (e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
-            {
-                e.Handled = true;
-                StartDrag();
-            }
-        };
-        ToolTipService.SetToolTip(grip, "拖动录制条");
+            marks.Opacity = over ? 1 : .72;
+            tall.Background = shortMark.Background = over ? Accent : Muted;
+            tall.Height = over ? 16 : 13;
+            shortMark.Height = over ? 12 : 9;
+        }
+        grip.PointerEntered += (_, _) => Hover(true);
+        grip.PointerExited += (_, _) => Hover(false);
+        grip.PointerPressed += (_, e) => BeginDrag(grip, e);
+        grip.PointerMoved += DragToPointer;
+        grip.PointerReleased += (_, e) => EndDrag(e.Pointer.PointerId);
+        grip.PointerCanceled += (_, e) => EndDrag(e.Pointer.PointerId);
+        grip.PointerCaptureLost += (_, e) => EndDrag(e.Pointer.PointerId);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(grip, "拖动录制条");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(grip, "recorder.window-drag-grip");
+        ToolTipService.SetToolTip(grip, "按住并拖动录制条");
     }
 
     private Button TakeKey(bool stopping, int side)
@@ -76,7 +94,7 @@ internal sealed partial class RecorderWindow
         void Input(int x, string glyph, string label, bool on, Action change)
         {
             var icon = Icon(glyph, on ? TextInk : Muted, 18, !on);
-            var button = Key(icon, 40, 40, label + (on ? " · 已开启" : " · 已关闭"), () =>
+            var button = Key(icon, 44, 44, label + (on ? " · 已开启" : " · 已关闭"), () =>
             {
                 change();
                 if (Phase == RecorderPhase.Picking) _flow.Cancel();
@@ -85,7 +103,7 @@ internal sealed partial class RecorderWindow
                 _settings.Save();
                 Render(false);
             });
-            Place(bar, button, x - 20, 8);
+            Place(bar, button, x - 22, 6);
         }
         Input(126, "mic", "麦克风", _microphone, () => _microphone = !_microphone);
         Input(170, "cursor", "录制鼠标指针", _settings.Cursor, () => _settings.Cursor = !_settings.Cursor);
@@ -121,26 +139,28 @@ internal sealed partial class RecorderWindow
         bool paused = Phase == RecorderPhase.Paused;
         int height = _compact ? 40 : 48;
         var bar = Row(_compact ? 162 : 300, height);
-        var time = Row(_compact ? 76 : 90, height - 8);
+        var time = Row(_compact ? 70 : 90, height - 8);
         double center = (height - 8) / 2d;
-        double dotX = _compact ? 10 : 18;
+        double dotX = _compact ? 11 : 18;
+        double dotSize = _compact ? 14 : 18;
+        double ringSize = _compact ? 18 : 23;
         var indicator = Place(time, new Grid
         {
-            Width = 18, Height = 18, Background = paused ? Well : Wash, CornerRadius = new CornerRadius(9)
-        }, dotX - 9, center - 9);
+            Width = dotSize, Height = dotSize, Background = paused ? Well : Wash, CornerRadius = new CornerRadius(dotSize / 2)
+        }, dotX - dotSize / 2, center - dotSize / 2);
         if (paused) indicator.Children.Add(Icon("pause", Secondary, 13));
-        else indicator.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Accent });
+        else indicator.Children.Add(new Ellipse { Width = _compact ? 6 : 8, Height = _compact ? 6 : 8, Fill = Accent });
         if (!paused)
         {
-            var ring = Place(time, new Ellipse { Width = 23, Height = 23, Stroke = Accent,
-                StrokeThickness = 1.3, IsHitTestVisible = false }, dotX - 11.5, center - 11.5);
+            var ring = Place(time, new Ellipse { Width = ringSize, Height = ringSize, Stroke = Accent,
+                StrokeThickness = 1.3, IsHitTestVisible = false }, dotX - ringSize / 2, center - ringSize / 2);
             if (_motion) Pulse(ring);
             else ring.Opacity = .16;
         }
-        _clockText = Label(DisplayTime(), _compact ? 13 : 15, TextInk, 650);
+        _clockText = Label(DisplayTime(), _compact ? 13 : 15, paused ? Secondary : TextInk, 650);
         _clockText.FontFamily = new FontFamily("Segoe UI Variable Display");
         Typography.SetNumeralAlignment(_clockText, FontNumeralAlignment.Tabular);
-        Place(time, Center(_clockText, _compact ? 55 : 61, time.Height), _compact ? 20 : 30, 0);
+        Place(time, Center(_clockText, _compact ? 51 : 61, time.Height), _compact ? 19 : 30, 0);
         Place(bar, Key(time, time.Width, time.Height, _compact ? "展开录制条" : "收起录制条", ToggleCompact),
             _compact ? 4 : 8, 4);
         if (!_compact)
@@ -164,11 +184,11 @@ internal sealed partial class RecorderWindow
                 Render();
             }, _sheet == Sheet.Details ? Wash : null), 198, 7);
         }
-        Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, _compact ? 14 : 15),
+        Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
             _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
-            _compact ? 80 : 163, (height - 32) / 2);
-        Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 108 : 233, 3);
-        Grip(bar, _compact ? 141 : 274);
+            _compact ? 76 : 163, (height - 32) / 2);
+        Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 104 : 233, 3);
+        Grip(bar, _compact ? 138 : 274);
         return bar;
     }
 
@@ -198,14 +218,23 @@ internal sealed partial class RecorderWindow
 
     private Canvas CountdownBar()
     {
-        var bar = Row(244, 48);
-        var dial = Place(bar, Box(32, 32, 16, Wash), 10, 8);
-        _clockText = Label(_seconds.ToString(), 17, Accent, 700);
-        dial.Child = Center(_clockText, 32, 32);
-        Place(bar, Center(Label("即将录制", 13, TextInk, 600), 71, 48), 43, 0);
-        Place(bar, Key(Label("立即开始", 12.5, Inverse, 600), 78, 32, "立即开始", StartRecording,
-            Accent, Accent, 9, false), 118, 8);
-        Place(bar, Key(Icon("close", Secondary, 16), 32, 32, "取消  Esc", Dismiss, Soft, Well, 16), 203, 8);
+        var bar = Row(224, 48);
+        Place(bar, Key(Icon("close", Secondary, 14), 30, 30, "取消  Esc", Dismiss, Well, Wash, 15), 10, 9);
+        Place(bar, TextSlot("即将开始", 107, 18, 13, TextInk, 650), 52, 6);
+        Place(bar, TextSlot("点击数字立即开始", 107, 16, 11, Secondary, 450), 52, 25);
+        var dial = Row(36, 36);
+        var ring = new ProgressRing
+        {
+            Width = 28, Height = 28, IsIndeterminate = false, IsActive = true,
+            Foreground = Inverse, Background = Ink(Dark ? 0x09182Fu : 0xFFFFFFu, 60),
+            Minimum = 0, Maximum = Math.Max(1, _settings.Countdown),
+            Value = _seconds, IsHitTestVisible = false
+        };
+        _countdownRing = Place(dial, ring, 4, 4);
+        _clockText = Label(_seconds.ToString(), 14.5, Inverse, 700);
+        Place(dial, Center(_clockText, 36, 36), 0, 0);
+        Place(bar, Key(dial, 36, 36, "立即开始", StartRecording, Accent, Accent, 10), 162, 6);
+        Grip(bar, 199);
         return bar;
     }
 

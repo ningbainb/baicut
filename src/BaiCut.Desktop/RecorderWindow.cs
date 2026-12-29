@@ -20,7 +20,7 @@ internal sealed partial class RecorderWindow : Window
     private readonly RecorderFlow _flow = new();
     private readonly Canvas _root = new() { Background = Empty };
     private readonly bool _motion = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
-        (Program.Inspect == null || Program.FixturePid != 0);
+        (Program.Inspect == null || Program.FixturePid != 0 || Program.SurfaceCheck);
     private readonly nint _hwnd;
     private readonly Native.SubclassProc _callback;
     private readonly DispatcherQueueTimer _tick;
@@ -34,7 +34,8 @@ internal sealed partial class RecorderWindow : Window
     private RectInt32 _from, _to;
     private Canvas? _bar, _card;
     private TextBlock? _clockText;
-    private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen, _dragging;
+    private ProgressRing? _countdownRing;
+    private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen;
     private bool _canExclude;
     private const string DefaultStopKey = "Ctrl+Alt+F10", DefaultPauseKey = "Ctrl+Alt+F9";
     private string? _stopHotKey, _pauseHotKey;
@@ -87,15 +88,18 @@ internal sealed partial class RecorderWindow : Window
         };
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen && !_dragging &&
+            if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
                 Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details)
                 Dismiss();
         };
         Closed += (_, _) =>
         {
             _closing = true;
+            EndDrag();
             _tick.Stop();
             _morph.Stop();
+            _shadow.Dispose();
             UnbindKeys();
             Native.RemoveWindowSubclass(_hwnd, _callback, 1);
         };
@@ -109,7 +113,13 @@ internal sealed partial class RecorderWindow : Window
         _bottom = work.Bottom - Px(50);
         Render(false);
         Activate();
-        _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
+        _outline = null;
+        ShapeWindow(_to);
+        if (Program.Inspect != null && !Program.SurfaceCheck)
+        {
+            _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
+            Native.SetWindowDisplayAffinity(_hwnd, 0);
+        }
         if (_root.XamlRoot != null) _root.XamlRoot.Changed += (_, _) =>
         {
             if (_closing || _dragging || _root.XamlRoot == null) return;
@@ -123,6 +133,7 @@ internal sealed partial class RecorderWindow : Window
 #if BAICUT_DIAGNOSTICS
         if (Program.Inspect is { } folder)
         {
+            if (Program.SurfaceCheck) return;
             if (Program.FixturePid == 0) _ = InspectAsync(folder);
             else
             {
@@ -137,9 +148,11 @@ internal sealed partial class RecorderWindow : Window
     private void Render(bool animate = true)
     {
         if (_closing) return;
+        EndDrag();
         _root.RequestedTheme = Dark ? ElementTheme.Dark : ElementTheme.Light;
         _root.Children.Clear();
         _clockText = null;
+        _countdownRing = null;
         _bar = Phase switch
         {
             RecorderPhase.Countdown => CountdownBar(),
@@ -171,7 +184,7 @@ internal sealed partial class RecorderWindow : Window
         bool below = extra > 0 && baseBottom - Px(_barHeight + extra) < work.Top && baseBottom + Px(extra) <= work.Bottom;
         int y = baseBottom - Px(Pad + _barHeight + (below ? 0 : extra));
         y = Clamp(y, work.Top - Px(12), work.Bottom - h + Px(12));
-        if (Program.Inspect != null) { x = -4200; y = -2800; }
+        if (Program.Inspect != null && (!Program.SurfaceCheck || !AppWindow.IsVisible)) { x = -4200; y = -2800; }
         double barY = Pad + (below ? 0 : extra);
         if (_card != null)
         {
@@ -198,6 +211,7 @@ internal sealed partial class RecorderWindow : Window
         {
             _root.RenderTransform = null;
             AppWindow.MoveAndResize(_to);
+            ShapeWindow(_to);
         }
         _wheelDirection = 0;
         if (Phase is RecorderPhase.Countdown or RecorderPhase.Starting or RecorderPhase.Saving or RecorderPhase.Live or RecorderPhase.Paused || _toast != null)
@@ -209,8 +223,8 @@ internal sealed partial class RecorderWindow : Window
 
     private void Plate(Canvas face, double left, double top, double radius)
     {
-        // A soft, neutral penumbra without a backdrop blur pass on each frame.
-        for (int i = 15; i > 0; i--)
+        // Offscreen visual snapshots lack the separate native shadow surface.
+        for (int i = Program.Inspect != null && !Program.SurfaceCheck ? 15 : 0; i > 0; i--)
         {
             var shadow = Box(face.Width + i * 2, face.Height + i * 2, radius + i,
                 Ink(0x000000, (byte)((16 - i) * (Dark ? .83 : .33))));
@@ -232,6 +246,7 @@ internal sealed partial class RecorderWindow : Window
         var r = new RectInt32(At(_from.X, _to.X), At(_from.Y, _to.Y),
             At(_from.Width, _to.Width), At(_from.Height, _to.Height));
         AppWindow.MoveAndResize(r);
+        ShapeWindow(r);
         if (t >= 1)
         {
             _morph.Stop();
@@ -281,6 +296,10 @@ internal sealed partial class RecorderWindow : Window
             });
             return 0;
         }
+        if (message == 0x0003 && !_closing && Native.GetWindowRect(_hwnd, out var moved))
+            _shadow.Follow(moved.Left, moved.Top); // WM_MOVE
+        if (message == 0x0018 && key == 0) _shadow.Hide(); // WM_SHOWWINDOW
+        if (message == 0x001F && _dragging) EndDrag(); // WM_CANCELMODE
         if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() => Render(false));
         if (message == 0x0084 && !_closing)
         {
@@ -311,22 +330,6 @@ internal sealed partial class RecorderWindow : Window
             SwitchMode(e.Key == VirtualKey.Down || e.Key == VirtualKey.Right ? 1 : -1);
         else return;
         e.Handled = true;
-    }
-
-    private void StartDrag()
-    {
-        if (_dragging || _closing) return;
-        _morph.Stop();
-        _root.RenderTransform = null;
-        _dragging = true;
-        Native.ReleaseCapture();
-        Native.GetCursorPos(out var mouse);
-        Native.SendMessage(_hwnd, 0x00A1, 2, (nint)((mouse.X & 0xffff) | (mouse.Y << 16)));
-        _scale = Native.GetDpiForWindow(_hwnd) / 96d;
-        _center = AppWindow.Position.X + AppWindow.Size.Width / 2 + (_compact ? Px(55) : 0);
-        _bottom = AppWindow.Position.Y + Px(Canvas.GetTop(_bar!) + _barHeight);
-        _dragging = false;
-        Render(false);
     }
 
     private void Toast(string text)
