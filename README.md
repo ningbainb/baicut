@@ -8,9 +8,11 @@
 
 **[官网与 6 秒样片](https://ningbainb.github.io/baicut/) · [使用指南](docs/guide.md) · [实机性能](docs/performance.md) · [路线图](docs/roadmap.md) · [反馈问题](https://github.com/ningbainb/baicut/issues)**
 
-Windows 11 x64　/　0.1.0-alpha.18　/　[MIT](LICENSE)
+## [下载 Windows 安装包 · 37.28 MiB](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)
 
-> 当前提供源码构建。正式安装包尚未发布。想先看看效果，可以打开[交互对比](https://ningbainb.github.io/baicut/#compare)或[播放无声样片](https://ningbainb.github.io/baicut/assets/flight.mp4)。
+Windows 11 x64　/　[0.1.0-alpha.18](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)　/　[MIT](LICENSE)
+
+这是未签名的公开测试版。下载后请核对来源和 [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)。升级前先保存工程、停止录制并退出旧版。安装完成后，从开始菜单打开 BaiCut。[安装与校验](https://ningbainb.github.io/baicut/#start) · [播放无声样片](https://ningbainb.github.io/baicut/assets/flight.mp4)
 
 ## 鼠标点到哪，镜头跟到哪
 

@@ -19,7 +19,7 @@ for (const [, attribute, value] of html.matchAll(/\b(href|src|poster|data-image|
   } else if (value.startsWith(base)) {
     if (value !== base) files.add(value.slice(base.length));
   } else if (attribute !== 'content' && !value.startsWith('https://')) {
-    files.add(value);
+    files.add(value.split('?')[0]);
   } else if (attribute === 'href') {
     const prefix = 'https://github.com/ningbainb/baicut/blob/main/';
     if (value.startsWith(prefix)) assert(existsSync(resolve(repo,value.slice(prefix.length))), value);
@@ -42,4 +42,21 @@ function inventory(directory) {
 }
 inventory(root);
 assert.equal(files.size, 0, 'Missing files ' + Array.from(files).join(', '));
-console.log('Verified site assets, local links, anchors and deployment boundaries.');
+// Every download button, checksum and release note must refer to the same
+// immutable-by-version installer. Never resolve an arbitrary "latest" asset.
+const downloads = [...html.matchAll(/<a class="button solid download" href="([^"]+)"/g)].map(m => m[1]);
+assert.equal(downloads.length, 2);
+assert.equal(downloads[0], downloads[1]);
+const url = new URL(downloads[0]);
+assert.equal(url.origin, 'https://github.com');
+const [, owner, project, releases, download, tag, installer] = url.pathname.split('/');
+assert.deepEqual([owner, project, releases, download], ['ningbainb', 'baicut', 'releases', 'download']);
+assert.match(tag, /^v\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/);
+assert.equal(installer, 'BaiCut-' + tag.slice(1) + '-Setup-win-x64.exe');
+assert(html.includes('href="' + url.href + '.sha256"'));
+assert(html.includes('href="https://github.com/ningbainb/baicut/releases/tag/' + tag + '"'));
+const hash = html.match(/<code class="checksum">([0-9a-f]{64})<\/code>/)?.[1];
+assert(hash && readFileSync(resolve(repo, 'docs/release-check.md'), 'utf8').split('\n')
+  .some(line => line.includes(url.href) && line.includes(hash)), 'Unverified installer');
+assert(readFileSync(resolve(repo,'README.md'),'utf8').includes(url.href), 'Outdated README');
+console.log('Verified site assets, links, deployment boundaries and versioned installer.');

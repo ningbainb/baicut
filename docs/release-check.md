@@ -1,8 +1,10 @@
 # BaiCut 发布检查
 
-## Alpha 18 源码预览
+## Alpha 18 公开测试版
 
-2026-12-31 · Windows 11 x64 · 程序 `c56486d` · 自有源码 MIT · 仅本机构建未签名测试包
+2026-12-31 · Windows 11 x64 · 程序 `c56486d` · 自有源码 MIT · [Windows 安装程序与校验文件](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)
+
+已发布未签名的 Windows 11 x64 安装程序。安装包内嵌的 215 个文件与本地验证版本一致。已通过匿名 HTTPS 请求重新下载 39,095,915 字节，核对了发布附件摘要、公开校验文件与本地 SHA-256。发布标签指向 `7ba01b1`，对照 `c56486d` 的应用代码和打包输入无变化。下表含两份仅供本地核对的 ZIP。
 
 - Release 构建零警告、零错误，核心 159 项、智能模块 40 项通过。两组 4K 原画窗口定位合计命中 48/48，详情与范围见[性能报告](performance.md)。
 - 本地便携目录 215 个文件，完整目录在相同程序文件上增加两个经校验的模型。两个入口、版本、折带图标、应用和 DogSC 许可均已核对。
@@ -10,12 +12,12 @@
 - 30 分钟自建动态窗口解码 107,824 帧，平均 59.901 fps，标记缺失与采集队列丢弃均为 0。三次源画面间隔超过 50 ms，最长 116.85 ms。仍需高刷静止切换和真实音画同步验收。
 - [主分支构建](https://github.com/ningbainb/baicut/actions/runs/52815102242)和[官网部署](https://github.com/ningbainb/baicut/actions/runs/52815270117)通过。官网、MIT 许可和源码可匿名访问。[界面复核](../design-qa.md)包含桌面与手机证据。
 - 官网审核范围为 `site/`。合成样片只有一路 720p60 视频，无音轨和用户素材。GitHub CI 不上传本地 Windows 包。
-- 干净系统、多显卡、驱动异常、真实麦克风与系统声长录、签名和二进制发布决定仍待确认。见[首个公开测试包](https://github.com/ningbainb/baicut/milestone/4)。
+- 干净系统、多显卡、驱动异常、真实麦克风与系统声长录、代码签名仍待验证。见[首个公开测试包](https://github.com/ningbainb/baicut/milestone/4)。
 
 | 本地产物 | MiB | SHA-256 |
 | --- | ---: | --- |
 | 轻量便携 ZIP | 37.07 | `3c3d0763ac4bfe3a874fa051897b7b166c86b8e46c1084e0bb0d3871de44ccaf` |
-| 安装 EXE | 37.28 | `af67d7a33a6cba73f426fc98c2e69b535d2170837cc8af979764bbba6eecbd59` |
+| [安装 EXE](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe) | 37.28 | `af67d7a33a6cba73f426fc98c2e69b535d2170837cc8af979764bbba6eecbd59` |
 | 完整离线 ZIP | 1274.46 | `1ff2bdb066f7eee2811480d64a32b5e14a3a12f9f2424e10e92061c41eccf0a3` |
 
 ## Alpha 17 发布检查

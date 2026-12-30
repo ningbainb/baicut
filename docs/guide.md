@@ -18,9 +18,19 @@
 
 [使用说明](quickstart.txt) · [架构与技术取舍](architecture.md) · [实机性能](performance.md) · [Mac 版功能对照](mac-parity.md) · [上游迁移](upstream.md) · [迭代计划](roadmap.md) · [里程碑](https://github.com/ningbainb/baicut/milestones) · [变更记录](../CHANGELOG.md)
 
-## Windows 11 x64 构建方式
+## 安装与校验
 
-当前只发布源码。以下是本地构建的三种测试包，方便开发者选择打包方式。安装程序尚未公开。
+**[下载 Windows 11 x64 安装程序](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)** · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)
+
+公开测试版未签名。先保存工程并退出旧版，再在下载目录用 PowerShell 核对文件。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.18-Setup-win-x64.exe'
+```
+
+期望值为 `af67d7a33a6cba73f426fc98c2e69b535d2170837cc8af979764bbba6eecbd59`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
+
+以下列出本地构建的三种包。GitHub 本次提供安装程序和校验文件。便携版和含模型的完整离线包可自行构建。
 
 | 构建产物 | 本地包大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
@@ -139,7 +149,7 @@
 - 系统声音为默认输出设备的全局声音，即使只录窗口也包含其他应用。麦克风使用默认输入，每次重启后关闭。两路同时开启时保留混音，并用相同采样时钟另存两条 M4A。真实设备需先试录确认。
 - 「效果」面板通过本机 PATH 中的 FFmpeg 离线处理所选片段。本地构建的三种包均未附带 FFmpeg。录制、普通剪切、图层、字幕及导出使用系统接口。变速只改变主轨和原声，独立音轨和视频不会跟着变速。
 - 摄像头、麦克风初始关闭。独立轨迹只保留有效录制范围内的鼠标事件，排除本进程，不保存键入文字。点击位置和字幕可能含敏感内容。
-- 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。本地构建的三种包均未签名。此阶段只公开源码。
+- 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。当前安装程序未签名，适合试用和反馈。
 
 ## 代码与验证
 
