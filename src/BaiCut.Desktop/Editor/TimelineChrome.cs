@@ -1,0 +1,219 @@
+using BaiCut.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private int _pointerMode;
+    private double _handX, _handOffset;
+    private bool _soundView, _clipLocked, _hideVideo, _hideMotion, _hideOverlay, _attachLanes = true;
+    private CaptionCue? _movingCue;
+    private readonly Dictionary<Guid, Border> _cueFaces = [];
+    private readonly StackPanel _toolsMode = Rail(1);
+    private readonly StackPanel _stripMode = Rail(1);
+    private readonly TranslateTransform _labelShift = new();
+    private readonly Canvas _laneLabels = new();
+    private readonly Grid _mapBar = new();
+    private readonly Border _mapViewport = new()
+    {
+        BorderBrush = ColorOf(Sub),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(3),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        IsHitTestVisible = false
+    };
+    private readonly Border _mapHead = Tile(Blue);
+    private Button _snapKey = null!, _visibilityKey = null!;
+
+    private void BuildEditTools(Grid panel)
+    {
+        var top = Put(panel, Matrix([0, -1, 0])); Grid.SetColumnSpan(top, 2);
+        top.Margin = new Thickness(8, 0, 9, 0); top.Background = ColorOf(Chrome);
+        var tools = Put(top, Rail(2));
+        void Media(Button key) { tools.Children.Add(key); _needsMedia.Add(key); }
+        tools.Children.Add(_toolsMode);
+        tools.Children.Add(Line(true));
+        _undoKey = Glyph("undo", "撤销  Ctrl+Z", () => History(false), 15, 26, Sub);
+        _redoKey = Glyph("redo", "重做  Ctrl+Y", () => History(true), 15, 26, Sub);
+        tools.Children.Add(_undoKey); tools.Children.Add(_redoKey); tools.Children.Add(Line(true));
+        Media(_splitButton = Glyph("split", $"在播放头分割  {KeyLabel(KeyFor("split"))}", () => Change(EditOp.Split), 14, 26));
+        Media(Glyph("copy", "复制片段  Ctrl+D", () => Change(EditOp.Duplicate), 14, 26));
+        Media(Glyph("trash", "删除选中项  Delete", DeleteFocused, 16, 26));
+        Media(Glyph("bookmark", "在当前位置添加标记", AddPoint, 16, 26));
+        Button plus = null!;
+        plus = Glyph("plus", "添加视频、图片、文字或音频", () => Menu(plus, AddItems()), 17, 26);
+        tools.Children.Add(plus);
+        Media(Glyph("\uE720", "从播放头录制旁白，启用麦克风", () => _ = BeginTake(false), 14, 26));
+        tools.Children.Add(Line(true));
+        var ai = Rail(5); ai.Children.Add(Mark("sparkle", 17, Blue)); ai.Children.Add(Copy("AI 剪辑", 12, Text, 630));
+        tools.Children.Add(ActionKey(ai, "AI 剪辑  Ctrl+K", () => SwitchTab(Inspector.Assistant), 77, 29));
+        var right = Put(top, Rail(3), 2); right.Children.Add(_stripMode);
+        _snapKey = Glyph("magnet", "时间线吸附", () => { _snapping = !_snapping; SavePreferences(); Modes(); }, 15, 25);
+        _visibilityKey = Glyph("eye", "显示或隐藏叠加轨标记", () => { _attachLanes = !_attachLanes; Modes(); DrawTimeline(); }, 16, 25);
+        right.Children.Add(_snapKey); right.Children.Add(_visibilityKey); right.Children.Add(Line(true));
+        right.Children.Add(Glyph("fit", "显示完整时间线", () => _zoom.Value = 1, 14, 23, Sub));
+        right.Children.Add(Glyph("minus", "缩小时间线", () => _zoom.Value = Math.Max(1, _zoom.Value - 1), 13, 20, Sub));
+        _zoom.Foreground = ColorOf(Blue); _zoom.Width = 83;
+        var redraw = DispatcherQueue.CreateTimer(); redraw.Interval = TimeSpan.FromMilliseconds(32); redraw.IsRepeating = false;
+        redraw.Tick += (_, _) => { DrawTimeline(); FollowCursor(true); };
+        _zoom.ValueChanged += (_, _) => { if (!redraw.IsRunning) redraw.Start(); };
+        right.Children.Add(TrackControl(_zoom));
+        right.Children.Add(Glyph("plus", "放大时间线", () => _zoom.Value = Math.Min(_zoom.Maximum, _zoom.Value + 1), 13, 20, Sub));
+        right.Children.Add(Glyph("\uE765", "键盘快捷键", () => _ = Help(), 14, 23, Sub));
+        Modes();
+        var separator = Put(panel, Line(), 0, 1); Grid.SetColumnSpan(separator, 2);
+    }
+
+    private IEnumerable<(string, Action)> AddItems()
+    {
+        yield return ("添加视频     Ctrl+I", () => _ = ChooseFiles(true));
+        if (!Ready) yield break;
+        yield return ("添加画中画", () => _ = ImportTrack(false));
+        yield return ("添加音频", () => _ = ImportTrack(true));
+        yield return ("添加标题", () => { SwitchTab(Inspector.Titles); AddTitle("新标题"); });
+        yield return ("添加字幕", InsertDialogue);
+        yield return ("鼠标跟随", () => SwitchTab(Inspector.Pointer));
+        yield return ("添加镜头", () => SwitchTab(Inspector.Effects));
+        yield return ("添加文字动效", () => AddCard(Templates[0]));
+        yield return ("导入 HTML 步骤卡", () => _ = ImportMotion());
+    }
+
+    private void DeleteFocused()
+    {
+        if (!Ready || _dialog) return;
+        if (_tab == Inspector.Captions)
+        {
+            if (CurrentCue is { } line) DeleteCue(line);
+            else Notify("请选择要删除的字幕。");
+            return;
+        }
+        if (_tab == Inspector.Titles && _session!.Selection.Caption != null) { if (_session.SetText(null)) Changed(_position); return; }
+        if (_tab is Inspector.Layers or Inspector.Motion && _chosenLayer is { } id && _session!.RemoveLayer(id)) { _chosenLayer = null; Changed(_position); return; }
+        Change(EditOp.Delete);
+    }
+
+    private void Modes()
+    {
+        foreach (var rail in new[] { _toolsMode, _stripMode })
+        {
+            rail.Children.Clear(); rail.Background = ColorOf(Well); rail.CornerRadius = new CornerRadius(7); rail.Padding = new Thickness(2);
+        }
+        var icons = new[] { "pointer", "\uE8C6", "hand" };
+        var tips = new[] { "选择与裁剪", "切割工具", "抓手平移时间线" };
+        for (int i = 0; i < 3; i++)
+        {
+            int n = i;
+            _toolsMode.Children.Add(Glyph(icons[i], tips[i], () => { _pointerMode = n; Modes(); }, 14, 23, n == _pointerMode ? Text : Sub, n == _pointerMode ? Chrome : Well));
+        }
+        foreach (bool voice in new[] { false, true })
+        {
+            bool active = _soundView == voice;
+            _stripMode.Children.Add(Glyph(voice ? "wave" : "\uE91B", voice ? "显示声音波形" : "显示画面缩略图",
+                () => { _soundView = voice; Modes(); DrawTimeline(); }, 14, 23, active ? Text : Sub, active ? Chrome : Well));
+        }
+        _snapKey.Background = ColorOf(_snapping ? Tint : Chrome); _snapKey.Content = Mark("magnet", 15, _snapping ? Blue : Sub);
+        _visibilityKey.Background = ColorOf(_attachLanes ? Tint : Chrome); _visibilityKey.Content = Mark(_attachLanes ? "eye" : "eyeOff", 16, _attachLanes ? Blue : Sub);
+    }
+
+    private void BuildTrackNames(Grid panel)
+    {
+        _laneLabels.Background = ColorOf(Chrome);
+        var mask=Put(panel,new Grid(),0,2);
+        mask.SizeChanged+=(_,_)=>mask.Clip=new RectangleGeometry{ Rect=new Windows.Foundation.Rect(0,0,mask.ActualWidth,mask.ActualHeight) };
+        _laneLabels.RenderTransform=_labelShift;
+        Put(mask,_laneLabels);
+        _laneLabels.SizeChanged += (_, _) => Labels();
+        Labels();
+    }
+
+    private void Labels()
+    {
+        _laneLabels.Children.Clear();
+        void Add(double y, string icon, string title, Action click, bool locked, Action? toggle, bool shown, Action? visibility)
+        {
+            var row = Rail(1);
+            var pair = Rail(3); pair.Children.Add(Mark(icon, 12, Sub)); pair.Children.Add(Copy(title, 10.2, Text, 580));
+            row.Children.Add(ActionKey(pair, title, click, 42, 24));
+            if (toggle != null) row.Children.Add(Glyph(locked ? "\uE72E" : "\uE785", "锁定或解锁" + title, toggle, 10, 16, locked ? Blue : Sub));
+            if (visibility != null) row.Children.Add(Glyph(shown ? "eye" : "eyeOff", "显示或隐藏" + title, visibility, 13, 17, Sub));
+            Pin(_laneLabels, row, 3, y);
+        }
+        Add(2, "layers", "轨道", () => Menu(_visibilityKey, PanelMenu()), false, null, true, null);
+        if (ShowMotionLane)
+            Add(33, "sparkle", "动效", () => SwitchTab(Inspector.Motion), false, null, _motionPlane.Visibility == Visibility.Visible, () =>
+            {
+                _motionPlane.Visibility = _motionPlane.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                _editPlane.Visibility = _motionPlane.Visibility; Labels();
+            });
+        else Add(33, "subtitle", "字幕", () => SwitchTab(Inspector.Captions), _cueLocked, () => { _cueLocked = !_cueLocked; Labels(); DrawInspector(); },
+            _session?.Current.Dialogue.Visible != false, () => { if (Ready && !_cueLocked) { CommitDialogue(Edit.Dialogue.Toggle()); Labels(); } });
+        Add(83, "media", "画面", () => SwitchTab(Inspector.Clip), _clipLocked, () => { _clipLocked = !_clipLocked; Labels(); }, !_hideVideo, () =>
+        {
+            _hideVideo = !_hideVideo;
+            _picture.Visibility = _layerPoster.Visibility = _hideVideo ? Visibility.Collapsed : Visibility.Visible;
+            if (!_hideVideo && _layerPoster.Child == null) _layerPoster.Visibility = Visibility.Collapsed;
+            Notify(_hideVideo ? "主画面已在预览中隐藏，不影响导出。" : "主画面已显示。"); Labels();
+        });
+        Add(132, _soundView ? "wave" : "\uE71E", _soundView ? "声音" : "运镜", () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
+            false, null, !_hideMotion, () => { _hideMotion = !_hideMotion; Labels(); DrawTimeline(); });
+        if (ShowKeyLane) Add(KeyRow, "\uE765", "按键", () => _ = EditHintTimesAsync(), false, null, true, null);
+        if (_hideOverlay || !_attachLanes || _overlayRows.Count==0)
+        {
+            if (_laneLabels.ActualHeight>LaneTop+13) Add(LaneTop,"projects","叠加",()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
+                { _attachLanes=true; _hideOverlay=!_hideOverlay; DrawTimeline(); Labels(); Modes(); });
+            return;
+        }
+        for (int i=FirstRow;i<LastRow;i++)
+        {
+            var lane=_overlayRows[i];
+            string name=LaneName(lane.Kind)+(lane.Number==1 ? "" : lane.Number.ToString());
+            Add(LaneTop+LaneStep*i,lane.Items[0].AudioOnly ? "wave" : "projects",name,()=>
+            {
+                var item=lane.Hit(_position) ?? lane.Items[0];
+                _chosenLayer=item.Id;
+                SwitchTab(item.Card==null ? Inspector.Layers : Inspector.Motion);
+                Seek(item.Start); FollowCursor(true);
+            },false,null,true, i==0 ? ()=>{ _hideOverlay=true; DrawTimeline(); Labels(); } : null);
+        }
+    }
+
+    private void BuildOverview(Grid panel)
+    {
+        var row = Put(panel, Matrix([84, -1]), 0, 3); Grid.SetColumnSpan(row, 2);
+        row.BorderThickness = new Thickness(0, 1, 0, 0); row.BorderBrush = ColorOf(Faint);
+        Put(row, Copy("全览", 10, Sub)).Margin = new Thickness(10, 0, 0, 0);
+        Put(row, _mapBar, 1).Margin = new Thickness(Lead, 5, Lead, 5);
+        _mapBar.Background = ColorOf(Well); _mapBar.CornerRadius = new CornerRadius(3);
+        var bands = Matrix(rows: [-1, 2, -1]); bands.Margin = new Thickness(1);
+        var a = Put(bands, Tile(0x9A9FA8, 1)); var b = Put(bands, Tile(0xB8BBC2, 1), 0, 2);
+        _mapBar.Children.Add(bands); _mapBar.Children.Add(_mapViewport); _mapBar.Children.Add(_mapHead);
+        _mapHead.Width = 1.5; _mapHead.HorizontalAlignment = HorizontalAlignment.Left;
+        _mapBar.SizeChanged += (_, _) => MapPosition();
+        _mapBar.PointerPressed += (_, e) =>
+        {
+            if (!Ready || !_mapBar.CapturePointer(e.Pointer)) return;
+            PausePlayback();
+            SetMapValue(e.GetCurrentPoint(_mapBar).Position.X);
+        };
+        _mapBar.PointerMoved += (_, e) => { if (_mapBar.PointerCaptures?.Count > 0) SetMapValue(e.GetCurrentPoint(_mapBar).Position.X); };
+        _mapBar.PointerReleased += (_, e) => _mapBar.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void SetMapValue(double x)
+    {
+        if (!Ready) return;
+        Seek((long)(Math.Clamp(x / Math.Max(1, _mapBar.ActualWidth), 0, 1) * Edit.Duration)); FollowCursor(true);
+    }
+    private void MapPosition()
+    {
+        if (_mapBar.ActualWidth < 1) return;
+        double w = _mapBar.ActualWidth;
+        _mapViewport.Width = w / Math.Max(1, _zoom.Value);
+        _mapViewport.Margin = new Thickness(Math.Min(w - _mapViewport.Width, w * _scroll.HorizontalOffset / Math.Max(1, _trackWidth)), 0, 0, 0);
+        _mapHead.Margin = new Thickness(_session == null ? 0 : Math.Max(0, w * _position / Edit.Duration), 0, 0, 0);
+    }
+}

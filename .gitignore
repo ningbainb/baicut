@@ -19,6 +19,7 @@ artifacts/
 *.baicut/
 *.dogscproject/
 *.mp4
+!site/assets/flight.mp4
 *.mkv
 *.mov
 *.wav
@@ -28,4 +29,16 @@ artifacts/
 *.raw
 *.zip
 *.msix
+*.baicut.json
+*.focus.json
+*.camera.json
+*.markers.txt
+*.srt
 *.exe
+*.cursor.json
+*.gguf
+*.ggml
+*.bin
+*.onnx
+*.download
+Models/

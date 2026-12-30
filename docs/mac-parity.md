@@ -1,0 +1,75 @@
+# Windows 与 DogSC 的功能对照
+
+对应 BaiCut **0.1.0-alpha.17**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+
+| 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
+| --- | --- | --- |
+| 录屏 | 窗口、屏幕、区域，倒计时、暂停、标记、系统声、麦克风、摄像头分轨 | Skydive 专用排除，苹果手机和平板专用直连。Windows 可用 UVC 或投屏窗口。实物设备与多屏仍需验证 |
+| 鼠标跟随 | 点击前推近、移动跟随、稳定区、四种运镜手感、四种缓动曲线、相邻镜头过渡、独立指针、点击动画和手动焦点。同源跳切两边共享一条以点击时刻为约束的三次 Hermite 曲线 | Mac 插画光标资源、部分 3D 运动仍有差异。Windows 采样方式和长录抖动待跨机验证 |
+| 键盘和音效 | 窗口和选区范围校验、录制控制快捷键、独立按键轨道（添加、拖动、修剪、分割、删除、恢复）、**隐私安全 `Ctrl` 组合键屏幕提示胶囊**（默认关闭可选开启，不采集输入文本/密码，导出自动避让字幕）、配音、配乐、纯 C# 合成操作音效（运镜 `低沉推拉`/`轻柔气感` + 点击 `轻柔微动`/`清脆机械`/`触控板`，带 `WasapiOut` 试听与双击衰减）、可搜索可改键快捷键速查（`Ctrl+/`，7 项自定义与恢复默认）及 Mac 习惯快捷键 | 尚无打字状态提示与打字音效（Windows 隐私设计不监听普通按键） |
+| 工作区 | 侧栏与时间线可拖动、记忆、双击复位。双列素材、音频波形选段与试听、视频选段追加、画中画框内取景、快捷键、画中画和贴图直拖、裁切、时间线多选及粘贴属性。配乐、话筒、旁白、画中画等重叠片段按类型分行并可直接修剪 | Windows 字体和控件指标不同。完整英文界面、命名轨道组和跨轨批量编辑仍需补齐 |
+| 画面 | 布局、圆角、**5 类屏幕边框样机**（无边框/浅深色窗口/浅深色浏览器/手机灵动岛/平板金属边框，支持**自定义标题/网址文字**）、阴影、**原生径向暗角**（`0–100%`）、**实时 GPU 曝光/对比度/饱和度调色**、**实时 GPU 对角线景深虚化（含焦点角度）**、**无损 GPU 画布裁切**（零 FFmpeg）、**「对比」原画前后对比**（`\`）、全片或选段的 CRT、VHS、鱼眼、胶片、RGB 微距、棱镜，局部模糊、聚光、变速、定格、透视与 3D、镜像、柔肤 | 部分离线效果仍依赖外部 FFmpeg 生成新文件。已提供六种镜头质感。CRT 的角落按矩形内容裁切，窗口外轮廓与 Mac 有差异。已支持屏幕 3D、动态倾角、四向入场和运动模糊。相接镜头可继承姿态。主屏 2D 与 3D 可交接。外框投影、副画面缩放交接和弹簧曲线仍有差异 |
+| 自动字幕 | 本机 Whisper（轻量包按需下载/离线 `.bin` 导入，完整包内置）、低置信度提示、逐词定位、快捷按语音校准、术语提示、逐句双语圆角底框、字幕动效、SRT | 与 Apple 的识别模型和分词不同。未覆盖原版所有声学分析、短语跨切点归属和更细的置信度复核。词级索引只在本次识别及相同音轨期间有效 |
+| 助手 | Codex CLI、Claude Code、Antigravity、兼容 API、本机 Qwen3。流式响应、按工程保存对话、附件、排队与打断、草稿预览、审阅区间提示。加入黑场、音视频放置、贴图、音效、素材导入及音频导出 | 校验过本机工具协议和部分合成素材流程。真实 Codex Luna 试验来自 Alpha 7。没有对所有模型、远程下载或全部参数做端到端测试 |
+| 动效 | 可导入、改字、调整样式、拖动和导出步骤卡模板 | 未执行通用网页脚本、复杂 CSS 时间轴和动态网页素材。没有完整的分段预渲染缓存 |
+| 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。500 段连续样片达到 100 ms 目标，复杂工程仍待验证 |
+| 工程与发行 | 工程格式 1 至 13、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，只可找回可读的中断主片。尚缺自动更新和完整的双向工程兼容性 |
+
+## Mac 工程迁移范围
+
+从项目名菜单或拖放打开 `.dogscproject`。依据 [ProjectMediaModel](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/ProjectMediaModel.swift)、[ProjectTimeline](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/ProjectTimeline.swift) 和 [ProjectPointerTrack](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/ProjectPointerTrack.swift) 读取包内媒体、常速主轨、字幕、标记、指针和部分叠加层。写入新目录，不改 Mac 工程。解析入口接受 23 至 28 版，当前只验证了合成的 v28 副本。需 Windows 能解码原片。外部链接、变速主轨或无法识别的隐私遮挡会提示无法导入。复杂外观、时钟校准、镜头和动画需在迁移后核对。
+
+## 语音与模型各自做什么
+
+Mac 的 [SystemTranscriber](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SystemTranscriber.swift#L47-L108) 要求 macOS 26 及以上，使用 Apple SpeechAnalyzer 和 SpeechTranscriber，由系统按需安装语言资源。[SpeechAnalysisInput](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SpeechAnalysisInput.swift) 组合需要转写的声音，[SpeechSubtitleAlignment](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SpeechSubtitleAlignment.swift) 依据声音和剪切边界修正时刻。
+
+Windows 的 [SpeechReader](../src/BaiCut.Media.Windows/SpeechReader.cs) 使用约 190 MB 的 Whisper 语音模型。读取 UTF-8 片段，合并拆开的中文字符和英文词尾，再按识别时间及 20 毫秒能量窗口排字幕。无法可靠拆词时保留整段。解说优先会用独立麦克风音轨，未覆盖区域可保留系统声音。只识别字幕无需登录 Codex，也无需加载千问。完整包包含约 1.11 GB 语言模型，轻量包按需下载或导入权重。
+
+## Alpha 17 开场
+
+保留上游的独立临时窗口、分层矢量动画、贴合目标位置、主动跳过、失焦退出和减少动态效果逻辑。Windows 使用原创黑白折带与字标，时长调整为 4.2 秒。用户可从录制条或剪辑台的 F1 回看。直接打开素材时无需等待开场。
+
+## Alpha 16 首次使用与帮助
+
+| Mac 参考源码 | Windows 实现和差异 |
+| --- | --- |
+| [FirstLaunchIntroduction.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/FirstLaunchIntroduction.swift) | 3.58 秒的柔光开场在录制条上方播放，沿用聚拢、停留和缩入图标的节奏。使用 BaiCut 图标。支持点按或 Esc 略过，关闭系统动画时直接进入说明。 |
+| [PermissionTourFlow.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/PermissionTourFlow.swift) | 依次解释录制范围、轨迹文件和摄像头及麦克风访问。Windows 不要求 Mac 辅助功能授权。引导不会自行启动设备，也不宣称已获得权限。 |
+| [FirstUseTour.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/FirstUseTour.swift) | 录制条 3 步与剪辑台 7 步保留原目标名和顺序。位置按实际可见控件重算。导出偏好按 Windows 可选的格式、尺寸和帧率说明，未实现 Mac 后台预渲染。 |
+| [EditorLesson.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/EditorLesson.swift) | 284 × 68、3.3 秒的素材拖放、构图、检查器、排序、剪切、助手和导出示意。点按重播。用矢量色块代替 Mac 的图片素材。字幕与助手演示在 F1 里独立播放。 |
+
+[引导顺序和定位](../src/BaiCut.Core/FirstUseTour.cs) · [录制条](../src/BaiCut.Desktop/RecorderGuide.cs) · [剪辑台](../src/BaiCut.Desktop/Editor/EditorGuide.cs) · [演示关键帧](../src/BaiCut.Desktop/Editor/EditorLesson.cs)。只对照源码和 Windows 渲染，未做 Mac 同屏逐像素比对。
+
+## Alpha 15 补充对照
+
+- 参照 [FrameScene](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/FrameScene.swift) 的主屏开场，新增聚拢、侧滑、轻 3D、升起、侧旋和入焦。支持不同节奏和时长。入焦使用现有 GPU 柔化近似。独立摄像头和贴图编排、三联、大字等组合开场仍有差异。
+- [原画综合测试](performance.md)命中 24 次，P95 尚未到 100 ms。录制设置可手动找回有效的中断视频，未实现损坏索引重建。
+
+## Alpha 14 补充对照
+
+- [ScreenMotion](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenMotion.swift) 和 [ZoomAnimation](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ZoomAnimation.swift) 对应 Windows 的 `SpatialShot`、`ZoomMove` 和 `FollowTrack`。手动主轨缩放支持定格、推进与拉远。相邻的 2D 与 3D 运镜沿接收方的进入曲线过渡。支持 Mac 主轨 `zoomClips` 迁移，尚未完整处理拉远交接、独立画中画缩放、运动组和分段自定义焦点。
+- [ElementMotion](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ElementMotion.swift) 和 [FrameScene](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/FrameScene.swift) 的进出曲线、方向和超出画布的行程已用于贴图与步骤卡。可选择八个方向、弹出、淡化、自动反向和三种曲线。动效时段按 30 Hz 取样。透明边缘、临界帧与任意 HTML/CSS 动画仍有差别。
+- 本机[跨轨示例界面](images/camera-tracks.png)来自 Windows 合成窗口。4K 主片与独立画中画在 720p 预览就绪后实测 24 次双路命中。录制条有首击响应和意外隐藏恢复，系统无法排除控制条时会事先提示。还需核对真实的独占全屏、多屏和第三方桌面管理工具。
+
+## Alpha 13 补充对照
+
+- [项目库](images/library.png)提供最近工程、收藏、文件夹、搜索、网格和[轨迹视图](images/traces.png)。[侧栏](images/shelf.png)参考 [EditorClipShelf](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Editor/Library/EditorClipShelf.swift)，从已提交的时间线生成可点击的效果和音频列表。四种字样沿用字距和字重，字体用 Windows 系统字体替代。标题仍附于主轨片段，尚无独立的自由变换标题贴图轨。
+- [ScreenMotion](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenMotion.swift) 与 [ZoomAnimation](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ZoomAnimation.swift) 提供相接姿态接续、慢推与贝塞尔曲线的参考。支持 1/120 秒容差内的首尾相接、编辑入场曲线和 Mac 导入保留偏移。跨不同轨道的 2D 与 3D 运镜仍有差异。
+- [局部效果](images/regions.png)参考 [OverlayTimeline](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/OverlayTimeline.swift) 和 [SharedFrameOverlayRenderer](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/SharedFrameOverlayRenderer.swift)。标准聚光和柔化可以跨常速切点迁移。Windows 聚光压暗主画面，Mac 可压暗已合成的画布。重叠的柔化区域、裁切和滤镜边缘应检查成片。
+- 预览验证依据见[性能记录](performance.md)。Mac 项目包测试使用合成的 v28 片段，尚未核对真实混合工程。
+
+## Alpha 12 补充对照
+
+再次核对 [DogSC 0.4.4 的屏幕投影](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenProjection.swift) 和 [运动模糊](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenExposure.swift)，这两个文件与 0.4.3 一致。Mac 工程的 `screenMotionClips` 尝试按原片坐标分配到主轨，兼容主轴角度、焦点、时间、倍率与部分镜头设置。此版本尚未加入 Alpha 13 的贝塞尔曲线及相邻过渡。没有真实 Mac 工程往返验证。
+
+## 助手工具核对
+
+Alpha 16 对照 [AgentBridgeServer.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Agent/AgentBridgeServer.swift) 的 `specialistGuide` 和 `appHelp`。界面问题优先查随包手册，口播、字幕、动效包装与音效任务使用专项说明。手册从同一套发布文本编入程序集，仅按需读取。用户修改的本地文本不会自动传给模型。
+
+- 对照 [Mac AgentToolCatalog](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCAgentProtocol/AgentToolCatalog.swift) 和 [Windows StudioCatalog](../src/BaiCut.Intelligence/StudioCatalog.cs)。Mac 声明的 39 个工具名在 Windows 均有入口。Windows 另外提供 `timeline_split`、`timeline_move`、`layer_update`、`marker_list`、`media_append_range`、`timeline_add_overlay` 和 `pointer_update`。同名工具不代表参数、权限和行为完全一致。
+- 例如，Windows 通过系统选择器导入本机文件，图片和 CC0 短音效直链逐次确认。音效合成支持 click、push 和 release。外部助手不能直接指定导出路径；音频只在本机导出。CLI 获取画布图需额外授权，兼容 API 默认只有结构化画面信息。
+- 一次真实 GPT-6-Luna 测试使用本机已登录 Codex CLI 和正式应用内的 MCP 入口。模型通过 14 次工具调用读取预设转写、审阅剪点、保留后一次重录、写译文、读回。它处理了四句合成字幕，移除 5.24–7.74 秒后保留三句。编辑器整轮撤销成功。用时 31.8 秒。该次验证的是工具和模型决策，语音识别另用合成口播实测。
+
+## 验证依据
+
+[性能记录](performance.md) 区分采集、解码、播放器通知、合成窗口画面变化和实际硬件呈现。[设计复核](../design-qa.md) 包含原版参照、最终工作区截图及仍然存在的差异。

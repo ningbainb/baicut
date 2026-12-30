@@ -1,0 +1,46 @@
+using System.Runtime.InteropServices;
+
+namespace BaiCut.Media.Windows;
+
+// A process-local thread registration and a session-local presence marker.
+// Separate recorder and editor processes cooperate without sharing any media.
+internal sealed class CaptureActivity : IDisposable
+{
+    private const string Marker=@"Local\BaiCut.ActiveCapture.v1";
+    private readonly EventWaitHandle? _marker;
+    private readonly nint _mmcss;
+
+    [DllImport("avrt.dll",EntryPoint="AvSetMmThreadCharacteristicsW",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    private static extern nint Register(string task,ref uint index);
+    [DllImport("avrt.dll",EntryPoint="AvRevertMmThreadCharacteristics",ExactSpelling=true)]
+    private static extern bool Revert(nint handle);
+
+    public CaptureActivity()
+    {
+        try {_marker=new EventWaitHandle(false,EventResetMode.ManualReset,Marker);}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException){}
+        uint index=0;
+        try {_mmcss=Register("Capture",ref index);}
+        catch(Exception e)when(e is DllNotFoundException or EntryPointNotFoundException){}
+    }
+
+    public static bool Active
+    {
+        get
+        {
+            try
+            {
+                if(!EventWaitHandle.TryOpenExisting(Marker,out var marker))return false;
+                marker.Dispose();
+                return true;
+            }
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException){return false;}
+        }
+    }
+
+    public void Dispose()
+    {
+        if(_mmcss!=0)Revert(_mmcss);
+        _marker?.Dispose();
+    }
+}

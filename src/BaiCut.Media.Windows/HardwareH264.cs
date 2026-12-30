@@ -6,7 +6,7 @@ using SinkKeys = Vortice.MediaFoundation.SinkWriterAttributeKeys;
 
 namespace BaiCut.Media.Windows;
 
-/// <summary>Require the device-matched hardware path for this diagnostic.</summary>
+/// <summary>Own the Media Foundation session. The benchmark explicitly requires device-matched hardware.</summary>
 internal static class HardwareH264
 {
     // MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS, mfreadwrite.h (not projected by Vortice 3.9).
@@ -17,20 +17,26 @@ internal static class HardwareH264
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26200))
             throw new PlatformNotSupportedException("The hardware-only probe requires Windows 11 25H2 or later.");
+        return Write(device, width, height, fps, destination, false, true, (pool, video, _) => pump(pool, video));
+    }
+
+    internal static T Write<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
+        bool audio, bool strict, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
+    {
         MFStartup().CheckError();
-        try { return RecordCore(device, width, height, fps, destination, pump); }
+        try { return RecordCore(device, width, height, fps, destination, audio, strict, pump); }
         finally { MFShutdown().CheckError(); }
     }
 
-    private static CaptureReport RecordCore(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, CaptureReport> pump)
+    private static T RecordCore<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
+        bool audio, bool strict, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
     {
         using var manager = MFCreateDXGIDeviceManager();
         manager.ResetDevice(device).CheckError();
         using var settings = MFCreateAttributes(4);
         settings.Set(SinkKeys.D3DManager, manager).CheckError();
         settings.Set(SinkKeys.ReadwriteEnableHardwareTransforms, true).CheckError();
-        settings.Set(HardwareOnly, true).CheckError();
+        if (strict) settings.Set(HardwareOnly, true).CheckError();
         settings.Set(SinkKeys.LowLatency, true).CheckError();
 
         using var output = MFCreateMediaType();
@@ -47,15 +53,38 @@ internal static class HardwareH264
         using var allocator = new IMFVideoSampleAllocatorEx(
             MFCreateVideoSampleAllocatorEx(typeof(IMFVideoSampleAllocatorEx).GUID));
         allocator.SetDirectXManager(manager);
-        allocator.InitializeSampleAllocatorEx(4, 12, memory, input);
+        allocator.InitializeSampleAllocatorEx(6, 16, memory, input);
 
         using var file = MFCreateFile(FileAccessMode.MfAccessModeReadwrite, FileOpenMode.MfOpenModeFailIfExist,
             FileFlags.None, destination);
         using var writer = MFCreateSinkWriterFromURL(destination, file, settings);
         int stream = writer.AddStream(output);
-        writer.SetInputMediaType(stream, input, null);
+        if ((long)width*height>2560*1440)
+        {
+            // CODECAPI_AVEncMPVGOPSize. Bound the dependency chain for new UHD
+            // recordings on encoders that accept the hint. Never require it.
+            using var codec=MFCreateAttributes(1);
+            codec.Set(new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"),8u).CheckError();
+            try {writer.SetInputMediaType(stream,input,codec);}
+            catch(SharpGen.Runtime.SharpGenException){writer.SetInputMediaType(stream,input,null);}
+        }
+        else writer.SetInputMediaType(stream, input, null);
+        int audioStream = audio ? SessionAudio.AddStream(writer) : -1;
         writer.BeginWriting();
-        var report = pump(allocator, sample => writer.WriteSample(stream, sample));
+        bool accepted=false;
+        T report;
+        try
+        {
+            report=pump(allocator,sample=>{writer.WriteSample(stream,sample);accepted=true;},
+                audio?sample=>writer.WriteSample(audioStream,sample):null);
+        }
+        catch
+        {
+            // Try to write the MP4 sample tables after a source, disk or GPU failure.
+            // Keep the original error and the partial file for explicit recovery.
+            if(accepted)try {writer.Finalize();} catch(Exception) { }
+            throw;
+        }
         writer.Finalize();
         return report;
     }

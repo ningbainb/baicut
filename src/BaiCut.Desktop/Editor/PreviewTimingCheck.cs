@@ -1,0 +1,175 @@
+#if BAICUT_DIAGNOSTICS
+using System.Diagnostics;
+using System.Text.Json;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Windows.Media.Playback;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    // Player seek completion and the paused-frame image are different milestones.
+    // Neither is a measurement of actual DWM presentation.
+    private async Task CheckPreviewTiming(string folder)
+    {
+        using var process=Process.GetCurrentProcess();
+        var phases=new List<object>();
+        void Snapshot(string phase)
+        {
+            process.Refresh();
+            phases.Add(new{phase,workingMiB=Math.Round(process.WorkingSet64/1048576d,2),
+                privateMiB=Math.Round(process.PrivateMemorySize64/1048576d,2),managedMiB=Math.Round(GC.GetTotalMemory(false)/1048576d,2),
+                handles=process.HandleCount});
+            Program.Trace(phase);
+        }
+        static async Task Until(Func<bool> ok,string phase)
+        {
+            var timeout=Stopwatch.StartNew();
+            while(!ok())
+            {
+                if(timeout.Elapsed.TotalSeconds>15)throw new TimeoutException(phase);
+                await Task.Delay(5);
+            }
+        }
+        static double Quantile(List<double> values,double fraction)
+        {
+            if(values.Count==0)return -1;
+            var ordered=values.Order().ToArray();
+            return Math.Round(ordered[(int)Math.Ceiling(values.Count*fraction)-1],2);
+        }
+        bool multi=File.Exists(Path.Combine(folder,"pip.mp4"));
+        bool original=multi && File.Exists(Path.Combine(folder,"original.bench"));
+        _quality=multi && !original?720:2160;
+        await Task.Delay(650);
+        Snapshot("idle");
+        await ImportMany([Path.Combine(folder,"screen.mp4")],false);
+        if(multi && _conversions.Count>0)
+            await Task.WhenAll(_conversions.Values.ToArray()).WaitAsync(TimeSpan.FromSeconds(90));
+        await Until(()=>Ready && !_opening && !_proxyRefresh && (_directPreview || _still.Source!=null) && _thumbs.Count>0,"Open timing project");
+        if(_session!.Selection.Pointer==null || _previewPixels.Width!=(original?3840:multi?1280:1920) || _previewPixels.Height!=(original?2160:multi?720:1080))
+            throw new InvalidOperationException("Expected synthetic follow track.");
+        if(multi)
+        {
+            if(_assets[_session.Selection.SourceId].Width!=3840 || (original?_proxies.Count!=0:_proxies.Count==0))
+                throw new InvalidOperationException("UHD proxy unavailable");
+            var id=Guid.NewGuid();
+            var pip=_tracks[id]=await StudioTrack.Load(Path.Combine(folder,"pip.mp4"),LayerType.Video);
+            if(!_session.SetLayer(new LayerClip(id,LayerType.Video,0,Math.Min(Edit.Duration,pip.Duration),
+                Volume:0,Scale:34,Left:94,Top:91)))throw new InvalidOperationException("PiP missing");
+            Changed(0);
+            await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
+        }
+        await Task.Delay(1000);
+        Snapshot("source-ready");
+        var player=_player!;
+        var source=_session.Selection;
+        var parts=Enumerable.Range(0,500).Select(n=>
+        {
+            long start=source.Length*n/500;
+            return source with{Id=Guid.NewGuid(),Start=start,Length=source.Length*(n+1)/500-start};
+        }).ToArray();
+        var timer=Stopwatch.StartNew();
+        _session=new EditSession(new Dictionary<Guid,long>{{source.SourceId,source.Length}},parts,Edit.Look,Edit.Layers);
+        Changed(0);
+        _root.UpdateLayout();
+        double layoutMs=timer.Elapsed.TotalMilliseconds;
+        if(_player!=player)throw new InvalidOperationException("A contiguous split restarted the decoder.");
+        await Task.Delay(1200);
+        Snapshot("500-clips");
+        Play();
+        await Until(()=>Playing && _position>9000,"Playback start");
+        var start=player.PlaybackSession.Position;
+        var cpu=process.TotalProcessorTime;
+        var playback=Stopwatch.StartNew();
+        await Task.Delay(8500);
+        var end=player.PlaybackSession.Position;
+        var playbackCpu=(process.TotalProcessorTime-cpu).TotalSeconds*100/playback.Elapsed.TotalSeconds/Environment.ProcessorCount;
+        var ratio=(end-start).TotalSeconds/playback.Elapsed.TotalSeconds;
+        Snapshot("playback");
+        PausePlayback();
+        await Until(()=>!Playing,"Pause playback");
+        await Task.Delay(300);
+        var observed=new List<object>();
+        RecordingSession? diagnostic=null;
+        Task<RecordedClip>? movie=null;
+        if(File.Exists(Path.Combine(folder,"check-pixels.bench")))
+        {
+            // Capture only this non-activating diagnostic window. The input video is a
+            // three-colour synthetic fixture. No monitor, sound, cursor or other app.
+            var dimensions=AppWindow.Size;
+            AppWindow.Move(new Windows.Graphics.PointInt32(-dimensions.Width+2,-dimensions.Height+2));
+            diagnostic=new RecordingSession(RecordingTarget.Window(_hwnd,(uint)Environment.ProcessId,"BaiCut synthetic editor"),
+                new RecordingOptions(folder,60,720,false,false,false));
+            movie=diagnostic.RunAsync();
+            await Until(()=>diagnostic.IsLive || movie.IsCompleted,"Start compositor check");
+            if(movie.IsCompleted)await movie;
+            await Task.Delay(550);
+        }
+        try
+        {
+
+        if (_seekPresenter != null) _seekPresenter.MeasureGpu = File.Exists(Path.Combine(folder, "gpu-drain.bench"));
+        int indexedAtPause=_originalFrames?.Count??0;
+        int initialHits=_originalFrames?.Hits??0;
+        var seeks=new List<double>();
+        var cpuSeeks = new List<double>();
+        int fallback=0;
+        var posters=new List<double>();
+        for(int n=0;n<24;n++)
+        {
+            long target=diagnostic==null?Edit.Duration*((n*37+9)%95+2)/100:
+                ((n*7+1)%24)*90000L+40500;
+            if(diagnostic!=null)observed.Add(new{time=diagnostic.Elapsed.TotalSeconds,channel=(target/90000)%3});
+            var t=Stopwatch.StartNew();
+            var completed=new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Done(MediaPlaybackSession sender,object args)
+            {
+                if(Math.Abs(EditSession.Ticks(sender.Position)-target)<3200)completed.TrySetResult(t.Elapsed.TotalMilliseconds);
+            }
+            player.PlaybackSession.SeekCompleted+=Done;
+            try
+            {
+                Seek(target);
+                cpuSeeks.Add(Math.Round(t.Elapsed.TotalMilliseconds,2));
+                await Until(()=>_completedSeek==_seekSerial || _still.Source!=null,"Seek display");
+                if(_still.Source!=null)fallback++;
+                posters.Add(t.Elapsed.TotalMilliseconds);
+                if(!completed.Task.IsCompleted)await Task.WhenAny(completed.Task,Task.Delay(300));
+                if(completed.Task.IsCompletedSuccessfully)seeks.Add(completed.Task.Result);
+            }
+            finally {player.PlaybackSession.SeekCompleted-=Done;}
+            if(n%8==7)Snapshot($"seek-{n+1}");
+            await Task.Delay(diagnostic==null?160:350);
+        }
+        diagnostic?.Stop();
+        if(movie!=null)await movie;
+        await Task.Delay(3500);
+        Snapshot("idle-after");
+        var origin=_canvas.TransformToVisual(_root).TransformPoint(new Windows.Foundation.Point(0,0));
+        var points=new {x=(origin.X+_canvas.ActualWidth*.30)/_root.ActualWidth,
+            y=(origin.Y+_canvas.ActualHeight*.33)/_root.ActualHeight,
+            px=(origin.X+_canvas.ActualWidth*.79)/_root.ActualWidth,
+            py=(origin.Y+_canvas.ActualHeight*.77)/_root.ActualHeight};
+        var stats=new{
+            playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
+            sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
+            indexedAtPause,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
+            hardwareFrames=_seekPresenter?.HardwareFrames,proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
+            width=_previewPixels.Width,height=_previewPixels.Height,clips=Edit.Clips.Count,
+            pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),
+            playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),
+            totalSeeks=posters.Count,acknowledged=seeks.Count,seekMedianMs=Quantile(seeks,.5),seekP95Ms=Quantile(seeks,.95),
+            offeredFrames=_seekPresenter?.Offered, fastFrames=_seekPresenter?.Presented,
+            cpuSeeks,drained=_seekPresenter?.Drained.Select(t=>Math.Round(t,2)).ToArray(),
+            dispatch=_seekPresenter?.VisibleUI.Select(t=>Math.Round(t,2)).ToArray(),
+            gpuReadyMs=_seekPresenter?.Latencies.Select(t=>Math.Round(t,2)).ToArray(),
+            fallback, observed,ackUiMedianMs=Quantile(posters,.5),ackUiP95Ms=Quantile(posters,.95),
+            peakMiB=Math.Round(process.PeakWorkingSet64/1048576d,2),phases};
+        await File.WriteAllTextAsync(Path.Combine(folder,"preview.json"),JsonSerializer.Serialize(stats,JsonSerializerOptions.Web));
+        if(ratio<.93 || ratio>1.07)throw new InvalidOperationException("Playback clock did not follow real time.");
+        }
+        finally{diagnostic?.Stop();}
+    }
+}
+#endif

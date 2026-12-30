@@ -1,0 +1,566 @@
+using System.Diagnostics;
+using System.Text.Json;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using EditorPicker = Windows.Storage.Pickers.FileOpenPicker;
+using DirectoryPicker = Windows.Storage.Pickers.FolderPicker;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private sealed record FileRef(Guid Id, string Path, long Length, bool WithCursor = false);
+    private sealed record LibraryItem(Guid Id,string Path,LayerType Kind);
+    private readonly HashSet<Guid> _importedMedia = [];
+    private sealed record ProjectFile(int Schema, string Name, FileRef[] Assets, EditClip[] Clips, CanvasLook Canvas,
+        EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null, CaptionCue[]? Dialogue = null,
+        SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null, LibraryItem[]? Library = null);
+    private CancellationTokenSource? _exportCancel;
+    private bool _metadataChange;
+    private int _schema;
+    private DateTime _lastWrite;
+    private static string[] Formats => [".mp4", ".mov", ".m4v", ".wmv", ".mkv", ".avi", ".webm"];
+    private static string ProjectHome => AppStorage.Home;
+    private static string RecentPath => Path.Combine(ProjectHome, "last-project.txt");
+
+    private async Task ChooseFiles(bool append)
+    {
+        if (_loading || _dialog || _closed) return;
+        _dialog = true;
+        PausePlayback();
+        IReadOnlyList<StorageFile>? files = null;
+        try
+        {
+            var picker = new EditorPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+            foreach (var ext in Formats) picker.FileTypeFilter.Add(ext);
+            picker.FileTypeFilter.Add(".json");
+            files = await picker.PickMultipleFilesAsync();
+        }
+        catch (Exception ex) { Notify(ex.Message); }
+        finally { _dialog = false; }
+        if (files?.Count > 0) await ImportMany(files.Select(f => f.Path).ToArray(), append, appendProject:append);
+    }
+
+    private async Task ImportMany(string[] files, bool append = true, bool appendProject = false)
+    {
+        if (_loading || _closed || _dialog || files.Length == 0) return;
+        bool project = files.Length == 1 && files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        if (!project && files.Any(file => !Formats.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)))
+        {
+            Notify("请选择 MP4 等视频文件，或单独打开一个 BaiCut 工程。"); return;
+        }
+        bool merge = project && appendProject && _session != null;
+        if (merge && (_clipLocked || _cueLocked || Working)) { Notify("请先结束助手操作并解锁画面轨与字幕轨。"); return; }
+        if (!merge && (project || !append) && !await CanLeave()) return;
+        PausePlayback();
+        _loading = true;
+        UpdateEditor();
+        try
+        {
+            if (project)
+            {
+                string chosen = files[0];
+                if (IsDogProject(chosen))
+                {
+                    string? target = await ChooseDestinationForDog(chosen);
+                    if (target == null) return;
+                    chosen = await ConvertDogProject(chosen,target,CancellationToken.None);
+                }
+                await LoadProject(chosen,merge);
+            }
+            else
+            {
+                var incoming = new List<VideoAsset>();
+                if ((append ? _assets.Count : 0) + files.Length > 512) throw new InvalidDataException("单个工程最多 512 份视频素材。");
+                foreach (var path in files)
+                {
+                    var existing = _assets.Values.Concat(incoming).FirstOrDefault(a => string.Equals(a.Path, path, StringComparison.OrdinalIgnoreCase));
+                    incoming.Add(existing ?? await VideoAsset.Load(path));
+                    if (_closed) return;
+                }
+                if (!append || _session == null)
+                {
+                    ResetConversation();
+                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
+                    _compareOriginal = false;
+                    if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+                    _compareBadge.Visibility = Visibility.Collapsed;
+                    _name = Path.GetFileNameWithoutExtension(incoming[0].Path);
+                    _folder = Path.GetDirectoryName(incoming[0].Path)!;
+                    _metadataChange = false;
+                    _zoom.Value = 1;
+                    _tab = Inspector.Canvas; _shelf = null;
+                }
+                foreach (var source in incoming)
+                {
+                    if (_assets.TryAdd(source.Id, source)) { ReadMarkers(source); ReadFocus(source); }
+                    if (_session == null)
+                    {
+                        _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default);
+                        if (source.Pointer?.HasPath == true) _tab = Inspector.Pointer;
+                        _savedState = _session.Current;
+                    }
+                    else
+                    {
+                        _position = _session.Current.Duration;
+                        _session.Append(source.Id, source.Duration, source.Pointer?.Default);
+                    }
+                    await ReadCameraTrack(source, _position);
+                }
+            }
+            if (_closed) return;
+            CloseCatalog();
+            _loading = false;
+            if(!merge) LoadProjectConversation();
+            else Notify("已追加工程，保留当前工程的画布、字幕样式和声音设置。");
+            UpdateEditor();
+            RefreshChat();
+            FollowCursor();
+            await RebuildPreview();
+            foreach (var asset in _assets.Values) StartThumbnails(asset);
+            if (Program.Inspect == null) OfferEditorTour();
+            if (!project && _autoSubtitles && _session != null && Edit.Clips.Count == 1 && Edit.Dialogue.Cues.Count == 0 &&
+                Program.Inspect == null && _assets[Edit.Clips[0].SourceId].HasAudio)
+            {
+                SwitchTab(Inspector.Captions);
+                _ = Recognize();
+            }
+        }
+        catch (Exception ex)
+        {
+            Program.Trace(ex.ToString());
+            Notify("打开失败。" + ex.Message);
+        }
+        finally
+        {
+            if (_loading && !_closed) { _loading = false; UpdateEditor(); }
+        }
+    }
+
+    private async Task ReadCameraTrack(VideoAsset source, long at)
+    {
+        string video = Path.ChangeExtension(source.Path, ".camera.mp4");
+        string json = Path.ChangeExtension(source.Path, ".camera.json");
+        try
+        {
+            if (!File.Exists(json) || !File.Exists(video) || new FileInfo(json).Length > 2048 ||
+                File.GetAttributes(video).HasFlag(System.IO.FileAttributes.ReparsePoint) ||
+                File.GetAttributes(json).HasFlag(System.IO.FileAttributes.ReparsePoint) || Edit.Layers.Count >= 2048 || Edit.Layers.Select(x => x.MediaId).Distinct().Count() >= 120) return;
+            var data = JsonSerializer.Deserialize<CameraSync>(await File.ReadAllTextAsync(json), JsonSerializerOptions.Web);
+            if (data is not { Offset: >= 0, ScreenLength: > 0 } || Math.Abs(data.ScreenLength - source.Duration) > 9000) return;
+            var camera = await StudioTrack.Load(video, LayerType.Video);
+            var length = Math.Min(source.Duration, camera.Duration - data.Offset);
+            if (length < 3000 || _closed) return;
+            var id = Guid.NewGuid();
+            _tracks[id] = camera;
+            _session!.SetLayer(new LayerClip(id, LayerType.Video, at, length, data.Offset, 0));
+            _chosenLayer = id;
+            _tab = Inspector.Layers;
+        }
+        catch (Exception) { Notify("摄像头文件无法叠加，已打开录屏。"); }
+    }
+
+    private void ReadMarkers(VideoAsset asset)
+    {
+        string file = Path.ChangeExtension(asset.Path, ".markers.txt");
+        try
+        {
+            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return;
+            foreach (string line in File.ReadLines(file).Take(2000))
+            {
+                if (TimeSpan.TryParse(line.Split(' ')[0], out var t))
+                {
+                    long stamp = EditSession.Ticks(t);
+                    if (stamp >= 0 && stamp < asset.Duration) _marks.Add(new(asset.Id, stamp));
+                }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static string SafeName(string name)
+    {
+        string clean = string.Concat(name.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
+        return clean.Length == 0 ? "BaiCut" : clean[..Math.Min(85, clean.Length)];
+    }
+
+    private async Task<bool> SaveProject(bool saveAs = false)
+    {
+        if (!Ready || _dialog) return false;
+        try
+        {
+            var path = saveAs ? null : _project;
+            if (path == null)
+            {
+                _dialog = true;
+                var picker = new FileSavePicker { SuggestedFileName = SafeName(_name) + ".baicut", SuggestedStartLocation = PickerLocationId.VideosLibrary };
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+                picker.FileTypeChoices.Add("BaiCut 剪辑工程", new List<string> { ".json" });
+                var file = await picker.PickSaveFileAsync();
+                if (file == null) return false;
+                path = file.Path;
+                if (IsDogProject(path)) throw new InvalidDataException("请另选目录保存，保留原始 Mac 工程。");
+                if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("请选择 JSON 工程文件。");
+            }
+            _dialog = true;
+            await Persist(path);
+            Notify("工程已保存，原视频请留在原位。");
+            return true;
+        }
+        catch (Exception ex) { Notify("无法保存工程。" + ex.Message); return false; }
+        finally { _dialog = false; }
+    }
+
+    private async Task Persist(string path)
+    {
+        if (_session == null) return;
+        string folder = Path.GetDirectoryName(path)!;
+        string tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+        var snapshot = Edit;
+        bool same = string.Equals(path, _project, StringComparison.OrdinalIgnoreCase);
+        var file = DescribeProject(folder, same ? _schema : 1);
+        int schema = file.Schema;
+        try
+        {
+            var bytes = EncodeProject(file);
+            await File.WriteAllBytesAsync(tmp, bytes);
+            if (same && File.Exists(path))
+            {
+                if (File.GetLastWriteTimeUtc(path) != _lastWrite)
+                    throw new IOException("工程已在其他窗口更新，请按 Ctrl+Shift+S 另存。");
+                if (_schema != 0 && _schema < schema)
+                {
+                    var backup = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + $".v{_schema}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json");
+                    File.Copy(path, backup, false);
+                }
+            }
+            File.Move(tmp, path, true);
+            _project = path;
+            _schema = schema;
+            _lastWrite = File.GetLastWriteTimeUtc(path);
+            _savedState = snapshot;
+            _metadataChange = false;
+            ClearRecovery();
+            SaveRecent(path);
+            UpdateEditor();
+        }
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+
+    private void SaveRecent(string path)
+    {
+        if (Program.EditorCheck != null) return;
+        try
+        {
+            Directory.CreateDirectory(ProjectHome);
+            File.WriteAllText(RecentPath, AppStorage.StorePath(path));
+            RememberProject(path);
+        }
+        catch (Exception) { }
+    }
+
+    private static ProjectFile NewIdentities(ProjectFile input)
+    {
+        var ids=new Dictionary<Guid,Guid>();
+        Guid Next(Guid old)
+        {
+            if(old==Guid.Empty) throw new InvalidDataException("工程包含空的素材编号。");
+            if(!ids.TryGetValue(old,out var next)) ids[old]=next=Guid.NewGuid();
+            return next;
+        }
+        return input with
+        {
+            Assets=input.Assets.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
+            Clips=input.Clips.Select(c=>c with {Id=Next(c.Id),SourceId=Next(c.SourceId)}).ToArray(),
+            Layers=input.Layers?.Select(r=>r with {Layer=r.Layer with {
+                Id=Next(r.Layer.Id),SharedSource=r.Layer.SharedSource is { } id ? Next(id) : null }}).ToArray(),
+            Library=input.Library?.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
+            Marks=input.Marks.Select(m=>m with {SourceId=Next(m.SourceId)}).ToArray(),
+            Dialogue=input.Dialogue?.Select(c=>c with {Id=Next(c.Id)}).ToArray()
+        };
+    }
+
+    private async Task LoadProject(string path,bool append=false)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
+        var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+            throw new InvalidDataException("工程版本不兼容或内容无效。");
+        if(append)
+        {
+            if(_assets.Count+p.Assets.Length>512 || _marks.Count+p.Marks.Length>20000 ||
+                _importedMedia.Count+(p.Library?.Length??0)>120) throw new InvalidDataException("合并后的素材或标记过多。");
+            p=NewIdentities(p);
+        }
+        var assets = new Dictionary<Guid, VideoAsset>();
+        foreach (var file in p.Assets)
+        {
+            var origin = Path.GetFullPath(file.Path, info.DirectoryName!);
+            if (origin.StartsWith(@"\\", StringComparison.Ordinal) ||
+                !Formats.Contains(Path.GetExtension(origin), StringComparer.OrdinalIgnoreCase) || !File.Exists(origin))
+                throw new InvalidDataException("请还原原始视频文件 " + Path.GetFileName(origin));
+            var source = await VideoAsset.Load(origin, file.Id);
+            if (file.WithCursor && source.Pointer?.HasPath != true) throw new InvalidDataException("请还原与 " + Path.GetFileName(origin) + " 同名的 .cursor.json 文件，原工程未更改。");
+            if (Math.Abs(source.Duration - file.Length) > 3000) throw new InvalidDataException("原视频时长已改变。");
+            assets.Add(file.Id, source);
+        }
+        foreach (var item in p.Clips)
+        {
+            if (item.Pointer is not { Mode: not LensMode.Fixed } || !assets.TryGetValue(item.SourceId, out var src)) continue;
+            if (src.Pointer == null || !src.Pointer.HasPath && (item.Pointer.Visible || item.Pointer.Mode == LensMode.Continuous))
+                throw new InvalidDataException("工程引用的指针轨迹缺失。请还原视频旁边的 .cursor.json 或 .focus.json，原工程未更改。");
+        }
+        var layers = p.Layers ?? [];
+        if (layers.Length > 2048 || layers.Select(x => x.Layer.MediaId).Distinct().Count() > 120) throw new InvalidDataException("工程图层过多。");
+        var session = new EditSession(assets.ToDictionary(x => x.Key, x => x.Value.Duration), p.Clips, p.Canvas, layers.Select(x => x.Layer),
+            new CaptionTrack(p.Dialogue ?? [], p.Typography, p.SubtitlesVisible), p.Sounds ?? default, p.Keys ?? default);
+        var extra = new Dictionary<Guid, StudioTrack>();
+        foreach (var item in layers)
+        {
+            if (item.Layer.Card != null) continue;
+            string local = Path.GetFullPath(item.Path, info.DirectoryName!);
+            var allowed = item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
+            if (local.StartsWith(@"\\", StringComparison.Ordinal) || !allowed.Contains(Path.GetExtension(local), StringComparer.OrdinalIgnoreCase) || !File.Exists(local))
+                throw new InvalidDataException("请还原叠加素材 " + Path.GetFileName(local));
+            if (extra.TryGetValue(item.Layer.MediaId, out var prior))
+            {
+                if (prior.Kind != item.Layer.Kind || !string.Equals(prior.Source, local, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("工程图层引用不一致。");
+            }
+            else extra.Add(item.Layer.MediaId, await StudioTrack.Load(local, item.Layer.Kind));
+        }
+        var bin = p.Library ?? [];
+        if (bin.Length>120 || bin.Any(a=>a.Id==Guid.Empty) || bin.Select(a=>a.Id).Distinct().Count()!=bin.Length)
+            throw new InvalidDataException("工程素材库无效。");
+        foreach (var item in bin)
+        {
+            string local=Path.GetFullPath(item.Path,info.DirectoryName!);
+            var extensions=item.Kind switch { LayerType.Photo=>Photos, LayerType.Audio=>Sounds, LayerType.Video=>Formats, _=>[] };
+            if (local.StartsWith(@"\\",StringComparison.Ordinal) || !extensions.Contains(Path.GetExtension(local),StringComparer.OrdinalIgnoreCase)
+                || !File.Exists(local)) throw new InvalidDataException("请还原素材 " + Path.GetFileName(local));
+            if (extra.TryGetValue(item.Id,out var loaded))
+            {
+                if (loaded.Kind!=item.Kind || !StringComparer.OrdinalIgnoreCase.Equals(local,loaded.Source))
+                    throw new InvalidDataException("素材库与时间线引用不一致。");
+            }
+            else extra.Add(item.Id,await StudioTrack.Load(local,item.Kind));
+        }
+        if(append && _session!=null)
+        {
+            long boundary=Edit.Duration;
+            if (Edit.Layers.Select(x=>x.MediaId).Distinct().Count()+layers.Select(x=>x.Layer.MediaId).Distinct().Count()>120)
+                throw new InvalidDataException("两份工程的叠加素材合计超过 120 份。");
+            if(!_session.AppendProject(session, id => assets.TryGetValue(id, out var fresh) ? fresh.Keys : _assets.TryGetValue(id, out var original) ? original.Keys : null)) throw new InvalidOperationException("工程已变化，追加已取消。");
+            foreach(var item in bin) _importedMedia.Add(item.Id);
+            foreach(var pair in extra) _tracks.Add(pair.Key,pair.Value);
+            foreach(var pair in assets) { _assets.Add(pair.Key,pair.Value); ReadFocus(pair.Value); }
+            _marks.AddRange(p.Marks.Where(m=>assets.ContainsKey(m.SourceId)));
+            _position=boundary; _rangeAnchor=null; _cueId=null;
+            return;
+        }
+        _tracks.Clear(); _importedMedia.Clear();
+        foreach(var item in bin) _importedMedia.Add(item.Id);
+        foreach (var pair in extra) _tracks.Add(pair.Key, pair.Value);
+        session.Select(p.Selected);
+        ResetThumbnails();
+        _assets.Clear();
+        _clicks.Clear(); _paths.Clear();
+        foreach (var entry in assets) { _assets.Add(entry.Key, entry.Value); ReadFocus(entry.Value); }
+        _marks.Clear();
+        _marks.AddRange(p.Marks.Where(m => assets.ContainsKey(m.SourceId)));
+        _compareOriginal = false;
+        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+        _compareBadge.Visibility = Visibility.Collapsed;
+        ResetConversation();
+        _session = session;
+        _savedState = session.Current;
+        _metadataChange = false;
+        _project = info.FullName;
+        _schema = p.Schema;
+        _lastWrite = info.LastWriteTimeUtc;
+        _position = Math.Clamp(p.Position, 0, session.Current.Duration);
+        _name = p.Name;
+        _shelf = session.Current.Dialogue.Cues.Count > 0 ? Inspector.Captions : null;
+        _tab = _shelf ?? (session.Selection.Pointer != null ? Inspector.Pointer : Inspector.Canvas);
+        _cueId = session.Current.Dialogue.At(_position)?.Id ?? session.Current.Dialogue.Cues.FirstOrDefault()?.Id;
+        _folder = info.DirectoryName!;
+        _zoom.Value = 1;
+        if (IsRecovery(info.FullName))
+        {
+            _restoreSource = info.FullName;
+            _project = null; _savedState = null;
+            _folder = Path.GetDirectoryName(assets.Values.First().Path)!;
+            Notify("已恢复未保存的剪辑，请另存工程。");
+        }
+        else SaveRecent(_project);
+    }
+
+    private async Task<bool> CanLeave()
+    {
+        if (!Dirty) return true;
+        if (_dialog) return false;
+        PausePlayback();
+        _dialog = true;
+        ContentDialogResult response;
+        try
+        {
+            response = await new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "保存剪辑更改？",
+                Content = "工程只记录剪辑步骤和视频位置，不会改动原片。",
+                PrimaryButtonText = "保存",
+                SecondaryButtonText = "不保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            }.ShowAsync();
+        }
+        finally { _dialog = false; }
+        return response == ContentDialogResult.Secondary || (response == ContentDialogResult.Primary && await SaveProject());
+    }
+
+    private async Task RenameProject()
+    {
+        if (_dialog || !Ready) return;
+        _dialog = true;
+        try
+        {
+            var input = new TextBox { Text = _name, MaxLength = 90, MinWidth = 290 };
+            var dialog = new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "项目名称",
+                Content = input,
+                PrimaryButtonText = "确定",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
+            {
+                _name = input.Text.Trim(); _metadataChange = true; UpdateEditor();
+            }
+        }
+        finally { _dialog = false; }
+    }
+
+    private async Task ExportDialog(bool selection = false)
+    {
+        if (!Ready || _dialog || _exportCancel != null) return;
+        PausePlayback();
+        _dialog = true;
+        try
+        {
+            var panel = Rail(10, true);
+            panel.Width = 355;
+            var original = _session!;
+            var choices = Enumerable.Range(1, Edit.Clips.Count).Select(i => "第 " + i + " 段").ToArray();
+            var title = new TextBox { Header = "文件名", Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
+            panel.Children.Add(title);
+            var codec = new ComboBox { Header = "格式", ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", "M4A  ·  仅音频" }, SelectedIndex = _exportKind, HorizontalAlignment = HorizontalAlignment.Stretch };
+            panel.Children.Add(codec);
+            var ranges = Matrix([-1, 12, -1]);
+            var (rFrom, rTo) = SelectedRange();
+            var from = Put(ranges, new ComboBox { Header = "起始片段", ItemsSource = choices, SelectedIndex = selection ? rFrom : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
+            var to = Put(ranges, new ComboBox { Header = "结束片段", ItemsSource = choices, SelectedIndex = selection ? rTo : Edit.Clips.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            panel.Children.Add(ranges);
+            EditSnapshot Range() => original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
+            var row = Matrix([-1, 12, -1]);
+            var resolution = Put(row, new ComboBox { Header = "分辨率上限", ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
+            var fps = Put(row, new ComboBox { Header = "帧率", ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = _exportRate > 0 ? _exportRate - 1 : _assets.Values.First().Fps > 40 ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            panel.Children.Add(row);
+            int[] limits = [720, 1080, 1440, 2160];
+            var spec = Copy("", 12, Sub);
+            void Describe()
+            {
+                if (resolution.SelectedIndex < 0) return;
+                if (from.SelectedIndex < 0 || to.SelectedIndex < 0) return;
+                var range = Range();
+                var size = EditorMedia.Size(range, _assets, limits[resolution.SelectedIndex]);
+                row.Visibility = codec.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
+                spec.Text = codec.SelectedIndex == 2 ? $"{Stamp(range.Duration, true)}  ·  AAC 音频" :
+                    $"{size.Width} × {size.Height}    ·    {Stamp(range.Duration, true)}    ·    {codec.SelectedItem}";
+            }
+            Describe();
+            resolution.SelectionChanged += (_, _) => Describe();
+            codec.SelectionChanged += (_, _) => Describe();
+            from.SelectionChanged += (_, _) => { if (from.SelectedIndex > to.SelectedIndex) to.SelectedIndex = from.SelectedIndex; Describe(); };
+            to.SelectionChanged += (_, _) => { if (to.SelectedIndex < from.SelectedIndex) from.SelectedIndex = to.SelectedIndex; Describe(); };
+            panel.Children.Add(spec);
+            var folder = Copy(_folder, 12, Sub);
+            folder.MaxWidth = 335;
+            panel.Children.Add(Word("更改保存目录", "选择导出文件夹", async () =>
+            {
+                try
+                {
+                    var picker = new DirectoryPicker();
+                    picker.FileTypeFilter.Add("*");
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+                    var selected = await picker.PickSingleFolderAsync();
+                    if (selected != null) folder.Text = _folder = selected.Path;
+                }
+                catch (Exception ex) { folder.Text = ex.Message; }
+            }, 150, "\uE8B7", false, 34, Paper));
+            panel.Children.Add(folder);
+            var dialog = new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "导出视频",
+                Content = panel,
+                PrimaryButtonText = "开始导出",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };
+            var report = Copy("正在准备视频…", 13, Sub);
+            var content = Rail(16, true);
+            content.Children.Add(report); content.Children.Add(progress);
+            var running = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "正在导出", Content = content, CloseButtonText = "取消导出" };
+            using var cancel = _exportCancel = new CancellationTokenSource();
+            bool done = false;
+            running.Closing += (_, args) =>
+            {
+                if (!done) { args.Cancel = true; cancel.Cancel(); report.Text = "正在取消…"; }
+            };
+            var visible = running.ShowAsync();
+            string output;
+            try
+            {
+                var monitor = new Progress<double>(percent =>
+                {
+                    if (!done && !cancel.IsCancellationRequested) { progress.Value = Math.Clamp(percent, 0, 100); report.Text = $"正在编码   {percent:F0}%"; }
+                });
+                output = await EditorMedia.Export(Range(), _assets, limits[resolution.SelectedIndex], fps.SelectedIndex == 0 ? 30 : 60,
+                    _folder, title.Text, monitor, cancel.Token, _tracks, (ExportCodec)codec.SelectedIndex);
+            }
+            finally
+            {
+                done = true;
+                _exportCancel = null;
+                running.Hide();
+                await visible;
+            }
+            var result = await new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "导出完成",
+                Content = Path.GetFileName(output),
+                PrimaryButtonText = "播放视频",
+                SecondaryButtonText = "在文件夹中显示",
+                CloseButtonText = "完成"
+            }.ShowAsync();
+            if (result == ContentDialogResult.Primary) Process.Start(new ProcessStartInfo(output) { UseShellExecute = true });
+            else if (result == ContentDialogResult.Secondary) Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", output } });
+        }
+        catch (OperationCanceledException) { Notify("已取消导出。"); }
+        catch (Exception ex) { Notify("导出失败。" + ex.Message); }
+        finally { _dialog = false; _exportCancel = null; }
+    }
+}

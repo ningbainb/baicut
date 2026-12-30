@@ -1,0 +1,203 @@
+using System.Diagnostics;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private void OpenLibraryEntry(ProjectEntry item, bool append=false)
+    {
+        if (_dialog || _loading) return;
+        try
+        {
+            var path=AppStorage.RestorePath(item.Key);
+            if(!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\",StringComparison.Ordinal) || !File.Exists(path))
+            {
+                Notify("原项目已移动或暂不可用。请用「打开项目」重新选择。");return;
+            }
+            if(!append && string.Equals(_project,path,StringComparison.OrdinalIgnoreCase)){CloseCatalog();return;}
+            _=ImportMany([path],append,append);
+        }
+        catch(Exception e){Notify(e.Message);}
+    }
+
+    private IEnumerable<(string Label,Action Run)> CatalogActions(string[] keys)
+    {
+        var set=keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var selected=_catalog.Entries.Where(e=>set.Contains(e.Key)).ToArray();
+        if(selected.Length==0)yield break;
+        if(selected.Length==1)
+        {
+            var item=selected[0];
+            yield return ("打开项目",()=>OpenLibraryEntry(item));
+            if(Ready)yield return ("追加到当前工程",()=>OpenLibraryEntry(item,true));
+            yield return ("在资源管理器中显示",()=>
+            {
+                try
+                {
+                    var dir=Path.GetDirectoryName(AppStorage.RestorePath(item.Key));
+                    if(string.IsNullOrEmpty(dir) || !Directory.Exists(dir))throw new DirectoryNotFoundException("项目所在目录不可用。");
+                    Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});
+                }
+                catch(Exception e){Notify(e.Message);}
+            });
+        }
+        bool star=!selected.All(i=>i.Star);
+        yield return (star?"加入收藏":"取消收藏",()=>ChangeCatalog(i=>i.Favorite(keys,star)));
+        foreach(var folder in _catalog.Groups)
+            yield return ("移到「"+folder.Name+"」",()=>ChangeCatalog(i=>i.File(keys,folder.Id)));
+        if(selected.Any(i=>i.Group!=null))yield return ("移出文件夹",()=>ChangeCatalog(i=>i.File(keys,null)));
+        if(_catalogSelection.Count>0)yield return ("取消选择",()=>{_catalogSelection.Clear();DrawCatalog();});
+        yield return ("从项目库移除…",()=>_=ConfirmRemoval($"从列表移除 {keys.Length} 个项目？",i=>i.Forget(keys)));
+    }
+
+    private Task RemoveCatalogGroup(ProjectGroup g) =>
+        ConfirmRemoval("移除文件夹？项目会保留在「全部项目」。",i=>i.RemoveGroup(g.Id));
+
+    private async Task ConfirmRemoval(string title, Action<ProjectIndex> change)
+    {
+        if(_dialog)return;
+        _dialog=true;
+        try
+        {
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=title,
+                Content="只更新列表，磁盘上的工程和原片都会保留。",PrimaryButtonText="移除",CloseButtonText="取消"};
+            if(await dialog.ShowAsync()==ContentDialogResult.Primary)ChangeCatalog(change);
+        }
+        finally { _dialog=false; }
+    }
+
+    private async Task EditCatalogGroup(ProjectGroup? existing=null)
+    {
+        if(_dialog)return;
+        _dialog=true;
+        try
+        {
+            int tone=existing?.Tint??1, badge=existing?.Badge??0;
+            var body=Rail(12,true);body.Width=340;
+            var art=new Grid { Height=120 };
+            body.Children.Add(art);
+            var title=new TextBox {Text=existing?.Name??"",PlaceholderText="文件夹名称",MaxLength=60};
+            body.Children.Add(title);
+            var colors=Matrix(Enumerable.Repeat(-1d,8).ToArray());
+            var icons=Matrix(Enumerable.Repeat(-1d,8).ToArray());
+            body.Children.Add(colors);body.Children.Add(icons);
+            var error=Copy("",12,0xB94332);body.Children.Add(error);
+            void Refresh()
+            {
+                art.Children.Clear();art.Children.Add(FolderArt(tone,badge));
+                colors.Children.Clear();icons.Children.Clear();
+                for(int i=0;i<8;i++)
+                {
+                    int n=i;
+                    var dot=Tile(FolderTints[n].Main,13);
+                    dot.Width=dot.Height=26;
+                    if(n==tone) dot.Child=Symbol("\uE73E",13,0xFFFFFF);
+                    Put(colors,ActionKey(dot,"颜色 "+(i+1),()=>{tone=n;Refresh();},36,34),i);
+                    Put(icons,ActionKey(Symbol(FolderIcons[n],17,n==badge ? Blue:Sub),
+                        "贴纸 "+(i+1),()=>{badge=n;Refresh();},35,34,n==badge ? Tint:Paper),i);
+                }
+            }
+            Refresh();
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=existing==null?"新建文件夹":"编辑文件夹",
+                Content=body,PrimaryButtonText=existing==null?"创建":"保存",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary};
+            dialog.PrimaryButtonClick+=(_,e)=>
+            {
+                if(string.IsNullOrWhiteSpace(title.Text)){error.Text="请填写文件夹名称。";e.Cancel=true;}
+                else if(_catalog.Groups.Any(f=>f.Id!=existing?.Id && string.Equals(f.Name,title.Text.Trim(),StringComparison.OrdinalIgnoreCase)))
+                {error.Text="已有同名文件夹。";e.Cancel=true;}
+            };
+            if(await dialog.ShowAsync()==ContentDialogResult.Primary)
+            {
+                var item=new ProjectGroup(existing?.Id??Guid.NewGuid(),title.Text.Trim(),tone,badge);
+                ChangeCatalog(i=>i.PutGroup(item));
+            }
+        }
+        finally { _dialog=false; }
+    }
+
+    private async Task NewCatalogProject()
+    {
+        if(_dialog || _closed || _loading || _exportCancel!=null)return;
+        _dialog=true;
+        string? result=null;
+        try
+        {
+            var picker=new FileOpenPicker { SuggestedStartLocation=PickerLocationId.VideosLibrary };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
+            foreach(string ext in Formats)picker.FileTypeFilter.Add(ext);
+            var selected=await picker.PickMultipleFilesAsync();
+            if(selected==null || selected.Count==0)return;
+            if(selected.Count>512){Notify("单个项目最多支持 512 个素材。");return;}
+            string[] paths=selected.Select(f=>f.Path).ToArray();
+            var body=Rail(12,true); body.Width=380;
+            var title=new TextBox { Header="项目名称",Text=SafeName(Path.GetFileNameWithoutExtension(paths[0])),MaxLength=85 };
+            var target=Path.Combine(RecorderSettings.DefaultFolder(),"项目");
+            var place=Copy(target,11.5,Sub);
+            var summary=Copy(paths.Length==1 ? Path.GetFileName(paths[0]) : $"已选 {paths.Length} 个视频",12,Sub);
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title="新建项目",Content=body,
+                PrimaryButtonText="创建",CloseButtonText="取消"};
+            body.Children.Add(title);body.Children.Add(summary);body.Children.Add(Line());
+            body.Children.Add(Word("选择存放位置","创建全新的项目文件夹",async ()=>
+            {
+                try
+                {
+                    var choose=new FolderPicker { SuggestedStartLocation=PickerLocationId.VideosLibrary };
+                    WinRT.Interop.InitializeWithWindow.Initialize(choose,_hwnd); choose.FileTypeFilter.Add("*");
+                    var chosen=await choose.PickSingleFolderAsync();
+                    if(chosen!=null){target=chosen.Path;place.Text=target;}
+                }
+                catch(Exception ex) {summary.Text=ex.Message;}
+            },0,"\uE8B7",fill:Paper));
+            body.Children.Add(place);
+            body.Children.Add(Tip("将视频、指针轨迹和关联分轨复制到独立文件夹，原始素材会保留。"));
+            if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
+            var status=Copy("正在读取视频…",13);
+            var progress=new ProgressBar {Minimum=0,Maximum=1,Height=5};
+            var busy=Rail(14,true);busy.Children.Add(status);busy.Children.Add(progress);
+            var copying=new ContentDialog {Title="正在创建项目",XamlRoot=_root.XamlRoot,Content=busy,CloseButtonText="取消"};
+            using var cancel=_exportCancel=new CancellationTokenSource();
+            copying.CloseButtonClick+=(_,_)=>cancel.Cancel();
+            var showing=copying.ShowAsync();
+            try
+            {
+                var name=SafeName(title.Text);
+                var output=await CreateLibraryProject(name,paths,target,new Progress<double>(v=>
+                    {progress.Value=v;status.Text=$"复制素材    {v:P0}";}),cancel.Token);
+                result=output.Manifest;
+                if(Program.EditorCheck==null)
+                {
+                    var group=_selectedCatalogFolder;
+                    var now=DateTime.UtcNow.Ticks;
+                    WriteIndex(index=>index.Remember(new(AppStorage.StorePath(output.Manifest),name,null,now,now,
+                        output.Length,paths.Length,[],Group:index.Groups.Any(g=>g.Id==group)?group:null)));
+                }
+            }
+            finally {copying.Hide();await showing;}
+        }
+        catch(OperationCanceledException){Notify("已取消创建。");}
+        catch(Exception e){Notify("创建项目时遇到问题。"+e.Message);}
+        finally{_dialog=false;_exportCancel=null;}
+        if(result!=null && !_closed)await ImportMany([result],false);
+    }
+
+    private static async Task<(string Manifest,long Length)> CreateLibraryProject(
+        string name,string[] paths,string target,IProgress<double>? progress,CancellationToken token)
+    {
+        var files=new List<FileRef>();
+        var clips=new List<EditClip>();
+        foreach(var path in paths)
+        {
+            token.ThrowIfCancellationRequested();
+            var file=await VideoAsset.Load(path);
+            files.Add(new(file.Id,path,file.Duration,file.Pointer?.HasPath==true));
+            clips.Add(new EditClip(Guid.NewGuid(),file.Id,0,file.Duration){Pointer=file.Pointer?.Default});
+        }
+        var project=new ProjectFile(6,name,files.ToArray(),clips.ToArray(),default,[],0,0);
+        return (await CopyProject(project,target,progress,token),clips.Sum(c=>c.Length));
+    }
+}

@@ -4,7 +4,40 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WindowCadence.cs;PausedVideoProbe.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BaiCut.Core\BaiCut.Core.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <HostOutput>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\BaiCut.Effects.dll</HostOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(HostOutput)" Link="BaiCut.Effects.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup>
+    <OpticsOutput>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\optics</OpticsOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(OpticsOutput)\screen.vs.cso" WithCulture="false" LogicalName="BaiCut.Optics.Vertex" />
+    <EmbeddedResource Include="$(OpticsOutput)\screen.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Pixel" />
+  </ItemGroup>
+  <Target Name="CompileScreenOptics" BeforeTargets="PrepareForBuild"
+          Inputs="Native\ScreenOptics.hlsl;..\..\eng\build-optics.ps1"
+          Outputs="$(OpticsOutput)\screen.vs.cso;$(OpticsOutput)\screen.ps.cso">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-optics.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\ScreenOptics.hlsl&quot; -Output &quot;$(OpticsOutput)&quot;" />
+  </Target>
+  <Target Name="CompileBaiCutEffectHost" BeforeTargets="PrepareForBuild"
+          Inputs="Native\EffectHost.c;..\..\eng\build-effect.ps1" Outputs="$(HostOutput)">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-effect.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\EffectHost.c&quot; -Output &quot;$(HostOutput)&quot;" />
+  </Target>
+  <ItemGroup>
+    <Compile Include="../PackageStorage.cs" Link="PackageStorage.cs" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,30 @@
+{
+  "probe": {
+    "capture": {
+      "adapter": "AMD Radeon(TM) Graphics",
+      "width": 1920,
+      "height": 1080,
+      "framesReceived": 1798,
+      "samplesSubmitted": 1798,
+      "poolDrops": 0,
+      "queueDrops": 0,
+      "timestampRejects": 0,
+      "intervalP95Ms": 16.697,
+      "intervalP99Ms": 16.7,
+      "longestIntervalMs": 16.704
+    },
+    "displayHz": 120,
+    "sourcePresents": 1835,
+    "wallSeconds": 30.895,
+    "processCpuPercent": 0.92,
+    "peakWorkingSetMiB": 169
+  },
+  "decodedFrames": 1798,
+  "targetFps": 60,
+  "bitrateMbps": 23.98,
+  "markerTravelPixels": 61,
+  "framesWithoutMarker": 0,
+  "durationSeconds": 29.999983,
+  "decodedFps": 59.93,
+  "fileBytes": 89927841
+}

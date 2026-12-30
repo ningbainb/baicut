@@ -1,3 +1,5 @@
+using BaiCut.Core;
+using Vortice;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.MediaFoundation;
@@ -13,7 +15,8 @@ internal sealed class Nv12Converter : IDisposable
     private readonly ID3D11VideoProcessor _processor;
     private readonly VideoProcessorStream[] _stream = new VideoProcessorStream[1];
 
-    internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps)
+    internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps,
+        CaptureSize? canvas = null, FrameRect? crop = null, ColorSpaceType? decode = null)
     {
         _video = device.QueryInterface<ID3D11VideoDevice>();
         try
@@ -26,15 +29,27 @@ internal sealed class Nv12Converter : IDisposable
                 OutputFrameRate = new Rational(fps, 1),
                 InputWidth = width,
                 InputHeight = height,
-                OutputWidth = width,
-                OutputHeight = height,
+                OutputWidth = (uint)(canvas?.Width ?? (int)width),
+                OutputHeight = (uint)(canvas?.Height ?? (int)height),
                 Usage = VideoUsage.OptimalSpeed
             });
             _processor = _video.CreateVideoProcessor(_enumerator, 0);
             _context.VideoProcessorSetStreamFrameFormat(_processor, 0, VideoFrameFormat.Progressive);
             _context.VideoProcessorSetStreamAutoProcessingMode(_processor, 0, false);
-            _context.VideoProcessorSetStreamColorSpace1(_processor, 0, ColorSpaceType.RgbFullG22NoneP709);
-            _context.VideoProcessorSetOutputColorSpace1(_processor, ColorSpaceType.YcbcrStudioG22LeftP709);
+            _context.VideoProcessorSetStreamColorSpace1(_processor, 0, decode ?? ColorSpaceType.RgbFullG22NoneP709);
+            _context.VideoProcessorSetOutputColorSpace1(_processor, decode != null ? ColorSpaceType.RgbFullG22NoneP709 : ColorSpaceType.YcbcrStudioG22LeftP709);
+            if (canvas is { } target)
+            {
+                var source = crop ?? new FrameRect(0, 0, (int)width, (int)height);
+                var area = target.Fit(source.Width, source.Height);
+                _context.VideoProcessorSetStreamSourceRect(_processor, 0, true,
+                    new RawRect(source.X, source.Y, source.X + source.Width, source.Y + source.Height));
+                _context.VideoProcessorSetStreamDestRect(_processor, 0, true,
+                    new RawRect(area.X, area.Y, area.X + area.Width, area.Y + area.Height));
+                _context.VideoProcessorSetOutputTargetRect(_processor, true, new RawRect(0, 0, target.Width, target.Height));
+                _context.VideoProcessorSetOutputBackgroundColor(_processor, false,
+                    new VideoColor { Rgba = new VideoColorRgba { A = 1 } });
+            }
         }
         catch { Dispose(); throw; }
     }
@@ -44,20 +59,26 @@ internal sealed class Nv12Converter : IDisposable
         using var buffer = sample.GetBufferByIndex(0);
         using var dxgi = buffer.QueryInterface<IMFDXGIBuffer>();
         using var destination = new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
-        using var input = _video.CreateVideoProcessorInputView(source, _enumerator,
-            new VideoProcessorInputViewDescription { ViewDimension = VideoProcessorInputViewDimension.Texture2D });
+        Convert(source,destination,destination.Description.ArraySize>1 ? dxgi.SubresourceIndex : 0);
+        using var plane = buffer.QueryInterface<IMF2DBuffer>();
+        buffer.CurrentLength = plane.ContiguousLength;
+    }
+
+    internal void Convert(ID3D11Texture2D source,ID3D11Texture2D destination,uint slice=0,uint sourceSlice=0)
+    {
+        var src=new VideoProcessorInputViewDescription {ViewDimension=VideoProcessorInputViewDimension.Texture2D};
+        src.Texture2D.ArraySlice=sourceSlice;
+        using var input=_video.CreateVideoProcessorInputView(source,_enumerator,src);
         var view = new VideoProcessorOutputViewDescription { ViewDimension = VideoProcessorOutputViewDimension.Texture2D };
         if (destination.Description.ArraySize > 1)
         {
             view.ViewDimension = VideoProcessorOutputViewDimension.Texture2DArray;
-            view.Texture2DArray.FirstArraySlice = dxgi.SubresourceIndex;
+            view.Texture2DArray.FirstArraySlice = slice;
             view.Texture2DArray.ArraySize = 1;
         }
         using var output = _video.CreateVideoProcessorOutputView(destination, _enumerator, view);
         _stream[0] = new VideoProcessorStream { Enable = true, InputSurface = input };
         _context.VideoProcessorBlt(_processor, output, 0, _stream).CheckError();
-        using var plane = buffer.QueryInterface<IMF2DBuffer>();
-        buffer.CurrentLength = plane.ContiguousLength;
     }
 
     public void Dispose()

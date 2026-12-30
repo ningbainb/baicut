@@ -13,6 +13,7 @@ internal static class CaptureInterop
     private interface ICaptureItemInterop
     {
         nint CreateForWindow(nint window, in Guid iid);
+        nint CreateForMonitor(nint monitor, in Guid iid);
     }
 
     [ComImport, Guid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -32,6 +33,19 @@ internal static class CaptureInterop
         if (GetWindowThreadProcessId(window, out var pid) == 0 || pid != Environment.ProcessId)
             throw new ArgumentException("The test source must be a window owned by this process.", nameof(window));
 
+        return ForWindow(window);
+    }
+
+    internal static GraphicsCaptureItem ForMonitor(nint monitor)
+    {
+        Guid iid = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
+        nint ptr = GraphicsCaptureItem.As<ICaptureItemInterop>().CreateForMonitor(monitor, iid);
+        try { return GraphicsCaptureItem.FromAbi(ptr); }
+        finally { Marshal.Release(ptr); }
+    }
+
+    internal static GraphicsCaptureItem ForWindow(nint window)
+    {
         Guid iid = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
         nint ptr = GraphicsCaptureItem.As<ICaptureItemInterop>().CreateForWindow(window, iid);
         try { return GraphicsCaptureItem.FromAbi(ptr); }

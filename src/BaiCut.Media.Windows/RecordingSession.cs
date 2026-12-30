@@ -1,0 +1,464 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using BaiCut.Core;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.MediaFoundation;
+using Windows.Graphics.Capture;
+using Windows.Graphics.DirectX;
+using SizeInt32 = Windows.Graphics.SizeInt32;
+
+namespace BaiCut.Media.Windows;
+
+/// <summary>One explicit target, one lifetime. Only the writer thread performs disk IO and finalization.</summary>
+public sealed class RecordingSession(RecordingTarget target, RecordingOptions options)
+{
+    private readonly CaptureClock _clock = new();
+    private readonly Lock _gate = new();
+    private int _started, _stop;
+    private volatile bool _live;
+    public void SetMuted(bool muted) => _clock.SetMuted(muted, Now);
+    private volatile string? _warning;
+    private long _dropped;
+
+    internal static long Now => Stopwatch.GetElapsedTime(0, Stopwatch.GetTimestamp()).Ticks;
+    public bool IsLive => _live;
+    public bool Stopping => Volatile.Read(ref _stop) != 0;
+    public long Dropped => Interlocked.Read(ref _dropped);
+    public string? Warning => _warning;
+    public TimeSpan Elapsed => TimeSpan.FromTicks(_clock.Elapsed(Now));
+    public long? PointerTime() => IsLive && !Stopping && _clock.Map(Now, out long time)
+        ? EditSession.Ticks(TimeSpan.FromTicks(time)) : null;
+    public bool Pause() => _clock.Pause(Now);
+    public bool Resume() => _clock.Resume(Now);
+
+    public void Stop()
+    {
+        if (Interlocked.Exchange(ref _stop, 1) == 0) _clock.Stop(Now);
+    }
+
+    public Task<RecordedClip> RunAsync()
+    {
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+            throw new InvalidOperationException("录制已经开始。");
+        return Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    private void Warn(string message) => _warning = message;
+    private void Closed(GraphicsCaptureItem item, object args)
+    {
+        Warn("录制目标已关闭，已保存之前的画面。");
+        Stop();
+    }
+
+    private RecordedClip Run()
+    {
+        if (!GraphicsCaptureSession.IsSupported()) throw new NotSupportedException("当前系统不支持屏幕录制。");
+        var initial = target.Item.Size;
+        if (options.Crop is { } crop && !CaptureRegion.Contains(initial.Width, initial.Height, crop))
+            throw new InvalidOperationException("显示器尺寸已改变，请重新框选。");
+        var size = CaptureSize.FromSource(options.Crop?.Width ?? initial.Width, options.Crop?.Height ?? initial.Height, options.Resolution);
+        if (size.Width < 64 || size.Height < 64) throw new InvalidOperationException("窗口过小，请放大后重新选择。");
+        if (options.Fps is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(options.Fps));
+        string directory = Path.GetFullPath(options.Directory);
+        Directory.CreateDirectory(directory);
+        string name = $"BaiCut {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+        string partial = Path.Combine(directory, $".{name}-{Guid.NewGuid():N}.partial.mp4");
+        if (Stopping) throw new OperationCanceledException();
+        CheckSpace(directory, 100);
+        var previousPriority = Thread.CurrentThread.Priority;
+        try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch { }
+        target.Item.Closed += Closed;
+        try
+        {
+            using var activity = new CaptureActivity();
+            using var device = D3D11.D3D11CreateDevice(DriverType.Hardware,
+                DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, [FeatureLevel.Level_11_0]);
+            using var context = device.ImmediateContext;
+            using var guard = context.QueryInterface<ID3D11Multithread>();
+            guard.SetMultithreadProtected(true);
+            using var dxgi = device.QueryInterface<IDXGIDevice>();
+            // Device-local scheduling only. A driver can decline this hint.
+            _ = dxgi.SetGPUThreadPriority(2);
+            using var adapter = dxgi.GetAdapter();
+            using var captureDevice = CaptureInterop.AsDevice(dxgi);
+            using var audio = new SessionAudio(_clock, options, Warn);
+            using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
+                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, initial);
+            using var session = frames.CreateCaptureSession(target.Item);
+            session.IsCursorCaptureEnabled = options.Cursor;
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
+                session.MinUpdateInterval = TimeSpan.Zero;
+            var mux = HardwareH264.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
+                partial, audio.Enabled, false, (allocator, send, sendAudio) =>
+                {
+                    using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop);
+                    using var stems = audio.OpenStems(partial);
+                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory);
+                    stems?.Finish();
+                    return report;
+                });
+
+            if (new FileInfo(partial).Length < 128) throw new InvalidDataException("录制文件没有有效内容。");
+            for (int index = 0; ; index++)
+            {
+                string filename = index == 0 ? name : $"{name} ({index})";
+                string path = Path.Combine(directory, filename + ".mp4");
+                try
+                {
+                    if (options.KeepStems && (File.Exists(Path.ChangeExtension(path, ".mic.m4a")) ||
+                        File.Exists(Path.ChangeExtension(path, ".system.m4a")))) continue;
+                    File.Move(partial, path, false);
+                    audio.CommitStems(path);
+                    return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
+                        mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description)
+                    {
+                        MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
+                        MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
+                        MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),
+                        MaxSourceGapMs = Math.Round(mux.MaxSourceGapMs,2),
+                        SourceGaps = mux.SourceGaps, ArrivalGaps = mux.ArrivalGaps,
+                        SlowConversions = mux.SlowConversions, SlowWrites = mux.SlowWrites,
+                        RecoveredUpdates = mux.RecoveredUpdates
+                    };
+                }
+                catch (IOException) when (File.Exists(path) && index < 999) { }
+            }
+        }
+        catch (OperationCanceledException) when (!_live)
+        {
+            // No accepted frame: only the container header may exist, never user footage.
+            if (File.Exists(partial)) File.Delete(partial);
+            throw;
+        }
+        finally
+        {
+            Stop();
+            target.Item.Closed -= Closed;
+            try { Thread.CurrentThread.Priority = previousPriority; } catch { }
+            if (File.Exists(partial) && new FileInfo(partial).Length == 0) File.Delete(partial);
+        }
+    }
+
+    private static void CheckSpace(string directory, int megabytes)
+    {
+        string? root = Path.GetPathRoot(directory);
+        if (root is null || root.StartsWith(@"\\", StringComparison.Ordinal)) return;
+        if (new DriveInfo(root).AvailableFreeSpace < (long)megabytes * 1024 * 1024)
+            throw new IOException("保存位置可用空间不足，请选择其他文件夹。");
+    }
+
+    private readonly record struct Statistics(TimeSpan Duration, long Received, long Submitted, long Skipped, int Resizes,
+        double MaxArrivalGapMs, double MaxConvertMs, double MaxWriteMs, double MaxSourceGapMs,
+        int SourceGaps, int ArrivalGaps, int SlowConversions, int SlowWrites, int RecoveredUpdates);
+
+    private Statistics Pump(VideoBridge bridge, Direct3D11CaptureFramePool pool, GraphicsCaptureSession session,
+        SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder)
+    {
+        IMFSample? pending = null;
+        long submitted = 0;
+        long maxWriteTicks = 0;
+        int slowWrites = 0;
+        var startup = Stopwatch.StartNew();
+        long nextDiskCheck = 5000;
+        int diskCheckRunning = 0;
+        void Submit(IMFSample sample, long until)
+        {
+            using (sample)
+            {
+                sample.SampleDuration = Math.Max(1, until - sample.SampleTime);
+                long t0 = Stopwatch.GetTimestamp();
+                videoWriter(sample);
+                long dt = Stopwatch.GetTimestamp() - t0;
+                if (dt > maxWriteTicks) maxWriteTicks = dt;
+                if (dt > Stopwatch.Frequency / options.Fps) slowWrites++;
+                submitted++;
+            }
+        }
+
+        pool.FrameArrived += bridge.Arrive;
+        try
+        {
+            if (Stopping) throw new OperationCanceledException();
+            session.StartCapture();
+            while (true)
+            {
+                if (Stopping) bridge.Finish();
+                if (bridge.Ready.TryTake(out var next, 32))
+                {
+                    var previous = pending;
+                    pending = next;
+                    if (previous is not null) Submit(previous, next.SampleTime);
+                }
+                else if (bridge.Ready.IsCompleted) break;
+                else if (bridge.FlushQuietUpdate()) continue;
+                else if (pending is null && startup.ElapsedMilliseconds > 8000)
+                    throw new TimeoutException("没有收到画面，请还原窗口并确认允许录屏。");
+                else if (pending is not null && _clock.Map(Now, out long now) &&
+                    now - pending.SampleTime >= TimeSpan.TicksPerSecond / 2)
+                {
+                    // Sparse WGC sources may go quiet for minutes. Supply a low-rate hold frame,
+                    // keeping the audio writer and single-frame videos playable without a busy poll.
+                    lock (_gate)
+                    {
+                        if (bridge.Ready.Count == 0 && !Stopping)
+                        {
+                            var duplicate = bridge.Hold(pending, now);
+                            if (duplicate != null)
+                            {
+                                var previous = pending;
+                                pending = duplicate;
+                                bridge.LastPts = now;
+                                next = previous;
+                            }
+                        }
+                    }
+                    if (next is not null) Submit(next, now);
+                }
+
+                if (pending is not null) audio.WriteThrough(Elapsed.Ticks, false, audioWriter);
+                if (startup.ElapsedMilliseconds >= nextDiskCheck)
+                {
+                    nextDiskCheck = startup.ElapsedMilliseconds + 5000;
+                    if (Interlocked.CompareExchange(ref diskCheckRunning, 1, 0) == 0)
+                    {
+                        _ = Task.Run(() =>
+                        {
+                            try { CheckSpace(folder, 96); }
+                            catch (IOException) { Warn("磁盘空间不足，已提前停止录制。"); Stop(); }
+                            finally { Volatile.Write(ref diskCheckRunning, 0); }
+                        });
+                    }
+                }
+            }
+            if (pending is null)
+            {
+                if (bridge.Failure is not null) throw new InvalidOperationException("无法读取所选画面。", bridge.Failure);
+                if (Stopping) throw new OperationCanceledException();
+                throw new InvalidOperationException("未收到可用的画面。");
+            }
+            if (bridge.Failure is not null) Warn("画面采集中断，已保留可用部分。");
+            long end = Math.Max(Elapsed.Ticks, pending.SampleTime + 10_000);
+            var last = pending;
+            pending = null;
+            Submit(last, end);
+            audio.WriteThrough(end, true, audioWriter);
+            static double ToMs(long swTicks) => swTicks * 1000d / Stopwatch.Frequency;
+            return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes,
+                ToMs(Volatile.Read(ref bridge.MaxArrivalGapTicks)),
+                ToMs(Volatile.Read(ref bridge.MaxConvertTicks)),
+                ToMs(maxWriteTicks), TimeSpan.FromTicks(bridge.MaxSourceGap).TotalMilliseconds,
+                bridge.SourceGaps,bridge.ArrivalGaps,bridge.SlowConversions,slowWrites,bridge.RecoveredUpdates);
+        }
+        finally
+        {
+            bridge.Finish();
+            pool.FrameArrived -= bridge.Arrive;
+            pending?.Dispose();
+        }
+    }
+
+    private sealed class VideoBridge(RecordingSession owner, ID3D11Device device, ID3D11DeviceContext context,
+        IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps, FrameRect? crop) : IDisposable
+    {
+        private SizeInt32 _size = initial;
+        private readonly FramePacer _pacer = new(fps);
+        private Nv12Converter? _converter;
+        private bool _finished;
+        public readonly BlockingCollection<IMFSample> Ready = new(10);
+        public long Received, Skipped, LastPts = -1;
+        public long MaxArrivalGapTicks, MaxConvertTicks;
+        private long _lastArrivalSw, _lastSource=-1;
+        private IMFSample? _trailing;
+        public long MaxSourceGap;
+        public int SourceGaps,ArrivalGaps,SlowConversions,RecoveredUpdates;
+        public int Resizes;
+        public Exception? Failure { get; private set; }
+
+        public void Arrive(Direct3D11CaptureFramePool pool, object args)
+        {
+            lock (owner._gate)
+            {
+                if (_finished || owner.Stopping) return;
+                try
+                {
+                    SizeInt32 resized;
+                    using (var frame = pool.TryGetNextFrame())
+                    {
+                        if (frame is null) return;
+                        resized = frame.ContentSize;
+                        if (resized.Width < 2 || resized.Height < 2) return;
+                        if (resized.Width == _size.Width && resized.Height == _size.Height)
+                        {
+                            Enqueue(frame);
+                            return;
+                        }
+                    }
+                    if (crop != null)
+                    {
+                        owner.Warn("屏幕尺寸已改变，区域录制已停止。");
+                        owner.Stop();
+                        Finish();
+                        return;
+                    }
+                    _converter?.Dispose();
+                    _converter = null;
+                    using var dxgi = device.QueryInterface<IDXGIDevice>();
+                    using var captureDevice = CaptureInterop.AsDevice(dxgi);
+                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, resized);
+                    _size = resized;
+                    Resizes++;
+                }
+                catch (Exception error)
+                {
+                    Failure = error;
+                    owner.Stop();
+                    Finish();
+                }
+            }
+        }
+
+        private IMFSample? Allocate()
+        {
+            try { return allocator.AllocateSample(); }
+            catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode == Vortice.MediaFoundation.ResultCode.SampleallocatorEmpty)
+            {
+                Interlocked.Increment(ref owner._dropped);
+                return null;
+            }
+        }
+
+        private void Enqueue(Direct3D11CaptureFrame frame)
+        {
+            long arrivalSw = Stopwatch.GetTimestamp();
+            if (_lastArrivalSw != 0)
+            {
+                long gap = arrivalSw - _lastArrivalSw;
+                if (gap > MaxArrivalGapTicks) MaxArrivalGapTicks = gap;
+                if (gap > Stopwatch.Frequency/20) ArrivalGaps++;
+            }
+            _lastArrivalSw = arrivalSw;
+            long time = frame.SystemRelativeTime.Ticks;
+            if (!owner._live) owner._clock.Start(time);
+            if (!owner._clock.Map(time, out var pts)) return;
+            Received++;
+            if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
+            if (_lastSource>=0)
+            {
+                long gap=pts-_lastSource;
+                if (gap>MaxSourceGap) MaxSourceGap=gap;
+                if (gap>TimeSpan.TicksPerSecond/20) SourceGaps++;
+                if (gap>2*TimeSpan.TicksPerSecond/fps) PublishTrailing();
+            }
+            _lastSource=pts;
+            // A burst on a 120/144 Hz display can finish between two 60 Hz slots.
+            // Retain just its last independent NV12 sample until a newer frame
+            // supersedes it. Never retain a WGC texture or wait on the writer.
+            bool accepted=_pacer.Accept(pts);
+            if (_trailing!=null) Skipped++;
+            var sample=_trailing;
+            _trailing=null;
+            if(!accepted && Ready.Count>=5)
+            {
+                sample?.Dispose();
+                Skipped++;
+                return;
+            }
+            sample??=Allocate();
+            if (sample is null) return;
+            try
+            {
+                using var texture = CaptureInterop.GetTexture(frame.Surface);
+                _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop);
+                long c0 = Stopwatch.GetTimestamp();
+                _converter.Convert(texture, sample);
+                long cdt = Stopwatch.GetTimestamp() - c0;
+                if (cdt > MaxConvertTicks) MaxConvertTicks = cdt;
+                if(cdt>Stopwatch.Frequency/fps) SlowConversions++;
+                sample.SampleTime = pts;
+                if(!accepted)
+                {
+                    _trailing=sample;
+                    sample=null;
+                }
+                else if (Ready.TryAdd(sample))
+                {
+                    sample = null;
+                    LastPts = pts;
+                    owner._live = true;
+                }
+                else Interlocked.Increment(ref owner._dropped);
+            }
+            finally { sample?.Dispose(); }
+        }
+
+        // All calls hold the same gate as FrameArrived. Preserve the actual
+        // source timestamp even when the quiet period is detected later.
+        private bool PublishTrailing()
+        {
+            if(_trailing is not { } sample)return false;
+            var pts=sample.SampleTime;
+            _trailing=null;
+            if(pts<=LastPts){Skipped++;sample.Dispose();return false;}
+            if(!Ready.TryAdd(sample))
+            {
+                sample.Dispose();
+                Interlocked.Increment(ref owner._dropped);
+                return false;
+            }
+            LastPts=pts;
+            RecoveredUpdates++;
+            return true;
+        }
+
+        public bool FlushQuietUpdate()
+        {
+            lock(owner._gate)
+            {
+                return !_finished && _trailing!=null &&
+                    Stopwatch.GetTimestamp()-_lastArrivalSw>=Stopwatch.Frequency*3/(2*fps) && PublishTrailing();
+            }
+        }
+
+        public IMFSample? Hold(IMFSample original, long pts)
+        {
+            var copy = Allocate();
+            if (copy is null) return null;
+            try
+            {
+                using var srcBuffer = original.GetBufferByIndex(0);
+                using var dstBuffer = copy.GetBufferByIndex(0);
+                using var src = srcBuffer.QueryInterface<IMFDXGIBuffer>();
+                using var dst = dstBuffer.QueryInterface<IMFDXGIBuffer>();
+                var iid = typeof(ID3D11Texture2D).GUID;
+                using var from = new ID3D11Texture2D(src.GetResource(iid));
+                using var to = new ID3D11Texture2D(dst.GetResource(iid));
+                context.CopySubresourceRegion(to, dst.SubresourceIndex, 0, 0, 0, from, src.SubresourceIndex);
+                dstBuffer.CurrentLength = srcBuffer.CurrentLength;
+                copy.SampleTime = pts;
+                return copy;
+            }
+            catch { copy.Dispose(); throw; }
+        }
+
+        public void Finish()
+        {
+            lock (owner._gate)
+            {
+                if (_finished) return;
+                _finished = true;
+                PublishTrailing();
+                Ready.CompleteAdding();
+            }
+        }
+
+        public void Dispose()
+        {
+            Finish();
+            while (Ready.TryTake(out var item)) item.Dispose();
+            Ready.Dispose();
+            _converter?.Dispose();
+        }
+    }
+}

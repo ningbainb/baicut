@@ -1,0 +1,393 @@
+using System.Diagnostics;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using VirtualKey = Windows.System.VirtualKey;
+
+namespace BaiCut.Desktop;
+
+internal enum Sheet { None, Settings, Sources, Details, Error, Pointer, Guide, Help }
+
+internal sealed partial class RecorderWindow : Window
+{
+    private readonly RecorderSettings _settings = Program.Inspect is null ? RecorderSettings.Load() : new();
+    private readonly RecorderFlow _flow = new();
+    private readonly Canvas _root = new() { Background = Empty };
+    private readonly bool _motion = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
+        (Program.Inspect == null || Program.FixturePid != 0 || Program.SurfaceCheck);
+    private readonly nint _hwnd;
+    private readonly Native.SubclassProc _callback;
+    private readonly DispatcherQueueTimer _tick;
+    private readonly DispatcherQueueTimer _morph;
+    private readonly Stopwatch _animation = new();
+    private readonly Stopwatch _countdown = new();
+    private readonly List<TimeSpan> _markers = [];
+    private const int Pad = 20;
+    private int _center, _bottom, _barHeight, _barWidth, _windowWidth, _windowHeight;
+    private double _scale;
+    private RectInt32 _from, _to;
+    private Canvas? _bar, _card;
+    private FrameworkElement? _brandAnchor;
+    private TextBlock? _clockText;
+    private ProgressRing? _countdownRing;
+    private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen;
+    private bool _canExclude;
+    private const string DefaultStopKey = "Ctrl+Alt+F10", DefaultPauseKey = "Ctrl+Alt+F9";
+    private string? _stopHotKey, _pauseHotKey, _markerKey;
+    private int _seconds, _wheelDirection;
+    private string? _message, _toast, _sourceName;
+    private long _toastUntil;
+    private Sheet _sheet;
+    private RecordingSession? _session;
+    private RecordedClip? _last;
+    private RecordingTarget? _selection;
+    private IReadOnlyList<SourceChoice> _choices = [];
+    private RecorderPhase Phase => _flow.Phase;
+
+    internal RecorderWindow()
+    {
+        Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.ico");
+        if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+        _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var presenter = OverlappedPresenter.Create();
+        presenter.IsResizable = false;
+        presenter.IsMaximizable = false;
+        presenter.IsMinimizable = false;
+        presenter.SetBorderAndTitleBar(false, false);
+        presenter.IsAlwaysOnTop = true;
+        AppWindow.SetPresenter(presenter);
+        Native.PrepareComposition();
+        SystemBackdrop = new TransparentBackdrop();
+        int noCorners = 1;
+        Native.DwmSetWindowAttribute(_hwnd, 33, ref noCorners, sizeof(int));
+        _callback = WindowMessage;
+        Native.SetWindowSubclass(_hwnd, _callback, 1, 0);
+        _tick = DispatcherQueue.CreateTimer();
+        _tick.Interval = TimeSpan.FromMilliseconds(100);
+        _tick.Tick += (_, _) => Tick();
+        _morph = DispatcherQueue.CreateTimer();
+        _morph.Interval = TimeSpan.FromMilliseconds(12);
+        _morph.Tick += (_, _) => AnimateWindow();
+        Content = _root;
+        _root.PreviewKeyDown += GuideKeys;
+        _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
+        _root.PointerPressed += (_, e) =>
+        {
+            if (_sheet != Sheet.None && ReferenceEquals(e.OriginalSource, _root)) Dismiss();
+        };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (_closing) return;
+            e.Cancel = true;
+            DispatcherQueue.TryEnqueue(Quit);
+        };
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details or Sheet.Pointer)
+                Dismiss();
+        };
+        Closed += (_, _) =>
+        {
+            _closing = true;
+            EndDrag();
+            _tick.Stop();
+            _morph.Stop();
+            _recovering?.Cancel();
+            _shadow.Dispose();
+            UnbindKeys();
+            Native.RemoveWindowSubclass(_hwnd, _callback, 1);
+        };
+    }
+
+    internal void ShowBar()
+    {
+        _scale = Native.GetDpiForWindow(_hwnd) / 96d;
+        var work = Native.WorkArea(0);
+        _center = (work.Left + work.Right) / 2;
+        _bottom = work.Bottom - Px(50);
+        if (Program.Inspect == null) PrepareFirstUse();
+        Render(false);
+        Activate();
+        _outline = null;
+        ShapeWindow(_to);
+        FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark);
+        if (Program.Inspect != null && !Program.SurfaceCheck)
+        {
+            _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
+            Native.SetWindowDisplayAffinity(_hwnd, 0);
+        }
+        if (_root.XamlRoot != null) _root.XamlRoot.Changed += (_, _) =>
+        {
+            if (_closing || _dragging || _root.XamlRoot == null) return;
+            double next = _root.XamlRoot.RasterizationScale;
+            if (Math.Abs(next - _scale) > .01)
+            {
+                _scale = next;
+                DispatcherQueue.TryEnqueue(() => Render(false));
+            }
+        };
+#if BAICUT_DIAGNOSTICS
+        if (Program.Inspect is { } folder)
+        {
+            if (Program.SurfaceCheck) return;
+            if (Program.FixturePid == 0) _ = InspectAsync(folder);
+            else
+            {
+                _settings.Folder = folder;
+                _settings.SystemAudio = _settings.Cursor = false;
+            }
+        }
+#endif
+    }
+
+    private int Px(double value) => (int)Math.Round(value * _scale);
+    private void Render(bool animate = true)
+    {
+        if (_closing) return;
+        EndDrag();
+        _root.RequestedTheme = Dark ? ElementTheme.Dark : ElementTheme.Light;
+        _root.Children.Clear();
+        _clockText = null;
+        _countdownRing = null;
+        _bar = Phase switch
+        {
+            RecorderPhase.Countdown => CountdownBar(),
+            RecorderPhase.Starting or RecorderPhase.Saving => ProgressBar(),
+            RecorderPhase.Live or RecorderPhase.Paused => LiveBar(),
+            RecorderPhase.Review when _last != null => Review(),
+            _ => IdleBar()
+        };
+        _card = _sheet switch
+        {
+            Sheet.Guide => RecorderLesson(),
+            Sheet.Help => RecorderHelp(),
+            Sheet.Settings => SettingsCard(),
+            Sheet.Pointer => PointerCard(),
+            Sheet.Sources => SourcesCard(),
+            Sheet.Details => DetailsCard(),
+            Sheet.Error => ErrorCard(),
+            _ when _toast != null => ToastCard(_toast),
+            _ => null
+        };
+        if (Phase == RecorderPhase.Review && _card == null && _bar.Height > 200) _compact = false;
+        if (_sheet == Sheet.Guide) HighlightGuide(_bar);
+        _barWidth = (int)_bar.Width;
+        _barHeight = (int)_bar.Height;
+        int extra = _card is null ? 0 : (int)_card.Height + 9;
+        _windowWidth = Math.Max(_barWidth, (int)(_card?.Width ?? 0)) + 2 * Pad;
+        _windowHeight = _barHeight + 2 * Pad + extra;
+        var work = Native.WorkArea(AppWindow.IsVisible ? _hwnd : 0);
+        int anchor = _center + (_compact && Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px(-55) : 0);
+        int w = Px(_windowWidth), h = Px(_windowHeight);
+        int x = Clamp(anchor - w / 2, work.Left - Px(12), work.Right - w + Px(12));
+        int baseBottom = Clamp(_bottom, work.Top + Px(_barHeight + 8), work.Bottom - Px(6));
+        bool below = extra > 0 && baseBottom - Px(_barHeight + extra) < work.Top && baseBottom + Px(extra) <= work.Bottom;
+        int y = baseBottom - Px(Pad + _barHeight + (below ? 0 : extra));
+        y = Clamp(y, work.Top - Px(12), work.Bottom - h + Px(12));
+        if (Program.Inspect != null && (!Program.SurfaceCheck || !AppWindow.IsVisible)) { x = -4200; y = -2800; }
+        double barY = Pad + (below ? 0 : extra);
+        if (_card != null)
+        {
+            double cardY = Pad + (below ? _barHeight + 9 : 0);
+            Plate(_card, (_windowWidth - _card.Width) / 2, cardY, 14);
+            if (animate && _motion) FadeIn(_card, 155, below ? -5 : 5);
+        }
+        Plate(_bar, (_windowWidth - _bar.Width) / 2, barY, _compact ? 12 : 14);
+        _to = new RectInt32(x, y, w, h);
+        bool animateSize = animate && _motion && _card is null && AppWindow.IsVisible &&
+            AppWindow.Size.Height <= Px(102) && h <= Px(102) && AppWindow.Size.Width != w;
+        _morph.Stop();
+        if (animateSize)
+        {
+            var pos = AppWindow.Position;
+            var size = AppWindow.Size;
+            _from = new RectInt32(pos.X, pos.Y, size.Width, size.Height);
+            _animation.Restart();
+            _morph.Start();
+            FadeIn(_bar, 160);
+            AnimateWindow();
+        }
+        else
+        {
+            _root.RenderTransform = null;
+            AppWindow.MoveAndResize(_to);
+            ShapeWindow(_to);
+        }
+        _wheelDirection = 0;
+        if (Phase is RecorderPhase.Countdown or RecorderPhase.Starting or RecorderPhase.Saving or RecorderPhase.Live or RecorderPhase.Paused || _toast != null)
+            _tick.Start();
+        else _tick.Stop();
+    }
+
+    private static int Clamp(int value, int min, int max) => Math.Clamp(value, min, Math.Max(min, max));
+
+    private void Plate(Canvas face, double left, double top, double radius)
+    {
+        // Offscreen visual snapshots lack the separate native shadow surface.
+        for (int i = Program.Inspect != null && !Program.SurfaceCheck ? 15 : 0; i > 0; i--)
+        {
+            var shadow = Box(face.Width + i * 2, face.Height + i * 2, radius + i,
+                Ink(0x000000, (byte)((16 - i) * (Dark ? .83 : .33))));
+            shadow.IsHitTestVisible = false;
+            Place(_root, shadow, left - i, top - i + 4);
+        }
+        var background = Box(face.Width, face.Height, radius, Surface);
+        background.BorderBrush = Ink(Dark ? 0xFFFFFFu : 0x0F192Cu, Dark ? (byte)42 : (byte)23);
+        background.BorderThickness = new Thickness(.6);
+        Place(_root, background, left, top);
+        Place(_root, face, left, top);
+    }
+
+    private void AnimateWindow()
+    {
+        double t = Math.Clamp(_animation.Elapsed.TotalMilliseconds / 225, 0, 1);
+        double q = 1 - Math.Pow(1 - t, 4) * (1 + 3 * t);
+        int At(int a, int b) => (int)Math.Round(a + (b - a) * q);
+        var r = new RectInt32(At(_from.X, _to.X), At(_from.Y, _to.Y),
+            At(_from.Width, _to.Width), At(_from.Height, _to.Height));
+        AppWindow.MoveAndResize(r);
+        ShapeWindow(r);
+        if (t >= 1)
+        {
+            _morph.Stop();
+            _root.RenderTransform = null;
+        }
+        else
+        {
+            _root.RenderTransform = new ScaleTransform
+            {
+                ScaleX = (double)r.Width / _to.Width,
+                ScaleY = (double)r.Height / _to.Height
+            };
+        }
+    }
+
+    private void BindLiveKeys()
+    {
+        if (Program.Inspect != null) return;
+        Native.UnregisterHotKey(_hwnd, Native.CancelKey);
+        _stopHotKey = Bind(Native.StopKey, VirtualKey.F10, DefaultStopKey);
+        _pauseHotKey = Bind(Native.PauseKey, VirtualKey.F9, DefaultPauseKey);
+        _markerKey = Bind(Native.MarkKey, VirtualKey.M, "Ctrl+Alt+M");
+
+        string? Bind(int action, VirtualKey key, string primary)
+        {
+            if (Native.RegisterHotKey(_hwnd, action, 0x4003, (uint)key)) return primary;
+            if (Native.RegisterHotKey(_hwnd, action, 0x4006, (uint)key)) return $"Ctrl+Shift+{key}";
+            return null;
+        }
+    }
+
+    private void UnbindKeys()
+    {
+        foreach (int key in new[] { Native.StopKey, Native.PauseKey, Native.CancelKey, Native.MarkKey })
+            Native.UnregisterHotKey(_hwnd, key);
+        _stopHotKey = _pauseHotKey = _markerKey = null;
+    }
+
+    private nint WindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
+    {
+        if (message == Native.HotKey)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (key == Native.StopKey) Stop();
+                if (key == Native.PauseKey) Pause();
+                if (key == Native.MarkKey && Phase is RecorderPhase.Live or RecorderPhase.Paused) AddMarker();
+                if (key == Native.CancelKey && Phase == RecorderPhase.Countdown) Dismiss();
+            });
+            return 0;
+        }
+        if (message == 0x0003 && !_closing && Native.GetWindowRect(_hwnd, out var moved))
+            _shadow.Follow(moved.Left, moved.Top); // WM_MOVE
+        if(message==0x0021 && InCapture && _sheet==Sheet.None)return 3; // WM_MOUSEACTIVATE: accept the first click without focus.
+        if(message==0x0018 && key==0)
+        {
+            _shadow.Hide();
+            if(InCapture && !_recoveringBar)DispatcherQueue.TryEnqueue(()=>EnsureRecordingBar(true));
+        }
+        if (message == 0x001F && _dragging) EndDrag(); // WM_CANCELMODE
+        if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() => Render(false));
+        if (message == 0x0084 && !_closing)
+        {
+            int x = unchecked((short)((long)data & 0xffff)) - AppWindow.Position.X;
+            int y = unchecked((short)(((long)data >> 16) & 0xffff)) - AppWindow.Position.Y;
+            if (x < Px(Pad) || y < Px(Pad) || x >= AppWindow.Size.Width - Px(Pad) || y >= AppWindow.Size.Height - Px(Pad))
+                return -1;
+        }
+        return Native.DefSubclassProc(hwnd, message, key, data);
+    }
+
+    private void OnKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Handled || _closing) return;
+        if (e.Key == VirtualKey.Escape)
+        {
+            if (_sheet != Sheet.None || Phase == RecorderPhase.Countdown) Dismiss();
+            else if (Phase == RecorderPhase.Review) Reset();
+            else if (Phase == RecorderPhase.Idle) Quit();
+            else return;
+        }
+        else if (_sheet != Sheet.None) return;
+        else if (e.Key == VirtualKey.Enter && Phase == RecorderPhase.Countdown) StartRecording();
+        else if (e.Key == VirtualKey.Enter && Phase is RecorderPhase.Live or RecorderPhase.Paused) Stop();
+        else if (e.Key == VirtualKey.Space && Phase is RecorderPhase.Live or RecorderPhase.Paused) Pause();
+        else if (e.Key is VirtualKey.Space or VirtualKey.Enter && Phase == RecorderPhase.Idle) Pick();
+        else if (e.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right && Phase == RecorderPhase.Idle)
+            SwitchMode(e.Key == VirtualKey.Down || e.Key == VirtualKey.Right ? 1 : -1);
+        else return;
+        e.Handled = true;
+    }
+
+    private void Toast(string text)
+    {
+        _toast = text;
+        _toastUntil = Environment.TickCount64 + 2400;
+        Render();
+    }
+
+    private void Dismiss()
+    {
+        LeaveRecorderGuide();
+        if (_flow.Cancel()) { _selection = null; UnbindKeys(); }
+        _sheet = Sheet.None;
+        _toast = null;
+        _choices = [];
+        Render();
+    }
+
+    private void Reset()
+    {
+        _flow.Reset();
+        _compact = false;
+        _last = null;
+        _selection = null;
+        _toast = null;
+        _sheet = Sheet.None;
+        _muted = false;
+        _markers.Clear();
+        Render();
+    }
+
+    private void Quit()
+    {
+        if (_closing) return;
+        if (_session != null)
+        {
+            _closeAfterSave = true;
+            Stop();
+            return;
+        }
+        _closing = true;
+        Close();
+    }
+}

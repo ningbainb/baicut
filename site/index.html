@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>BaiCut · Windows 开源录屏与剪辑</title>
+  <meta name="description" content="在 Windows 上录制窗口、全屏或选区，剪掉重录，让镜头跟随鼠标，再为讲解加上字幕。BaiCut 提供本地工程、GPU 预览与可选 AI 剪辑，源码按 MIT 许可开放。">
+  <link rel="canonical" href="https://ningbainb.github.io/baicut/">
+  <meta property="og:title" content="BaiCut · 录下操作，剪出重点。">
+  <meta property="og:description" content="为 Windows 制作的开源录屏与剪辑工具。看看鼠标如何带着镜头走。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ningbainb.github.io/baicut/">
+  <meta property="og:image" content="https://ningbainb.github.io/baicut/assets/cover.jpg">
+  <meta property="og:image:alt" content="BaiCut 录制条与雪山上的橙色滑翔伞">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="assets/BaiCut.svg">
+  <link rel="preload" href="assets/alpine.webp" as="image">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <a href="#main" class="skip">跳到主要内容</a>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.6c0-1.3 1.3-2 2.4-1.3l12 7.4c1 .6 1 2 0 2.6l-12 7.4C7.3 21.4 6 20.7 6 19.4Z" fill="currentColor"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></symbol>
+    <symbol id="enlarge" viewBox="0 0 24 24"><path d="M14 4h6v6m-6 0 6-6M4 14v6h6m0-6-6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"/></symbol>
+  </svg>
+  <header class="mast wrap">
+    <a class="brand" href="#top" aria-label="BaiCut 首页">
+      <img class="mark" src="assets/baicut-mark.svg" alt="" width="38" height="38">
+      <img src="assets/baicut-wordmark.svg" alt="baicut" width="94" height="27">
+    </a>
+    <nav aria-label="主导航" id="links">
+      <a href="#studio">剪辑台</a><a href="#compare">效果对比</a><a href="#start">快速开始</a>
+    </nav>
+    <a class="git" href="https://github.com/ningbainb/baicut">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+    <button type="button" class="burger" aria-controls="links" aria-expanded="false" aria-label="打开导航"><span></span><span></span></button>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="tagline">
+      <img class="sky" src="assets/alpine.webp" fetchpriority="high" width="1672" height="941" alt="橙色滑翔伞飞过积雪的山脊">
+      <div class="hero-copy">
+        <div class="eyebrow"><i></i> Windows 11 <b>·</b> 开源录屏与剪辑</div>
+        <h1 id="tagline">录下操作，<br>剪出重点。</h1>
+        <p>让镜头跟着鼠标走。录完再调运镜、<br class="wide">校对字幕，或让 AI 帮你剪掉重录。</p>
+        <div class="actions">
+          <a href="assets/flight.mp4" class="button solid film-link"><svg aria-hidden="true"><use href="#play"/></svg>看 6 秒成片</a>
+          <a href="#start" class="button glass">快速开始<svg aria-hidden="true"><use href="#down"/></svg></a>
+        </div>
+      </div>
+      <a class="toolbar film-link" href="assets/flight.mp4" aria-label="播放样片，预览 BaiCut 的自动跟随运镜">
+        <img src="assets/window.webp" width="790" height="190" alt="BaiCut 窗口录制条">
+        <svg class="pointer" aria-hidden="true" viewBox="0 0 42 49"><path d="M4 4 36 28 21.6 29.4 29 43 22.5 46 15 32.3 5 42Z" fill="#111" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>
+      </a>
+    </section>
+
+    <section id="studio" class="content studio" aria-labelledby="studio-title">
+      <div class="intro">
+        <h2 id="studio-title">录完，<br>每一步都能改。</h2>
+        <p>原片留在本机。每次剪辑都能撤销。</p>
+      </div>
+      <div class="steps" aria-label="切换界面预览">
+        <button type="button" aria-pressed="true" aria-controls="screen" data-image="editor" data-alt="剪辑台，画布、字幕、素材和多轨时间线">
+          <span data-short="多轨">多轨剪辑</span><small>分割、调序，把屏幕、画中画和旁白对齐。拖动时间线，用 GPU 预览合成画面。</small>
+        </button>
+        <button type="button" aria-pressed="false" aria-controls="screen" data-image="follow" data-alt="鼠标跟随设置和点击位置的近景">
+          <span data-short="跟随">鼠标跟随</span><small>录制时保存鼠标轨迹。剪辑时按点击放大，逐段调倍率、停留时间和焦点。</small>
+        </button>
+        <button type="button" aria-pressed="false" aria-controls="screen" data-image="camera-tracks" data-alt="编辑器内的三维运镜与分轨控制">
+          <span data-short="运镜">3D 运镜</span><small>给平面的录屏加上倾角和透视。把特写落在按钮上，让观众看清下一步。</small>
+        </button>
+        <button type="button" aria-pressed="false" aria-controls="screen" data-image="captions" data-alt="字幕台里的双语逐句校对">
+          <span data-short="字幕">本地字幕</span><small>选好本地语音模型，自动把讲解转成字幕。按句回听、改字，也能导入 SRT。</small>
+        </button>
+        <button type="button" aria-pressed="false" aria-controls="screen" data-image="assistant" data-alt="AI 剪辑助手和时间线中的修改记录">
+          <span data-short="AI">AI 剪辑</span><small>告诉助手「保留最后一次完整讲解」。检查改动，随时撤销。可选本地模型或自行连接外部助手。</small>
+        </button>
+      </div>
+      <figure class="product" id="screen">
+        <button type="button" class="inspect" aria-label="放大当前界面">
+          <img src="assets/editor.webp" alt="剪辑台，画布、字幕、素材和多轨时间线" width="2314" height="1517" loading="lazy">
+          <span><svg aria-hidden="true"><use href="#enlarge"/></svg></span>
+        </button>
+        <figcaption aria-live="polite">剪辑台，画布、字幕、素材和多轨时间线</figcaption>
+      </figure>
+    </section>
+
+    <section class="contrast" id="compare" aria-labelledby="compare-title">
+      <div class="content">
+        <div class="contrast-intro">
+          <div><h2 id="compare-title">鼠标点到哪，<br>镜头就跟到哪。</h2>
+          <p>拖动分隔线，对比同一时刻的原片和特写。</p></div>
+          <a href="assets/flight.mp4" class="button film-link"><svg aria-hidden="true"><use href="#play"/></svg>播放成片</a>
+        </div>
+        <div class="split">
+          <img loading="lazy" src="assets/after.webp" width="1280" height="720" alt="跟随鼠标放大后的标题与滑翔伞">
+          <img loading="lazy" class="before" src="assets/before.webp" width="1280" height="720" alt="原始全页画面">
+          <span class="left">原片</span><span class="right">开启跟随</span>
+          <div class="seam"><span><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M11 4 5 10 11 16 M21 4 27 10 21 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg></span></div>
+          <input type="range" min="0" max="100" value="35" aria-label="原片所占比例" aria-valuetext="原片 35%，成片 65%">
+        </div>
+        <p class="credit">《雪线之上》 · BaiCut 实际导出 · 720p / 60 fps · 合成示例，无声</p>
+      </div>
+    </section>
+
+    <section class="content start" id="start" aria-labelledby="start-title">
+      <div>
+        <div class="eyebrow"><i></i> Windows 11 x64 <b>·</b> Alpha 18</div>
+        <h2 id="start-title">从一次试录开始。</h2>
+        <p>源码已按 MIT 许可开放。当前提供源码构建，正式安装包待发布。</p>
+        <div class="actions">
+          <a href="https://github.com/ningbainb/baicut" class="button solid">获取源码 <svg aria-hidden="true"><use href="#out"/></svg></a>
+          <a href="https://github.com/ningbainb/baicut/blob/main/docs/guide.md" class="text-link">阅读使用指南 <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+      </div>
+      <div class="guide">
+        <details open>
+          <summary>如何在 Windows 上运行？</summary>
+          <p>准备 Git、PowerShell 7.2+、.NET 10 SDK，以及 LLVM、Visual Studio C++ x64 开发环境或 Zig 0.13.0。首次还原需要联网。在 PowerShell 中运行以下命令。</p>
+          <div class="command"><pre><code>git clone https://github.com/ningbainb/baicut.git
+cd baicut
+pwsh -File ./eng/check.ps1
+dotnet run -c Release --project src/BaiCut.Desktop</code></pre>
+          <button type="button" class="copy" aria-live="polite">复制命令</button></div>
+        </details>
+        <details>
+          <summary>怎样录第一段视频？</summary>
+          <p>在录制条选择「窗口」「全屏」或「区域」，检查声音和鼠标跟随设置，点蓝色录制键。先试录 10 秒，点停止，再选「开始剪辑」。</p>
+          <img width="790" height="538" loading="lazy" src="assets/recorder-guide.webp" alt="BaiCut 录制范围引导">
+        </details>
+        <details>
+          <summary>字幕和 AI 剪辑需要联网吗？</summary>
+          <p>录制和基础剪辑不依赖在线服务。下载所需模型后可以本地转写字幕，或选本机模型辅助剪辑。接入外部助手时，提示词、字幕和时间线信息可能发送给所选服务。使用前请确认素材授权和服务设置。</p>
+        </details>
+        <details>
+          <summary>4K 原画和流畅预览怎么选？</summary>
+          <p>检查文字细节时选「原画」。本地兼容素材可使用硬件解码或临时无损索引。多轨或长素材卡顿时可切到「流畅」，安装 FFmpeg 后可为符合条件的素材生成 720p 预览副本。导出仍从原片读取。</p>
+          <a href="https://github.com/ningbainb/baicut/blob/main/docs/performance.md" class="text-link">查看实机数据与限制 <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div class="footer-inner">
+      <div>
+        <a href="#top" class="brand" aria-label="BaiCut 返回顶部">
+          <img class="mark" src="assets/baicut-mark.svg" alt="" width="38" height="38">
+          <img src="assets/baicut-wordmark.svg" alt="baicut" width="94" height="27">
+        </a>
+        <p>灵感来自 macOS 上的 <a href="https://github.com/laogou717/dogsc">DogSC</a>。BaiCut 由 ningbainb 独立维护，<br class="wide">将围绕 Windows 原生性能、本地工作流和可编辑运镜继续发展。</p>
+      </div>
+      <div class="social">
+        <a href="https://github.com/ningbainb/baicut/blob/main/docs/roadmap.md">路线图</a>
+        <a href="https://github.com/ningbainb/baicut/issues">反馈问题</a>
+        <a href="https://github.com/ningbainb/baicut/blob/main/LICENSE">MIT 许可</a>
+      </div>
+    </div>
+  </footer>
+  <dialog id="film" aria-labelledby="film-title">
+    <div class="dialog-top"><h2 id="film-title">雪线之上 <span>鼠标跟随 · 6 秒 · 无声</span></h2>
+      <form method="dialog"><button type="submit" aria-label="关闭视频"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
+    </div>
+    <video playsinline controls preload="none" poster="assets/before.webp" aria-label="鼠标点击雪线之上的标题，镜头放大并跟随指针移向右侧飞行高度，最后回到全景。">
+      <source src="assets/flight.mp4" type="video/mp4">
+      <a href="assets/flight.mp4">在新页面查看样片</a>
+    </video>
+    <p class="playback-error" hidden>此浏览器无法播放 H.264。可<a href="assets/flight.mp4" download>保存 MP4 样片</a>后在本机打开。</p>
+  </dialog>
+  <dialog id="photo" aria-labelledby="picture-title">
+    <div class="dialog-top"><h2 id="picture-title">剪辑台</h2>
+      <form method="dialog"><button type="submit" aria-label="关闭预览"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
+    </div>
+    <div class="zoom" role="button" aria-label="切换原始尺寸与适应屏幕" tabindex="0"><img alt=""></div>
+  </dialog>
+</body>
+</html>

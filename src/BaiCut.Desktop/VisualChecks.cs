@@ -1,0 +1,122 @@
+#if BAICUT_DIAGNOSTICS
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class RecorderWindow
+{
+    private async Task InspectAsync(string folder)
+    {
+        try
+        {
+            async Task Save(string name)
+            {
+                Render(false);
+                await Task.Delay(185);
+                await Inspection.SaveAsync(_root, folder, name);
+            }
+
+            // Test the same scheduled worker using private generated points, never real input.
+            int generated=0;
+            await using(var probe=new PointerSampler(()=>
+            {
+                var n=++generated;
+                return new PointerSample(n*720L,.15+n%10*.05,.5,true,n==4,CursorShape.Hand);
+            }))
+            {
+                await Task.Delay(350);
+                probe.Stop();
+                var sample=await probe.Result;
+                if(sample.Samples.Count<5 || sample.Clicks.Count!=1 || sample.Samples[^1].Shape!=CursorShape.Hand)
+                    throw new InvalidOperationException("Synthetic pointer worker did not deliver a full drag.");
+                Program.Trace($"Pointer sampler {sample.Samples.Count} synthetic observations");
+            }
+            Program.Trace($"Display affinity = {_canExclude}, DPI = {_scale}");
+            PrepareFirstUse();
+            await FirstLaunchIntroduction.InspectAsync(this, _brandAnchor!, folder);
+            await Save("privacy");
+            StepGuide(true);
+            StepGuide(true);
+            StepGuide(true);
+            if (_tour?.Target != "recorder.source" || !GuideJournal.Seen(GuideKind.Permissions))
+                throw new InvalidOperationException("First-use handoff failed.");
+            await Save("guide");
+            StepGuide(true);
+            StepGuide(false);
+            if (_tour?.Index != 0) throw new InvalidOperationException("Cannot go back.");
+            Dismiss();
+            PrepareFirstUse();
+            if (_tour != null || GuideJournal.Seen(GuideKind.Editor)) throw new InvalidOperationException("Skip or state isolation failed.");
+            OpenRecorderHelp();
+            await Save("help");
+            ReplayGuide(GuideKind.Recorder);
+            StepGuide(true);
+            StepGuide(true);
+            StepGuide(true);
+            if (_sheet != Sheet.None || _tour != null) throw new InvalidOperationException("Replay did not finish.");
+            await Save("window");
+            var start = AppWindow.Position;
+            _drag.Begin(42, 700, 116, start.X, start.Y);
+            MoveHeldPanel(42, new Windows.Graphics.PointInt32(773, 155));
+            var moved = AppWindow.Position;
+            EndDrag(42);
+            MoveHeldPanel(42, new Windows.Graphics.PointInt32(910, 200));
+            if (moved.X != start.X + 73 || moved.Y != start.Y + 39 ||
+                AppWindow.Position.X != moved.X || AppWindow.Position.Y != moved.Y)
+                throw new InvalidOperationException("Press-relative window movement or release failed.");
+            Program.Trace("Native move +73,+39 and release verified");
+            _settings.SystemAudio = true;
+            SwitchMode(1);
+            await Save("screen");
+            SwitchMode(1);
+            if (!_settings.Region || !_settings.Screen) throw new InvalidOperationException("Region switch failed.");
+            await Save("region");
+            SwitchMode(-1);
+            _sheet = Sheet.Settings;
+            await Save("settings");
+            _sheet=Sheet.Pointer;
+            await Save("pointer");
+            _sheet = Sheet.None;
+            _settings.Screen = false;
+            _choices = [new(0, 0, false, "BaiCut · 录制测试", "1920 × 1080"), new(0, 0, false, "项目说明", "1280 × 720")];
+            Pick();
+            await Save("targets");
+            Dismiss();
+            _flow.Begin();
+            _flow.Arm();
+            _seconds = _settings.Countdown = 3;
+            _countdown.Restart();
+            await Save("countdown");
+            _flow.Start();
+            _flow.Live();
+            await Save("live");
+            _flow.TogglePause();
+            await Save("paused");
+            _flow.TogglePause();
+            _compact = true;
+            await Save("mini");
+            _flow.Stop();
+            _compact = false;
+            _flow.Complete();
+            _last = new RecordedClip(Path.Combine(folder, "BaiCut.mp4"), TimeSpan.FromSeconds(6),
+                new CaptureSize(1920, 1080), false, 358, 358, 0, 0, 0, null, "fixture");
+            Render(false);
+            await Task.Delay(1800);
+            await Inspection.SaveAsync(_root, folder, "review");
+            Reset();
+            _settings.Dark = true;
+            await Save("dark");
+            ReplayGuide(GuideKind.Recorder);
+            StepGuide(true);
+            await Save("dark-guide");
+            Dismiss();
+            _sheet = Sheet.Settings;
+            await Save("dark-settings");
+            Program.Trace("Completed");
+        }
+        catch (Exception error) { Program.Failure(error); }
+        finally { Quit(); }
+    }
+}
+#endif
