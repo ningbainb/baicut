@@ -26,7 +26,7 @@ internal sealed partial class EditorWindow
     private void CaptionUI(bool resized = false)
     {
         if (_session == null || double.IsNaN(_canvas.Width)) return;
-        var text = Edit.Clips[Edit.Find(_position)].Caption;
+        var text = Edit.Clips[Edit.Find(DisplayTime)].Caption;
         if (!resized && text == _displayed) return;
         _displayed = text;
         if (text == null)
@@ -79,7 +79,7 @@ internal sealed partial class EditorWindow
         panel.Children.Add(box);
         int placement = current.Placement, style = current.Color, font = current.Size;
 
-        void Row(string title, string[] names, int selected, Action<int> change)
+        void Row(string title, string[] names, int selected, Action<int> change,StackPanel? parent=null)
         {
             var line = Matrix([52, -1]);
             Put(line, Copy(title, 12, Sub, 540));
@@ -98,11 +98,20 @@ internal sealed partial class EditorWindow
                 }
             }
             Refresh(selected);
-            panel.Children.Add(line);
+            (parent??panel).Children.Add(line);
         }
         Row("位置", ["顶部", "居中", "底部"], placement, n => placement = n);
         Row("大小", ["字幕", "小标题", "大标题"], font, n => font = n);
-        Row("底色", ["深黑", "白", "蓝", "黄"], style, n => style = n);
+        var type=current.Face;
+        var colorPanel=Rail(0,true);
+        void PaletteRow()
+        {
+            colorPanel.Children.Clear();
+            Row(type==TitleFace.Label?"底色":"文字",type==TitleFace.Label?["深黑","白","蓝","黄"]:["白","深黑","蓝","黄"],
+                style,n=>style=n,colorPanel);
+        }
+        Row("字样",["底框","醒目","疏排","章节","衬线"],(int)type,n=>{type=(TitleFace)n;PaletteRow();});
+        PaletteRow(); panel.Children.Add(colorPanel);
         void Set(ClipText? value)
         {
             if (!Ready || session.Selection.Id != clip.Id) return;
@@ -120,7 +129,7 @@ internal sealed partial class EditorWindow
             Notify(value == null ? "已移除文字" : "已应用到选中片段");
         }
         var buttons = Matrix([-1, 8, 75]);
-        Put(buttons, Word("应用文字", "将文字写入选中片段", () => Set(new ClipText(box.Text.Trim(), placement, style, font)), 0, null, true, 34));
+        Put(buttons, Word("应用文字", "将文字写入选中片段", () => Set(new ClipText(box.Text.Trim(), placement, style, font,type)), 0, null, true, 34));
         Put(buttons, Word("移除", "移除当前片段文字", () => Set(null), 0, fill: Paper), 2);
         panel.Children.Add(buttons);
         panel.Children.Add(Tip("标题和双语字幕可以同时显示。要识别语音，请在左侧打开「字幕」。"));

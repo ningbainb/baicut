@@ -955,18 +955,39 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     int Param(string k,double d,int factor=1) => checked((int)Math.Round(Num(k,d)*factor));
                     var shot = new SpatialShot(start,end,Param("rotationX",9),Param("rotationY",-18),Param("rotationZ",-3),
                         Param("scale",.9,100),Param("perspective",.65,100),Param("leadIn",.6,1000),Param("returnDuration",.5,1000),
-                        Param("motionBlur",.4,100),Param("x",.5,100),Param("y",.5,100),Bool("follow",false),Bool("dynamicTilt",false));
+                        Param("motionBlur",.4,100),Param("x",.5,100),Param("y",.5,100),Bool("follow",false),Bool("dynamicTilt",false),SlowPush:Bool("slowPush",false));
                     SpatialShot.Validate([shot]);
                     draft.Update(revision,"添加屏幕 3D",s=>s.AddSpatial(shot) ? true : throw new InvalidDataException("3D 运镜超出时间线或与已有镜头重叠。"));
                     break;
                 }
-            case "zoom_add":
             case "highlight_add":
+                {
+                    int part=p.TryGetProperty("n",out _) ? Index(state.Clips.Count):-1;
+                    if(part<0 && (!p.TryGetProperty("start",out _) || !p.TryGetProperty("end",out _)))
+                        throw new InvalidDataException("请指定局部效果的起止时间或片段。");
+                    long start=checked((long)Math.Round(Num("start",part<0 ? 0:Sec(state.At(part)))*90000));
+                    long end=checked((long)Math.Round(Num("end",part<0 ? 0:Sec(state.At(part)+state.Clips[part].Length))*90000));
+                    var kind=Str("style",Bool("blur",false)?"blur":"spotlight") switch
+                    {
+                        "spotlight"=>RegionKind.Spotlight,"blur"=>RegionKind.Blur,"cover"=>RegionKind.Cover,
+                        _=>throw new InvalidDataException("无法识别局部效果。")
+                    };
+                    double x=Num("x",-1),y=Num("y",-1),w=Num("width",.28),h=Num("height",.16);
+                    if(x is <0 or >1 || y is <0 or >1 || p.TryGetProperty("width",out _)!=p.TryGetProperty("height",out _))
+                        throw new InvalidDataException("请给出原片位置和完整宽高。");
+                    if(!p.TryGetProperty("width",out _))
+                    { x=Math.Clamp(x-w/2,0,1-w); y=Math.Clamp(y-h/2,0,1-h); }
+                    var region=new ScreenRegion(start,end,x,y,w,h,kind,Num("intensity",.55),Num("dim",.22),kind==RegionKind.Cover?0:.08);
+                    region.Validate();
+                    draft.Update(revision,"添加局部效果",s=>s.AddRegion(region) ? true:throw new InvalidDataException("局部效果超出时间线。"));
+                    break;
+                }
+            case "zoom_add":
                 {
                     var i = Index(state.Clips.Count);
                     double x = Num("x", .5), y = Num("y", .5), mag = Num("value", 165);
                     if (x is < 0 or > 1 || y is < 0 or > 1 || mag is < 105 or > 400) throw new InvalidDataException("焦点或缩放倍率无效。");
-                    var source = await Render(name == "highlight_add" && Bool("blur", false) ? "blur" : name, state.Clips[i], x, y, mag / 100, token);
+                    var source = await Render(name, state.Clips[i], x, y, mag / 100, token);
                     token.ThrowIfCancellationRequested();
                     draft.Update(revision, "处理第 " + (i + 1) + " 段镜头", s => { s.Select(i); return s.UseDerived(source.Id, source.Duration); });
                     break;

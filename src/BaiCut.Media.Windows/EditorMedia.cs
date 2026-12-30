@@ -71,7 +71,7 @@ public sealed class VideoAsset
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
         look = look.ForClip(edit);
-        if (video && (edit.Spatial != null || edit.Pointer != null || look.GpuFx))
+        if (video && (edit.Regions != null || edit.Spatial != null || edit.Pointer != null || look.GpuFx))
         {
             FollowTrack plan;
             if (edit.Pointer is { } settings)
@@ -86,7 +86,7 @@ public sealed class VideoAsset
             }
             result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart,
                 look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
-                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background));
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background, edit.Regions));
         }
         return result;
     }
@@ -117,15 +117,22 @@ public static partial class EditorMedia
 
     // Only the live preview composition is mutable. The exporter builds its
     // own plan from the captured snapshot, so a slider cannot affect a render.
-    public static bool UpdateSpatialPreview(MediaComposition live, EditSnapshot before, EditSnapshot after)
+    public static bool UpdateEffectPreview(MediaComposition live, EditSnapshot before, EditSnapshot after)
     {
         if (before.Clips.Count!=1 || after.Clips.Count!=1 || live.Clips.Count!=1 ||
             before.Look!=after.Look || before.Sounds!=after.Sounds || !before.Layers.SequenceEqual(after.Layers))
             return false;
         var old=before.Clips[0]; var next=after.Clips[0];
+        var effects=live.Clips[0].VideoEffectDefinitions;
+        if(old.Regions!=null && next.Regions!=null && !old.SameRegions(next) &&
+            old==(next with { Regions=old.Regions }) && effects.Count==1 &&
+            effects[0].Properties.TryGetValue("regions",out var regions) && regions is RegionPlan regionPlan)
+        {
+            regionPlan.Items=next.Regions;
+            return true;
+        }
         if(old.Spatial==null || next.Spatial==null || old.SameSpatial(next) ||
             old != (next with { Spatial=old.Spatial })) return false;
-        var effects=live.Clips[0].VideoEffectDefinitions;
         if(effects.Count!=1 || !effects[0].Properties.TryGetValue("spatial",out var control) || control is not SpatialPlan plan)
             return false;
         plan.Shots=next.Spatial;
@@ -140,13 +147,13 @@ public static partial class EditorMedia
         for (int i = index - 1; i >= 0; i--)
         {
             var prior = state.Clips[i];
-            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !prior.SameSpatial(part) || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
+            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !prior.SameRegions(part) || !prior.SameSpatial(part) || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
             part = prior with { Length = prior.Length + part.Length };
         }
         for (int i = index + 1; i < state.Clips.Count; i++)
         {
             var next = state.Clips[i];
-            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !part.SameSpatial(next) || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
+            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !part.SameRegions(next) || !part.SameSpatial(next) || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
             part = part with { Length = part.Length + next.Length };
         }
         return part;
@@ -192,20 +199,28 @@ public static partial class EditorMedia
         var prior = edit.Clips[0];
         foreach (var cut in edit.Clips.Skip(1))
         {
-            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.SameSpatial(cut) && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.SameRegions(cut) && prior.SameSpatial(cut) && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
                 prior = prior with { Length = prior.Length + cut.Length };
             else { yield return prior; prior = cut; }
         }
         yield return prior;
     }
 
-    public static MediaComposition Plain(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, bool video = true)
+    public static MediaComposition Plain(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, bool video = true,
+        List<PreviewRun>? preview = null)
     {
         var sequence = new MediaComposition();
         TimeSpan delay = TimeSpan.Zero;
+        long from=0;
         foreach (var cut in Consecutive(edit))
         {
             var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay), edit.Look, video ? LensFor(edit,files,cut) : null);
+            if (preview!=null)
+            {
+                var fx=clip.VideoEffectDefinitions;
+                preview.Add(new(files[cut.SourceId],from,cut.Start,EditSession.Ticks(delay),fx.Count==1 ? fx[0].Properties : null));
+                from+=cut.Length;
+            }
             sequence.Clips.Add(clip);
             delay += clip.TrimmedDuration;
         }

@@ -138,6 +138,13 @@ internal sealed partial class EditorWindow
 
     private void RefreshShelf()
     {
+        if (_shelf is Inspector.Titles or Inspector.Soundtrack && Ready &&
+            _indexedSide==_shelf && ReferenceEquals(_shelfEdit,Edit) && _refreshShelfRows!=null)
+        {
+            _refreshShelfRows();
+            return;
+        }
+        _shelfEdit=null; _refreshShelfRows=null; _indexedSide=null;
         if (_shelf is not { } shelf) { _binBody.Children.Clear(); return; }
         _binTitle.Text = Pages.First(t => t.Page == shelf).Label;
         if (shelf == Inspector.Library) { _binBody.Children.Clear(); MediaShelf(); return; }
@@ -165,40 +172,58 @@ internal sealed partial class EditorWindow
         {
             column.Children.Add(Labeled("sparkle", "添加文字动效", "使用步骤卡", () => AddCard(Templates[0]), 0, 30, Blue, Tint));
             column.Children.Add(Labeled("plus", "添加标题", "从播放头开始添加两秒标题", () => AddTitle("新标题"), 0, 29, Text, Well));
-            foreach (string sample in new[] { "主标题", "章节标题", "说明文字" })
+            var titles=Matrix([-1,7,-1],[54,7,54]);
+            for(int i=0;i<TitleSamples.Length;i++)
             {
-                var preview = Copy(sample, sample == "主标题" ? 21 : sample == "章节标题" ? 17 : 14, Text, 650);
-                column.Children.Add(ActionKey(preview, "添加" + sample, () => AddTitle(sample), 0, 65, Well));
+                var (label,sample,face)=TitleSamples[i];
+                var look=CaptionRenderer.Typeface(face);
+                var preview=Copy(sample,18,Text,look.Weight);
+                preview.CharacterSpacing=look.Tracking;
+                preview.FontFamily=new FontFamily(look.Family+", Microsoft YaHei UI");
+                var fitted=new Viewbox{Child=preview,Stretch=Stretch.Uniform,MaxHeight=24,
+                    MaxWidth=110,Margin=new Thickness(6,0,6,0)};
+                var button=Put(titles,ActionKey(fitted,"点按添加"+label+"标题，或拖到时间线",
+                    ()=>AddTitle(sample,face),0,54,Well),i%2*2,i/2*2);
+                button.CanDrag=true;
+                button.DragStarting+=(_,e)=>
+                {
+                    _dragTitle=(sample,face);
+                    e.AllowedOperations=Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+                    e.Data.SetText(sample);
+                };
+                button.DropCompleted+=(_,_)=>_dragTitle=null;
             }
-            if (!Ready) return;
-            for (int i = 0; i < Edit.Clips.Count; i++)
+            column.Children.Add(titles);
+            column.Children.Add(Labeled("plus","添加贴图","选择图片或视频",()=>_ = ImportTrack(false),0,30,Text,Well));
+            column.Children.Add(Labeled("\uE7B3","柔化或突出","编辑局部效果",()=>
             {
-                int n = i;
-                if (Edit.Clips[n].Caption is not { } title) continue;
-                var label = Copy(Stamp(Edit.At(n), true) + "   " + title.Value, 11.5, Text); label.MaxWidth = 178;
-                column.Children.Add(ActionKey(label, "查看标题", () => { _session!.Select(n); Seek(Edit.At(n)); UpdateEditor(); }, 0, 33, Paper));
-            }
+                if(!Ready){Notify("请先添加主画面。");return;}
+                _maskMode=true; _editSpatial=false; SwitchTab(Inspector.Effects);
+            },0,30,Text,Well));
         }
         else
         {
             column.Children.Add(Labeled("plus", "添加本地配乐", "添加音频", () => _ = ImportTrack(true), 0, 30, Text, Well));
             column.Children.Add(Labeled("\uE720", "录制旁白", "录制旁白，启用麦克风", () => _ = BeginTake(false), 0, 30, Text, Well));
             column.Children.Add(Tip("从播放头位置加入素材，可裁剪、移位和单独调音。"));
-            if (!Ready) return;
-            foreach (var item in Edit.Layers.Where(x => x.AudioOnly))
-            {
-                var label = Copy(Path.GetFileName(_tracks[item.MediaId].Source), 11.8, Text); label.MaxWidth = 184;
-                column.Children.Add(ActionKey(label, "编辑音轨", () => { _chosenLayer = item.Id; Seek(item.Start); SwitchTab(Inspector.Layers); }, 0, 38, Well));
-            }
         }
+        if(Ready) BuildShelfRows(scroll,column,shelf);
     }
 
-    private void AddTitle(string title)
+    private static readonly (string Name,string Sample,TitleFace Face)[] TitleSamples=[
+        ("醒目","STUDIO",TitleFace.Bold),("疏排","片名",TitleFace.Spaced),
+        ("章节","01  /  开场",TitleFace.Chapter),("衬线","尾声",TitleFace.Serif)];
+    private (string Text,TitleFace Face)? _dragTitle;
+
+    private void AddTitle(string title,TitleFace face=TitleFace.Bold,long? at=null)
     {
         if (!Ready) { Notify("请先添加主画面。"); return; }
-        if (_session!.TitleRange(_position, Math.Min(Edit.Duration, _position + 180000), title))
+        if(_clipLocked){Notify("请先解锁画面轨。");return;}
+        PausePlayback();
+        long start=Math.Clamp(at??_position,0,Edit.Duration-1);
+        if (_session!.TitleRange(start, Math.Min(Edit.Duration,start+180000),title,face))
         {
-            _session.Select(Edit.Find(_position)); _tab = Inspector.Titles; Changed(_position);
+            _session.Select(Edit.Find(start)); _tab = Inspector.Titles; Changed(start);
         }
     }
 }

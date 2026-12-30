@@ -1,0 +1,184 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using WinRT;
+
+namespace BaiCut.Desktop;
+
+// One decoder, one pending target. While a pointer is moving let the current
+// decode finish, then skip directly to the newest target. Mouse-up, stopping
+// hover or changing the project invalidates busier work immediately.
+internal sealed class SeekPresenter : IDisposable
+{
+    [ComImport, Guid("63aad0b8-7c24-40ff-85a8-640d944cc325"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPanel { void SetSwapChain(nint chain); }
+    private enum Mode { Prepare, Exact, Scrub, Hover }
+    private sealed record Request(PreviewRun Run,long Tick,long Since,Action? Ready,Mode Mode)
+    {
+        // Only touched on the dispatcher thread.
+        public Action? Settled;
+        public bool Delivered;
+    }
+    private readonly SwapChainPanel _panel;
+    private readonly IReadOnlyList<PreviewRun> _runs;
+    private readonly CaptureSize _size;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _queue;
+    private readonly object _gate = new();
+    private readonly HashSet<Guid> _unsupported = [];
+    private IPanel? _host;
+    private Request? _pending;
+    private volatile Request? _wanted;
+    private volatile bool _closed, _failed;
+    private Task? _worker;
+    private PausedVideo? _video;
+#if BAICUT_DIAGNOSTICS
+    public int Offered, Presented;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<double> Latencies = new();
+#endif
+
+    public SeekPresenter(SwapChainPanel panel,IReadOnlyList<PreviewRun> runs,CaptureSize size)
+    {
+        _panel=panel; _runs=runs; _size=size;
+        _queue=panel.DispatcherQueue;
+        panel.SizeChanged+=Resize;
+    }
+
+    private void Resize(object sender,SizeChangedEventArgs args)
+    {
+        if (_failed || _host==null) return;
+        try { _video?.Resize(args.NewSize.Width,args.NewSize.Height); }
+        catch (Exception) { _failed=true; Clear(); }
+    }
+
+    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false)
+    {
+        if (_failed || _closed || (prepare && _video!=null)) return false;
+        int lo=0, hi=_runs.Count;
+        while(lo+1<hi)
+        {
+            int mid=(lo+hi)/2;
+            if (_runs[mid].From<=tick) lo=mid;
+            else hi=mid;
+        }
+        var run=_runs[lo];
+        if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id)) return false;
+        Mode mode=prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
+        // A click generally requests the very same frame again on button-up.
+        // Promote the in-flight scrub to an exact seek instead of starting over.
+        if(mode is Mode.Scrub or Mode.Exact && _wanted is {Mode:Mode.Scrub} active && active.Tick==tick)
+        {
+            if(mode==Mode.Exact)
+            {
+                if(active.Delivered) sync?.Invoke();
+                else active.Settled=sync;
+            }
+            return true;
+        }
+        var request=new Request(run,tick,Stopwatch.GetTimestamp(),sync,mode);
+        lock(_gate)
+        {
+            _pending=_wanted=request;
+            _worker ??= Task.Run(Work);
+        }
+        return true;
+    }
+
+    public void Clear(bool keep=false)
+    {
+        if(keep) return;
+        _wanted=null;
+        _panel.Opacity=0;
+    }
+
+    private bool Obsolete(Request request)
+    {
+        var target=_wanted;
+        if(_closed || _failed || target==null) return true;
+        if(ReferenceEquals(request,target)) return false;
+        return request.Mode!=target.Mode || request.Mode is not (Mode.Scrub or Mode.Hover);
+    }
+
+    private void Work()
+    {
+        while(!_closed && !_failed)
+        {
+            Request request;
+            lock(_gate)
+            {
+                if (_pending==null) { _worker=null;return; }
+                request=_pending; _pending=null;
+            }
+            if(Obsolete(request)) continue;
+            try
+            {
+                _video ??= new PausedVideo(_size);
+#if BAICUT_DIAGNOSTICS
+                if(request.Mode==Mode.Exact) Interlocked.Increment(ref Offered);
+#endif
+                long offset=request.Tick-request.Run.From;
+                bool ok=_video.TryRender(request.Run.Source,request.Run.Controls,
+                    request.Run.SourceStart+offset,request.Run.EffectTime+offset,()=>Obsolete(request));
+                if(Obsolete(request)) continue;
+#if BAICUT_DIAGNOSTICS
+                if(ok && request.Mode==Mode.Exact) Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
+#endif
+                _queue.TryEnqueue(()=>Show(request,ok));
+            }
+            catch(NotSupportedException)
+            {
+                _queue.TryEnqueue(()=> { _unsupported.Add(request.Run.Source.Id); Show(request,false); });
+            }
+            catch(Exception ex)
+            {
+                _failed=true;
+                _queue.TryEnqueue(()=>{if(!_closed) Clear();});
+                Program.Trace("Preview fallback "+ex.Message);
+            }
+        }
+    }
+
+    private void Show(Request request,bool ready)
+    {
+        if(Obsolete(request) || _video==null) return;
+        request.Delivered=true;
+        if(!ready)
+        {
+            _panel.Opacity=0;
+            if(request.Mode==Mode.Exact)request.Ready?.Invoke();
+            request.Settled?.Invoke();
+            return;
+        }
+        try
+        {
+            if(_host==null)
+            {
+                _host=_panel.As<IPanel>();
+                _host.SetSwapChain(_video.SwapChain);
+                _video.Resize(_panel.ActualWidth,_panel.ActualHeight);
+            }
+            if(request.Mode==Mode.Prepare) return;
+            _panel.Opacity=1;
+#if BAICUT_DIAGNOSTICS
+            if(request.Mode==Mode.Exact) Presented++;
+#endif
+            request.Ready?.Invoke();
+            request.Settled?.Invoke();
+        }
+        catch(Exception ex) { _failed=true;Clear();Program.Trace("Paused surface unavailable "+ex.Message); }
+    }
+
+    public void Dispose()
+    {
+        if(_closed)return;
+        _closed=true;
+        Clear();
+        _panel.SizeChanged-=Resize;
+        try { _host?.SetSwapChain(0); } catch(COMException) { }
+        Task? worker;
+        lock(_gate) { worker=_worker; _pending=null; }
+        _=Task.Run(async () => { if(worker!=null)await worker; _video?.Dispose(); });
+    }
+}

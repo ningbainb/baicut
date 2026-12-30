@@ -183,7 +183,7 @@ public sealed class EditProposal
 
 public sealed partial class EditSession
 {
-    public bool TitleRange(long from, long to, string text)
+    public bool TitleRange(long from, long to, string text,TitleFace face=TitleFace.Label)
     {
         if (from < 0 || to > Current.Duration || from >= to || string.IsNullOrWhiteSpace(text) || text.Length > 120) return false;
         var next = new List<EditClip>();
@@ -193,7 +193,7 @@ public sealed partial class EditSession
             if (start >= to || end <= from) { next.Add(item); continue; }
             long a = Math.Max(from, start), b = Math.Min(end, to);
             if (a > start) next.Add(item with { Length = a - start });
-            next.Add(item with { Id = a == start ? item.Id : Guid.NewGuid(), Start = item.Start + (a - start), Length = b - a, Caption = new(text, 0, 0, 1) });
+            next.Add(item with { Id = a == start ? item.Id : Guid.NewGuid(), Start = item.Start + (a - start), Length = b - a, Caption = new(text, face==TitleFace.Label ? 0:1, 0, 1,face) });
             if (b < end) next.Add(item with { Id = Guid.NewGuid(), Start = item.Start + (b - start), Length = end - b });
         }
         return Apply(next, Current.Find(from));

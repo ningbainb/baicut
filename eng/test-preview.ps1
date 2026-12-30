@@ -1,6 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$CheckPixels)
+param([switch]$NoBuild,[switch]$CheckPixels,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($MaxVisibleMs -gt 0){$CheckPixels=$true}
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -66,5 +67,8 @@ try {
         $observed|ConvertTo-Json -Compress |Set-Content "$dest/visible.json" -Encoding utf8NoBOM
         $observed|ConvertTo-Json -Compress
         if($delays.Count -ne $profile.observed.Count){ Write-Host ($changes|ConvertTo-Json -Compress); throw 'Missing synthetic screen transitions.' }
+        if($MaxVisibleMs -gt 0 -and $observed.maximum -ge $MaxVisibleMs){
+            throw "Slowest visible frame $($observed.maximum) ms exceeded the target (< $MaxVisibleMs ms)."
+        }
     }
 } finally {Pop-Location}

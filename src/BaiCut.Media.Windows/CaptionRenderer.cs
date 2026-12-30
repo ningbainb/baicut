@@ -43,10 +43,24 @@ public static partial class CaptionRenderer
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int DrawText(nint dc, string text, int length, ref Bounds box, uint flags);
 
+    [DllImport("gdi32.dll")] private static extern int SetTextCharacterExtra(nint dc,int extra);
+    // The four DogSC title faces use em-relative tracking. GDI and WinUI
+    // consume the same typography, with Windows system font substitutions.
+    public static (string Family,ushort Weight,int Tracking) Typeface(TitleFace face) => face switch
+    {
+        TitleFace.Bold=>("Segoe UI Black",900,-25),
+        TitleFace.Spaced=>("Microsoft YaHei UI",600,240),
+        TitleFace.Chapter=>("Consolas",700,20),
+        TitleFace.Serif=>("SimSun",700,80),
+        _=>("Microsoft YaHei UI",650,0)
+    };
+
     public static CaptionFrame Draw(ClipText caption, CaptureSize size)
     {
         const uint style = 0x0001 | 0x0010 | 0x0800; // CENTER | WORDBREAK | NOPREFIX
         var text = caption.Value.Trim();
+        var face=Typeface(caption.Face);
+        bool transparent=caption.Face!=TitleFace.Label;
         if (text.Length == 0 || text.Length > 120 || text.Contains('\0')) throw new InvalidDataException("文字内容无效。");
         int pixels = Math.Max(8, (int)(Math.Min(size.Width / 1.5, size.Height) * (caption.Size switch { 1 => .071, 2 => .098, _ => .052 })));
         int maxWidth = Math.Max(16, (int)(size.Width * .88));
@@ -62,7 +76,8 @@ public static partial class CaptionRenderer
             {
                 xPad = Math.Max(2, pixels / 2);
                 yPad = Math.Max(2, pixels / 5);
-                font = CreateFont(-pixels, 0, 0, 0, 650, 0, 0, 0, 1, 0, 0, 4, 0, "Microsoft YaHei UI");
+                SetTextCharacterExtra(dc,(int)Math.Round(pixels*face.Tracking*.001));
+                font = CreateFont(-pixels, 0, 0, 0, face.Weight, 0, 0, 0, 1, 0, 0, 4, 0, face.Family);
                 if (font == 0) throw new Win32Exception();
                 originalFont = SelectObject(dc, font);
                 bounds = new Bounds { Right = Math.Max(2, maxWidth - 2 * xPad) };
@@ -81,16 +96,27 @@ public static partial class CaptionRenderer
             if (dib == 0 || address == 0) throw new Win32Exception();
             oldDib = SelectObject(dc, dib);
             int fill = caption.Color switch { 1 => 0xFAFAFC, 2 => 0x285CC1, 3 => 0xFFDA66, _ => 0x131721 };
-            var pixels32 = new int[width * height];
-            Array.Fill(pixels32, fill);
-            Marshal.Copy(pixels32, 0, address, pixels32.Length);
-            SetTextColor(dc, caption.Color is 1 or 3 ? 0x251D19u : 0xFFFFFFu);
+            byte[] rgba = new byte[width*height*4];
+            if(!transparent) MemoryMarshal.Cast<byte,int>(rgba.AsSpan()).Fill(fill);
+            Marshal.Copy(rgba,0,address,rgba.Length);
+            SetTextColor(dc, !transparent && caption.Color is 1 or 3 ? 0x251D19u : 0xFFFFFFu);
             SetBkMode(dc, 1);
             bounds = new Bounds { Left = xPad, Top = yPad, Right = width - xPad, Bottom = height };
             DrawText(dc, text, text.Length, ref bounds, style);
-            byte[] rgba = new byte[width * height * 4];
-            Marshal.Copy(address, rgba, 0, rgba.Length);
-            for (int p = 3; p < rgba.Length; p += 4) rgba[p] = 255;
+            Marshal.Copy(address,rgba,0,rgba.Length);
+            if(transparent)
+            {
+                int ink=caption.Color switch {1=>0x191D25,2=>0x3977F2,3=>0xFFDA66,_=>0xFFFFFF};
+                for(int p=0;p<rgba.Length;p+=4)
+                {
+                    int a=rgba[p+1];
+                    rgba[p]=(byte)((ink&255)*a/255);
+                    rgba[p+1]=(byte)(((ink>>8)&255)*a/255);
+                    rgba[p+2]=(byte)((ink>>16)*a/255);
+                    rgba[p+3]=(byte)a;
+                }
+            }
+            else for(int p=3;p<rgba.Length;p+=4)rgba[p]=255;
             int gap = (int)Math.Min(size.Height * .065, Math.Max(0, (size.Height - height) / 2d));
             int y = caption.Placement switch { 0 => gap, 1 => (size.Height - height) / 2, _ => size.Height - height - gap };
             return new(new FrameRect((size.Width - width) / 2 & ~1, y & ~1, width, height), rgba);
@@ -118,7 +144,7 @@ public static partial class CaptionRenderer
             cancel.ThrowIfCancellationRequested();
             if (!paths.TryGetValue(cue, out var cached))
             {
-                cached = await RenderTile(new(size,cue,null,"",""), () => Draw(cue,size), BitmapAlphaMode.Ignore, temps,cancel);
+                cached = await RenderTile(new(size,cue,null,"",""), () => Draw(cue,size), cue.Face==TitleFace.Label ? BitmapAlphaMode.Ignore:BitmapAlphaMode.Premultiplied, temps,cancel);
                 paths.Add(cue, cached);
             }
             var r = cached.Box;

@@ -3,6 +3,74 @@ namespace BaiCut.Core.Tests;
 public sealed class WorkspaceTests
 {
     [Fact]
+    public void SourceRegionsSpanRealCutsWithoutMovingTheAudioOrRestartingTheFade()
+    {
+        var first=Guid.NewGuid(); var second=Guid.NewGuid();
+        var project=new EditSession(first,90000);
+        project.AppendRange(second,360000,180000,90000);
+        var old=project.Current;
+        var effect=new ScreenRegion(45000,135000,.2,.25,.3,.28,RegionKind.Spotlight,Transition:RegionTransition.Smooth);
+        Assert.True(project.AddRegion(effect));
+        var now=project.Current;
+        Assert.False(now.SameDecoderInputAs(old));
+        Assert.True(now.SameAudioAs(old));
+        var left=Assert.Single(now.Clips[0].Regions!);
+        var right=Assert.Single(now.Clips[1].Regions!);
+        Assert.Equal(135000L,right.Start);
+        Assert.Equal(left.Envelope(90000),right.Envelope(180000));
+        Assert.Equal(0,right.Envelope(225000));
+        Assert.Throws<InvalidDataException>(()=>project.SetRegions([effect with { Width=double.NaN }]));
+        Assert.True(project.Undo());
+        Assert.Same(old,project.Current);
+    }
+
+    [Fact]
+    public void MergingASeamCannotSilentlyDiscardAnIndependentShot()
+    {
+        var s = new EditSession(Guid.NewGuid(),360000);
+        Assert.True(s.Split(180000));
+        Assert.True(s.CanMergeWithNext(0));
+        Assert.True(s.SetSpatial([new SpatialShot(180000,360000)]));
+        Assert.False(s.MergeWithNext(0));
+        Assert.True(s.Undo());
+        Assert.True(s.CanMergeWithNext(0));
+    }
+
+    [Fact]
+    public void TitleFaceOnlyChangesTheRequestedRangeAndKeepsTheSharedDecoder()
+    {
+        var s=new EditSession(Guid.NewGuid(),360000);
+        var original=s.Current;
+        Assert.True(s.TitleRange(90000,270000,"标题",TitleFace.Serif));
+        var title=s.Current.Clips[1];
+        Assert.Equal(TitleFace.Serif,title.Caption!.Face);
+        Assert.True(title.NeedsSchema11);
+        Assert.Null(s.Current.Clips[0].Caption);
+        Assert.Null(s.Current.Clips[2].Caption);
+        Assert.True(s.Current.SameDecoderInputAs(original));
+        Assert.True(s.Undo());
+        Assert.Same(original,s.Current);
+    }
+
+    [Fact]
+    public void TouchingShotsInheritPoseAndShutterEvenWhenSeekingBackward()
+    {
+        var from=new SpatialShot(0,90000,Yaw:38,Roll:170,Scale:125,Shutter:70,X:30);
+        var to=new SpatialShot(90300,270000,Yaw:-34,Roll:-170,Scale:85,Shutter:10,X:60,SlowPush:true);
+        SpatialFrame At(long t)=>SpatialShot.Sample([from,to],t,1.6f,new(.5f))!.Value;
+        Assert.Equal(10,At(to.End-to.ExitMs*90).Shutter);
+        var a=At(90000); var b=At(90300);
+        Assert.Equal(70,b.Shutter);
+        Assert.True(System.Numerics.Vector2.Distance(a.Plane.A,b.Plane.A)<.0001f);
+        Assert.True(System.Numerics.Vector2.Distance(a.Plane.Pivot,b.Plane.Pivot)<.0001f);
+        var mid=At((to.Start+to.End-to.ExitMs*90)/2);
+        Assert.InRange(mid.Shutter,39.99f,40.01f);
+        Assert.True(mid.Plane.A.X<0);
+        Assert.Equal(b,At(90300));
+        Assert.Throws<InvalidDataException>(()=>SpatialShot.Validate([to with {Curve=new(0,1,float.NaN,0)}]));
+    }
+
+    [Fact]
     public void SpatialShotRoundTripsAndSplitsWithoutRestartingItsClock()
     {
         var s = new EditSession(Guid.NewGuid(), 360000);

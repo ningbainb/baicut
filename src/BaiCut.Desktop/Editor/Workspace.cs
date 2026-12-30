@@ -35,14 +35,8 @@ internal sealed partial class EditorWindow
         if (p.State == OverlappedPresenterState.Maximized) p.Restore(); else p.Maximize();
     }
 
-    private void BuildHeader()
+    private StackPanel WindowLamps()
     {
-        Put(_root, _header);
-        _header.BorderBrush = ColorOf(Faint);
-        _header.BorderThickness = new Thickness(0, 0, 0, 1);
-        _header.Background = ColorOf(Chrome);
-        var left = Put(_header, Rail(4));
-        left.Margin = new Thickness(9, 0, 0, 0);
         var window = Rail(1);
         var controls = new List<(Ellipse Dot, uint Tone)>();
         void Lamp(string label, uint color, Action run)
@@ -59,7 +53,18 @@ internal sealed partial class EditorWindow
         window.PointerEntered += (_, _) => { foreach (var (dot, color) in controls) dot.Fill = ColorOf(color); };
         window.PointerExited += (_, _) => { foreach (var (dot, _) in controls) dot.Fill = ColorOf(0xC2C3C5); };
         window.Margin = new Thickness(0, 0, 9, 0);
-        left.Children.Add(window);
+        return window;
+    }
+
+    private void BuildHeader()
+    {
+        Put(_root, _header);
+        _header.BorderBrush = ColorOf(Faint);
+        _header.BorderThickness = new Thickness(0, 0, 0, 1);
+        _header.Background = ColorOf(Chrome);
+        var left = Put(_header, Rail(4));
+        left.Margin = new Thickness(9, 0, 0, 0);
+        left.Children.Add(WindowLamps());
         left.Children.Add(new Image { Width = 16, Height = 16, Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.png"))) });
         _title.MaxWidth = 192;
         _title.Margin = new Thickness(6, 0, 2, 0);
@@ -71,6 +76,7 @@ internal sealed partial class EditorWindow
         left.Children.Add(Glyph("folder", "打开视频或工程  Ctrl+O", () => _ = ChooseFiles(false), 17, 28, Sub));
         _saveKey = Glyph("\uE74E", "保存工程  Ctrl+S", () => _ = SaveProject(), 13, 24, Sub);
         left.Children.Add(_saveKey);
+        left.Children.Add(Glyph("\uECA5", "项目库   Ctrl+Shift+O", () => OpenCatalog(), 15, 26, Sub));
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
         _status.Margin = new Thickness(7, 0, 0, 0);
         drag.Children.Add(_status);
@@ -106,6 +112,7 @@ internal sealed partial class EditorWindow
     private long _lastDrag;
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
+        yield return ("项目库     Ctrl+Shift+O", () => OpenCatalog());
         yield return ("打开视频或工程     Ctrl+O", () => _ = ChooseFiles(false));
         yield return ("导入 Mac 工程文件夹…", () => _ = PickDogProject());
         yield return ("追加视频或工程     Ctrl+I", () => _ = ChooseFiles(true));

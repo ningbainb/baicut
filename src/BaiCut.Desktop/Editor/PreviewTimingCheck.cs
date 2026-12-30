@@ -131,6 +131,8 @@ internal sealed partial class EditorWindow
             pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),
             playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),
             totalSeeks=posters.Count,acknowledged=seeks.Count,seekMedianMs=Quantile(seeks,.5),seekP95Ms=Quantile(seeks,.95),
+            offeredFrames=_seekPresenter?.Offered, fastFrames=_seekPresenter?.Presented,
+            gpuReadyMs=_seekPresenter?.Latencies.Select(t=>Math.Round(t,2)).ToArray(),
             fallback, observed,ackUiMedianMs=Quantile(posters,.5),ackUiP95Ms=Quantile(posters,.95),
             peakMiB=Math.Round(process.PeakWorkingSet64/1048576d,2),phases};
         await File.WriteAllTextAsync(Path.Combine(folder,"preview.json"),JsonSerializer.Serialize(stats,JsonSerializerOptions.Web));

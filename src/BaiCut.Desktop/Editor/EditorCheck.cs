@@ -19,6 +19,56 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if (File.Exists(Path.Combine(folder,"region.bench")))
+            {
+                await Task.Delay(180);
+                var package=Directory.CreateDirectory(Path.Combine(folder,"选区.dogscproject")).FullName;
+                File.Copy(Path.Combine(folder,"sample.mp4"),Path.Combine(package,"screen.mp4"));
+                object Area(string style,int begin)=>new {style,timing=new{startTime=begin,duration=1},
+                    sourceRect=new{x=.25,y=.25,width=.5,height=.5},intensity=.65,cornerRadius=.08,
+                    spotlightDimming=.65,transitionStyle="none"};
+                var macAreas=Path.Combine(package,"project.json");
+                await File.WriteAllTextAsync(macAreas,System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    version=28,title="局部效果",media=new{screen=new{relativePath="screen.mp4"}},
+                    timeline=new{sourceSequence=new{kind="edited",segments=new[]{new{sourceStart=0,sourceDuration=4}}},
+                        mosaicClips=new[]{Area("blur",1),Area("spotlight",2)}}
+                }));
+                var imported=await ConvertDogProject(macAreas,folder,CancellationToken.None);
+                await LoadProject(imported);
+                if(Edit.Clips[0].Regions?.Length!=2 ||
+                    !_session!.AddRegion(new ScreenRegion(0,90000,.25,.25,.5,.5,RegionKind.Cover,Radius:0)))
+                    throw new InvalidOperationException("Missing regions");
+                if(!_session.TitleRange(333000,360000,"STUDIO",TitleFace.Bold))
+                    throw new InvalidOperationException("Missing title");
+                _session.Select(0);
+                await Persist(Path.Combine(folder,"areas.baicut.json"));
+                await LoadProject(Path.Combine(folder,"areas.baicut.json"));
+                if(Edit.Clips[0].Regions?.Length!=3)throw new InvalidOperationException("Region roundtrip");
+                _tab=Inspector.Effects; _shelf=Inspector.Titles; _maskMode=true; _position=225000;
+                _pickedRegion=Edit.Clips[0].Regions![2];
+                _blurWidth=50; _blurHeight=50;
+                UpdateEditor(); await RebuildPreview();
+                await WaitUntil(()=>!_opening && _player!=null,"Region preview");
+                await Task.Delay(300);
+                if (_sequence!=null) await PosterAsync(_sequence,_previewPixels,_revision,_seekSerial);
+                await Task.Delay(260);
+                await Inspection.SaveAsync(_root,folder,"areas");
+                if(_binBody.Children.FirstOrDefault() is Microsoft.UI.Xaml.Controls.ScrollViewer shelf)
+                {
+                    shelf.ChangeView(null,shelf.ScrollableHeight,null,true);
+                    await Task.Delay(120);
+                    await Inspection.SaveAsync(_root,folder,"shelf");
+                }
+                await EditorMedia.Export(Edit,_assets,720,30,folder,"areas",null,CancellationToken.None,_tracks);
+                Program.Trace("Region project, preview and export OK");
+                return;
+            }
+            if (File.Exists(Path.Combine(folder,"catalog.bench")))
+            {
+                await CheckCatalogAsync(folder);
+                return;
+            }
             if (File.Exists(Path.Combine(folder,"spatial.bench")))
             {
                 await Task.Delay(250);

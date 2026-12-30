@@ -94,6 +94,16 @@ internal sealed partial class EditorWindow : Window
         _root.AllowDrop = true;
         _root.DragOver += (_, e) =>
         {
+            if (_dragTitle!=null && Ready && _catalogWindow==null)
+            {
+                var point=e.GetPosition(_scroll);
+                if(point.X>=0 && point.X<_scroll.ActualWidth && point.Y>=0 && point.Y<_scroll.ActualHeight)
+                {
+                    e.AcceptedOperation=DataPackageOperation.Copy;
+                    e.DragUIOverride.Caption="在此处添加标题";
+                }
+                return;
+            }
             if (e.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 e.AcceptedOperation = DataPackageOperation.Copy;
@@ -102,11 +112,17 @@ internal sealed partial class EditorWindow : Window
         };
         _root.Drop += async (_, e) =>
         {
+            if(_dragTitle is { } title && Ready && _catalogWindow==null)
+            {
+                e.Handled=true;
+                AddTitle(title.Text,title.Face,T(e.GetPosition(_timeline).X));
+                return;
+            }
             if (_loading || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             try
             {
                 var location=e.GetPosition(_scroll);
-                bool merge=Ready && location.X>=0 && location.X<=_scroll.ActualWidth && location.Y>=0 && location.Y<=_scroll.ActualHeight;
+                bool merge=_catalogWindow==null && Ready && location.X>=0 && location.X<=_scroll.ActualWidth && location.Y>=0 && location.Y<=_scroll.ActualHeight;
                 var items = await e.DataView.GetStorageItemsAsync();
                 if (items.Count == 1 && items[0] is StorageFolder mac && mac.Name.EndsWith(".dogscproject",StringComparison.OrdinalIgnoreCase))
                 {
@@ -114,7 +130,7 @@ internal sealed partial class EditorWindow : Window
                     return;
                 }
                 string[] paths = items.OfType<StorageFile>().Select(f => f.Path).ToArray();
-                if (Ready && !_dialog && paths.Length == 1)
+                if (Ready && _catalogWindow==null && !_dialog && paths.Length == 1)
                 {
                     string ext = Path.GetExtension(paths[0]).ToLowerInvariant();
                     if (ext is ".html" or ".htm") { await ImportMotion(paths[0]); return; }
@@ -128,12 +144,14 @@ internal sealed partial class EditorWindow : Window
                         return;
                     }
                 }
-                await ImportMany(paths,appendProject:merge);
+                await ImportMany(paths,append:_catalogWindow==null,appendProject:merge);
             }
             catch (Exception ex) { Notify(ex.Message); }
         };
         _root.SizeChanged += (_, _) => { FitWorkspace(); FitStage(); };
         _stage.SizeChanged += (_, _) => FitStage();
+        AppWindow.Changed += (_,_) =>
+            ParkPreview(_catalogWindow!=null || AppWindow.Presenter is OverlappedPresenter { State:OverlappedPresenterState.Minimized });
         AppWindow.Closing += (sender, e) =>
         {
             if (_allowClose || Program.EditorCheck != null) return;
@@ -160,6 +178,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            CloseCatalog();
             ClearRecovery();
             _clock.Stop();
             _activityTimer?.Stop();
@@ -196,6 +215,7 @@ internal sealed partial class EditorWindow : Window
 #endif
         if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2));
         else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
+        else OpenCatalog();
     }
 
     private void StartRecorder()
@@ -463,6 +483,18 @@ internal sealed partial class EditorWindow : Window
 
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
+        if (_catalogWindow!=null)
+        {
+            if(_dialog || _loading)return;
+            if(e.Key==WinKey.Escape){CloseCatalog();e.Handled=true;}
+            else if(KeyIsDown(WinKey.Control))
+            {
+                if(e.Key==WinKey.F){_catalogSearch?.Focus(FocusState.Keyboard);e.Handled=true;}
+                if(e.Key==WinKey.O){_ = ChooseFiles(false);e.Handled=true;}
+                if(e.Key==WinKey.N){_ = NewCatalogProject();e.Handled=true;}
+            }
+            return;
+        }
         if (_take != null && e.Key is WinKey.Escape or WinKey.Space)
         {
             e.Handled = true; _ = FinishTake(e.Key == WinKey.Space); return;
@@ -476,7 +508,7 @@ internal sealed partial class EditorWindow : Window
         {
             switch (e.Key)
             {
-                case WinKey.O: _ = ChooseFiles(false); break;
+                case WinKey.O: if(KeyIsDown(WinKey.Shift)) OpenCatalog(); else _ = ChooseFiles(false); break;
                 case WinKey.I: _ = ChooseFiles(true); break;
                 case WinKey.C:
                     if (Ready) { _clipboardClip = _session!.Selection; Notify("已复制选中片段。"); }

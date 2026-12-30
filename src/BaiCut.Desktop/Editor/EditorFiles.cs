@@ -114,6 +114,7 @@ internal sealed partial class EditorWindow
                 }
             }
             if (_closed) return;
+            CloseCatalog();
             _loading = false;
             if(!merge) LoadProjectConversation();
             else Notify("已追加工程，保留当前工程的画布、字幕样式和声音设置。");
@@ -251,13 +252,14 @@ internal sealed partial class EditorWindow
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
 
-    private static void SaveRecent(string path)
+    private void SaveRecent(string path)
     {
         if (Program.EditorCheck != null) return;
         try
         {
             Directory.CreateDirectory(ProjectHome);
             File.WriteAllText(RecentPath, AppStorage.StorePath(path));
+            RememberProject(path);
         }
         catch (Exception) { }
     }
@@ -288,7 +290,7 @@ internal sealed partial class EditorWindow
         var info = new FileInfo(path);
         if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
         var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException("工程版本不兼容或内容无效。");
         if(append)
         {

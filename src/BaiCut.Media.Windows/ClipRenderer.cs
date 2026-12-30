@@ -123,7 +123,8 @@ public static class ClipRenderer
         string temp = Path.Combine(directory, $".{key}.partial.mp4");
         string script = Path.Combine(directory, $".{key}.filter");
         string ink = Path.Combine(directory, $"{key}.ass");
-        bool withLens = clip.Pointer != null && !pointer && job.Effect != ClipEffect.FollowClicks;
+        bool withLens = clip.Regions != null || clip.Spatial != null || clip.Finish != null ||
+            clip.Pointer != null && !pointer && job.Effect != ClipEffect.FollowClicks;
         string? cameraInput = null;
         var size = withLens ? CaptureSize.FromSource(source.Width, source.Height, 2160) : new CaptureSize(source.Width & ~1, source.Height & ~1);
         string filters = (pointer ? $"setpts=PTS-STARTPTS,ass={key}.ass" : Filter(size.Width, size.Height, fps, clip, job)) + ",setsar=1";

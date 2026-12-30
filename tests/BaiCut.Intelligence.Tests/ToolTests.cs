@@ -324,6 +324,13 @@ public class ToolTests
         Assert.Equal(-24,shot.Yaw);
         Assert.Equal(85,shot.Scale);
         Assert.Equal(50,shot.Shutter);
+        await Run(tools,"highlight_add",new { revision=tools.Draft.Revision,start=.12,end=.38,x=.1,y=.2,width=.3,height=.5,style="cover" });
+        var mask=Assert.Single(tools.Draft.State.Clips[0].Regions!);
+        Assert.Equal(RegionKind.Cover,mask.Kind);
+        Assert.Equal(.1,mask.X,5);
+        Assert.Equal(23400,mask.End-mask.Start);
+        await Run(tools,"highlight_add",new { revision=tools.Draft.Revision,n=1,x=.99,y=0,blur=true });
+        Assert.Contains(tools.Draft.State.Clips[0].Regions!,r=>r.Kind==RegionKind.Blur && r.Y==0 && r.X+r.Width<=1);
     }
 
     [Fact]

@@ -2,7 +2,9 @@
 # Only observe the diagnostic executable and its helper processes at the same exact path.
 function Wait-BaiCutDiagnostic {
     param([Diagnostics.Process] $App, [string] $Folder, [int] $Seconds=300)
-    $exe=$App.MainModule.FileName
+    $exe=$App.StartInfo.FileName
+    if([string]::IsNullOrWhiteSpace($exe)){ $exe=$App.Path }
+    if(!$exe){throw 'Cannot identify the diagnostic process'}
     $watch=[Diagnostics.Stopwatch]::StartNew()
     $workers=@{}
     $log=Join-Path $Folder 'trace.txt'
@@ -22,7 +24,7 @@ function Wait-BaiCutDiagnostic {
         $childMiB=0
         foreach($candidate in [Diagnostics.Process]::GetProcessesByName('BaiCut')){
             try{
-                if($candidate.Id -eq $App.Id -or $candidate.HasExited -or $candidate.MainModule.FileName -ne $exe){continue}
+                if($candidate.Id -eq $App.Id -or $candidate.HasExited -or $candidate.Path -ne $exe){continue}
                 $childMiB+=$candidate.WorkingSet64/1MB
                 $workers[$candidate.Id]=[Math]::Round($candidate.PeakWorkingSet64/1MB,2)
             }catch [InvalidOperationException]{}catch [ComponentModel.Win32Exception]{}

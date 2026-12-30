@@ -48,7 +48,7 @@ internal static class EffectBridge
     }
     public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
         int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null,
-        SpatialShot[]? spatial = null, long sourceStart = 0, int background = 0)
+        SpatialShot[]? spatial = null, long sourceStart = 0, int background = 0, ScreenRegion[]? regions = null)
     {
         _ = Initialized.Value;
         var properties = new PropertySet
@@ -67,6 +67,7 @@ internal static class EffectBridge
             ["strength"] = finish?.Strength ?? 0, ["scanlines"] = finish?.Scanlines ?? 0,
             ["cropBottom"] = cropBottom
         };
+        if (regions is {Length:>0}) properties["regions"]=new RegionPlan(regions,sourceStart);
         if (spatial != null) properties["spatial"] = new SpatialPlan(spatial,sourceStart,background);
         return new VideoEffectDefinition(ClassName, properties);
     }
@@ -112,6 +113,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
+        _regionPlan=properties.TryGetValue("regions",out var regions) ? regions as RegionPlan : null;
         _spatial = properties.TryGetValue("spatial", out var plan) ? plan as SpatialPlan : null;
         _finish = new((LensMaterial)(int)properties["optics"], (int)properties["strength"], (int)properties["scanlines"]);
         _exposure = properties.TryGetValue("exposure", out var ev) ? (int)ev : 0;
@@ -127,10 +129,15 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     public void DiscardQueuedFrames() { }
     public void SetEncodingProperties(VideoEncodingProperties properties, IDirect3DDevice device)
     {
+        using var dxgi = new IDXGIDevice(device.As<INativeDevice>().GetInterface(typeof(IDXGIDevice).GUID));
+        InitializeDevice(dxgi);
+    }
+
+    internal void InitializeDevice(IDXGIDevice dxgi)
+    {
         Release();
         try
         {
-            using var dxgi = new IDXGIDevice(device.As<INativeDevice>().GetInterface(typeof(IDXGIDevice).GUID));
             _factory = D2D1.D2D1CreateFactory<ID2D1Factory1>(FactoryType.MultiThreaded);
             _device = _factory.CreateDevice(dxgi);
             _dc = _device.CreateDeviceContext(DeviceContextOptions.None);
@@ -180,23 +187,31 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     }
     public void ProcessFrame(ProcessVideoFrameContext context)
     {
-        var view = _camera ?? throw new InvalidOperationException("缺少镜头轨迹。");
-        var dc = _dc ?? throw new InvalidOperationException("未初始化 GPU。");
         var frame = context.InputFrame;
         long t = EditSession.Ticks(frame.RelativeTime ?? TimeSpan.Zero);
-        // Both MediaClip and MediaOverlay report absolute composition time here.
-        // Subtract the output start once. Source trim was applied when building the plan.
-        var pose = view.At(t - _timelineStart);
         using var source = CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var output = CaptureInterop.GetTexture(context.OutputFrame.Direct3DSurface);
+        Render(source,output,t);
+    }
+
+    internal void Render(Vortice.Direct3D11.ID3D11Texture2D source,Vortice.Direct3D11.ID3D11Texture2D output,long t)
+    {
+        var view = _camera ?? throw new InvalidOperationException("缺少镜头轨迹。");
+        var dc = _dc ?? throw new InvalidOperationException("未初始化 GPU。");
+        var pose = view.At(t - _timelineStart);
         using var input = source.QueryInterface<IDXGISurface>();
         long local = t - _timelineStart;
         long sourceTick = local + (_spatial?.SourceStart ?? 0);
-        var spatial = SpatialShot.Active(_spatial?.Shots,sourceTick);
+        var stack = _spatial?.Shots;
+        var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
+        var spatial = stack==null ? null : SpatialShot.Sample(stack,sourceTick,
+            (float)output.Description.Width/output.Description.Height,focus);
         bool stylize = spatial != null || _finish is { Style: not LensMaterial.None, Strength: > 0 };
         if (stylize) _optics ??= new ScreenOptics(output);
         using var target = stylize ? null : output.QueryInterface<IDXGISurface>();
-        using var picture = dc.CreateBitmapFromDxgiSurface(input, new BitmapProperties1(FormatBgra));
+        using var original = dc.CreateBitmapFromDxgiSurface(input, new BitmapProperties1(FormatBgra));
+        var picture = _regionPlan==null ? original :
+            ApplyRegions(dc,original,_regionPlan,local+_regionPlan.SourceStart);
         using var surface = dc.CreateBitmapFromDxgiSurface(target ?? _optics!.Surface, new BitmapProperties1(FormatBgra, 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
         var w = surface.Size.Width; var h = surface.Size.Height;
         var sw = picture.Size.Width; var sh = picture.Size.Height;
@@ -261,9 +276,8 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         finally { dc.Target = null; }
         if (stylize)
         {
-            var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
             var origin = new Vector2((float)(-pose.Left * pose.Scale), (float)(-pose.Top * pose.Scale));
-            var projection = spatial == null ? default : CameraProjection.At(spatial, _spatial!.Background,
+            var projection = spatial == null ? default : CameraProjection.At(stack!,spatial.Value, _spatial!.Background,
                 sourceTick, local, view, focus, w, h);
             _optics!.Apply(output, _finish, t, (float)pose.Scale, focus, origin, projection);
         }
@@ -293,8 +307,9 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     }
 
     public void Close(MediaEffectClosedReason reason) => Release();
-    private void Release()
+    internal void Release()
     {
+        ReleaseRegions();
         _optics?.Dispose(); _optics = null;
         _depthBrush?.Dispose(); _depthBrush = null; _depthW = _depthH = 0;
         _depthLayer?.Dispose(); _depthLayer = null;

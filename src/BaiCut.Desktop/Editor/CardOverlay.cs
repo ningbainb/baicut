@@ -63,9 +63,9 @@ internal sealed partial class EditorWindow
         foreach (var item in Edit.Layers)
         {
             if (item.Card is not { } card || !_cardViews.TryGetValue(item.Id, out var view)) continue;
-            if (_position < item.Start || _position >= item.Start + item.Length || item.Opacity == 0)
+            if (DisplayTime < item.Start || DisplayTime >= item.Start + item.Length || item.Opacity == 0)
             { view.Visibility = Visibility.Collapsed; continue; }
-            var pose = CaptionRenderer.CardPose(item, _position, size);
+            var pose = CaptionRenderer.CardPose(item, DisplayTime, size);
             if (view.Child == null) view.Child = new Image { Source = CardPreview(card), Stretch = Stretch.Fill, IsHitTestVisible = false };
             view.Width = pose.Box.Width * sx;
             view.Height = pose.Box.Height * sy;

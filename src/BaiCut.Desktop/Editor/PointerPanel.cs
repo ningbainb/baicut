@@ -21,6 +21,8 @@ internal sealed partial class EditorWindow
         var clip = session.Selection;
         var source = _assets[clip.SourceId];
         var trace = source.Pointer;
+        Pair(panel,"屏幕 3D","局部效果",() => { _editSpatial=true; SwitchTab(Inspector.Effects); },
+            () => { _editSpatial=false; _maskMode=true; SwitchTab(Inspector.Effects); });
         bool path = trace?.HasPath == true;
         var look = clip.Pointer ?? trace?.Default ?? new PointerLook(trace == null ? LensMode.Fixed : LensMode.CursorOnly, Visible: false, Rings: false);
         void Apply(PointerLook next)

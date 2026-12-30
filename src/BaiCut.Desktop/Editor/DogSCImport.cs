@@ -118,6 +118,52 @@ internal sealed partial class EditorWindow
         return new(sorted,LensMode.Clicks);
     }
 
+    private static void MacRegions(JsonElement timeline,List<EditClip> clips,long duration,HashSet<string> notes)
+    {
+        var rows=Items(timeline,"mosaicClips").ToArray();
+        if(rows.Length==0)return;
+        static InvalidDataException Bad() => new("局部效果的位置、时间或样式无法安全迁移。请先在 Mac 核对并合入原片。");
+        if(rows.Length>1024)throw Bad();
+        var effects=new List<ScreenRegion>(rows.Length);
+        foreach(var row in rows)
+        {
+            var timing=Field(row,"timing");
+            var rect=Field(row,"sourceRect");
+            long start=MacTicks(Number(timing,"startTime",-1)),end=start+MacTicks(Number(timing,"duration",-1));
+            if(start>=duration || end>duration+3000)throw Bad();
+            var style=Value(row,"style") switch
+            { "blur"=>RegionKind.Blur,"spotlight"=>RegionKind.Spotlight,_=>throw Bad() };
+            var fade=Value(row,"transitionStyle",style==RegionKind.Spotlight?"smooth":"none") switch
+            { "none"=>RegionTransition.None,"linear"=>RegionTransition.Linear,"smooth"=>RegionTransition.Smooth,_=>throw Bad() };
+            int Millis(string field)=>checked((int)Math.Round(Number(row,field,.3)*1000));
+            var effect=new ScreenRegion(start,end,Number(rect,"x",-1),Number(rect,"y",-1),
+                Number(rect,"width",-1),Number(rect,"height",-1),style,Number(row,"intensity",-1),
+                Number(row,"spotlightDimming",.22),Number(row,"cornerRadius",-1),fade,
+                Millis("transitionInDuration"),Millis("transitionOutDuration"));
+            effect.Validate();
+            effects.Add(effect);
+        }
+        long offset=0;
+        int total=0;
+        effects.Sort((a,b)=>a.Start.CompareTo(b.Start));
+        for(int i=0;i<clips.Count;i++)
+        {
+            var c=clips[i];
+            long shift=c.Start-offset;
+            var list=new List<ScreenRegion>();
+            foreach(var effect in effects)
+            {
+                if(effect.Start>=offset+c.Length)break;
+                if(effect.End<=offset)continue;
+                if(++total>20000)throw Bad();
+                list.Add(effect with {Start=effect.Start+shift,End=effect.End+shift});
+            }
+            if(list.Count!=0)clips[i]=c with {Regions=list.ToArray()};
+            offset+=c.Length;
+        }
+        notes.Add("已迁移聚光与局部柔化。柔化不保证隐藏敏感内容，请核对所有边界帧，必要时改用纯黑遮挡。");
+    }
+
     // Preserve the original animation phase across main-track cuts and source changes.
     private static void MacSpatial(JsonElement project,JsonElement timeline,List<EditClip> clips,long duration,HashSet<string> notes)
     {
@@ -131,12 +177,13 @@ internal sealed partial class EditorWindow
             long start=MacTicks(Number(timing,"startTime"));
             long hold=MacTicks(Number(timing,"duration"));
             if (hold<1 || start>=duration || target.ValueKind!=JsonValueKind.Object) { notes.Add("忽略了无效或超时的 3D 运镜。"); continue; }
-            if (imported.Count>0 && imported[^1].End>start)
+            if (imported.Count>0 && (imported[^1].End>start ||
+                Math.Abs(imported[^1].End-90L*imported[^1].ExitMs-start)<=750))
             {
                 var last=imported[^1];
                 if (last.Start>=start) { notes.Add("重叠 3D 运镜保留最先出现的镜头。");continue; }
                 imported[^1]=last with { End=start,ExitMs=0 };
-                notes.Add("相接 3D 镜头按各自过渡处理，未混合跨镜头姿态。");
+
             }
             int exit=Rounded(timing,"returnDuration",0,1000,0,60000);
             var lens=Field(move,"lensOverride");
@@ -145,26 +192,44 @@ internal sealed partial class EditorWindow
             bool follow=Value(move,"origin") is "automatic" or "自动";
             int blur=Field(lens,"motionBlurEnabled").ValueKind==JsonValueKind.True ? Rounded(lens,"motionBlurStrength",.4,100,0,100) : 0;
             int depth=Field(lens,"usesDiagonalFocus").ValueKind==JsonValueKind.True ? Rounded(lens,"depth",.55,100,0,100) : 0;
+            string easing=Value(timing,"easing");
+            var curve=Field(timing,"customCurve");
+            float Unit(JsonElement v,string key,double def=0)=>(float)Math.Clamp(Number(v,key,def),0,1);
+            var bezier=easing switch
+            {
+                "二次方缓动" or "quadratic"=>SpatialCurve.Quadratic,
+                "自定义曲线" or "custom"=>new SpatialCurve(Unit(curve,"x1",.65),Unit(curve,"y1"),Unit(curve,"x2",.35),Unit(curve,"y2",1)),
+                _=>null
+            };
             imported.Add(new SpatialShot(start,start+hold+exit*90L,
                 Rounded(target,"rotationX",0,1,-75,75),Rounded(target,"rotationY",0,1,-75,75),
                 Rounded(target,"rotationZ",0,1,-180,180),Rounded(target,"scale",1,100,20,500),
                 Rounded(target,"perspective",.65,100,0,200),Rounded(timing,"leadInDuration",.7,1000,0,60000),exit,blur,
                 Rounded(pos,"x",.5,100,0,100),Rounded(pos,"y",.5,100,0,100),follow,
                 Field(move,"dynamicTilt").ValueKind==JsonValueKind.True,entrance,
-                Value(timing,"easing") is "linear" or "线性" ? LensEasing.Linear : LensEasing.Cubic, Softness:depth));
+                easing switch { "线性" or "linear"=>LensEasing.Linear,"弹簧" or "spring"=>LensEasing.Spring,
+                    "五次平滑" or "quintic"=>LensEasing.Quintic,_=>LensEasing.Cubic }, Softness:depth,
+                SlowPush:Value(move,"paceMode") is "缓缓推进" or "slowPush",Curve:bezier,
+                LeadOffset:Unit(timing,"leadInProgressOffset"),ReturnOffset:Unit(timing,"returnProgressOffset")));
         }
         if(imported.Count==0) return;
-        notes.Add("已迁移屏幕 3D、锚点、倾角、入场和运动模糊。自定义曲线和镜头间混合需在 Windows 核对。");
+        notes.Add("已迁移屏幕 3D、锚点、倾角、入场和运动模糊。已保留慢推、曲线和相邻镜头衔接，请核对动态跟随和取景差异。");
         long time=0;
         for(int i=0,first=0;i<clips.Count;i++)
         {
             var clip=clips[i];
             while(first<imported.Count && imported[first].End<=time) first++;
             var list=new List<SpatialShot>();
-            for(int j=first;j<imported.Count && imported[j].Start<time+clip.Length;j++)
+            // One neighbour on either side is enough to reconstruct a cut inside a blend.
+            for(int j=Math.Max(0,first-1);j<imported.Count;j++)
             {
                 var shot=imported[j];
+                if(shot.End<=time && (j+1>=imported.Count || imported[j+1].Start>=time+clip.Length ||
+                    imported[j+1].Start-shot.End>750))continue;
+                bool after=shot.Start>=time+clip.Length;
+                if(after && (j==0 || imported[j-1].End<=time || shot.Start-imported[j-1].End>750))break;
                 list.Add(shot with {Start=shot.Start-time+clip.Start,End=shot.End-time+clip.Start});
+                if(after) break;
             }
             if (list.Count>0) clips[i]=clip with {Spatial=list.ToArray()};
             time+=clip.Length;
@@ -315,22 +380,21 @@ internal sealed partial class EditorWindow
             }
         }
         foreach(var (key,label) in new[]{("zoomClips","自定义运镜"),
-            ("cameraMotionClips","镜头动效"),("screenEffectClips","屏幕滤镜"),("mosaicClips","隐私遮挡"),
+            ("cameraMotionClips","镜头动效"),("screenEffectClips","屏幕滤镜"),
             ("animationClips","HTML 动效"),("primarySegmentAudioOverrides","分段音量"),("keyboardEdits","键盘事件")})
         {
             var v=Field(timeline,key);
             if(v.ValueKind==JsonValueKind.Array && v.GetArrayLength()>0 || v.ValueKind==JsonValueKind.Object && v.EnumerateObject().Any())
                 notes.Add("未迁移 "+label+"。");
         }
-        if(Items(timeline,"mosaicClips").Any())
-            throw new InvalidDataException("工程含隐私遮挡，为避免导出泄露，请先在 Mac 将遮挡合入原片。");
+        MacRegions(timeline,clips,duration,notes);
         MacSpatial(project,timeline,clips,duration,notes);
         var canvas=MacCanvas(Field(project,"canvas")) with { Finish = MacFinish(project) };
         var captions=new CaptionTrack(cues.OrderBy(c=>c.Start));
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(clips.Any(c=>c.NeedsSchema11) ? 11 : clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 

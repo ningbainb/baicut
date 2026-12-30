@@ -1,0 +1,243 @@
+using System.Diagnostics;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using WinKey = Windows.System.VirtualKey;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private enum LibraryPage { Home, All, Recent, Starred, Folder }
+    private readonly HashSet<string> _catalogSelection = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,BitmapImage> _posterImages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _coverSlots = new(2);
+    private Grid? _catalogWindow;
+    private StackPanel? _catalogRail, _catalogPage;
+    private ScrollViewer? _catalogScroll;
+    private TextBox? _catalogSearch;
+    private ProjectIndex _catalog = new();
+    private Guid? _selectedCatalogFolder;
+    private LibraryPage _libraryPage;
+    private string[]? _dragProjects;
+    private int _catalogRevision,_catalogLimit=24,_libraryColumns;
+    private static readonly string[] OrderTitles=["最近打开","最近修改","名称","时长"];
+
+    private void OpenCatalog(ProjectIndex? sample=null)
+    {
+        if (_closed || _dialog || _loading || _catalogWindow!=null || _take!=null || Working) return;
+        if (_session!=null) { PausePlayback(); HideHover(); }
+        try { _catalog=sample ?? ReadIndex(); }
+        catch(Exception e) { Notify("无法读取项目库。"+e.Message); return; }
+        ParkPreview(true);
+        _libraryPage=LibraryPage.Home;
+        _selectedCatalogFolder=null;
+        var view=_catalogWindow=Matrix([188,-1],[56,-1]);
+        view.Background=ColorOf(White);
+        Put(_root,view);
+        Grid.SetRowSpan(view,4);
+        Canvas.SetZIndex(view,15); Canvas.SetZIndex(_toastBox,20);
+        var bar=Put(view,Matrix([0,0,-1,0,0,0,0]));
+        Grid.SetColumnSpan(bar,2);
+        bar.Background=ColorOf(Chrome);
+        bar.BorderBrush=ColorOf(Faint);
+        bar.BorderThickness=new Thickness(0,0,0,1);
+        bar.Padding=new Thickness(12,0,18,0);
+        Put(bar,WindowLamps());
+        Put(bar,Copy("项目库",16,Text,650),1);
+        var handle=Put(bar,new Grid {Background=ColorOf(Chrome,0)},2);
+        handle.PointerPressed+=(_,e)=>
+        {
+            if(!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed)return;
+            e.Handled=true;
+            long now=Environment.TickCount64;
+            if(now-_lastDrag<320){_lastDrag=0;ToggleMax();return;}
+            _lastDrag=now;ReleaseDrag();SystemMove(_hwnd,0x0112,0xF012,0);
+        };
+        Put(bar,Word(Ready ? "返回剪辑" : "进入剪辑台","关闭项目库   Esc",CloseCatalog,102,"\uE72B",height:31),3);
+        var search=_catalogSearch=Put(bar,new TextBox
+        {
+            PlaceholderText="搜索项目",Width=176,Height=31,MinHeight=29,FontSize=12.5,
+            Margin=new Thickness(10,0,10,0),BorderThickness=new Thickness(0),Background=ColorOf(Paper),
+            CornerRadius=new CornerRadius(9),Padding=new Thickness(10,4,6,4),VerticalAlignment=VerticalAlignment.Center
+        },4);
+        Put(bar,Word("打开项目","打开视频或项目   Ctrl+O",()=>_=ChooseFiles(false),105,"\uE8E5",height:31,fill:Paper),5);
+        var create=Put(bar,Word("新建项目","从视频创建独立工程   Ctrl+N",()=>_=NewCatalogProject(),108,"\uE710",true,31),6);
+        create.Margin=new Thickness(9,0,0,0);
+        var side=Put(view,new ScrollViewer { Background=ColorOf(Chrome),HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled },0,1);
+        _catalogRail=Rail(3,true);
+        _catalogRail.Margin=new Thickness(11,18,11,20);
+        side.Content=_catalogRail;
+        _catalogScroll=Put(view,new ScrollViewer { HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled },1,1);
+        _catalogPage=Rail(16,true);
+        _catalogPage.Margin=new Thickness(25,21,25,32);
+        _catalogScroll.Content=_catalogPage;
+        _catalogScroll.SizeChanged+=(_,e)=>
+        {
+            int next=Math.Max(1,(int)((e.NewSize.Width-31)/217));
+            if(next!=_libraryColumns){_libraryColumns=next;DrawCatalog();}
+        };
+        search.TextChanged+=(_,_)=> { _catalogLimit=24; _catalogSelection.Clear(); DrawCatalog(); };
+        RefreshCatalog();
+    }
+
+    private void CloseCatalog()
+    {
+        if(_catalogWindow==null)return;
+        _catalogRevision++;
+        _root.Children.Remove(_catalogWindow);
+        _catalogWindow=null; _catalogScroll=null; _catalogSearch=null;
+        _catalogRail=null; _catalogPage=null;
+        _posterImages.Clear(); _catalogSelection.Clear(); _dragProjects=null;
+        _selectedCatalogFolder=null;
+        _catalog=new();
+        ParkPreview(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            {State:Microsoft.UI.Windowing.OverlappedPresenterState.Minimized});
+    }
+
+    private void ChangeCatalog(Action<ProjectIndex> edit)
+    {
+        try
+        {
+            if(Program.EditorCheck!=null) edit(_catalog);
+            else _catalog=WriteIndex(edit);
+            if(_selectedCatalogFolder!=null && !_catalog.Groups.Any(g=>g.Id==_selectedCatalogFolder))
+            {
+                _selectedCatalogFolder=null; _libraryPage=LibraryPage.All;
+            }
+            _catalogSelection.Clear();
+            RefreshCatalog();
+        }
+        catch(Exception e){Notify(e.Message);}
+    }
+
+    private void Visit(LibraryPage page,Guid? folder=null)
+    {
+        _libraryPage=page; _selectedCatalogFolder=folder;
+        _catalogScroll?.ChangeView(null,0,null,true); _catalogLimit=24;_catalogSelection.Clear();
+        if (_catalogSearch!=null) _catalogSearch.Text="";
+        RefreshCatalog();
+    }
+
+    private void RefreshCatalog()
+    {
+        if (_catalogRail==null)return;
+        _catalogRail.Children.Clear();
+        void Side(LibraryPage page,string text,string glyph)
+        {
+            bool on=_libraryPage==page;
+            var content=Rail(11);
+            content.Margin=new Thickness(11,0,0,0);
+            content.Children.Add(Symbol(glyph,16,on ? Blue:Sub));
+            content.Children.Add(Copy(text,13.5,on ? Blue:Text,570));
+            var key=ActionKey(content,text,()=>Visit(page),0,36,on ? Tint:null,9);
+            key.HorizontalContentAlignment=HorizontalAlignment.Left;
+            _catalogRail.Children.Add(key);
+        }
+        Side(LibraryPage.Home,"项目库","\uE80F");
+        Side(LibraryPage.All,"全部项目","\uECA5");
+        Side(LibraryPage.Recent,"最近打开","\uE81C");
+        Side(LibraryPage.Starred,"已收藏","\uE734");
+        var line=Line(); line.Margin=new Thickness(5,10,5,9);_catalogRail.Children.Add(line);
+        var folders=Matrix([-1,0]);
+        Put(folders,Copy("文件夹",12,Sub,580)).Margin=new Thickness(10,0,0,0);
+        Put(folders,Tool("\uE710","添加文件夹",()=>_=EditCatalogGroup(),13,27),1);
+        _catalogRail.Children.Add(folders);
+        foreach(var group in _catalog.Groups) _catalogRail.Children.Add(GroupButton(group,true));
+        var foot=Line(); foot.Margin=new Thickness(5,12,5,8);
+        _catalogRail.Children.Add(foot);
+        _catalogRail.Children.Add(Word("开始录制","打开录制条",StartRecorder,0,"\uE7C8",height:34));
+        _catalogRail.Children.Add(Word("导入 Mac 工程","从 DogSC 工程生成可编辑副本",()=>_=PickDogProject(),0,"\uE896",height:34));
+        foreach(var backup in InterruptedEdits())
+            _catalogRail.Children.Add(Word("恢复  "+backup.LastWriteTime.ToString("MM/dd HH:mm"),"另存未保存的剪辑",()=>_=ImportMany([backup.FullName],false),0,"\uE777",fill:Tint));
+        DrawCatalog();
+    }
+
+    private void DrawCatalog()
+    {
+        if (_catalogPage==null || _catalogScroll==null || _catalogSearch==null)return;
+        int rev=++_catalogRevision;
+        var content=_catalogPage;
+        content.Children.Clear();
+        var group=_catalog.Groups.FirstOrDefault(f=>f.Id==_selectedCatalogFolder);
+        string query=_catalogSearch.Text.Trim();
+        bool home=_libraryPage==LibraryPage.Home && query.Length==0;
+        if (home)
+        {
+            var row=Matrix([-1,0]);
+            Put(row,Copy("文件夹",17,Text,640));
+            Put(row,Word("新建文件夹","给系列项目归类",()=>_=EditCatalogGroup(),112,"\uE710",height:29,fill:Paper),1);
+            content.Children.Add(row);
+            if(_catalog.Groups.Count>0)
+            {
+                var shelf=Rail(12);
+                foreach(var f in _catalog.Groups) shelf.Children.Add(GroupButton(f,false));
+                content.Children.Add(new ScrollViewer { Content=shelf,HorizontalScrollMode=ScrollMode.Enabled,VerticalScrollMode=ScrollMode.Disabled,
+                    HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,Height=164 });
+            }
+            else content.Children.Add(NewFolderTile());
+        }
+        var head=Matrix([-1,0,0,0,0]);
+        string name=query.Length>0 ? "搜索结果" : _libraryPage switch
+        {
+            LibraryPage.Folder=>group?.Name ?? "文件夹", LibraryPage.All=>"全部项目",
+            LibraryPage.Starred=>"已收藏",_=>"最近打开"
+        };
+        var order=(_libraryPage is LibraryPage.Home or LibraryPage.Recent) && query.Length==0 ? ProjectOrder.Opened:_catalog.Order;
+        var items=_catalog.Query(query,group?.Id,_libraryPage==LibraryPage.Starred,order).ToArray();
+        var label=Rail(9);
+        label.Children.Add(Copy(name,17,Text,650));
+        label.Children.Add(Copy(items.Length.ToString(),12,Sub,540));
+        Put(head,label);
+        if(_catalogSelection.Count>0)
+        {
+            Button multi=null!;
+            multi=Word($"已选 {_catalogSelection.Count} 项","批量操作",()=>Menu(multi,CatalogActions(_catalogSelection.ToArray())),108,"\uE712",height:28,fill:Tint);
+            Put(head,multi,1);
+        }
+        else if(group!=null)Put(head,Word("编辑文件夹","名称、颜色或贴纸",()=>_=EditCatalogGroup(group),103,height:28,fill:Paper),1);
+        if(home) Put(head,Word("查看全部","全部项目",()=>Visit(LibraryPage.All),86,height:28),2);
+        else
+        {
+            Button sort=null!;
+            sort=Word(OrderTitles[(int)order],"排序",()=>Menu(sort,Enum.GetValues<ProjectOrder>().Select(o=>
+                (OrderTitles[(int)o],(Action)(()=>{
+                    if(_libraryPage==LibraryPage.Recent)_libraryPage=LibraryPage.All;
+                    ChangeCatalog(i=>i.Order=o);
+                })))),107,"\uE8CB",height:28);
+            Put(head,sort,2);
+        }
+        for(int i=0;i<2;i++)
+        {
+            bool row=i==1;
+            Put(head,ActionKey(Symbol(row ? "\uE8FD":"\uECA5",15,row==_catalog.Rows ? Blue:Sub),
+                row ? "剪辑轨迹":"网格",()=>ChangeCatalog(index=>index.Rows=row),32,28,row==_catalog.Rows ? Tint:Paper,7),3+i);
+        }
+        content.Children.Add(head);
+        if(items.Length==0)
+        {
+            var empty=Rail(12,true); empty.HorizontalAlignment=HorizontalAlignment.Center;empty.Margin=new Thickness(0,30,0,20);
+            empty.Children.Add(Symbol(_libraryPage==LibraryPage.Starred ? "\uE734":"\uE8B9",32,Sub));
+            var message=Copy(query.Length>0 ? "没有匹配的项目" : (_libraryPage==LibraryPage.Starred ? "暂无收藏" : "暂无项目"),15,Sub,580);
+            message.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(message);
+            if(query.Length>0) empty.Children.Add(Word("清除搜索","清空搜索栏",()=>_catalogSearch.Text="",112,fill:Tint));
+            else if(group!=null) empty.Children.Add(Word("从全部项目添加","拖动项目到文件夹",()=>Visit(LibraryPage.All),146,fill:Tint));
+            else empty.Children.Add(Word("新建项目","从视频创建独立工程",()=>_=NewCatalogProject(),114,"\uE710",true));
+            content.Children.Add(empty);return;
+        }
+        int columns=_catalog.Rows ? 1:Math.Max(1,_libraryColumns);
+        int count=Math.Min(items.Length,home ? Math.Max(columns*2,6):_catalogLimit);
+        var grid=Matrix(Enumerable.Repeat(-1d,columns).ToArray(),new double[(count+columns-1)/columns]);
+        grid.ColumnSpacing=19;grid.RowSpacing=_catalog.Rows ? 5:20;
+        for(int i=0;i<count;i++)
+            Put(grid,ProjectTile(items[i],rev),i%columns,i/columns);
+        content.Children.Add(grid);
+        if(!home && count<items.Length)
+            content.Children.Add(Word("显示更多","继续加载项目",()=>{_catalogLimit+=24;DrawCatalog();},120,fill:Paper));
+    }
+}

@@ -37,7 +37,7 @@ internal sealed partial class EditorWindow
 
     private void DialogueUI(bool force = false)
     {
-        if (_session == null || double.IsNaN(_canvas.Width) || !Edit.Dialogue.Visible || Edit.Dialogue.At(_position) is not { } cue)
+        if (_session == null || double.IsNaN(_canvas.Width) || !Edit.Dialogue.Visible || Edit.Dialogue.At(DisplayTime) is not { } cue)
         {
             _paintedCue = default;
             _dialogueView.Visibility = Visibility.Collapsed;
@@ -45,7 +45,7 @@ internal sealed partial class EditorWindow
         }
         var style = Edit.Dialogue.Style;
         var (steps, ticks) = CaptionRenderer.Timing(cue, style);
-        int step = ticks > 0 ? (int)Math.Min(steps, (_position - cue.Start) / ticks) : 0;
+        int step = ticks > 0 ? (int)Math.Min(steps, (DisplayTime - cue.Start) / ticks) : 0;
         bool focus = _tab == Inspector.Captions && !Playing;
         if (!force && (_paintedCue.Cue, _paintedCue.Look, _paintedCue.Step, _paintedCue.Focus) == (cue, style, step, focus)) return;
         _paintedCue = (cue, style, step, focus);

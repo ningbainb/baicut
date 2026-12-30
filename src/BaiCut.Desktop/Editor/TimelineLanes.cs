@@ -93,6 +93,17 @@ internal sealed partial class EditorWindow
     private void DrawCameraSpan(EditClip clip, double left, double width, long offset)
     {
         if (_hideMotion || width < 6) return;
+        if(clip.Regions is { } regions)
+        {
+            foreach(var region in regions)
+            {
+                long a=Math.Max(region.Start,clip.Start), b=Math.Min(region.End,clip.Start+clip.Length);
+                if(b<=a) continue;
+                var chip=Tile(region.Kind==RegionKind.Spotlight ? 0xF2B13Bu:0x9667DAu,2);
+                chip.Width=Math.Max(1,(b-a)*width/clip.Length-1); chip.Height=4; chip.IsHitTestVisible=false;
+                Pin(_timeline,chip,left+(a-clip.Start)*width/clip.Length,126);
+            }
+        }
         if (clip.Spatial != null)
         {
             foreach (var shot in clip.Spatial)

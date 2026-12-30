@@ -164,9 +164,24 @@ internal sealed partial class EditorWindow
         {
             panel.Children.Add(Copy("入场方向",12,Text,600));
             Strip(["无","下方","左侧","右侧","上方"],(int)shot.Entrance,i=>EditShot(shot with {Entrance=(SlideFrom)i}),5);
-            Strip(["弹簧","平滑","柔和","线性"],(int)shot.Easing,i=>EditShot(shot with {Easing=(LensEasing)i}),4);
-            Slider("进入",0,Math.Max(3000,shot.EnterMs),shot.EnterMs,600,v=>shot with {EnterMs=v}," ms");
-            Slider("回落",0,Math.Max(3000,shot.ExitMs),shot.ExitMs,500,v=>shot with {ExitMs=v}," ms");
+            Strip(["定格聚焦","缓缓推进"],shot.SlowPush?1:0,i=>EditShot(shot with {SlowPush=i==1}),2);
+            Strip(["弹簧","三次","五次","线性"],shot.Curve==null?(int)shot.Easing:-1,
+                i=>EditShot(shot with {Easing=(LensEasing)i,Curve=null}),4);
+            Pair(panel,"二次方","自定义曲线",()=>EditShot(shot with {Curve=SpatialCurve.Quadratic}),
+                ()=>EditShot(shot with {Curve=shot.Curve??new SpatialCurve(.65f,0,.35f,1)}));
+            if(shot.Curve is { } curve)
+            {
+                void Axis(string label,float value,int reset,Func<float,SpatialCurve> change)=>
+                    Slider(label,0,100,(int)Math.Round(value*100),reset,v=>shot with {Curve=change(v*.01f)},"%");
+                Axis("起点控制柄 X",curve.X1,65,x=>curve with {X1=x});
+                Axis("起点控制柄 Y",curve.Y1,0,y=>curve with {Y1=y});
+                Axis("终点控制柄 X",curve.X2,35,x=>curve with {X2=x});
+                Axis("终点控制柄 Y",curve.Y2,100,y=>curve with {Y2=y});
+            }
+            if(!shot.SlowPush) Slider("进入",0,Math.Max(3000,shot.EnterMs),shot.EnterMs,600,v=>shot with {EnterMs=v}," ms");
+            if(shots.Any(s=>s.Start>=shot.End && s.Start-shot.End<=750))
+                panel.Children.Add(Tip("已无缝衔接下个镜头，使用它的入场曲线。"));
+            else Slider("回落",0,Math.Max(3000,shot.ExitMs),shot.ExitMs,500,v=>shot with {ExitMs=v}," ms");
             Slider("运动模糊",0,100,shot.Shutter,40,v=>shot with {Shutter=v},"%");
             var left = Math.Max(clip.Start,shots.LastOrDefault(s=>s.End<=shot.Start)?.End ?? 0);
             var right = Math.Min(clip.Start+clip.Length,shots.FirstOrDefault(s=>s.Start>=shot.End)?.Start ?? long.MaxValue);

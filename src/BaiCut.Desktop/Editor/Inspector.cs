@@ -58,7 +58,7 @@ internal sealed partial class EditorWindow
     private void Changed(long position)
     {
         if (_loadedEdit is { } old && _player != null && _sequence != null && !_opening && !_compareOriginal &&
-            EditorMedia.UpdateSpatialPreview(_sequence,old,Edit))
+            EditorMedia.UpdateEffectPreview(_sequence,old,Edit))
         {
             _loadedEdit = Edit;
             UpdateEditor();

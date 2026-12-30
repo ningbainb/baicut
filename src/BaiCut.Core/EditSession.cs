@@ -59,12 +59,22 @@ public readonly record struct LensFinish(LensMaterial Style, int Strength = 55, 
     }
 }
 
-public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0);
+public enum TitleFace { Label, Bold, Spaced, Chapter, Serif }
+public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0, TitleFace Face=TitleFace.Label);
 public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null)
 {
     public PointerLook? Pointer { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SpatialShot[]? Spatial { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ScreenRegion[]? Regions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsSchema11 => Regions!=null || Caption is { Face:not TitleFace.Label } ||
+        Spatial?.Any(s=>s.Curve!=null || s.SlowPush || s.LeadOffset!=0 || s.ReturnOffset!=0)==true;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasMask => Regions?.Any(r=>r.Kind!=RegionKind.Spotlight && r.Start<Start+Length && r.End>Start)==true;
+    public bool SameRegions(EditClip other) => ReferenceEquals(Regions,other.Regions) ||
+        Regions!=null && other.Regions!=null && Regions.AsSpan().SequenceEqual(other.Regions);
     public bool SameSpatial(EditClip other) => ReferenceEquals(Spatial, other.Spatial) ||
         Spatial != null && other.Spatial != null && Spatial.AsSpan().SequenceEqual(other.Spatial);
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -136,7 +146,17 @@ public sealed class EditSnapshot
             look.CropLeft + look.CropRight > 0.90 || look.CropTop + look.CropBottom > 0.90)
             throw new ArgumentOutOfRangeException(nameof(look));
         look.Finish?.Validate();
-        foreach (var clip in array) { clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial); }
+        foreach (var clip in array)
+        {
+            clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
+            if(clip.Regions is not { } effects) continue;
+            if(effects.Length>1024)throw new InvalidDataException("单段局部效果数量过多。");
+            foreach(var region in effects)
+            {
+                if(region==null)throw new InvalidDataException("缺失局部效果数据。");
+                region.Validate();
+            }
+        }
         sounds.Validate();
         Sounds = sounds;
         if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled || keys.Edits != null) keys.Validate();
@@ -144,7 +164,7 @@ public sealed class EditSnapshot
         if (array.Any(c => !double.IsFinite(c.Volume) || c.Volume is < 0 or > 1))
             throw new ArgumentOutOfRangeException(nameof(clips));
         if (array.Any(c => c.Caption is { } t && (t.Value is not { Length: > 0 and <= 120 } ||
-            t.Placement is < 0 or > 2 || t.Color is < 0 or > 3 || t.Size is < 0 or > 2)))
+            t.Placement is < 0 or > 2 || t.Color is < 0 or > 3 || t.Size is < 0 or > 2 || !Enum.IsDefined(t.Face))))
             throw new ArgumentException("Invalid caption.", nameof(clips));
         Look = look;
         Map = new TimelineMap(lengths, array.Select(c => new Cut(c.Id, c.SourceId, c.Start, c.Length)));
@@ -192,7 +212,7 @@ public sealed class EditSnapshot
         {
             var a = Clips[i];
             var b = other.Clips[j];
-            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (!a.SameSpatial(b) || a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
+            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (!a.SameRegions(b) || !a.SameSpatial(b) || a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
                 a.Start - At(i) != b.Start - other.At(j)) return false;
             long endA = At(i) + a.Length, endB = other.At(j) + b.Length;
             position = Math.Min(endA, endB);
@@ -366,7 +386,9 @@ public sealed partial class EditSession
         if (index < 0 || index + 1 >= Current.Clips.Count) return false;
         var a = Current.Clips[index];
         var b = Current.Clips[index + 1];
-        return a.SourceId == b.SourceId && a.Start + a.Length == b.Start;
+        return a.SourceId == b.SourceId && a.Start + a.Length == b.Start &&
+            a.Volume==b.Volume && a.Caption==b.Caption && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
+            PointerLook.Same(a.Pointer,b.Pointer);
     }
 
     public bool MergeWithNext(int index)

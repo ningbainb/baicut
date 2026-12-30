@@ -46,7 +46,7 @@ internal sealed partial class EditorWindow
     private long _newBoundary;
     private readonly CancellationTokenSource _thumbCancel = new();
     private readonly HashSet<Guid> _thumbQueue = [];
-    private readonly SemaphoreSlim _decodeSlots = new(2, 2);
+    private readonly SemaphoreSlim _decodeSlots = new(1, 1);
     private readonly List<EditorMark> _marks = [];
     private readonly Slider _zoom = new() { Width = 96, Minimum = 1, Maximum = 12, StepFrequency = .25, Value = 1, MinHeight = 0, Height = 29, IsThumbToolTipEnabled = false };
     private readonly TextBlock _timing = Copy("", 11, Sub);
@@ -92,12 +92,14 @@ internal sealed partial class EditorWindow
         _timeline.PointerExited += (_, _) => HideHover();
         void CancelDrag()
         {
+            bool finish = _scrubPointer != null && _edge==0 && Ready && !_opening;
             bool restore = _scrubPointer != null && _edge is 5 or 6 or 7;
             if(restore) _movingSpatial=null;
             if (restore) _hintSnapshot = null;
             _edge = 0; _scrubPointer = null;
             if (_trimMask != null) _trimMask.Visibility = Visibility.Collapsed;
             if (restore) { _dragLayer=_dragPreview=null; DrawTimeline(); }
+            if (finish) { _seekSerial++; SendSeek(); }
         }
         _timeline.PointerCaptureLost += (_, _) => CancelDrag();
         _timeline.PointerCanceled += (_, _) => CancelDrag();
@@ -122,8 +124,61 @@ internal sealed partial class EditorWindow
         };
     }
 
+    private long? _hoverFrame;
+    private long DisplayTime => _hoverFrame ?? _position;
+    private bool _hoverPending;
+    private long _hoverWanted;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _hoverTimer;
+
+    private void QueueHoverFrame(long tick)
+    {
+        if (_seekPresenter==null || _clock.IsRunning || _dialog || _opening || !Ready || _scrubPointer!=null) return;
+        tick=Math.Clamp(tick,0,Edit.Duration-1);
+        if(_hoverPending && Math.Abs(_hoverWanted-tick)<750) return;
+        _hoverWanted=tick;
+        _hoverPending=true;
+        if(_hoverTimer==null)
+        {
+            _hoverTimer=DispatcherQueue.CreateTimer();
+            _hoverTimer.IsRepeating=false;
+            _hoverTimer.Tick+=(_,_)=>ShowHoverFrame();
+        }
+        if(_hoverTimer.IsRunning)return;
+        _hoverTimer.Interval=TimeSpan.FromMilliseconds(_hoverFrame==null ? 90 : 25);
+        _hoverTimer.Start();
+    }
+
+    private void ShowHoverFrame()
+    {
+        if(!_hoverPending || !Ready || _dialog || _opening || _clock.IsRunning || _seekPresenter==null) return;
+        long tick=_hoverWanted;
+        if(!_seekPresenter.Expect(tick,()=>
+        {
+            if(!_hoverPending || !Ready || _clock.IsRunning) return;
+            _hoverFrame=tick;
+            RefreshHoverLayers();
+        },hover:true)) CancelHoverFrame();
+    }
+
+    private void RefreshHoverLayers()
+    {
+        _now.Text=Stamp(DisplayTime,true);
+        CaptionUI(); DialogueUI(); PaintCards(); UpdateKeyHintUI();
+    }
+
+    private void CancelHoverFrame()
+    {
+        if(!_hoverPending)return;
+        _hoverTimer?.Stop();
+        _hoverPending=false;
+        _seekPresenter?.Clear();
+        _hoverFrame=null;
+        if(Ready)RefreshHoverLayers();
+    }
+
     private void HideHover()
     {
+        CancelHoverFrame();
         if (_hoverLine != null) _hoverLine.Visibility = Visibility.Collapsed;
         if (_hoverBadge != null) _hoverBadge.Visibility = Visibility.Collapsed;
     }
@@ -341,7 +396,7 @@ internal sealed partial class EditorWindow
             strip.Height = 64; strip.Width = width; strip.IsHitTestVisible = false;
             var inner = new Grid { CornerRadius = new CornerRadius(6), Background = ColorOf(0x253858) };
             strip.Child = inner;
-            if (width >= 12 && _thumbs.TryGetValue(clip.SourceId, out var frames) && frames.Length > 0 && remaining > 0)
+            if (width >= 12 && !clip.HasMask && _thumbs.TryGetValue(clip.SourceId, out var frames) && frames.Length > 0 && remaining > 0)
             {
                 var imageRail = Matrix();
                 int count = Math.Clamp((int)Math.Ceiling(width / 104), 1, Math.Min(remaining, 48));
@@ -440,6 +495,7 @@ internal sealed partial class EditorWindow
     private void TimelineDown(object sender, PointerRoutedEventArgs e)
     {
         if (!Ready || !e.GetCurrentPoint(_timeline).Properties.IsLeftButtonPressed) return;
+        HideHover();
         if (!_timeline.CapturePointer(e.Pointer)) return;
         _scrubPointer = e.Pointer.PointerId;
         _continue = Playing;
@@ -447,6 +503,8 @@ internal sealed partial class EditorWindow
         var p = e.GetCurrentPoint(_timeline).Position;
         long at = T(p.X);
         _edge = 0;
+        var beforeTab=_tab;
+        var beforeAnchor=_rangeAnchor;
         var index = _session!.Selected;
         var x1 = X(Edit.At(index)); var x2 = X(Edit.At(index) + _session.Selection.Length);
         if (_pointerMode == 2)
@@ -544,9 +602,14 @@ internal sealed partial class EditorWindow
             }
             else if (p.Y >= 62 && p.Y < 129 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
             Seek(at);
-            HighlightSelection();
-            DrawInspector();
-            DrawTimeline();
+            // Ruler clicks change the playhead and selection, never the filmstrip.
+            // Only an actual lane/tab change needs a complete visual rebuild.
+            if(beforeTab!=_tab || layer!=null || p.Y is >=31 and <60 || p.Y is >=131 and <158)
+                DrawTimeline();
+            else if(index!=targetClip || beforeAnchor!=_rangeAnchor) HighlightSelection();
+            if(beforeTab!=_tab || beforeAnchor!=_rangeAnchor || index!=targetClip ||
+                _tab is Inspector.Effects or Inspector.Captions or Inspector.Layers or Inspector.Pointer)
+                DrawInspector();
         }
         e.Handled = true;
     }
@@ -564,6 +627,8 @@ internal sealed partial class EditorWindow
                 Canvas.SetLeft(_hoverLine, hx);
                 Canvas.SetLeft(_hoverBadge, Math.Clamp(hx + 4, Lead, Math.Max(Lead, _timeline.Width - 62)));
                 _hoverText.Text = Stamp(T(hx), true);
+                if(pos.X>=Lead && pos.X<=Lead+_trackWidth) QueueHoverFrame(T(hx));
+                else CancelHoverFrame();
                 _hoverLine.Visibility = _hoverBadge.Visibility = Visibility.Visible;
             }
             return;
@@ -614,7 +679,7 @@ internal sealed partial class EditorWindow
         int edge = _edge;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
-        if (_seeking && edge == 0) { _seekSerial++; SendSeek(); }
+        if (Ready && (_seeking || _seekPresenter!=null) && edge==0) { _seekSerial++; SendSeek(); }
         if (edge == 7)
         {
             FinishSpatialDrag();
@@ -654,11 +719,13 @@ internal sealed partial class EditorWindow
     }
 
     private int _thumbGeneration;
+    private CancellationTokenSource _thumbnailSet = new();
 
     private void ResetThumbnails()
     {
         _rangeAnchor = null;
         _thumbGeneration++;
+        _thumbnailSet.Cancel(); _thumbnailSet.Dispose(); _thumbnailSet = new();
         _thumbQueue.Clear();
         _thumbs.Clear();
         _peaks.Clear();
@@ -681,13 +748,31 @@ internal sealed partial class EditorWindow
             {
                 if (generation != _thumbGeneration) return;
                 var pool = new List<ImageSource>();
-                var source = asset.Original();
                 int sources = Math.Max(1, _assets.Count);
                 int w = sources>128 ? 80 : sources>32 ? 112 : 160;
                 int h = Math.Clamp((int)Math.Round((double)w * asset.Height / asset.Width), 36, w*13/8);
                 // Divide a 32 MiB soft decoded-pixel budget across source files.
                 int limit = Math.Clamp((32*1024*1024)/(w*h*4*sources),1,16);
                 int count = Math.Min(limit,Math.Clamp((int)Math.Ceiling(asset.Duration/90000d*1.5),5,16));
+                using var cancel=CancellationTokenSource.CreateLinkedTokenSource(_thumbCancel.Token,_thumbnailSet.Token);
+                var decoded = await TimelineThumbnails.LoadAsync(asset,w,h,count,cancel.Token);
+                if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
+                if (decoded!=null)
+                {
+                    foreach(var frame in decoded)
+                    {
+                        var bitmap=new WriteableBitmap(w,h);
+                        using (var stream=bitmap.PixelBuffer.AsStream()) stream.Write(frame);
+                        bitmap.Invalidate();
+                        pool.Add(bitmap);
+                    }
+                    _thumbs[asset.Id]=pool.ToArray();
+                    if (_scrubPointer==null) DrawTimeline();
+                    if (_shelf==Inspector.Library) RefreshShelf();
+                    Program.Trace($"Native strip {count} tiles");
+                    return;
+                }
+                var source = asset.Original();
                 for (int n = 0; n < count && !_closed; n++)
                 {
                     var pos = EditSession.Time((long)(asset.Duration * (n + .5) / count));

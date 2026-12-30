@@ -114,18 +114,13 @@ internal sealed partial class EditorWindow
         }
         else panel.Children.Add(Labeled("pointer", "手动定位", "在小图中调整原生缩放焦点", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
         if (SpatialControls(panel,clip)) return;
-        if (!ClipRenderer.Available)
-        {
-            var note = Copy("下方离线效果需要本机 FFmpeg。请将 ffmpeg.exe 所在目录加入 PATH 后重启剪辑台。剪切、画布和图层仍可直接使用。", 12, Sub);
-            note.TextWrapping = TextWrapping.Wrap;
-            panel.Children.Add(note);
-            return;
-        }
+        bool offline = ClipRenderer.Available;
+        if (!offline) _maskMode = true;
         _aim.Visibility = Visibility.Visible;
         PositionAim();
         var mode = Matrix([-1, 6, -1]);
-        Put(mode, Word("镜头缩放", "切换缩放框", () => { _maskMode = false; DrawInspector(); }, 0, fill: _maskMode ? Paper : Tint));
-        Put(mode, Word("局部遮挡", "切换遮挡框", () => { _maskMode = true; DrawInspector(); }, 0, fill: _maskMode ? Tint : Paper), 2);
+        if (offline) Put(mode, Word("镜头缩放", "切换缩放框", () => { _maskMode = false; DrawInspector(); }, 0, fill: _maskMode ? Paper : Tint));
+        Put(mode, Word("局部效果", "聚光、柔化和遮挡", () => { _maskMode = true; DrawInspector(); }, 0, fill: _maskMode ? Tint : Paper), 2);
         panel.Children.Add(mode);
         var instructions = Matrix([-1, 0]);
         Put(instructions, Copy("在预览中点击或拖动蓝框", 11.5, Sub));
@@ -133,12 +128,12 @@ internal sealed partial class EditorWindow
         panel.Children.Add(instructions);
         if (_maskMode)
         {
-            panel.Children.Add(Copy("遮挡宽度", 12, Text, 600));
+            panel.Children.Add(Copy("选区宽度", 12, Text, 600));
             Adjust(panel, 3, 100, _blurWidth, "%", v => { _blurWidth = v; PositionAim(); }, true);
-            panel.Children.Add(Copy("遮挡高度", 12, Text, 600));
+            panel.Children.Add(Copy("选区高度", 12, Text, 600));
             Adjust(panel, 3, 100, _blurHeight, "%", v => { _blurHeight = v; PositionAim(); }, true);
-            panel.Children.Add(Word("聚光突出选区", "突出蓝框区域并压暗周边", () => Run(ClipEffect.Spotlight), 0, fill: Tint));
-            Pair(panel, "局部模糊", "纯黑遮挡", () => Run(ClipEffect.Blur), () => Run(ClipEffect.Mask));
+            RegionControls(panel,clip);
+            return;
         }
         else
         {

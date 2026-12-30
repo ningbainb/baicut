@@ -32,6 +32,28 @@ internal sealed partial class EditorWindow
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
     private double _master = 1, _speed = 1, _lastScrubValue = -1;
+    private readonly SwapChainPanel _seekPanel = new() { Opacity=0, IsHitTestVisible=false };
+    private SeekPresenter? _seekPresenter;
+    private List<PreviewRun>? _previewRuns;
+    private bool _parked;
+
+    // No second decoder, textures or swap chain are needed under the library
+    // or in a minimized window. Keep only the inexpensive time mapping.
+    private void ParkPreview(bool parked)
+    {
+        if(_closed || parked==_parked)return;
+        _parked=parked;
+        if(parked)
+        {
+            HideHover();
+            _seekPresenter?.Dispose(); _seekPresenter=null;
+        }
+        else if(_previewRuns!=null && _catalogWindow==null && _session!=null)
+        {
+            _seekPresenter=new SeekPresenter(_seekPanel,_previewRuns,_previewPixels);
+            if(!_opening && !_clock.IsRunning)_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+        }
+    }
     private bool _directUnavailable, _directPreview;
     private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
     private long _sentAt;
@@ -51,6 +73,7 @@ internal sealed partial class EditorWindow
         _video.IsHitTestVisible = false;
         _picture.Children.Add(_video);
         _picture.Children.Add(_still);
+        _picture.Children.Add(_seekPanel);
         frame.Children.Add(_picture);
         frame.Children.Add(_layerPoster);
         frame.Children.Add(_captionView);
@@ -254,6 +277,8 @@ internal sealed partial class EditorWindow
         _clock.Stop();
         _seekSerial++;
         _seeking = false;
+        _previewRuns=null;
+        _seekPresenter?.Dispose(); _seekPresenter=null;
         if (_player != null)
         {
             _player.Pause();
@@ -296,7 +321,8 @@ internal sealed partial class EditorWindow
             // Uniform sources can use a native video plane for the cut sequence. Reframing
             // updates XAML geometry immediately without rebuilding or restarting the decoder.
             var extra = new Dictionary<Guid, StudioTrack>(_tracks);
-            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size) : EditorMedia.Plain(state, sources, !_compareOriginal);
+            var runs = new List<PreviewRun>();
+            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
             if (!_compareOriginal)
             {
                 await StudioTrack.Attach(sequence, state, size, extra);
@@ -314,12 +340,17 @@ internal sealed partial class EditorWindow
                 state.Clips[0].Volume == 1 && sequence.Clips.Count == 1 &&
                 sequence.BackgroundAudioTracks.Count == 0 && sequence.OverlayLayers.Count == 0 &&
                 Path.GetExtension(first.Path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+            if (runs.Count>0 && sequence.OverlayLayers.Count==0 && runs.Any(r=>PausedVideo.Supports(r.Source)))
+            {
+                _previewRuns=runs;
+                if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,runs,size);
+            }
             if (_directPreview)
             {
                 var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
                 if (_closed || generation != _revision) return;
                 foreach (var effect in sequence.Clips[0].VideoEffectDefinitions)
-                    player.AddVideoEffect(effect.ActivatableClassId, false, effect.Properties);
+                    player.AddVideoEffect(effect.ActivatableClassId,false,effect.Properties);
                 _media = MediaSource.CreateFromStorageFile(file);
                 Program.Trace("Direct local decoder");
             }
@@ -352,6 +383,7 @@ internal sealed partial class EditorWindow
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
+                    else _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
             });
@@ -401,9 +433,11 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private void ClearPoster()
+    private void ClearPoster(bool keepPaused=false)
     {
+        CancelHoverFrame();
         _posterRevision++;
+        _seekPresenter?.Clear(keepPaused);
         _still.Source = null;
         _picture.Opacity = 1;
         _layerPoster.Visibility = Visibility.Collapsed;
@@ -447,7 +481,7 @@ internal sealed partial class EditorWindow
             }
             var mainRect = state.Look.Frame(size, source.Width, source.Height);
             var lens = EditorMedia.RunAt(state, at);
-            if (lens.Spatial != null || lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
+            if (lens.Regions != null || lens.Spatial != null || lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
             else await AddFrame(source.Original(), point.Ticks, mainRect);
             if (state.Look.Decorated)
             {
@@ -545,7 +579,7 @@ internal sealed partial class EditorWindow
     {
         if (_session == null || _closed) return;
         _position = Math.Clamp(target, 0, Edit.Duration);
-        ClearPoster();
+        ClearPoster(!_clock.IsRunning);
         PositionUI();
         if (_opening || _player == null) return;
         if (_seeking) return; // FlushSeek reads the latest _position when the 16 ms window expires.
@@ -570,8 +604,36 @@ internal sealed partial class EditorWindow
     {
         _seeking = false;
         _sentAt = Environment.TickCount64;
+        if (_clock.IsRunning) { SetMediaPosition(); return; }
+        if (_seekPresenter!=null && _session!=null)
+        {
+            if (_scrubPointer!=null && _edge==0 && _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),scrub:true)) return;
+            int serial=_seekSerial,revision=_revision;
+            bool sent=false;
+            void Sync()
+            {
+                if(sent || _closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial) return;
+                sent=true;
+                SetMediaPosition();
+                _=RefreshStoppedFrame();
+            }
+            async Task SafetyNet()
+            {
+                await Task.Delay(78);
+                if(!sent) Sync();
+                await Task.Delay(300);
+                if(!_closed && revision==_revision && serial==_seekSerial && _completedSeek==serial && !_hoverPending)
+                    _seekPresenter?.Clear();
+            }
+            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),Sync))
+            {
+                _=SafetyNet();
+                return;
+            }
+            _seekPresenter.Clear();
+        }
         SetMediaPosition();
-        if (!_clock.IsRunning) _ = RefreshStoppedFrame();
+        _ = RefreshStoppedFrame();
     }
 
     // Native playback renders the actual paused frame on a completed seek. Start a
@@ -628,7 +690,7 @@ internal sealed partial class EditorWindow
             _keyHintView.Visibility = Visibility.Collapsed;
             return;
         }
-        var active = KeyboardHintTrack.Evaluate(KeyWindows(), _position);
+        var active = KeyboardHintTrack.Evaluate(KeyWindows(), DisplayTime);
         if (active is not { } hint)
         {
             _keyHintView.Visibility = Visibility.Collapsed;
@@ -639,7 +701,7 @@ internal sealed partial class EditorWindow
         _keyHintText.FontSize = Math.Max(10, Math.Round(13 * scale));
         _keyHintView.Background = ColorOf(0x141922, (byte)Math.Clamp(Math.Round((Edit.Keys.BackgroundOpacity == 0 ? 81 : Edit.Keys.BackgroundOpacity) / 100d * 255), 0, 255));
         _keyHintView.Opacity = hint.Visibility * (Math.Clamp(Edit.Keys.Opacity, 0, 100) / 100d);
-        bool hasSub = Edit.Dialogue.Visible && Edit.Dialogue.At(_position) != null;
+        bool hasSub = Edit.Dialogue.Visible && Edit.Dialogue.At(DisplayTime) != null;
         _keyHintView.Margin = new Thickness(0, 0, 18, hasSub ? Math.Max(54, _canvas.ActualHeight * 0.19) : 18);
         _keyHintView.Visibility = Visibility.Visible;
     }
