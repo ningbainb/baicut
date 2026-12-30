@@ -1,73 +1,123 @@
-<a href="https://ningbainb.github.io/baicut/">
-  <img src="site/assets/cover.jpg" alt="BaiCut · 录下操作，剪出重点。雪山和橙色滑翔伞前的 Windows 录制条" width="100%">
-</a>
+<p align="center">
+  <a href="https://ningbainb.github.io/baicut/"><img src="src/BaiCut.Desktop/Assets/BaiCut.png" width="112" alt="BaiCut 图标"></a>
+</p>
 
-# BaiCut · Windows 录屏与剪辑
+<h1 align="center">BaiCut</h1>
 
-把一次屏幕操作剪成一段清楚的讲解。录下窗口、全屏或选区，保留鼠标轨迹。录完再决定哪里放大、哪里停留、哪句话重说了一遍。
+<p align="center">
+  <strong>为 Windows 打造的开源录屏与剪辑工具</strong><br>
+  跟随点击自动运镜，录完还能微调取景、剪掉口误、配上双语字幕。
+</p>
 
-**[官网与 6 秒样片](https://ningbainb.github.io/baicut/) · [使用指南](docs/guide.md) · [实机性能](docs/performance.md) · [路线图](docs/roadmap.md) · [反馈问题](https://github.com/ningbainb/baicut/issues)**
+<p align="center">
+  <a href="https://ningbainb.github.io/baicut/">官网与样片</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe"><strong>下载 Windows 版</strong></a>
+  &nbsp; · &nbsp;
+  <a href="docs/guide.md">使用指南</a>
+  &nbsp; · &nbsp;
+  <a href="#剪辑台用法">剪辑台用法</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/ningbainb/baicut/releases">更新记录</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/ningbainb/baicut/issues">反馈问题</a>
+</p>
 
-## [下载 Windows 安装包 · 37.28 MiB](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)
+<p align="center">Windows 11 x64 · <a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18">Alpha 18</a> · 37.28 MiB · <a href="LICENSE">MIT</a></p>
 
-Windows 11 x64　/　[0.1.0-alpha.18](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)　/　[MIT](LICENSE)
+<p align="center">
+  <a href="https://ningbainb.github.io/baicut/#studio"><img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台。左栏逐句校对，中间预览双语字幕，右栏修改原文和译文，下方是字幕、画面和贴图轨。"></a>
+  <br>
+  <sub>选中一句字幕，拖动蓝色片段两端，调整它出现和消失的时间。</sub>
+</p>
 
-这是未签名的公开测试版。下载后请核对来源和 [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)。升级前先保存工程、停止录制并退出旧版。安装完成后，从开始菜单打开 BaiCut。[安装与校验](https://ningbainb.github.io/baicut/#start) · [播放无声样片](https://ningbainb.github.io/baicut/assets/flight.mp4)
+## 开始使用
 
-## 鼠标点到哪，镜头跟到哪
+想录一段软件教程？先选一个窗口，点几次鼠标，试着把这段操作讲清楚。说错了也不用从头录。
+
+<p align="center">
+  <img src="docs/images/window.png" width="48%" alt="录制前选择窗口、麦克风、光标和系统声音">
+  <img src="docs/images/live.png" width="42%" alt="录制中可以标记、暂停或停止">
+</p>
+
+1. **安装**　[下载 Windows 安装包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)，核对文件后双击安装，从开始菜单打开 BaiCut。
+2. **录一段操作**　只讲一个软件就选「窗口」，只录其中一块就选「区域」，要在几个软件间切换就选「屏幕」。要录讲解就打开麦克风，想让镜头自动推近就选「点击后跟随」，再点蓝色录制键。
+3. **说错了，留个标记**　按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>，把这句再讲一遍。录完点停止，选「开始剪辑」。快捷键遇到冲突时，点录制条的「…」查看实际键位。
+4. **剪掉口误**　找到刚才的标记，把播放头移到说错那句的开头和结尾，各按一次 <kbd>S</kbd>。选中切出来的中间一段，按 <kbd>Delete</kbd>，后面的画面就会接上。
+5. **保存和导出**　按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存工程，按 <kbd>Ctrl</kbd> + <kbd>E</kbd> 导出整片。只想发其中一段，选中片段后按 <kbd>Alt</kbd> + <kbd>X</kbd>。
+
+**直接剪已有素材**　从录制条的「…」打开剪辑台，把视频拖进窗口。按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> 回到项目库，搜索上次的工程，或把几个项目拖进同一分组。
+
+> [!NOTE]
+> Alpha 18 是未签名的公开测试版。请核对[下载来源](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)和 [SHA-256 校验值](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)，参阅[安装与校验](docs/guide.md#安装与校验)。升级前先停止录制、保存工程并退出旧版。
+
+## 功能
+
+| 想做什么 | 在 BaiCut 里怎么做 |
+| --- | --- |
+| 录一段软件教程 | 分别打开系统声音、麦克风和摄像头。录完可以移动人像小窗，单独调讲解和电脑声音的音量。 |
+| 让观众看清你点了哪里 | 点击后自动放大。选中运镜轨上的镜头，调整焦点、倍率和过渡。某次点击不用强调，可以单独关掉。 |
+| 把几次录制剪成一段 | 导入其他录屏，调整片段顺序。在需要讲解的地方定格一帧，或对着画面补录旁白。 |
+| 给讲解配上字幕 | 在本机识别语音，按词定位，逐句改字。可以加上译文，或把字幕单独导出为 SRT。 |
+| 给画面换个角度 | 在「运镜与效果」里加入屏幕 3D，调整倾角、透视和景深。两个镜头首尾相接时会平滑过渡。 |
+| 导出视频或声音 | 视频可选 H.264 或 HEVC，最高 4K、60 fps。只需要声音时选 M4A。可用格式取决于系统编码器。 |
+
+### 可选的 AI 剪辑
+
+录屏、手动剪辑和导出都不用配置 AI。需要帮手时，按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 打开助手，选好模型，直接说你想怎么剪。
+
+> 开头等窗口打开的那段剪掉。介绍图表这句我说了三遍，只留最后一遍。讲到数字时的停顿保留，再配上中英双语字幕。
+
+想先看看它准备改哪里，打开「应用前先看方案」。应用后回放一遍，不合适可以整轮撤销。
+
+可选本机 Qwen3，也可以连接 Codex CLI、Claude Code、Antigravity CLI 或兼容 API。连接外部助手前，请确认哪些指令、字幕和时间线信息会发给所选服务。[配置助手与本地字幕](docs/guide.md#自动字幕与-ai-剪辑)
+
+<details>
+<summary>看看助手怎么配合时间线剪辑</summary>
+
+![左边是助手和指令，中间回看结果，底部对照时间线核对剪点](docs/images/assistant.png)
+
+</details>
+
+## 小技巧
+
+| 操作 | 默认快捷键 |
+| --- | --- |
+| 播放或暂停，逐帧检查切点 | <kbd>空格</kbd>，<kbd>←</kbd> / <kbd>→</kbd> |
+| 在播放头或鼠标位置分割 | <kbd>S</kbd>，或按住 <kbd>Alt</kbd> 单击画面轨 |
+| 从片段开头或结尾修剪到播放头 | <kbd>Q</kbd> / <kbd>W</kbd> |
+| 删除选中项，撤销上一步 | <kbd>D</kbd> 或 <kbd>Delete</kbd>，<kbd>Ctrl</kbd> + <kbd>Z</kbd> 撤销 |
+| 让几个片段沿用同一套设置 | 复制一个片段，选中目标片段，按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> 粘贴属性 |
+| 打开字幕，打开助手 | <kbd>Ctrl</kbd> + <kbd>J</kbd>，<kbd>Ctrl</kbd> + <kbd>K</kbd> |
+| 查找或修改剪辑快捷键 | <kbd>Ctrl</kbd> + <kbd>/</kbd> |
+
+## 剪辑台用法
+
+在[官网看 6 秒样片](https://ningbainb.github.io/baicut/#compare)，拖动白线，对比同一时刻的原片和成片。
 
 <table>
   <tr>
-    <td width="50%"><img src="site/assets/before.webp" alt="原始演示页面，右下角是飞行高度"></td>
-    <td width="50%"><img src="site/assets/after.webp" alt="同一时刻开启跟随，飞行高度和鼠标被放大"></td>
+    <td width="50%"><img src="site/assets/before.webp" alt="《雪线之上》的完整页面，飞行高度在右下角"></td>
+    <td width="50%"><img src="site/assets/after.webp" alt="自动运镜推近到飞行高度 3,482 米"></td>
   </tr>
   <tr>
-    <td align="center">原始全景</td>
-    <td align="center">开启鼠标跟随</td>
+    <td align="center">原始画面</td>
+    <td align="center">BaiCut 成片</td>
   </tr>
 </table>
 
-《雪线之上》用了一个合成演示页面和 221 个鼠标采样点。点击标题后，镜头随光标移到右下角的飞行高度，再回到全景。视频由 BaiCut 导出，网页播放版经过压缩。
+**让镜头跟着点击走**　《雪线之上》里，鼠标从标题移到右下角，镜头跟着推近，观众就能看清「3,482 米」。想让数字多停一会儿，选中[运镜轨上的镜头](docs/images/follow.png)，调整停留时间。焦点偏了，可以切到[手动定位](docs/images/focus.png)，拖动蓝点。
 
-点击自动跟随，也可以手动改焦点、倍率和停留时间。某次点击不重要，单独关掉那段运镜就好。
+**听清一个词**　按 <kbd>Ctrl</kbd> + <kbd>J</kbd>，点「自动识别字幕」。识别后用「按词定位」回到那一刻，再改原文和译文。首次识别需要下载或导入 Whisper 模型。
 
-## 录制时留出屏幕，剪辑时看全时间线
+**看别处，保留当前剪点**　把鼠标悬停在时间线上就能临时预览。移开鼠标，画面会回到播放头所在的位置。
 
-<p align="center">
-  <img src="docs/images/window.png" width="48%" alt="选择窗口、声音和鼠标选项">
-  <img src="docs/images/live.png" width="42%" alt="录制中的计时、标记、暂停和停止按钮">
-</p>
+**换台电脑继续剪**　工程会引用原片。用「整理工程与素材到文件夹…」收集工程、视频、字幕和鼠标轨迹，再把整个文件夹带走。分享工程前，请检查未剪掉的内容和原声。
 
-1. **选好范围。** 录制窗口、整屏或指定区域。系统声音和麦克风可以分别设置。第一次使用建议先录 10 秒，确认画面和声音。
-2. **剪掉多余的部分。** 在时间线上按 `S` 分割，拖动画中画或调整旁白。用遮挡保护敏感内容，给关键步骤加特写、标注和 3D 运镜。
-3. **按讲解整理字幕。** 用本地语音模型生成字幕，逐句回听、改字，也可以导入 SRT。需要助手时，可以让它「保留最后一次完整讲解，删掉前面的重录」，再预览与撤销。
-4. **保留原片。** 用 `Ctrl+S` 保存工程，`Ctrl+E` 从源素材导出。工程清单引用原片，跨电脑移动时请一起整理素材。
+[更多剪辑操作](docs/guide.md#剪辑台) · [当前限制](docs/guide.md#当前边界) · [快捷键与使用说明](docs/quickstart.txt)
 
-<img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台，左侧是素材，中央是合成画面，右侧是字幕，下方是多轨时间线">
-
-| 想做什么 | 从这里开始 |
-| --- | --- |
-| 录制第一段教程、查看快捷键 | [快速上手](docs/quickstart.txt) · [录制条引导](docs/images/recorder-guide.png) |
-| 调整点击后的构图 | [鼠标跟随](docs/guide.md#鼠标跟随) · [手动定位](docs/images/focus.png) |
-| 做分轨字幕和智能剪辑 | [字幕与 AI](docs/guide.md#自动字幕与-ai-剪辑) · [助手界面](docs/images/assistant.png) |
-| 了解真实限制和工程兼容性 | [当前边界](docs/guide.md#当前边界) · [Mac 版对照](docs/mac-parity.md) |
-
-## 在 Windows 上构建
-
-准备 Git、PowerShell 7.2+、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和一种 C++ 工具链。可用 LLVM 的 `clang-cl` 和 `lld-link`、Visual Studio x64 开发者终端或 PATH 中的 Zig 0.13.0。SDK 版本见 [global.json](global.json)。首次还原需要访问 NuGet。
-
-```powershell
-git clone https://github.com/ningbainb/baicut.git
-cd baicut
-pwsh -File ./eng/check.ps1
-dotnet run -c Release --project src/BaiCut.Desktop
-```
-
-录屏和基础剪辑不依赖 AI 账号。部分离线特效与 720p 预览副本需要自行安装 FFmpeg。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
-
-**隐私提醒**　系统声音可能录入其他窗口的声音。原片、字幕、鼠标位置和临时预览文件可能包含敏感内容。使用外部助手前，请确认可以把相应提示词、字幕和时间线信息发送到所选服务。提交问题时只用合成素材或脱敏数据。
-
-## 原画预览有多快
+<details>
+<summary>4K 原画跳转有多快？查看实测条件与逐组数据</summary>
 
 在一台 AMD Radeon 核显、120 Hz 的 Windows 11 电脑上，使用 4K60 主片、540p 画中画、500 段时间线和 2,880 个鼠标采样，观察暂停定位后窗口内两路画面同时正确更新的时间。
 
@@ -78,16 +128,31 @@ dotnet run -c Release --project src/BaiCut.Desktop
 
 暂停帧为 3840 × 2160。播放时按视口合成。长关键帧样片的索引在后台花了约 10.6 秒。以上是指定设备和合成场景的结果。冷启动、未命中索引、高运动素材或不同显卡可能超过 100 ms。[查看测量方法、内存和长录记录 →](docs/performance.md)
 
-## 来自 Mac 的灵感，面向 Windows 的下一步
+</details>
 
-BaiCut 的名字取自 Bai + Cut，意为「Bai 剪辑」。录制条、自动运镜、首次引导和剪辑工作流的灵感来自 **[神烦老狗的 DogSC](https://github.com/laogou717/dogsc)**。感谢原作者开放源码。参考、移植与改写的内容保留[上游 MIT 许可](third_party/dogsc/LICENSE)，具体对应关系见[迁移记录](docs/upstream.md)。
+## 从源码构建
 
-BaiCut 是独立维护的 Windows 项目。后续会沿着三个方向发展。
+准备 Git、PowerShell 7.2+、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和一种 C++ 工具链。可用 LLVM 的 `clang-cl` 和 `lld-link`、Visual Studio x64 开发者终端或 PATH 中的 Zig 0.13.0。SDK 版本见 [global.json](global.json)。首次还原需要访问 NuGet。
 
-- **Windows 原生性能**　优化高刷桌面长录、多显卡调度、4K 跳转和内存占用。
-- **可编辑的演示镜头**　让鼠标、焦点和跨轨运镜在剪辑后仍可逐段调整。
-- **本地工作流**　继续完善离线字幕、可撤销的 AI 编辑和工程迁移。
+```powershell
+git clone https://github.com/ningbainb/baicut.git
+cd baicut
+pwsh -File ./eng/check.ps1
+dotnet run -c Release --project src/BaiCut.Desktop
+```
 
-欢迎带着最小复现或改进提案参与。[贡献指南](CONTRIBUTING.md) · [技术架构](docs/architecture.md) · [更新记录](CHANGELOG.md) · [安全反馈](SECURITY.md)
+部分离线特效与 720p 预览副本需要自行安装 FFmpeg。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
 
-BaiCut 自有源码使用 [MIT](LICENSE) 许可。上游贡献、依赖、模型与外部工具遵循各自的[许可及声明](THIRD_PARTY_NOTICES.md)。
+**隐私提醒**　系统声音可能录入其他窗口的声音。原片、字幕、鼠标位置和临时预览文件可能包含敏感内容。使用外部助手前，请确认可以把相应提示词、字幕和时间线信息发送到所选服务。提交问题时只用合成素材或脱敏数据。
+
+## 来自 Mac 的灵感
+
+BaiCut 取自 Bai + Cut，意为「Bai 剪辑」。录制条、自动运镜、首次引导和剪辑工作流的灵感来自 [神烦老狗的 DogSC](https://github.com/laogou717/dogsc)。感谢原作者开放源码。[查看 Mac 与 Windows 功能对照](docs/mac-parity.md)
+
+BaiCut 独立维护 Windows 版本。接下来会优先改善高刷桌面长录、多显卡上的 4K 预览和本地字幕，让自动运镜在反复剪切后仍能逐段微调。
+
+[路线图](docs/roadmap.md) · [实机性能](docs/performance.md) · [技术架构](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
+
+## 许可
+
+BaiCut 自有源码使用 [MIT 许可](LICENSE)。README 与官网文案参考并改写自 [DogSC 项目介绍](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/README.md)及[官网](https://laogou717.github.io/dogsc/)。保留[上游版权与许可声明](third_party/dogsc/LICENSE)，具体改写范围见[迁移记录](docs/upstream.md)。依赖、模型与外部工具遵循各自的[许可及声明](THIRD_PARTY_NOTICES.md)。

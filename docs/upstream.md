@@ -1,5 +1,13 @@
 # DogSC 迁移评估
 
+## 网站与项目介绍
+
+BaiCut 的首屏、剪辑台说明和首次试录引导参考 [DogSC 官网源码](https://github.com/laogou717/dogsc/blob/3345dd2bba9b51e1c031fc47da1c49cc09b695d1/index.html)。README 的开头、录制步骤、功能表和快捷键编排参考 [DogSC 0.4.4](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/README.md)。沿用部分文案，保留[原作者的 MIT 许可](../third_party/dogsc/LICENSE)。
+
+- 官网展示 BaiCut 自己的录制条、剪辑器、雪山画面和《雪线之上》成片。原片与成片对比展示鼠标跟随放大飞行高度。
+- 录制模式名称、标记和导出快捷键、语音模型、工程引用方式、安装步骤与未签名提示按 Windows 版本核对。下载按钮指向已校验的 Alpha 18 EXE。
+- 更新文案时一并核对页面标题、摘要、分享封面、仓库简介、下载地址及图文指南。涉及上游交互和版本变更时再核对对应源文件。
+
 ## Alpha 11 镜头质感
 
 [RecordingLens.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/RecordingLens.swift) 定义材质与继承规则。[ScreenOpticsRenderer.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/MediaEngine/ScreenOpticsRenderer.swift) 中的曲面、色差、噪点、折射和子像素发光算法移至 [HLSL](../src/BaiCut.Media.Windows/Native/ScreenOptics.hlsl)，适配 D3D 左上原点。Mac 侧会同时处理窗口轮廓及动态 3D 取景，Windows 先处理屏幕和指针，窗口装饰位于这一步之后。显式原画覆盖全片设置，未指定则继承。
