@@ -428,5 +428,81 @@
     "durationSeconds": 4.0,
     "decodedFps": 60.0,
     "fileBytes": 48004653
-  }
+  },
+  "endurance": {
+    "capture": {
+      "targetSeconds": 1800,
+      "captureSeconds": 1800.02642,
+      "adapter": "AMD Radeon(TM) Graphics",
+      "width": 1920,
+      "height": 1080,
+      "audio": false,
+      "received": 107824,
+      "submitted": 107824,
+      "dropped": 0,
+      "skipped": 0,
+      "resizes": 0,
+      "warning": null,
+      "maxArrivalGapMs": 131.97,
+      "maxConvertMs": 11.92,
+      "maxWriteMs": 4.94,
+      "maxSourceGapMs": 116.84,
+      "sourceGaps": 3,
+      "arrivalGaps": 3,
+      "slowConversions": 0,
+      "slowWrites": 0,
+      "recoveredUpdates": 0,
+      "displayHz": 120,
+      "sourcePresents": 107880,
+      "averageCpu": 0.821,
+      "peakWorkingMiB": 207.12,
+      "earlyMedianMiB": 191.09,
+      "lastMedianMiB": 103.21,
+      "deltaMiB": -87.88,
+      "firstHandles": 2124,
+      "lastHandles": 2121,
+      "peakPrivateMiB": 177.73,
+      "peakManagedMiB": 4.69
+    },
+    "decodedFrames": 107824,
+    "duration": 1800.026417,
+    "fps": 59.901,
+    "p95Ms": 16.7,
+    "p99Ms": 16.7,
+    "maxMs": 116.85,
+    "over50Ms": 3,
+    "firstSpikesSeconds": [
+      798.589,
+      804.039,
+      805.232
+    ],
+    "framesWithoutMarker": 0,
+    "markerTravel": 61,
+    "bytes": 5392889089
+  },
+  "intervalsOver50ms": [
+    {
+      "start": 798.5221,
+      "end": 798.5888,
+      "durationMs": 66.766
+    },
+    {
+      "start": 803.9802,
+      "end": 804.0387,
+      "durationMs": 58.417
+    },
+    {
+      "start": 805.1153,
+      "end": 805.2321,
+      "durationMs": 116.85
+    }
+  ],
+  "isolatedInstallerCheckApproxSeconds": [
+    798,
+    811
+  ],
+  "backgroundPackageWindowSeconds": [
+    611.648,
+    687.677
+  ]
 }
