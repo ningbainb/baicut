@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[ValidateSet('Library','Regions','Camera')][string]$Scenario='Regions')
+param([switch]$NoBuild,[ValidateSet('Library','Regions','Camera','Guide','Spatial')][string]$Scenario='Regions')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -19,6 +19,10 @@ try {
             ffmpeg -v error -n -nostdin -loop 1 -framerate 12 -i $source -t (3+$i*2) -vf 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=white' -pix_fmt yuv420p -an -c:v libx264 -preset ultrafast -g 12 -threads 4 "$folder/input-$i.mp4"
             if($LASTEXITCODE){throw 'Cannot create gallery fixtures'}
         }
+    } elseif($Scenario -in 'Guide','Spatial'){
+        ffmpeg -nostdin -loglevel error -n -f lavfi -i 'color=c=0x28456d:s=1280x720:r=30,drawgrid=w=75:h=75:t=2:c=0x3675a1,drawbox=x=380:y=180:w=530:h=350:t=12:c=0x7edecb' -t 4 -an -c:v libx264 -preset ultrafast -g 12 "$folder/sample.mp4"
+        if($LASTEXITCODE){throw 'Guide fixture'}
+        $null=New-Item -ItemType File -Path "$folder/$($Scenario.ToLowerInvariant()).bench"
     } elseif($Scenario -eq 'Camera'){
         ffmpeg -nostdin -loglevel error -n -f lavfi -i 'color=c=0x18244c:s=1280x720:r=30,drawgrid=w=71:h=57:t=3:c=0x406fbb,drawbox=x=410:y=200:w=440:h=320:c=0x45d1b4:t=10' -t 5.5 -an -c:v libx264 -preset ultrafast -g 12 -bf 0 "$folder/sample.mp4"
         if($LASTEXITCODE){throw 'Camera fixture'}
@@ -35,6 +39,21 @@ try {
     Get-Content -LiteralPath "$folder/trace.txt" -Tail 4
     if(Test-Path -LiteralPath "$folder/failure.txt"){throw (Get-Content -LiteralPath "$folder/failure.txt" -Raw)}
     if($runner.ExitCode){throw "Editor probe exited with $($runner.ExitCode)"}
+    if ($Scenario -eq 'Spatial') {
+        if (!(Test-Path -LiteralPath "$folder/spatial.png") -or !(Test-Path -LiteralPath "$folder/3d.baicut.json")) {throw 'Missing 3D editor output'}
+        $video = ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames,width,height -of json "$folder/spatial.mp4" | ConvertFrom-Json
+        if ($LASTEXITCODE -or $video.streams[0].nb_frames -lt 118 -or $video.streams[0].height -ne 720) {throw 'Missing 3D frames'}
+        ffmpeg -v error -nostdin -xerror -i "$folder/spatial.mp4" -map 0:v -f null -
+        if ($LASTEXITCODE) {throw '3D export decode'}
+        return
+    }
+    if ($Scenario -eq 'Guide') {
+        foreach($name in 'help','guide','guide-cuts','guide-narrow','assistant-guide','guide-dark'){
+            if (!(Test-Path -LiteralPath "$folder/$name.png")) {throw "Guide missing $name"}
+        }
+        if (!(Test-Path -LiteralPath "$folder/Guides/onboarding.tour.editor.completed")) { throw 'Guide marker missing' }
+        return
+    }
     if($Scenario -eq 'Library'){
         foreach($name in 'library.png','traces.png'){
             if(!(Test-Path -LiteralPath (Join-Path $folder $name))){throw "Missing $name"}

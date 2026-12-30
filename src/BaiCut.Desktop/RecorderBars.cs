@@ -105,7 +105,7 @@ internal sealed partial class RecorderWindow
             {
                 change();
                 if (Phase == RecorderPhase.Picking) _flow.Cancel();
-                _sheet = Sheet.None;
+                if (_sheet != Sheet.Guide) _sheet = Sheet.None;
                 _toast = null;
                 _settings.Save();
                 Render(false);
@@ -141,7 +141,7 @@ internal sealed partial class RecorderWindow
         if (_studioMode > 0)
         {
             if (Phase == RecorderPhase.Picking) _flow.Cancel();
-            _sheet = Sheet.None;
+            if (_sheet != Sheet.Guide) _sheet = Sheet.None;
             _microphone = false; _camera = false;
         }
         else
@@ -157,6 +157,7 @@ internal sealed partial class RecorderWindow
 
     private void Settings()
     {
+        LeaveRecorderGuide();
         if (Phase == RecorderPhase.Picking) _flow.Cancel();
         _toast = null;
         _sheet = _sheet == Sheet.Settings ? Sheet.None : Sheet.Settings;

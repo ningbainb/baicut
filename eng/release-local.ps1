@@ -10,6 +10,11 @@ if(!$portable.Archive){throw 'Missing portable package'}
 $folder=$portable.Folder
 $setup=$portable.Archive.Replace('-portable-win-x64.zip','-Setup-win-x64.exe')
 & "$PSScriptRoot/build-installer.ps1" -Archive $portable.Archive -Output $setup
+# Guard against drifting .NET and native version resources before building the offline archive.
+$version=(Get-Item -LiteralPath (Join-Path $folder 'App/BaiCut.dll')).VersionInfo.ProductVersion.Split('+')[0]
+foreach ($path in @($setup, (Join-Path $folder 'BaiCut.exe'), (Join-Path $folder 'BaiCut.Editor.exe'))) {
+    if ((Get-Item -LiteralPath $path).VersionInfo.ProductVersion -ne $version) { throw "Native version differs from $version in $path" }
+}
 $full=$portable.Archive.Replace('-portable-win-x64.zip','-win-x64.zip')
 $argsForModels=@{Offline=$Offline}
 if($ModelCache){$argsForModels.Destination=$ModelCache}

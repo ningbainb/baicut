@@ -151,6 +151,7 @@ internal sealed partial class EditorWindow
         foreach(var group in _catalog.Groups) _catalogRail.Children.Add(GroupButton(group,true));
         var foot=Line(); foot.Margin=new Thickness(5,12,5,8);
         _catalogRail.Children.Add(foot);
+        _catalogRail.Children.Add(Word("使用帮助", "使用帮助  F1", ShowEditorHelp, 0, "\uE897", height: 34));
         _catalogRail.Children.Add(Word("开始录制","打开录制条",StartRecorder,0,"\uE7C8",height:34));
         _catalogRail.Children.Add(Word("导入 Mac 工程","从 DogSC 工程生成可编辑副本",()=>_=PickDogProject(),0,"\uE896",height:34));
         foreach(var backup in InterruptedEdits())

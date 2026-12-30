@@ -10,6 +10,7 @@ internal sealed partial class RecorderWindow
 
     private void Pick()
     {
+        LeaveRecorderGuide();
         if (Phase == RecorderPhase.Picking) { Dismiss(); return; }
         if (_studioMode > 0 && Phase == RecorderPhase.Idle) { OpenEditor(null, _studioMode); return; }
         if (!_flow.Begin()) return;

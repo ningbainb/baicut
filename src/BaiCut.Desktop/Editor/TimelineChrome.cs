@@ -40,7 +40,7 @@ internal sealed partial class EditorWindow
         _undoKey = Glyph("undo", "撤销  Ctrl+Z", () => History(false), 15, 26, Sub);
         _redoKey = Glyph("redo", "重做  Ctrl+Y", () => History(true), 15, 26, Sub);
         tools.Children.Add(_undoKey); tools.Children.Add(_redoKey); tools.Children.Add(Line(true));
-        Media(Glyph("split", "在播放头分割  S", () => Change(EditOp.Split), 14, 26));
+        Media(_splitButton = Glyph("split", $"在播放头分割  {KeyLabel(KeyFor("split"))}", () => Change(EditOp.Split), 14, 26));
         Media(Glyph("copy", "复制片段  Ctrl+D", () => Change(EditOp.Duplicate), 14, 26));
         Media(Glyph("trash", "删除选中项  Delete", DeleteFocused, 16, 26));
         Media(Glyph("bookmark", "在当前位置添加标记", AddPoint, 16, 26));

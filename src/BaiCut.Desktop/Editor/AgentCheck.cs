@@ -41,6 +41,9 @@ internal sealed partial class EditorWindow
             await Send("initialize",new{protocolVersion="2025-06-18",capabilities=new{},clientInfo=new{name="baicut-test",version="1"}});
             await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
             int tools=(await Send("tools/list",new{})).GetProperty("tools").GetArrayLength();
+            var manual = await Call("app_help", new { topic = "字幕按钮在哪" });
+            if (manual.GetProperty("help").GetString()?.Contains("Ctrl+J") != true)
+                throw new InvalidDataException("UI help was routed to an edit workflow.");
             var summary=await Call("project_summary",new{});
             var timeline=await Call("timeline_get",new{});
             string? revision=timeline.GetProperty("revision").GetString();

@@ -33,6 +33,30 @@ internal sealed partial class RecorderWindow
                 Program.Trace($"Pointer sampler {sample.Samples.Count} synthetic observations");
             }
             Program.Trace($"Display affinity = {_canExclude}, DPI = {_scale}");
+            PrepareFirstUse();
+            _introducing = true;
+            await Save("intro");
+            FinishIntroduction();
+            await Save("privacy");
+            StepGuide(true);
+            StepGuide(true);
+            StepGuide(true);
+            if (_tour?.Target != "recorder.source" || !GuideJournal.Seen(GuideKind.Permissions))
+                throw new InvalidOperationException("First-use handoff failed.");
+            await Save("guide");
+            StepGuide(true);
+            StepGuide(false);
+            if (_tour?.Index != 0) throw new InvalidOperationException("Cannot go back.");
+            Dismiss();
+            PrepareFirstUse();
+            if (_tour != null || GuideJournal.Seen(GuideKind.Editor)) throw new InvalidOperationException("Skip or state isolation failed.");
+            OpenRecorderHelp();
+            await Save("help");
+            ReplayGuide(GuideKind.Recorder);
+            StepGuide(true);
+            StepGuide(true);
+            StepGuide(true);
+            if (_sheet != Sheet.None || _tour != null) throw new InvalidOperationException("Replay did not finish.");
             await Save("window");
             var start = AppWindow.Position;
             _drag.Begin(42, 700, 116, start.X, start.Y);
@@ -85,6 +109,10 @@ internal sealed partial class RecorderWindow
             Reset();
             _settings.Dark = true;
             await Save("dark");
+            ReplayGuide(GuideKind.Recorder);
+            StepGuide(true);
+            await Save("dark-guide");
+            Dismiss();
             _sheet = Sheet.Settings;
             await Save("dark-settings");
             Program.Trace("Completed");

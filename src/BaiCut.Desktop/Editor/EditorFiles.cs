@@ -123,6 +123,7 @@ internal sealed partial class EditorWindow
             FollowCursor();
             await RebuildPreview();
             foreach (var asset in _assets.Values) StartThumbnails(asset);
+            if (Program.Inspect == null) OfferEditorTour();
             if (!project && _autoSubtitles && _session != null && Edit.Clips.Count == 1 && Edit.Dialogue.Cues.Count == 0 &&
                 Program.Inspect == null && _assets[Edit.Clips[0].SourceId].HasAudio)
             {

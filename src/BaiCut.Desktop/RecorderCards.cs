@@ -145,6 +145,7 @@ internal sealed partial class RecorderWindow
     {
         var card = Row(312, 492);
         TitleRow(card, "录制设置", Dismiss);
+        Place(card, Key(Label("使用帮助  F1", 12, Accent, 580), 92, 26, "使用帮助  F1", OpenRecorderHelp, Wash), 164, 15);
         var path = Row(288, 41);
         Place(path, Icon("folder", Secondary, 16), 8, 12);
         Place(path, TextSlot("保存位置", 70, 40), 32, 0);

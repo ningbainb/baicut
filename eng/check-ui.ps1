@@ -27,7 +27,7 @@ try {
     if ($runner.ExitCode) { throw "UI diagnostic failed with exit $($runner.ExitCode)." }
     $trace=Get-Content -LiteralPath (Join-Path $dest.FullName 'trace.txt') -Raw
     if ($trace -notmatch 'Thumbnail ready' -or $trace -notmatch 'Completed') {throw 'Missing decoded thumbnail or incomplete UI run.'}
-    foreach ($name in 'window','screen','region','settings','pointer','targets','countdown','live','paused','mini','review','dark','dark-settings') {
+    foreach ($name in 'intro','privacy','guide','help','dark-guide','window','screen','region','settings','pointer','targets','countdown','live','paused','mini','review','dark','dark-settings') {
         $path=Join-Path $dest.FullName "$name.png"
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
     }

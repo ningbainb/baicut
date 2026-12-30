@@ -10,5 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../PackageStorage.cs" Link="PackageStorage.cs" />
+    <EmbeddedResource Include="../../docs/quickstart.txt" LogicalName="BaiCut.Quickstart.txt" />
+    <EmbeddedResource Include="../../docs/portable.txt" LogicalName="BaiCut.Portable.txt" />
   </ItemGroup>
 </Project>

@@ -34,6 +34,23 @@ if (Test-Path -LiteralPath $source -PathType Container) {
     if (@(Get-ChildItem -LiteralPath $prod -Recurse -File).Count -ne $files.Count) {throw 'Unexpected files.'}
     Write-Host "All $($files.Count) files identical after extraction."
 }
+function Wait-TourPage([string]$title) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            foreach ($button in (Get-BarControls)) {
+                if ($button.Current.HelpText -like "$title。*") {return}
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+        [Threading.Thread]::Sleep(80)
+    } while ($timer.ElapsedMilliseconds -lt 12000)
+    throw "Guide screen not found: $title"
+}
+$guideRoot = Join-Path $prod 'Data/Guides'
+$manual = Get-Content -LiteralPath (Join-Path $prod '快速上手.txt') -Raw -Encoding utf8
+foreach ($term in 'F1','Ctrl+S','Ctrl+E','Ctrl+Alt+F10','隐私和安全性','重看剪辑台引导') {
+    if (!$manual.Contains($term)) {throw "Packaged instructions missing $term"}
+}
 $app=$null
 $dotnet=$env:DOTNET_ROOT
 $homePath=$env:DOTNET_CLI_HOME
@@ -119,6 +136,32 @@ try {
     $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'
+    Wait-TourPage '先选要录的画面'
+    Invoke-BarControl '下一步'
+    Wait-TourPage '让鼠标动作被记录'
+    Invoke-BarControl '下一步'
+    Wait-TourPage '检查声音与镜头'
+    Invoke-BarControl '进入录制'
+    Wait-TourPage '先选录制范围'
+    Invoke-BarControl '下一步'
+    Wait-TourPage '选好声音和镜头'
+    Invoke-BarControl '上一步'
+    Wait-TourPage '先选录制范围'
+    Invoke-BarControl '跳过引导'
+    Invoke-BarControl '录制设置'
+    Invoke-BarControl '使用帮助  F1'
+    $null=Wait-BarControl '打开《快速上手》'
+    Invoke-BarControl '重看录制条引导'
+    Wait-TourPage '先选录制范围'
+    Invoke-BarControl '下一步'
+    Wait-TourPage '选好声音和镜头'
+    Invoke-BarControl '下一步'
+    Wait-TourPage '准备好就开始'
+    Invoke-BarControl '完成'
+    foreach ($kind in 'permissions','recorder') {
+        if (!(Test-Path -LiteralPath "$guideRoot/onboarding.tour.$kind.completed")) {throw "Missing $kind state"}
+    }
+    Write-Host 'Privacy and recorder steps, back, skip, replay, complete passed.'
     $second=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
     if (!$second.WaitForExit(5500) -or $second.ExitCode) {throw 'Second launch left an extra instance.'}
     Invoke-BarControl '录制设置'
@@ -134,6 +177,13 @@ try {
     Invoke-BarControl '退出 BaiCut'
     if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
     Write-Host "Self-contained release opened settings and exited cleanly. $binary"
+    $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
+    $null=Wait-BarControl '录制设置'
+    if (@(Get-BarControls | Where-Object {$_.Current.Name -in '跳过开场','跳过引导'}).Count) {throw 'Recorder guide repeated on restart.'}
+    Invoke-BarControl '录制设置'
+    Invoke-BarControl '退出 BaiCut'
+    if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Cannot exit on relaunch.'}
+    Write-Host 'Guide did not repeat on restart.'
 
     $app=$null
     $null=Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
@@ -144,7 +194,15 @@ try {
     }
     if(!$app){throw 'Editor launcher did not start BaiCut.exe --editor.'}
     $null=Wait-BarControl 'AI 剪辑*' 15000
-    Write-Host 'Editor launcher opened the native workspace.'
+    Invoke-BarControl '使用帮助  F1'
+    Invoke-BarControl '字幕与 AI 剪辑演示'
+    Wait-TourPage '字幕与 AI 剪辑'
+    Invoke-BarControl '重播小演示'
+    Invoke-BarControl '返回帮助'
+    Invoke-BarControl '关闭帮助'
+    $null=Wait-BarControl '从视频创建独立工程*'
+    if (Test-Path -LiteralPath "$guideRoot/onboarding.tour.editor.completed") {throw 'AI demo completed the independent editor tour.'}
+    Write-Host 'Editor launcher, help, demo, library return passed.'
     $null=$app.CloseMainWindow()
     if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
     $app=$null
@@ -184,6 +242,18 @@ try {
             if ($sawWindow -and $sawControls -and $poll.ElapsedMilliseconds -ge 3500) { break }
         }
         if (!$sawWindow -or !$sawControls) { throw "Published editor preview did not finish loading (sawWindow=$sawWindow sawControls=$sawControls)." }
+        foreach ($title in '把素材放进时间线','在监视器里调整构图','看清正在调整的范围','安排片段的顺序','留下需要的部分','提前准备导出') {
+            Wait-TourPage $title
+            Invoke-BarControl '下一步'
+        }
+        Wait-TourPage '保存成片'
+        Invoke-BarControl '完成'
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath "$guideRoot/onboarding.tour.editor.completed")) {
+            if ($timer.ElapsedMilliseconds -gt 4000) {throw 'Editor did not persist completion.'}
+            [Threading.Thread]::Sleep(60)
+        }
+        Write-Host 'All seven first-edit steps passed in the published app.'
         $null = $app.CloseMainWindow()
         if (!$app.WaitForExit(6000) -or $app.ExitCode) { throw 'Editor preview did not shut down cleanly.' }
         $app = $null

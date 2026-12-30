@@ -6,6 +6,30 @@ namespace BaiCut.Intelligence.Tests;
 
 public class ToolTests
 {
+    [Theory]
+    [InlineData("字幕按钮在哪", "自动识别字幕")]
+    [InlineData("如何添加音效", "鼠标点击声")]
+    [InlineData("怎么查看录制引导", "重看录制条引导")]
+    [InlineData("导出偏好", "分辨率上限")]
+    [InlineData("where is the caption panel", "Ctrl+J")]
+    [InlineData(null, "重看剪辑台引导")]
+    public void ProductQuestionsReadShippedInstructions(string? topic, string expected)
+    {
+        string text = StudioTools.HelpFor(topic);
+        Assert.Contains(expected, text);
+        Assert.DoesNotContain("专项规范", text);
+        if (topic == "导出偏好") Assert.DoesNotContain("Qwen3", text);
+    }
+
+    [Theory]
+    [InlineData("去口播停顿", "audio_preview_cuts")]
+    [InlineData("字幕校对", "subtitles_update_text")]
+    [InlineData("字幕动效", "html_create")]
+    [InlineData("音效", "clickSounds")]
+    [InlineData("motion packaging", "template_read")]
+    public void EditingTopicsSelectTheSpecialistWorkflow(string topic, string tool) =>
+        Assert.Contains(tool, StudioTools.HelpFor(topic));
+
     [Fact]
     public async Task ImportedMediaCanBePlacedAndSplitByBlackWithoutChangingTheOriginal()
     {

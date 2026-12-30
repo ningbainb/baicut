@@ -69,7 +69,7 @@ public sealed class AgentCliReply
             "settings_get" => "正在查看设置",
             "settings_set" => "正在调整设置",
             "media_list" => "正在查看素材箱",
-            "app_help" => "正在查看专项规范",
+            "app_help" => "正在查看使用说明",
             _ => "正在处理"
         };
     }

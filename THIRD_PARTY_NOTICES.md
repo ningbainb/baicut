@@ -4,6 +4,8 @@
 
 ## 设计参考
 
+Alpha 16 参考 DogSC 0.4.4（81b45fb3）的 FirstUseTour.swift、FirstLaunchIntroduction.swift、PermissionTourFlow.swift 和 EditorLesson.swift。分步目标、部分中文文案、开场时间和演示关键帧按 Windows 控件及设备行为改写。许可随包保存在 third_party/dogsc/LICENSE。
+
 Alpha 15 参考同一 MIT 版本的 `FrameScene.swift` 的开场飞行轨迹、缩放和旋转参数，采用 Windows 投影实现。
 
 Alpha 14 根据同一 MIT 版本的 `ScreenMotion.swift`、`ElementMotion.swift`、`FrameScene.swift` 和 `OverlayTimeline.swift` 改写了缩放与倾斜衔接、贴图曲线和方向。可选的本机 FFmpeg 由用户安装，不随程序分发。

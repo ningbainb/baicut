@@ -94,6 +94,7 @@ internal sealed partial class EditorWindow : Window
         _root.AllowDrop = true;
         _root.DragOver += (_, e) =>
         {
+            if (_guideOverlay != null) { e.Handled = true; return; }
             if (_dragTitle!=null && Ready && _catalogWindow==null)
             {
                 var point=e.GetPosition(_scroll);
@@ -112,6 +113,7 @@ internal sealed partial class EditorWindow : Window
         };
         _root.Drop += async (_, e) =>
         {
+            if (_guideOverlay != null) { e.Handled = true; return; }
             if(_dragTitle is { } title && Ready && _catalogWindow==null)
             {
                 e.Handled=true;
@@ -178,6 +180,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            HideGuide();
             CloseCatalog();
             ClearRecovery();
             _clock.Stop();
@@ -324,6 +327,7 @@ internal sealed partial class EditorWindow : Window
                     ("编辑标题", "Ctrl+T", null),
                     ("字幕校对", "Ctrl+J", null),
                     ("AI 剪辑助手", "Ctrl+K", null),
+                    ("使用帮助和演示", "F1", null),
                     ("快捷键速查", "Ctrl+/", null),
                     ("导出项目 / 选中范围", "Ctrl+E / Alt+X", null)
                 ])
@@ -440,7 +444,13 @@ internal sealed partial class EditorWindow : Window
             };
             dlg.AddHandler(UIElement.KeyDownEvent, capture, true);
             try { await dlg.ShowAsync(); }
-            finally { dlg.RemoveHandler(UIElement.KeyDownEvent, capture); }
+            finally
+            {
+                dlg.RemoveHandler(UIElement.KeyDownEvent, capture);
+                string tip = $"在播放头分割  {KeyLabel(KeyFor("split"))}";
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_splitButton, tip);
+                ToolTipService.SetToolTip(_splitButton, tip);
+            }
         }
         finally { _dialog = false; }
     }
@@ -484,6 +494,7 @@ internal sealed partial class EditorWindow : Window
 
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
+        if (HandleGuideKey(e)) return;
         if (_catalogWindow!=null)
         {
             if(_dialog || _loading)return;

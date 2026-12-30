@@ -55,7 +55,7 @@ public sealed partial class StudioTools
             Read("audio_transcribe","本机识别语音与逐词时间。词编号 i 从 0 开始，s 和 e 为成片秒数，t 保留原词。使用 fromWord 和 analysisId 继续读取，再用 subtitles_set_from_words 写入。",new(page){{"fromWord",n},{"analysisId",str}}),
             Read("audio_analyze_edits","分析当前声音和字幕，返回 analysisId、可寻址 pauses（>=0.25s）、programPauseSummary、candidates（连续重录/语气词/静音证据）、phrases 与可选词级时间。支持 from/to 窗口过滤与 includeWords。",new(page){{"from",seconds},{"to",seconds},{"analysisId",str},{"includeWords",Type("boolean")}}),
             Read("audio_preview_cuts","试算删除 ranges [{start,end}]、analysisId + wordRanges [{from,to,start?,end?}]、pauses [{id,keep?}] 或 tightenPausesIn [{start,end}] 后的新时长、retained 文本、blockedCuts 与 longestRemainingPauses，不修改工程。",new(){{"ranges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"analysisId",str},{"wordRanges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"pauses",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"tightenPausesIn",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }}}),
-            Read("app_help","读取 BaiCut 功能说明或按需专项规范。topic 可选：'口播剪辑'、'字幕'、'动效与包装'、'使用说明'。",new(){{"topic",str}}),
+            Read("app_help","读取 BaiCut 使用说明。界面问题可传原问题或功能名称。剪辑规范可传「口播剪辑」「字幕」「动效包装」「音效」。",new(){{"topic",str}}),
             Write("timeline_cut","删除指定的成片区间并合拢所有轨道。支持 ranges [{start,end}]、analysisId + wordRanges [{from,to,start?,end?}]、pauses [{id,keep?}]（默认留 0.067s ≈ 2 帧）或 tightenPausesIn [{start,end}]（收紧区间内 >=0.25s 停顿至 2 帧）。返回接缝复核与剩余 >=0.25s 停顿数。",new(){{"ranges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"analysisId",str},{"wordRanges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"pauses",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"tightenPausesIn",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }}}),
             Write("timeline_update","原子执行 edits 数组。可用 {op:'cut',from,to}、{op:'remove',n:字幕序号} 删画面与声音，{op:'volume',n:片段序号,value:0到100}、{op:'title',from,to,text}、{op:'scene',n:1原画2横屏3暮色4竖屏5方形}、{op:'caption',n,text,second}、{op:'add',from,to,text}、{op:'style',value:2到10}。",new(){{"edits",list}},"edits"),
             Write("timeline_split","在指定成片秒数分割主轨，保留画面和声音。",new(){{"time",seconds}},"time"),
@@ -79,14 +79,20 @@ public sealed partial class StudioTools
         ];
     }
 
-    public static string HelpFor(string? topic) => topic?.Trim() switch
+    // DogSC AgentBridgeServer.specialistGuide: a feature name in a question is not an edit request.
+    public static string HelpFor(string? topic)
     {
-        "口播剪辑" or "剪口播" or "精剪" => SpeechCutGuide,
-        "字幕" or "双语字幕" or "校对" => SubtitlesGuide,
-        "动效与包装" or "动效" or "包装" => MotionGuide,
-        "使用说明" or "帮助" => UsageGuide,
-        _ => Help
-    };
+        string query = topic?.Trim() ?? "";
+        bool Has(params string[] words) => words.Any(word => query.Contains(word, StringComparison.OrdinalIgnoreCase));
+        if (query.Length > 0 && !Has("使用说明", "帮助", "怎么", "如何", "在哪", "哪里", "快捷键", "面板", "按钮", "菜单",
+            "引导", "教程", "how ", "where ", "manual", "shortcut", "panel", "menu"))
+        {
+            if (Has("包装", "动效", "音效", "配音", "配乐", "模板", "motion", "packaging", "sound", "voiceover", "music", "sfx")) return MotionGuide;
+            if (Has("口播", "停顿", "精剪", "去废话", "剪辑规范", "speech")) return SpeechCutGuide;
+            if (Has("字幕", "校对", "subtitle", "caption")) return SubtitlesGuide;
+        }
+        return UserManual.Find(query);
+    }
 
     private const string SpeechCutGuide = """
         # BaiCut 专项规范 · 口播剪辑
@@ -111,15 +117,8 @@ public sealed partial class StudioTools
         1. 先用 template_read 读取示例 HTML 与属性；创建步骤卡用 html_create，保留原有卡片修改用 html_update，复查用 html_preview。
         2. 卡片位置 left/top、缩放 scale、透明度 opacity 均为百分比，颜色使用 #RRGGBB；intro 可选 Rise、Pop、Fade、None。
         3. 画面包装可配合 settings_set 调整画布比例、边距、背景、5 类屏幕边框（none/window/window_dark/browser/browser_dark/phone/tablet）、暗角、GPU 调色、景深虚化、裁切、操作音效与键盘提示。
-        4. 关键视觉改动后可调用 canvas_snapshot(time) 或 canvas_review(times) 核对构图与字幕避让。
-        """;
-
-    private const string UsageGuide = """
-        # BaiCut 使用说明
-        - 录制：主工具栏支持屏幕/区域/窗口录制、独立光标轨迹、可选隐私安全键盘快捷键提示（Ctrl 组合键）。
-        - 剪辑快捷键：Space 播放/暂停，S/Ctrl+B 分割，Q/W 裁左/右，D/Delete 删除，M 添加标记，\ 对比原画，F 专注预览，Ctrl+Z/Ctrl+Shift+Z 撤销/重做，Ctrl+/ 快捷键速查与改键。
-        - 字幕与 AI：Ctrl+J 打开字幕校对，Ctrl+K 打开 AI 剪辑助手，Ctrl+E 导出 MP4/HEVC/M4A。
-        - 外部助手：支持通过仅本轮生效的 Named Pipe stdio MCP（--baicut-mcp）连接 Codex、Claude Code 或其他信任的 MCP 客户端。
+        4. 在 settings_set 中用 motionSounds 和 clickSounds 分别开关运镜与点击音效，用 motionVolume 和 clickVolume 单独调音量。需要对应的运镜或点击记录。不要把开关描述成已生成一条配乐。
+        5. 关键视觉改动后可调用 canvas_snapshot(time) 或 canvas_review(times) 核对构图与字幕避让。
         """;
 
     public const string Help = """

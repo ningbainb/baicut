@@ -70,7 +70,7 @@ internal sealed partial class EditorWindow
         _title.Margin = new Thickness(6, 0, 2, 0);
         left.Children.Add(_title);
         Button files = null!;
-        files = Glyph("down", "文件与工程", () => Menu(files, FileMenu()), 12, 21);
+        _fileButton = files = Glyph("down", "文件与工程", () => Menu(files, FileMenu()), 12, 21);
         left.Children.Add(files);
         left.Children.Add(Glyph("\uE70F", "重命名项目", () => _ = RenameProject(), 12, 24));
         left.Children.Add(Glyph("folder", "打开视频或工程  Ctrl+O", () => _ = ChooseFiles(false), 17, 28, Sub));
@@ -127,7 +127,9 @@ internal sealed partial class EditorWindow
             yield return ("导出选中范围     Alt+X", () => _ = ExportDialog(true));
             yield return ("打开所在目录", () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });
         }
-        yield return ("键盘快捷键", () => _ = Help());
+        if (_prefsButton.Visibility != Visibility.Visible) yield return ("导出偏好…", () => _ = ExportPreferences());
+        yield return ("使用帮助     F1", ShowEditorHelp);
+        yield return ("键盘快捷键     Ctrl+/", () => _ = Help());
     }
 
     private async Task CloseEdit()

@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Sources, Details, Error, Pointer }
+internal enum Sheet { None, Settings, Sources, Details, Error, Pointer, Guide, Help }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -75,6 +75,7 @@ internal sealed partial class RecorderWindow : Window
         _morph.Interval = TimeSpan.FromMilliseconds(12);
         _morph.Tick += (_, _) => AnimateWindow();
         Content = _root;
+        _root.PreviewKeyDown += GuideKeys;
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
         _root.PointerPressed += (_, e) =>
         {
@@ -112,6 +113,7 @@ internal sealed partial class RecorderWindow : Window
         var work = Native.WorkArea(0);
         _center = (work.Left + work.Right) / 2;
         _bottom = work.Bottom - Px(50);
+        if (Program.Inspect == null) PrepareFirstUse();
         Render(false);
         Activate();
         _outline = null;
@@ -164,6 +166,8 @@ internal sealed partial class RecorderWindow : Window
         };
         _card = _sheet switch
         {
+            Sheet.Guide => RecorderLesson(),
+            Sheet.Help => RecorderHelp(),
             Sheet.Settings => SettingsCard(),
             Sheet.Pointer => PointerCard(),
             Sheet.Sources => SourcesCard(),
@@ -173,6 +177,7 @@ internal sealed partial class RecorderWindow : Window
             _ => null
         };
         if (Phase == RecorderPhase.Review && _card == null && _bar.Height > 200) _compact = false;
+        if (_sheet == Sheet.Guide) HighlightGuide(_bar);
         _barWidth = (int)_bar.Width;
         _barHeight = (int)_bar.Height;
         int extra = _card is null ? 0 : (int)_card.Height + 9;
@@ -350,6 +355,7 @@ internal sealed partial class RecorderWindow : Window
 
     private void Dismiss()
     {
+        LeaveRecorderGuide();
         if (_flow.Cancel()) { _selection = null; UnbindKeys(); }
         _sheet = Sheet.None;
         _toast = null;
