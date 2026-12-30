@@ -1,6 +1,6 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.14**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.15**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
 
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | 助手 | Codex CLI、Claude Code、Antigravity、兼容 API、本机 Qwen3。流式响应、按工程保存对话、附件、排队与打断、草稿预览、审阅区间提示。加入黑场、音视频放置、贴图、音效、素材导入及音频导出 | 校验过本机工具协议和部分合成素材流程。真实 Codex Luna 试验来自 Alpha 7。没有对所有模型、远程下载或全部参数做端到端测试 |
 | 动效 | 可导入、改字、调整样式、拖动和导出步骤卡模板 | 未执行通用网页脚本、复杂 CSS 时间轴和动态网页素材。没有完整的分段预渲染缓存 |
 | 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。500 段连续样片达到 100 ms 目标，复杂工程仍待验证 |
-| 工程与发行 | 工程格式 1 至 12、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，缺录制中断恢复、自动更新和完整的双向工程兼容性 |
+| 工程与发行 | 工程格式 1 至 13、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，只可找回可读的中断主片。尚缺自动更新和完整的双向工程兼容性 |
 
 ## Mac 工程迁移范围
 
@@ -24,6 +24,11 @@
 Mac 的 [SystemTranscriber](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SystemTranscriber.swift#L47-L108) 要求 macOS 26 及以上，使用 Apple SpeechAnalyzer 和 SpeechTranscriber，由系统按需安装语言资源。[SpeechAnalysisInput](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SpeechAnalysisInput.swift) 组合需要转写的声音，[SpeechSubtitleAlignment](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Agent/SpeechSubtitleAlignment.swift) 依据声音和剪切边界修正时刻。
 
 Windows 的 [SpeechReader](../src/BaiCut.Media.Windows/SpeechReader.cs) 使用约 190 MB 的 Whisper 语音模型。读取 UTF-8 片段，合并拆开的中文字符和英文词尾，再按识别时间及 20 毫秒能量窗口排字幕。无法可靠拆词时保留整段。解说优先会用独立麦克风音轨，未覆盖区域可保留系统声音。只识别字幕无需登录 Codex，也无需加载千问。完整包包含约 1.11 GB 语言模型，轻量包按需下载或导入权重。
+
+## Alpha 15 补充对照
+
+- 参照 [FrameScene](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/FrameScene.swift) 的主屏开场，新增聚拢、侧滑、轻 3D、升起、侧旋和入焦。支持不同节奏和时长。入焦使用现有 GPU 柔化近似。独立摄像头和贴图编排、三联、大字等组合开场仍有差异。
+- [原画综合测试](performance.md)命中 24 次，P95 尚未到 100 ms。录制设置可手动找回有效的中断视频，未实现损坏索引重建。
 
 ## Alpha 14 补充对照
 

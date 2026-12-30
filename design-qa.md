@@ -1,4 +1,8 @@
-# BaiCut Alpha 14 桌面界面复核
+# BaiCut Alpha 15 界面复核
+
+[开场与轨迹预览](docs/images/opening.png)取自自有 WinUI 窗口，侧旋刚从左边缘进入。右栏六种主画面开场使用投影缩略图，节奏、时长和开场标题分别编辑。合成工程重开及导出通过，未逐项比对 Mac 的同帧输出。
+
+## BaiCut Alpha 14 桌面界面复核
 
 ![实机编辑器中的缩放轨、3D 主画面、动效卡与贴图](docs/images/camera-tracks.png)
 

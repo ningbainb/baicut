@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.14 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+**BaiCut 0.1.0-alpha.15 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -12,15 +12,19 @@
 
 ## 选择 Windows 11 x64 测试包
 
-| Alpha 14 | 下载大小 | 离线模型 | 设置和录屏 |
+| Alpha 15 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.05 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.28 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 轻量便携 ZIP | 37.06 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.29 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
 | 完整离线 ZIP | 1,274.44 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 
 ### 新版剪辑操作
+
+- **开场运镜**　侧栏「开场」增加六种主画面入场、投影预览、时长与三种缓动节奏。原有的开场标题可以单独编辑。
+- **录制恢复**　设置底部可尝试找回最近一次能正常读取的中断主视频，保存副本并保留原件。不能重建损坏的视频索引。
+- **4K 原画**　直接解码源片并保留 3840×2160 暂停画面。双视频本机测试实际定位 P95 163.04 ms，原画尚未达到 100 ms。以下流畅模式指标使用 720p 临时副本。
 
 <img src="docs/images/camera-tracks.png" width="1040" alt="跨轨缩放、倾斜镜头、步骤卡和贴图">
 
@@ -144,6 +148,7 @@ pwsh -File ./eng/test-studio.ps1
 pwsh -File ./eng/test-follow.ps1
 pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -Multi4K -MaxVisibleMs 100
+pwsh -File ./eng/test-preview.ps1 -Original4K
 pwsh -File ./eng/test-editing.ps1 -Scenario Camera
 pwsh -File ./eng/test-editing.ps1 -Scenario Regions
 pwsh -File ./eng/test-editing.ps1 -Scenario Library -NoBuild
