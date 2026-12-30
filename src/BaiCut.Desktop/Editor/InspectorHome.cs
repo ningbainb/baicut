@@ -79,12 +79,13 @@ internal sealed partial class EditorWindow
         var full = Copy("全片", 10.5, Sub, 500); full.Margin = new Thickness(1, 2, 0, 0); panel.Children.Add(full);
         Row("media", "画面", $"{source.Width} × {source.Height}", () => SwitchTab(Inspector.Clip));
         Row("sound", "声音", Edit.Sounds.Enabled ? "已开操作音效" : source.HasAudio || Edit.Layers.Any(x => x.AudioOnly) ? "音量与混音" : "未添加", () => SwitchTab(Inspector.Audio));
-        Row("sparkle", "开场", Edit.Clips[0].Caption == null ? "未开启" : "已添加标题", () => SwitchTab(Inspector.Opening));
+        Row("sparkle", "开场", Edit.Clips[0].Spatial?.Any(s=>s.Opening!=null)==true ? "开场运镜" : Edit.Clips[0].Caption == null ? "未开启" : "已添加标题", () => SwitchTab(Inspector.Opening));
         Row("bookmark", "标记", _marks.Count + " 处", () => SwitchTab(Inspector.Marks));
     }
 
     private void OpeningPanel(StackPanel column)
     {
+        OpeningGallery(column);
         var first = Edit.Clips[0].Caption;
         column.Children.Add(SectionLabel("开场文字"));
         var text = InlineText(first?.Value ?? "", "输入开场标题"); text.MaxLength = 120;

@@ -62,8 +62,20 @@ internal static class HardwareH264
         writer.SetInputMediaType(stream, input, null);
         int audioStream = audio ? SessionAudio.AddStream(writer) : -1;
         writer.BeginWriting();
-        var report = pump(allocator, sample => writer.WriteSample(stream, sample),
-            audio ? sample => writer.WriteSample(audioStream, sample) : null);
+        bool accepted=false;
+        T report;
+        try
+        {
+            report=pump(allocator,sample=>{writer.WriteSample(stream,sample);accepted=true;},
+                audio?sample=>writer.WriteSample(audioStream,sample):null);
+        }
+        catch
+        {
+            // Try to write the MP4 sample tables after a source, disk or GPU failure.
+            // Keep the original error and the partial file for explicit recovery.
+            if(accepted)try {writer.Finalize();} catch(Exception) { }
+            throw;
+        }
         writer.Finalize();
         return report;
     }

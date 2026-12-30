@@ -39,6 +39,7 @@ internal sealed class SeekPresenter : IDisposable
     private PausedVideo? _video;
 #if BAICUT_DIAGNOSTICS
     public int Offered, Presented;
+    public bool HardwareFrames=>_video?.HardwareFrames==true;
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Latencies = new();
 #endif
 
@@ -53,7 +54,7 @@ internal sealed class SeekPresenter : IDisposable
     {
         if (_failed || _host==null) return;
         try { _video?.Resize(args.NewSize.Width,args.NewSize.Height); }
-        catch (Exception) { _failed=true; Clear(); }
+        catch (Exception) { _failed=true; Dispose(); }
     }
 
     public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false)
@@ -137,7 +138,7 @@ internal sealed class SeekPresenter : IDisposable
             catch(Exception ex)
             {
                 _failed=true;
-                _queue.TryEnqueue(()=>{if(!_closed) Clear();});
+                _queue.TryEnqueue(()=>{if(!_closed) Dispose();});
                 Program.Trace("Preview fallback "+ex.Message);
             }
         }
@@ -173,7 +174,7 @@ internal sealed class SeekPresenter : IDisposable
             request.Ready?.Invoke();
             request.Settled?.Invoke();
         }
-        catch(Exception ex) { _failed=true;Clear();Program.Trace("Paused surface unavailable "+ex.Message); }
+        catch(Exception ex) { _failed=true;Dispose();Program.Trace("Paused surface unavailable "+ex.Message); }
     }
 
     public void Dispose()
@@ -185,6 +186,12 @@ internal sealed class SeekPresenter : IDisposable
         try { _host?.SetSwapChain(0); _otherHost?.SetSwapChain(0); } catch(COMException) { }
         Task? worker;
         lock(_gate) { worker=_worker; _pending=null; }
-        _=Task.Run(async () => { if(worker!=null)await worker; _video?.Dispose(); });
+        // Teardown can overlap the next composition. Always release even if a
+        // driver failed, and never let an old presenter detach a newer host.
+        _=Task.Run(async () =>
+        {
+            try { if(worker!=null)await worker; }
+            finally { _video?.Dispose(); _video=null; }
+        });
     }
 }

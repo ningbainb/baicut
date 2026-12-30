@@ -1,6 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($Original4K){$Multi4K=$true}
 if($Multi4K -or $MaxVisibleMs -gt 0){$CheckPixels=$true}
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -19,6 +20,7 @@ try {
         New-Item -Path "$dest/check-pixels.bench" -ItemType File |Out-Null
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
+    if($Original4K){New-Item -Path "$dest/original.bench" -ItemType File|Out-Null}
     if($Multi4K){
         # Distinct signalling on the secondary video. Both regions have to
         # change to their expected colour on the same compositor frame.

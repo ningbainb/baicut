@@ -27,6 +27,15 @@ internal sealed partial class EditorWindow
                 if(!_session!.AddZoom(new(0,108000,.37,.42,165,Pace:ZoomPace.SlowPush)) ||
                    !_session.AddSpatial(new(108000,333000,18,-29,-6,85,65,600,450,60)) ||
                    !_session.AddZoom(new(292500,405000,.68,.35,146)))throw new InvalidOperationException("Camera track");
+                if(!_session.SetOpening(OpeningCamera.Orbit,90000,ElementCurve.Smooth))
+                    throw new InvalidOperationException("Opening camera");
+                var rawTake=Path.Combine(folder,".BaiCut 2026-01-01 12-00-00-"+Guid.NewGuid().ToString("N")+".partial.mp4");
+                File.Copy(Path.Combine(folder,"sample.mp4"),rawTake);
+                var restored=await RecordingRecovery.LatestAsync(folder,CancellationToken.None);
+                if(restored==null || !File.Exists(rawTake) || !File.ReadAllBytes(restored).AsSpan().SequenceEqual(File.ReadAllBytes(rawTake)) ||
+                    await RecordingRecovery.LatestAsync(folder,CancellationToken.None)!=null)
+                    throw new InvalidOperationException("Non-destructive recording recovery");
+                Program.Trace("Interrupted take recovered once; bytes preserved");
                 var card=new LayerClip(Guid.NewGuid(),LayerType.Motion,45000,300000,Volume:0,Scale:32,Left:25,Top:74)
                 {Card=new("01","跨轨运镜","推进 · 倾斜 · 聚焦"),Animation=new(StickerMotion.SlideBottomLeft,EnterMs:600,ExitMs:500)};
                 var photo=new LayerClip(Guid.NewGuid(),LayerType.Photo,40000,310000,Volume:0,Scale:32,Left:94,Top:15)
@@ -38,11 +47,11 @@ internal sealed partial class EditorWindow
                 await Persist(file);await LoadProject(file);
                 if(Edit.Clips[0].Pointer?.Moves?.Length!=2 || Edit.Layers[1].Animation!=photo.Animation)
                     throw new InvalidOperationException("Missing motion");
-                _tab=Inspector.Motion;_chosenLayer=card.Id;
+                _tab=Inspector.Opening;_chosenLayer=card.Id;
                 UpdateEditor();await RebuildPreview();
                 await WaitUntil(()=>!_opening && _player!=null,"Motion preview");
                 await Task.Delay(350);
-                Seek(180000);
+                Seek(35000);
                 await WaitUntil(()=>_seekPresenter?.Presented>0,"Motion GPU surface");
                 await Task.Delay(300);
                 // WinUI RenderTargetBitmap omits DXGI planes. Only the
@@ -54,7 +63,7 @@ internal sealed partial class EditorWindow
                 {
                     await WaitUntil(()=>proof.IsLive || recording.IsCompleted,"Proof");
                     await Task.Delay(220);
-                    Seek(184500);
+                    Seek(40000);
                     await Task.Delay(340);
                 }
                 finally { proof.Stop(); }

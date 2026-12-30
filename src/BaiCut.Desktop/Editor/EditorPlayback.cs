@@ -59,7 +59,7 @@ internal sealed partial class EditorWindow
     private bool _directUnavailable, _directPreview;
     private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
     private long _sentAt;
-    private CaptureSize _previewPixels;
+    private CaptureSize _previewPixels, _playbackPixels;
     private static readonly string[] Ratios = ["原始", "16:9", "9:16", "1:1", "4:3"];
     private bool Playing => _player?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
 
@@ -353,10 +353,16 @@ internal sealed partial class EditorWindow
             // updates XAML geometry immediately without rebuilding or restarting the decoder.
             var extra = new Dictionary<Guid, StudioTrack>(_tracks);
             var runs = new List<PreviewRun>();
-            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size,runs) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
+            // The paused surface still uses the full resolution. A running
+            // composition only needs as many pixels as the physical viewport.
+            var playback=size;
+            if(_bakedCanvas && _quality==2160 && (long)size.Width*size.Height>2560*1440)
+                playback=EditorMedia.Size(state,sources,PlaybackLimit());
+            _playbackPixels=playback;
+            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, playback,runs,size) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
             if (!_compareOriginal)
             {
-                await StudioTrack.Attach(sequence, state, size, extra);
+                await StudioTrack.Attach(sequence, state, playback, extra);
                 await InteractionAudio.AttachAsync(sequence, state, sources, _thumbCancel.Token);
             }
             if (_closed || generation != _revision) return;
@@ -388,7 +394,7 @@ internal sealed partial class EditorWindow
             }
             else
             {
-                var stream = sequence.GeneratePreviewMediaStreamSource(size.Width, size.Height);
+                var stream = sequence.GeneratePreviewMediaStreamSource(playback.Width, playback.Height);
                 if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
                 _media = MediaSource.CreateFromMediaStreamSource(stream);
             }
@@ -448,7 +454,7 @@ internal sealed partial class EditorWindow
             player.Source = _media;
             if (!play && !_directPreview)
             {
-                if (_bakedCanvas && _seekPresenter!=null && _proxies.Count!=0)
+                if (_bakedCanvas && _seekPresenter!=null && (_proxies.Count!=0 || (long)size.Width*size.Height>2560*1440))
                 {
                     // Use the same surface for the first paused frame. Avoid creating
                     // another full composition and decoder just for a still.
@@ -585,9 +591,20 @@ internal sealed partial class EditorWindow
         if (Playing || _clock.IsRunning) PausePlayback(); else Play();
     }
 
+    private int PlaybackLimit()
+    {
+        double scale=_stage.XamlRoot?.RasterizationScale??1;
+        double span=Math.Max(_canvas.Width,_canvas.Height)*scale;
+        return span is >0 and <=1920 ? 1080:span is >0 and <=2560 ? 1440:2160;
+    }
+
     private void Play()
     {
         if(_awaitingUhd && _session!=null){ _bypassProxyWait=true; _=RebuildPreview(true);return; }
+        if(!_opening && _session!=null && _bakedCanvas && _quality==2160 && _playbackPixels!=_previewPixels &&
+           Math.Max(_playbackPixels.Width,_playbackPixels.Height)<Math.Max(_canvas.Width,_canvas.Height)*(_stage.XamlRoot?.RasterizationScale??1)-2 &&
+           EditorMedia.Size(Edit,_assets,PlaybackLimit())!=_playbackPixels)
+        { _=RebuildPreview(true);return; }
         if (_player == null || _session == null) return;
         if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
@@ -666,6 +683,7 @@ internal sealed partial class EditorWindow
             if (_scrubPointer!=null && _edge==0 && _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),scrub:true)) return;
             int serial=_seekSerial,revision=_revision;
             bool sent=false;
+            bool rawUhd=(long)_previewPixels.Width*_previewPixels.Height>2560*1440;
             void Sync()
             {
                 if(sent || _closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial) return;
@@ -673,14 +691,16 @@ internal sealed partial class EditorWindow
                 SetMediaPosition();
                 _=RefreshStoppedFrame();
             }
+            // On UHD, the source decoder and the playback decoder share
+            // the hardware video engine. Only synchronize a settled seek.
             async Task SafetyNet()
             {
-                await Task.Delay(78);
+                await Task.Delay(rawUhd?165:78);
                 if(!sent) Sync();
                 // Keep the last correct texture visible while paused. A seek
                 // acknowledgment can precede actual MediaComposition pixels.
             }
-            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),Sync))
+            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?null:Sync))
             {
                 _=SafetyNet();
                 return;

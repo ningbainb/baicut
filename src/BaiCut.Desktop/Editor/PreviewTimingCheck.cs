@@ -39,18 +39,19 @@ internal sealed partial class EditorWindow
             return Math.Round(ordered[(int)Math.Ceiling(values.Count*fraction)-1],2);
         }
         bool multi=File.Exists(Path.Combine(folder,"pip.mp4"));
-        _quality=multi?720:2160;
+        bool original=multi && File.Exists(Path.Combine(folder,"original.bench"));
+        _quality=multi && !original?720:2160;
         await Task.Delay(650);
         Snapshot("idle");
         await ImportMany([Path.Combine(folder,"screen.mp4")],false);
         if(multi && _conversions.Count>0)
             await Task.WhenAll(_conversions.Values.ToArray()).WaitAsync(TimeSpan.FromSeconds(90));
         await Until(()=>Ready && !_opening && !_proxyRefresh && (_directPreview || _still.Source!=null) && _thumbs.Count>0,"Open timing project");
-        if(_session!.Selection.Pointer==null || _previewPixels.Width!=(multi?1280:1920) || _previewPixels.Height!=(multi?720:1080))
+        if(_session!.Selection.Pointer==null || _previewPixels.Width!=(original?3840:multi?1280:1920) || _previewPixels.Height!=(original?2160:multi?720:1080))
             throw new InvalidOperationException("Expected synthetic follow track.");
         if(multi)
         {
-            if(_assets[_session.Selection.SourceId].Width!=3840 || _proxies.Count==0)
+            if(_assets[_session.Selection.SourceId].Width!=3840 || (original?_proxies.Count!=0:_proxies.Count==0))
                 throw new InvalidOperationException("UHD proxy unavailable");
             var id=Guid.NewGuid();
             var pip=_tracks[id]=await StudioTrack.Load(Path.Combine(folder,"pip.mp4"),LayerType.Video);
@@ -146,8 +147,9 @@ internal sealed partial class EditorWindow
             px=(origin.X+_canvas.ActualWidth*.79)/_root.ActualWidth,
             py=(origin.Y+_canvas.ActualHeight*.77)/_root.ActualHeight};
         var stats=new{
+            playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
-            proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
+            hardwareFrames=_seekPresenter?.HardwareFrames,proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
             width=_previewPixels.Width,height=_previewPixels.Height,clips=Edit.Clips.Count,
             pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),
             playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),

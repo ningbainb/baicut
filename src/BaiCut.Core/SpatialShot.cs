@@ -15,7 +15,8 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
     int Scale = 90, int Perspective = 65, int EnterMs = 600, int ExitMs = 500, int Shutter = 40,
     int X = 50, int Y = 50, bool Follow = false, bool DynamicTilt = false, SlideFrom Entrance = SlideFrom.None,
     LensEasing Easing = LensEasing.Cubic, int Vignette = 0, int Spotlight = 0, int Softness = 0,
-    bool SlowPush = false, SpatialCurve? Curve = null, float LeadOffset = 0, float ReturnOffset = 0)
+    bool SlowPush = false, SpatialCurve? Curve = null, float LeadOffset = 0, float ReturnOffset = 0,
+    OpeningCamera? Opening=null, ElementCurve OpeningCurve=ElementCurve.Swift)
 {
     public static void Validate(SpatialShot[]? list)
     {
@@ -30,6 +31,7 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
                 s.EnterMs is < 0 or > 60000 || s.ExitMs is < 0 or > 60000 || s.Shutter is < 0 or > 100 ||
                 s.Vignette is < 0 or > 100 || s.Spotlight is < 0 or > 100 || s.Softness is < 0 or > 100 ||
                 s.Curve?.Valid()==false || s.LeadOffset is not (>=0 and <=1) || s.ReturnOffset is not (>=0 and <=1) ||
+                s.Opening is { } opening && !Enum.IsDefined(opening) || !Enum.IsDefined(s.OpeningCurve) ||
                 !Enum.IsDefined(s.Entrance) || !Enum.IsDefined(s.Easing))
                 throw new InvalidDataException("屏幕 3D 的时间、角度或效果强度无效。");
             previous = s.End;
@@ -77,10 +79,11 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
         int i=Last(shots,tick);
         if(i<0)return null;
         var shot=shots[i];
+        if(shot.Opening!=null && tick>=shot.End)return null;
         bool joins=i+1<shots.Length && shots[i+1].Start-shot.End<=Adjacency;
         var mixed=joins?null:follow?.OutgoingTilt(shot,tick);
         if(tick>=shot.End && !joins && mixed is not >0)return null;
-        var from=i>0 && shot.Start-shots[i-1].End<=Adjacency ? shots[i-1]:null;
+        var from=i>0 && shots[i-1].Opening==null && shot.Start-shots[i-1].End<=Adjacency ? shots[i-1]:null;
         return shot.Resolve(tick,aspect,cursor,from,joins,mixed);
     }
 
@@ -118,6 +121,28 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
             1-Ease(1-(1-ReturnOffset)*(End-tick)/(tail*fit),true);
         if(mixed.HasValue)exit=mixed.Value;
         float f=from==null ? Math.Min(enter,exit):exit;
+        var openingOffset=Vector2.Zero;
+        if(Opening is { } mode)
+        {
+            float t=Math.Clamp((tick-Start)/len,0,1);
+            float q=OpeningCurve switch
+            {
+                ElementCurve.Smooth=>t*t*t*(t*(t*6-15)+10),
+                ElementCurve.Gentle=>1-MathF.Pow(1-t,3), _=>1-MathF.Pow(1-t,4)
+            };
+            q=Math.Clamp(q,0,1);
+            float r=1-q,arc=4*q*r;
+            f=mode is OpeningCamera.Rise or OpeningCamera.Orbit ? r*(1+1.7f*q):r;
+            openingOffset=mode switch
+            {
+                OpeningCamera.Converge=>new(-1.05f*r,-.62f*r),
+                OpeningCamera.SideSlide=>new(-1.12f*r,0),
+                OpeningCamera.Light3D=>new(-1.05f*r,.08f*r),
+                OpeningCamera.Rise=>new(-.024f*arc,1.18f*r),
+                OpeningCamera.Orbit=>new(-1.18f*r,.07f*arc),_=>Vector2.Zero
+            };
+            from=null;
+        }
         float inherit=from==null ? 0:1-enter;
         float Blend(float a,float b)=>a+(b-a)*inherit;
         var mid=new Vector2(.5f);
@@ -151,7 +176,7 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
             SlideFrom.Bottom => Vector2.UnitY, SlideFrom.Top => -Vector2.UnitY,
             SlideFrom.Left => -Vector2.UnitX, SlideFrom.Right => Vector2.UnitX, _ => Vector2.Zero
         };
-        var center=Vector2.Lerp(anchor,mid,f)+offset*(from==null ? 1-enter:0)*1.15f;
+        var center=Vector2.Lerp(anchor,mid,f)+openingOffset+offset*(from==null ? 1-enter:0)*1.15f;
         return new(new(a,b,z,center,anchor,f),Blend(Shutter,from?.Shutter??0),
             Blend(Spotlight,from?.Spotlight??0),Blend(Vignette,from?.Vignette??0),Blend(Softness,from?.Softness??0));
     }

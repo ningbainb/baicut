@@ -64,10 +64,11 @@ internal sealed class Nv12Converter : IDisposable
         buffer.CurrentLength = plane.ContiguousLength;
     }
 
-    internal void Convert(ID3D11Texture2D source,ID3D11Texture2D destination,uint slice=0)
+    internal void Convert(ID3D11Texture2D source,ID3D11Texture2D destination,uint slice=0,uint sourceSlice=0)
     {
-        using var input = _video.CreateVideoProcessorInputView(source, _enumerator,
-            new VideoProcessorInputViewDescription { ViewDimension = VideoProcessorInputViewDimension.Texture2D });
+        var src=new VideoProcessorInputViewDescription {ViewDimension=VideoProcessorInputViewDimension.Texture2D};
+        src.Texture2D.ArraySlice=sourceSlice;
+        using var input=_video.CreateVideoProcessorInputView(source,_enumerator,src);
         var view = new VideoProcessorOutputViewDescription { ViewDimension = VideoProcessorOutputViewDimension.Texture2D };
         if (destination.Description.ArraySize > 1)
         {

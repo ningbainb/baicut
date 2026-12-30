@@ -4,6 +4,8 @@
 
 ## 设计参考
 
+Alpha 15 参考同一 MIT 版本的 `FrameScene.swift` 的开场飞行轨迹、缩放和旋转参数，采用 Windows 投影实现。
+
 Alpha 14 根据同一 MIT 版本的 `ScreenMotion.swift`、`ElementMotion.swift`、`FrameScene.swift` 和 `OverlayTimeline.swift` 改写了缩放与倾斜衔接、贴图曲线和方向。可选的本机 FFmpeg 由用户安装，不随程序分发。
 
 Alpha 13 还参考了 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469) 的项目库布局与分组色板、`ScreenMotion.swift` 的镜头衔接、`ZoomAnimation.swift` 的曲线、`FrameScene.swift` 的时间包络和 `SharedFrameOverlayRenderer.swift` 的柔化半径。Windows 使用 WinUI 3、Media Foundation 和 Direct2D 实现。

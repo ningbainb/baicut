@@ -764,6 +764,7 @@ internal sealed partial class EditorWindow
                 using var cancel=CancellationTokenSource.CreateLinkedTokenSource(_thumbCancel.Token,_thumbnailSet.Token);
                 var job=QueueProxy(asset);
                 var input=job==null?asset:(await job.WaitAsync(cancel.Token)??asset);
+                if((long)input.Width*input.Height>2560*1440)count=Math.Min(count,5);
                 var decoded = await TimelineThumbnails.LoadAsync(input,w,h,count,cancel.Token);
                 if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
                 if (decoded!=null)

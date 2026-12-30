@@ -1,6 +1,8 @@
 using BaiCut.Core;
 using System.Runtime.InteropServices;
 using Vortice.MediaFoundation;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 using static Vortice.MediaFoundation.MediaFactory;
 using Keys = Vortice.MediaFoundation.MediaTypeAttributeKeys;
 
@@ -13,6 +15,8 @@ internal sealed class LocalFrames : IDisposable
 {
     internal delegate void Receive(nint data,int pitch,int rows);
     private readonly IMFSourceReader _reader;
+    private readonly IMFDXGIDeviceManager? _manager;
+    public bool Direct=>_manager!=null;
     private const SourceReaderIndex Video=SourceReaderIndex.FirstVideoStream;
     private readonly int _width,_height,_stride;
     private long _next=-1, _epoch;
@@ -24,7 +28,7 @@ internal sealed class LocalFrames : IDisposable
         asset.Width is >=32 and <=4096 && asset.Height is >=32 and <=4096 &&
         (asset.Width&1)==0 && (asset.Height&1)==0;
 
-    public LocalFrames(VideoAsset asset)
+    public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null)
     {
         MFStartup().CheckError();
         try
@@ -33,7 +37,13 @@ internal sealed class LocalFrames : IDisposable
             _height=asset.Height;
             _frame=(long)Math.Round(TimeSpan.TicksPerSecond/Math.Clamp(asset.Fps,1,240));
             using var config=MFCreateAttributes(2);
-            config.Set(SourceReaderAttributeKeys.DisableDxva,true).CheckError();
+            if(gpu!=null)
+            {
+                _manager=MFCreateDXGIDeviceManager();
+                _manager.ResetDevice(gpu).CheckError();
+                config.Set(SourceReaderAttributeKeys.D3DManager,_manager).CheckError();
+            }
+            else config.Set(SourceReaderAttributeKeys.DisableDxva,true).CheckError();
             config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
             _reader=MFCreateSourceReaderFromURL(asset.Path,config);
             using var native=_reader.GetNativeMediaType(Video,0);
@@ -59,7 +69,7 @@ internal sealed class LocalFrames : IDisposable
         catch { Dispose(); throw; }
     }
 
-    public bool Read(long target, Func<bool> cancelled, Receive emit)
+    public bool Read(long target, Func<bool> cancelled, Receive emit,Action<ID3D11Texture2D,uint>? surface=null)
     {
         // SetCurrentPosition returns the preceding clean sample. Some H.264
         // MFTs reset timestamps after that sample in low-latency mode. Anchor
@@ -101,6 +111,19 @@ internal sealed class LocalFrames : IDisposable
             if (stamp>target+_frame/2 || (_next>=0 && stamp<_next-_frame/2)) { _next=-1; return false; }
             _next=checked(stamp+duration);
             if (_next<=target+50) continue;
+            if(Direct && surface!=null)
+            {
+                using var plane=sample.GetBufferByIndex(0);
+                using var dxgi=plane.QueryInterface<IMFDXGIBuffer>();
+                using var texture=new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
+                var desc=texture.Description;
+                if(desc.Format!=Format.NV12 || desc.Width<_width || desc.Height<_height ||
+                   desc.Width>_width+63 || desc.Height>_height+63 || dxgi.SubresourceIndex>=desc.ArraySize)
+                    throw new NotSupportedException("Unsupported DXVA surface");
+                if(cancelled())return false;
+                surface(texture,dxgi.SubresourceIndex);
+                return true;
+            }
             using var buffer=sample.ConvertToContiguousBuffer();
             buffer.Lock(out var ptr,out _,out int bytes);
             try
@@ -121,6 +144,7 @@ internal sealed class LocalFrames : IDisposable
     public void Dispose()
     {
         _reader?.Dispose();
+        _manager?.Dispose();
         MFShutdown();
     }
 }

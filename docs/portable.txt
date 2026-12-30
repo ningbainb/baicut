@@ -1,8 +1,9 @@
-BaiCut  ·  Windows 11 x64  ·  0.1.0-alpha.14
+BaiCut  ·  Windows 11 x64  ·  0.1.0-alpha.15
 
 双击 BaiCut.exe 打开录制条，双击 BaiCut.Editor.exe 进入项目库。剪辑中按 Ctrl+Shift+O 返回项目库。
 如使用 ZIP，请完整解压到独立、可写的文件夹。App 存放程序、运行库、图标和许可，请勿拆开或单独移动。
 便携版用 App\BaiCut.portable 标记。首次使用后，偏好和按需模型保存在 Data，录屏默认保存在 Recordings。
+录制异常后，可在录制设置点「找回最近一次中断录制」。仅能复制可读主片，原件保留。
 移动时请退出后复制整个文件夹。升级旧版时保留 Data 和 Recordings，避免叠加解压两版程序。
 安装版的偏好和按需模型保存在 %LOCALAPPDATA%\BaiCut，录屏默认保存在系统视频库下的 BaiCut。
 

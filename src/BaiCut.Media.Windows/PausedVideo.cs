@@ -27,6 +27,8 @@ public sealed partial class PausedVideo : IDisposable
     private IPropertySet? _controls;
     private LocalFrames? _reader;
     private VideoAsset? _source;
+    private bool _noDxva;
+    public bool HardwareFrames=>_reader?.Direct==true;
     public nint SwapChain(int slot) => _chains[slot].NativePointer;
     public void Resize(double width,double height)
     {
@@ -80,7 +82,12 @@ public sealed partial class PausedVideo : IDisposable
             _reader?.Dispose(); _reader=null; _source=null;
             _color?.Dispose(); _color=null;
             _planes?.Dispose(); _planes=null;
-            _reader=new LocalFrames(source);
+            if(!_noDxva && (long)source.Width*source.Height>2560*1440)
+            {
+                try {_reader=new LocalFrames(source,_gpu);}
+                catch(Exception){_noDxva=true;}
+            }
+            _reader??=new LocalFrames(source);
             _source=source;
         }
         if(!ReferenceEquals(controls,_controls))
@@ -113,7 +120,7 @@ public sealed partial class PausedVideo : IDisposable
             _mainSize=main;
         }
         if (cancelled()) return false;
-        bool ok=_reader!.Read(EditSession.Time(sourceTime).Ticks,cancelled,(data,pitch,rows)=>
+        bool Fetch()=>_reader!.Read(EditSession.Time(sourceTime).Ticks,cancelled,(data,pitch,rows)=>
         {
             if(_planes==null || _planes.Description.Height!=rows)
             {
@@ -124,9 +131,24 @@ public sealed partial class PausedVideo : IDisposable
                     _mainSize,new FrameRect(0,0,source.Width,source.Height),colorspace);
             }
             _context.UpdateSubresource(_planes,0,null,data,(uint)pitch,0);
+            _color!.Convert(_planes,_picture);
+        },(texture,slice)=>
+        {
+            var desc=texture.Description;
+            _color??=new Nv12Converter(_gpu,_context,desc.Width,desc.Height,(uint)Math.Clamp(source.Fps,1,120),
+                _mainSize,new FrameRect(0,0,source.Width,source.Height),Space(_reader));
+            _color.Convert(texture,_picture,sourceSlice:slice);
         });
+        bool ok;
+        try {ok=Fetch();}
+        catch(Exception) when(_reader?.Direct==true)
+        {
+            _noDxva=true;_reader.Dispose();_reader=null;_source=null;
+            if(cancelled())return false;
+            UseSource(source,controls);
+            ok=Fetch();
+        }
         if(!ok || cancelled())return false;
-        _color!.Convert(_planes!,_picture);
         if(scene!=null)
         {
             if(_effect!=null)

@@ -76,6 +76,26 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public void OpeningSpansCutsAndPreservesExistingCameraEdits()
+    {
+        var s=new EditSession(Guid.NewGuid(),270000);
+        Assert.True(s.Split(45000));
+        Assert.True(s.AddSpatial(new(120000,180000)));
+        Assert.False(s.SetOpening(OpeningCamera.Focus,140000));
+        foreach(var preset in Enum.GetValues<OpeningCamera>())
+        {
+            Assert.True(s.SetOpening(preset,90000,ElementCurve.Smooth));
+            var a=s.Current.Clips[0].Spatial![0];
+            Assert.Equal(a,s.Current.Clips[1].Spatial![0]);
+            var plane=a.At(89999,1.6f,new(.5f));
+            Assert.InRange(plane.Weight,0,.001f);
+            Assert.True(s.SetOpening(null,90000));
+            Assert.Null(s.Current.Clips[0].Spatial);
+            Assert.Single(s.Current.Clips[1].Spatial!);
+        }
+    }
+
+    [Fact]
     public void TouchingShotsInheritPoseAndShutterEvenWhenSeekingBackward()
     {
         var from=new SpatialShot(0,90000,Yaw:38,Roll:170,Scale:125,Shutter:70,X:30);

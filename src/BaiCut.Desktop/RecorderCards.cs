@@ -122,9 +122,28 @@ internal sealed partial class RecorderWindow
         return card;
     }
 
+    private CancellationTokenSource? _recovering;
+    private async void FindTake()
+    {
+        if(_recovering!=null || _closing || Program.Inspect!=null || Phase!=RecorderPhase.Idle)return;
+        using var stop=_recovering=new CancellationTokenSource();
+        string folder=_settings.Folder;
+        Render(false);
+        string? path=null;
+        string note="没有找到可读取的中断录制。原文件已保留。";
+        try {path=await Task.Run(()=>BaiCut.Media.Windows.RecordingRecovery.LatestAsync(folder,stop.Token));}
+        catch(OperationCanceledException){return;}
+        catch(Exception){note="未能创建恢复副本，请检查保存位置和可用空间。";}
+        finally {_recovering=null;}
+        if(_closing || Phase!=RecorderPhase.Idle || _sheet!=Sheet.Settings)return;
+        Dismiss();
+        if(path!=null){Toast("已找回录制副本，原件保留");Reveal(path);}
+        else ShowError(note);
+    }
+
     private Canvas SettingsCard()
     {
-        var card = Row(312, 451);
+        var card = Row(312, 492);
         TitleRow(card, "录制设置", Dismiss);
         var path = Row(288, 41);
         Place(path, Icon("folder", Secondary, 16), 8, 12);
@@ -169,6 +188,10 @@ internal sealed partial class RecorderWindow
         Place(exit, Icon("power", TextInk, 16), 4, 7);
         Place(exit, TextSlot("退出 BaiCut", 72, 30, 12.5, TextInk, 600), 26, 0);
         Place(card, Key(exit, 114, 34, "退出 BaiCut", Quit, Soft, Well, 10, false), 178, 403);
+        var recover=Row(272,32);
+        Place(recover,Icon("folder",Accent,15),10,8);
+        Place(recover,TextSlot(_recovering==null?"找回最近一次中断录制":"正在查找可恢复的录制…",228,32,12.5,Accent,560),36,0);
+        Place(card,Key(recover,272,32,"在保存位置查找未完成的录制，复制为新文件",FindTake,Wash,Well,9,false),20,446);
         return card;
     }
 

@@ -232,7 +232,7 @@ public static partial class EditorMedia
         return sequence;
     }
 
-    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null)
+    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null,CaptureSize? previewSize=null)
     {
         bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip => clip.Pointer != null) || edit.Clips.Any(clip =>
         {
@@ -254,7 +254,7 @@ public static partial class EditorMedia
             if(preview!=null)
             {
                 var fx=clip.VideoEffectDefinitions;
-                preview.Add(new(source,from,cut.Start,EditSession.Ticks(delay),fx.Count==1?fx[0].Properties:null,rect));
+                preview.Add(new(source,from,cut.Start,EditSession.Ticks(delay),fx.Count==1?fx[0].Properties:null,previewSize is { } target ? edit.Look.Frame(target,source.Width,source.Height):rect));
                 from+=cut.Length;
             }
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)

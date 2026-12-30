@@ -99,6 +99,7 @@ internal sealed partial class RecorderWindow : Window
             EndDrag();
             _tick.Stop();
             _morph.Stop();
+            _recovering?.Cancel();
             _shadow.Dispose();
             UnbindKeys();
             Native.RemoveWindowSubclass(_hwnd, _callback, 1);
