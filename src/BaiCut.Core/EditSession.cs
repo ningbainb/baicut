@@ -64,6 +64,10 @@ public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, d
 {
     public PointerLook? Pointer { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SpatialShot[]? Spatial { get; init; }
+    public bool SameSpatial(EditClip other) => ReferenceEquals(Spatial, other.Spatial) ||
+        Spatial != null && other.Spatial != null && Spatial.AsSpan().SequenceEqual(other.Spatial);
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LensFinish? Finish { get; init; }
 }
 public enum FrameStyle { None = 0, WindowLight = 1, WindowDark = 2, BrowserLight = 3, BrowserDark = 4, Phone = 5, Tablet = 6 }
@@ -132,7 +136,7 @@ public sealed class EditSnapshot
             look.CropLeft + look.CropRight > 0.90 || look.CropTop + look.CropBottom > 0.90)
             throw new ArgumentOutOfRangeException(nameof(look));
         look.Finish?.Validate();
-        foreach (var clip in array) clip.Finish?.Validate();
+        foreach (var clip in array) { clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial); }
         sounds.Validate();
         Sounds = sounds;
         if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled || keys.Edits != null) keys.Validate();
@@ -188,7 +192,7 @@ public sealed class EditSnapshot
         {
             var a = Clips[i];
             var b = other.Clips[j];
-            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
+            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (!a.SameSpatial(b) || a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
                 a.Start - At(i) != b.Start - other.At(j)) return false;
             long endA = At(i) + a.Length, endB = other.At(j) + b.Length;
             position = Math.Min(endA, endB);
@@ -520,6 +524,30 @@ public sealed partial class EditSession
 
     public bool SetText(ClipText? text) => Replace(Selection with { Caption = text });
     public bool SetVolume(double volume) => Replace(Selection with { Volume = Math.Clamp(volume, 0, 1) });
+    public bool AddSpatial(SpatialShot timeline)
+    {
+        if (timeline.Start < 0 || timeline.End > Current.Duration || timeline.End <= timeline.Start) return false;
+        var clips = Current.Clips.ToArray();
+        for (int i=Current.Find(timeline.Start); i<clips.Length && Current.At(i)<timeline.End; i++)
+        {
+            var clip = clips[i];
+            long delta = clip.Start - Current.At(i);
+            var local = timeline with { Start = timeline.Start+delta, End = timeline.End+delta };
+            var shots = (clip.Spatial ?? []).Where(s=>s.End>clip.Start && s.Start<clip.Start+clip.Length).ToList();
+            if (shots.Any(s=>s.Start<local.End && s.End>local.Start)) return false;
+            shots.Add(local);
+            clips[i] = clip with { Spatial = shots.OrderBy(s=>s.Start).ToArray() };
+        }
+        return Apply(clips,Current.Find(timeline.Start));
+    }
+
+    public bool SetSpatial(SpatialShot[]? shots)
+    {
+        SpatialShot.Validate(shots);
+        var next = Selection with { Spatial = shots?.ToArray() };
+        return !next.SameSpatial(Selection) && Replace(next);
+    }
+
     public bool SetFinish(int first, int last, LensFinish? finish)
     {
         finish?.Validate();

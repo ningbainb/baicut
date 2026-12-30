@@ -176,7 +176,7 @@
       "baicut.intelligence": {
         "type": "Project",
         "dependencies": {
-          "BaiCut.Core": "[0.1.0-alpha.11, )",
+          "BaiCut.Core": "[0.1.0-alpha.12, )",
           "LLamaSharp": "[1.1.2, )"
         }
       }

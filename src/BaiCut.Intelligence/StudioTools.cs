@@ -945,8 +945,22 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     draft.Update(revision, "调整第 " + (i + 1) + " 段取景", s => { s.Select(i); return s.SetPointerLook(next); });
                     break;
                 }
-            case "zoom_add":
             case "motion3d_add":
+                {
+                    int part = p.TryGetProperty("n",out _) ? Index(state.Clips.Count) : -1;
+                    if (part < 0 && (!p.TryGetProperty("start",out _) || !p.TryGetProperty("end",out _)))
+                        throw new InvalidDataException("请指定 3D 运镜的开始和结束时间。");
+                    long start = checked((long)Math.Round(Num("start",part < 0 ? 0 : Sec(state.At(part))) * 90000));
+                    long end = checked((long)Math.Round(Num("end",part < 0 ? 0 : Sec(state.At(part)+state.Clips[part].Length)) * 90000));
+                    int Param(string k,double d,int factor=1) => checked((int)Math.Round(Num(k,d)*factor));
+                    var shot = new SpatialShot(start,end,Param("rotationX",9),Param("rotationY",-18),Param("rotationZ",-3),
+                        Param("scale",.9,100),Param("perspective",.65,100),Param("leadIn",.6,1000),Param("returnDuration",.5,1000),
+                        Param("motionBlur",.4,100),Param("x",.5,100),Param("y",.5,100),Bool("follow",false),Bool("dynamicTilt",false));
+                    SpatialShot.Validate([shot]);
+                    draft.Update(revision,"添加屏幕 3D",s=>s.AddSpatial(shot) ? true : throw new InvalidDataException("3D 运镜超出时间线或与已有镜头重叠。"));
+                    break;
+                }
+            case "zoom_add":
             case "highlight_add":
                 {
                     var i = Index(state.Clips.Count);

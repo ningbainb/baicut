@@ -3,6 +3,28 @@ namespace BaiCut.Core.Tests;
 public sealed class WorkspaceTests
 {
     [Fact]
+    public void SpatialShotRoundTripsAndSplitsWithoutRestartingItsClock()
+    {
+        var s = new EditSession(Guid.NewGuid(), 360000);
+        var clean = s.Current;
+        var shot = new SpatialShot(0, 360000, 23, -32, 16, 82, 65, 450, 500, 40);
+        Assert.True(s.SetSpatial([shot]));
+        Assert.False(s.Current.SameDecoderInputAs(clean));
+        Assert.True(s.Current.SameAudioAs(clean));
+        var center = new System.Numerics.Vector2(.5f);
+        var frame = shot.At(100000, 16f/9, center);
+        var test = new System.Numerics.Vector2(.33f,.65f);
+        Assert.True(System.Numerics.Vector2.Distance(test,frame.Unproject(frame.Project(test)))<.00001f);
+        Assert.True(System.Numerics.Vector2.Distance(test,shot.At(0,1,center).Project(test))<.00001f);
+        Assert.True(s.Split(180000));
+        Assert.Equal(shot,Assert.Single(s.Selection.Spatial!));
+        Assert.True(s.Undo());
+        Assert.Throws<InvalidDataException>(() => s.SetSpatial([shot with { Yaw = 76 }]));
+        Assert.True(s.Undo());
+        Assert.Same(clean,s.Current);
+    }
+
+    [Fact]
     public void AShotCanOptOutOfGlobalTextureAndKeepIndependentAudioHistory()
     {
         var session = new EditSession(Guid.NewGuid(), 270000);

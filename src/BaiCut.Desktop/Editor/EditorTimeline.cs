@@ -92,7 +92,8 @@ internal sealed partial class EditorWindow
         _timeline.PointerExited += (_, _) => HideHover();
         void CancelDrag()
         {
-            bool restore = _scrubPointer != null && _edge is 5 or 6;
+            bool restore = _scrubPointer != null && _edge is 5 or 6 or 7;
+            if(restore) _movingSpatial=null;
             if (restore) _hintSnapshot = null;
             _edge = 0; _scrubPointer = null;
             if (_trimMask != null) _trimMask.Visibility = Visibility.Collapsed;
@@ -247,6 +248,7 @@ internal sealed partial class EditorWindow
     {
         if (_closed) return;
         ArrangeLanes();
+        _spatialBars.Clear();
         _stripFaces.Clear();
         _smallSelection = null;
         _packed = 0;
@@ -330,7 +332,8 @@ internal sealed partial class EditorWindow
                 int stop = Math.Clamp((int)Math.Floor(left + naturalWidth) - origin - (naturalWidth >= 3 ? 1 : 0), x + 1, pixels);
                 if (clip.Caption != null) Fill(x, stop, 0, 22, 0xFFB1CCFA);
                 Fill(x, stop, 30, 64, index % 2 == 0 ? 0xFF344E76u : 0xFF43628Bu);
-                Fill(x, stop, 99, 24, _assets[clip.SourceId].HasAudio && clip.Volume > .001 ? 0xFFB3E6DAu : 0xFFE2E7EFu);
+                Fill(x, stop, 99, 24, !_soundView && clip.Spatial != null ? 0xFFB5C9F6u :
+                    _assets[clip.SourceId].HasAudio && clip.Volume > .001 ? 0xFFB3E6DAu : 0xFFE2E7EFu);
                 continue;
             }
             double width = Math.Max(2, clip.Length * _trackWidth / edit.Duration - 2);
@@ -458,6 +461,10 @@ internal sealed partial class EditorWindow
             e.Handled = true;
             return;
         }
+        if (!_soundView && !_hideMotion && p.Y is >=131 and <158 && StartSpatialDrag(p.X,at))
+        {
+            e.Handled=true; return;
+        }
         if (PickLayer(p.Y,at) is { } overlay)
         {
             BeginLayerMove(overlay,p.X,at); e.Handled = true; return;
@@ -530,7 +537,9 @@ internal sealed partial class EditorWindow
             if (layer != null) { _chosenLayer = layer.Id; _tab = layer.Card == null ? Inspector.Layers : Inspector.Motion; }
             else if (p.Y >= 131 && p.Y < 158)
             {
-                _tab = _soundView ? Inspector.Audio : Inspector.Pointer;
+                var selected = _session.Selection;
+                _editSpatial = !_soundView && SpatialShot.Active(selected.Spatial,selected.Start + at - Edit.At(_session.Selected)) != null;
+                _tab = _soundView ? Inspector.Audio : _editSpatial ? Inspector.Effects : Inspector.Pointer;
                 _framingClip = _session.Selection.Pointer is { Mode: not LensMode.CursorOnly } ? _session.Selection.Id : null;
             }
             else if (p.Y >= 62 && p.Y < 129 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
@@ -565,6 +574,7 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if (_edge == 7) { DragSpatial(T(pos.X)); return; }
         if (_edge == 6) { MoveHint(T(pos.X)); return; }
         if (_edge == 5) { MoveLayer(T(pos.X)); return; }
         if (_edge == 0) { Seek(Snap(T(pos.X))); return; }
@@ -605,6 +615,12 @@ internal sealed partial class EditorWindow
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
         if (_seeking && edge == 0) { _seekSerial++; SendSeek(); }
+        if (edge == 7)
+        {
+            FinishSpatialDrag();
+            if(_continue) Play();
+            return;
+        }
         if (edge == 6)
         {
             CommitHintMove();
@@ -666,8 +682,12 @@ internal sealed partial class EditorWindow
                 if (generation != _thumbGeneration) return;
                 var pool = new List<ImageSource>();
                 var source = asset.Original();
-                int count = Math.Clamp((int)Math.Ceiling(asset.Duration / 90000d * 1.5), 5, 16);
-                int w = 160, h = Math.Clamp((int)Math.Round(160d * asset.Height / asset.Width), 40, 260);
+                int sources = Math.Max(1, _assets.Count);
+                int w = sources>128 ? 80 : sources>32 ? 112 : 160;
+                int h = Math.Clamp((int)Math.Round((double)w * asset.Height / asset.Width), 36, w*13/8);
+                // Divide a 32 MiB soft decoded-pixel budget across source files.
+                int limit = Math.Clamp((32*1024*1024)/(w*h*4*sources),1,16);
+                int count = Math.Min(limit,Math.Clamp((int)Math.Ceiling(asset.Duration/90000d*1.5),5,16));
                 for (int n = 0; n < count && !_closed; n++)
                 {
                     var pos = EditSession.Time((long)(asset.Duration * (n + .5) / count));

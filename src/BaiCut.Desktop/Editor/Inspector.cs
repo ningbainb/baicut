@@ -57,6 +57,21 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
+        if (_loadedEdit is { } old && _player != null && _sequence != null && !_opening && !_compareOriginal &&
+            EditorMedia.UpdateSpatialPreview(_sequence,old,Edit))
+        {
+            _loadedEdit = Edit;
+            UpdateEditor();
+            if (position != _position) Seek(position);
+            else if (!_clock.IsRunning)
+            {
+                // Request a fresh sample without tearing down the video device.
+                ClearPoster();
+                _player.PlaybackSession.Position = EditSession.Time(Math.Clamp(position+1,0,Edit.Duration-1));
+                _ = PosterAsync(_sequence,_previewPixels,_revision,++_seekSerial);
+            }
+            return;
+        }
         if (_loadedEdit is { } loaded && _player != null &&
             ((!_bakedCanvas && !Edit.Look.Decorated && !Edit.Look.GpuFx && !loaded.Look.GpuFx) || loaded.Look == Edit.Look) &&
             Edit.SameDecoderInputAs(loaded))
@@ -212,7 +227,13 @@ internal sealed partial class EditorWindow
         {
             case Inspector.Motion: CardInspector(column); break;
             case Inspector.Opening: OpeningPanel(column); break;
-            case Inspector.Pointer: PointerPanel(column); break;
+            case Inspector.Pointer:
+                column.Children.Add(Word("屏幕 3D", "在播放头添加或编辑立体运镜", () =>
+                {
+                    _editSpatial = true;
+                    SwitchTab(Inspector.Effects);
+                }, 0, "\uE809", fill:Tint));
+                PointerPanel(column); break;
             case Inspector.Layers:
                 LayerPanel(column);
                 break;

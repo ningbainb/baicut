@@ -93,6 +93,21 @@ internal sealed partial class EditorWindow
     private void DrawCameraSpan(EditClip clip, double left, double width, long offset)
     {
         if (_hideMotion || width < 6) return;
+        if (clip.Spatial != null)
+        {
+            foreach (var shot in clip.Spatial)
+            {
+                long a = Math.Max(shot.Start,clip.Start), b = Math.Min(shot.End,clip.Start+clip.Length);
+                if (b<=a) continue;
+                double x = left + (a-clip.Start)*width/clip.Length;
+                var face = Tile(_tab == Inspector.Effects ? Tint : 0xE9EBF8u,5);
+                face.Width=Math.Max(1,(b-a)*width/clip.Length-1);
+                face.Height=24; face.IsHitTestVisible=false;
+                if (face.Width>30) face.Child=Copy(face.Width>116 ? $"    屏幕 3D   {shot.Yaw}°   ·   {shot.Scale}%" : "  3D",11,Blue,600);
+                _spatialBars[(clip.Id,shot.Start)] = Pin(_timeline,face,x,131);
+            }
+            return;
+        }
         if (clip.Pointer is { } style)
         {
             var merged = EditorMedia.RunAt(Edit, offset);

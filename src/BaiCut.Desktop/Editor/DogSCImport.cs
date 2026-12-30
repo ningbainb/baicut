@@ -118,6 +118,59 @@ internal sealed partial class EditorWindow
         return new(sorted,LensMode.Clicks);
     }
 
+    // Preserve the original animation phase across main-track cuts and source changes.
+    private static void MacSpatial(JsonElement project,JsonElement timeline,List<EditClip> clips,long duration,HashSet<string> notes)
+    {
+        var imported = new List<SpatialShot>();
+        var global = Field(Field(project,"motion"),"lens");
+        static int Rounded(JsonElement obj,string key,double def,int factor,int min,int max) =>
+            (int)Math.Round(Math.Clamp(Number(obj,key,def)*factor,min,max));
+        foreach (var move in Items(timeline,"screenMotionClips").OrderBy(m=>Number(Field(m,"timing"),"startTime")))
+        {
+            var timing=Field(move,"timing"); var target=Field(move,"target"); var pos=Field(target,"position");
+            long start=MacTicks(Number(timing,"startTime"));
+            long hold=MacTicks(Number(timing,"duration"));
+            if (hold<1 || start>=duration || target.ValueKind!=JsonValueKind.Object) { notes.Add("忽略了无效或超时的 3D 运镜。"); continue; }
+            if (imported.Count>0 && imported[^1].End>start)
+            {
+                var last=imported[^1];
+                if (last.Start>=start) { notes.Add("重叠 3D 运镜保留最先出现的镜头。");continue; }
+                imported[^1]=last with { End=start,ExitMs=0 };
+                notes.Add("相接 3D 镜头按各自过渡处理，未混合跨镜头姿态。");
+            }
+            int exit=Rounded(timing,"returnDuration",0,1000,0,60000);
+            var lens=Field(move,"lensOverride");
+            if (lens.ValueKind!=JsonValueKind.Object) lens=global;
+            var entrance=Value(move,"entrance") switch { "左侧"=>SlideFrom.Left,"右侧"=>SlideFrom.Right,"上方"=>SlideFrom.Top,"下方"=>SlideFrom.Bottom,_=>SlideFrom.None };
+            bool follow=Value(move,"origin") is "automatic" or "自动";
+            int blur=Field(lens,"motionBlurEnabled").ValueKind==JsonValueKind.True ? Rounded(lens,"motionBlurStrength",.4,100,0,100) : 0;
+            int depth=Field(lens,"usesDiagonalFocus").ValueKind==JsonValueKind.True ? Rounded(lens,"depth",.55,100,0,100) : 0;
+            imported.Add(new SpatialShot(start,start+hold+exit*90L,
+                Rounded(target,"rotationX",0,1,-75,75),Rounded(target,"rotationY",0,1,-75,75),
+                Rounded(target,"rotationZ",0,1,-180,180),Rounded(target,"scale",1,100,20,500),
+                Rounded(target,"perspective",.65,100,0,200),Rounded(timing,"leadInDuration",.7,1000,0,60000),exit,blur,
+                Rounded(pos,"x",.5,100,0,100),Rounded(pos,"y",.5,100,0,100),follow,
+                Field(move,"dynamicTilt").ValueKind==JsonValueKind.True,entrance,
+                Value(timing,"easing") is "linear" or "线性" ? LensEasing.Linear : LensEasing.Cubic, Softness:depth));
+        }
+        if(imported.Count==0) return;
+        notes.Add("已迁移屏幕 3D、锚点、倾角、入场和运动模糊。自定义曲线和镜头间混合需在 Windows 核对。");
+        long time=0;
+        for(int i=0,first=0;i<clips.Count;i++)
+        {
+            var clip=clips[i];
+            while(first<imported.Count && imported[first].End<=time) first++;
+            var list=new List<SpatialShot>();
+            for(int j=first;j<imported.Count && imported[j].Start<time+clip.Length;j++)
+            {
+                var shot=imported[j];
+                list.Add(shot with {Start=shot.Start-time+clip.Start,End=shot.End-time+clip.Start});
+            }
+            if (list.Count>0) clips[i]=clip with {Spatial=list.ToArray()};
+            time+=clip.Length;
+        }
+    }
+
     private static LensFinish? MacFinish(JsonElement scene)
     {
         var lens = Field(Field(scene, "motion"), "lens");
@@ -261,7 +314,7 @@ internal sealed partial class EditorWindow
                 if(length>0) await AddLayerSource(file,type,start,length,MacTicks(Number(overlay,"sourceStart")),overlay);
             }
         }
-        foreach(var (key,label) in new[]{("zoomClips","自定义运镜"),("screenMotionClips","屏幕运动"),
+        foreach(var (key,label) in new[]{("zoomClips","自定义运镜"),
             ("cameraMotionClips","镜头动效"),("screenEffectClips","屏幕滤镜"),("mosaicClips","隐私遮挡"),
             ("animationClips","HTML 动效"),("primarySegmentAudioOverrides","分段音量"),("keyboardEdits","键盘事件")})
         {
@@ -271,12 +324,13 @@ internal sealed partial class EditorWindow
         }
         if(Items(timeline,"mosaicClips").Any())
             throw new InvalidDataException("工程含隐私遮挡，为避免导出泄露，请先在 Mac 将遮挡合入原片。");
+        MacSpatial(project,timeline,clips,duration,notes);
         var canvas=MacCanvas(Field(project,"canvas")) with { Finish = MacFinish(project) };
         var captions=new CaptionTrack(cues.OrderBy(c=>c.Start));
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 

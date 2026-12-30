@@ -42,7 +42,7 @@ internal sealed partial class EditorWindow
         await Task.Delay(650);
         Snapshot("idle");
         await ImportMany([Path.Combine(folder,"screen.mp4")],false);
-        await Until(()=>Ready && !_opening && _still.Source!=null && _thumbs.Count>0,"Open timing project");
+        await Until(()=>Ready && !_opening && (_directPreview || _still.Source!=null) && _thumbs.Count>0,"Open timing project");
         if(_session!.Selection.Pointer==null || _previewPixels.Width!=1920 || _previewPixels.Height!=1080)
             throw new InvalidOperationException("Expected synthetic 1080p follow track.");
         await Task.Delay(1000);

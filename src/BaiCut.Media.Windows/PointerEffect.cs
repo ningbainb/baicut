@@ -47,7 +47,8 @@ internal static class EffectBridge
         public nint ActivateInstance() => MarshalInspectable<object>.FromManaged(new PointerEffect());
     }
     public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
-        int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null)
+        int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null,
+        SpatialShot[]? spatial = null, long sourceStart = 0, int background = 0)
     {
         _ = Initialized.Value;
         var properties = new PropertySet
@@ -66,8 +67,17 @@ internal static class EffectBridge
             ["strength"] = finish?.Strength ?? 0, ["scanlines"] = finish?.Scanlines ?? 0,
             ["cropBottom"] = cropBottom
         };
+        if (spatial != null) properties["spatial"] = new SpatialPlan(spatial,sourceStart,background);
         return new VideoEffectDefinition(ClassName, properties);
     }
+}
+
+internal sealed class SpatialPlan(SpatialShot[] shots, long sourceStart, int background)
+{
+    private SpatialShot[] _shots = shots;
+    public SpatialShot[] Shots { get => Volatile.Read(ref _shots); set => Volatile.Write(ref _shots,value); }
+    public long SourceStart { get; } = sourceStart;
+    public int Background { get; } = background;
 }
 
 internal sealed partial class PointerEffect : IBasicVideoEffect
@@ -88,6 +98,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     private FollowTrack? _camera;
     private ScreenOptics? _optics;
     private LensFinish _finish;
+    private SpatialPlan? _spatial;
     private long _timelineStart;
     private int _exposure, _contrast, _saturation, _depth, _focusAngle;
     private double _cropLeft, _cropTop, _cropRight, _cropBottom;
@@ -101,6 +112,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
+        _spatial = properties.TryGetValue("spatial", out var plan) ? plan as SpatialPlan : null;
         _finish = new((LensMaterial)(int)properties["optics"], (int)properties["strength"], (int)properties["scanlines"]);
         _exposure = properties.TryGetValue("exposure", out var ev) ? (int)ev : 0;
         _contrast = properties.TryGetValue("contrast", out var cv) ? (int)cv : 0;
@@ -178,7 +190,10 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         using var source = CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var output = CaptureInterop.GetTexture(context.OutputFrame.Direct3DSurface);
         using var input = source.QueryInterface<IDXGISurface>();
-        bool stylize = _finish is { Style: not LensMaterial.None, Strength: > 0 };
+        long local = t - _timelineStart;
+        long sourceTick = local + (_spatial?.SourceStart ?? 0);
+        var spatial = SpatialShot.Active(_spatial?.Shots,sourceTick);
+        bool stylize = spatial != null || _finish is { Style: not LensMaterial.None, Strength: > 0 };
         if (stylize) _optics ??= new ScreenOptics(output);
         using var target = stylize ? null : output.QueryInterface<IDXGISurface>();
         using var picture = dc.CreateBitmapFromDxgiSurface(input, new BitmapProperties1(FormatBgra));
@@ -248,7 +263,9 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         {
             var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
             var origin = new Vector2((float)(-pose.Left * pose.Scale), (float)(-pose.Top * pose.Scale));
-            _optics!.Apply(output, _finish, t, (float)pose.Scale, focus, origin);
+            var projection = spatial == null ? default : CameraProjection.At(spatial, _spatial!.Background,
+                sourceTick, local, view, focus, w, h);
+            _optics!.Apply(output, _finish, t, (float)pose.Scale, focus, origin, projection);
         }
     }
 

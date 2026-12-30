@@ -113,9 +113,10 @@ internal sealed partial class EditorWindow
             panel.Children.Add(Labeled("pointer", "鼠标跟随", data.HasPath ? "根据独立轨迹自动移动镜头" : "使用旧录制的点击数据", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
         }
         else panel.Children.Add(Labeled("pointer", "手动定位", "在小图中调整原生缩放焦点", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
+        if (SpatialControls(panel,clip)) return;
         if (!ClipRenderer.Available)
         {
-            var note = Copy("画面处理需要本机 FFmpeg。请将 ffmpeg.exe 所在目录加入 PATH 后重启剪辑台。剪切、画布和图层仍可直接使用。", 12, Sub);
+            var note = Copy("下方离线效果需要本机 FFmpeg。请将 ffmpeg.exe 所在目录加入 PATH 后重启剪辑台。剪切、画布和图层仍可直接使用。", 12, Sub);
             note.TextWrapping = TextWrapping.Wrap;
             panel.Children.Add(note);
             return;
@@ -164,7 +165,6 @@ internal sealed partial class EditorWindow
         panel.Children.Add(speed);
         panel.Children.Add(Word("插入 2 秒定格", "将当前帧插入选中片段之后", () => Run(ClipEffect.Freeze), 0, "\uE91B", fill: Paper));
         Pair(panel, "水平翻转", "旋转 90°", () => Run(ClipEffect.Mirror), () => Run(ClipEffect.Rotate));
-        Pair(panel, "屏幕 3D 运镜", "透视倾斜", () => Run(ClipEffect.Move3D), () => Run(ClipEffect.Perspective));
         panel.Children.Add(Word("人像柔肤", "边缘保留磨皮与轻亮度调整，应用到所选片段", () => Run(ClipEffect.Beauty), 0, fill: Paper));
         Pair(panel, "画面淡入淡出", "黑白", () => Run(ClipEffect.Fade), () => Run(ClipEffect.Desaturate));
         var tip = Copy(clip.Pointer == null ? "只处理选中片段。生成独立素材，原片保留，可撤销。" : "离线效果会将当前镜头和光标合入新素材，撤销可返回独立编辑。", 11.5, Sub);

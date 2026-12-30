@@ -19,6 +19,38 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if (File.Exists(Path.Combine(folder,"spatial.bench")))
+            {
+                await Task.Delay(250);
+                await ImportMany([Path.Combine(folder, "sample.mp4")],false);
+                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>3,"Open 3D");
+                var shot = new SpatialShot(0,270000,16,-26,-5,80,72,650,650,70,
+                    Vignette:28,Spotlight:16,Softness:26);
+                if (!_session!.AddSpatial(shot)) throw new InvalidOperationException("Add shot");
+                _tab=Inspector.Effects; _editSpatial=true;
+                Changed(135000);
+                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>3,"3D preview");
+                var engine = _player;
+                _session.SetSpatial([shot with { Yaw = 11 }]);
+                Changed(135000);
+                if (engine!=_player) throw new InvalidOperationException("3D decoder restarted");
+                _session.Undo(); Changed(135000);
+                Program.Trace("Spatial slider reused decoder");
+                await Persist(Path.Combine(folder,"3d.baicut.json"));
+                await LoadProject(Path.Combine(folder,"3d.baicut.json"));
+                if (Edit.Clips[0].Spatial?[0] != shot) throw new InvalidOperationException("Missing shot after load");
+                _tab=Inspector.Effects; _editSpatial=true; _position=135000;
+                UpdateEditor(); await RebuildPreview();
+                await WaitUntil(()=>!_opening && _player!=null,"Reload 3D");
+                await Task.Delay(350);
+                if (_sequence!=null) await PosterAsync(_sequence,_previewPixels,_revision,_seekSerial);
+                await Task.Delay(350);
+                await Inspection.SaveAsync(_root,folder,"spatial");
+                Program.Trace("3D save, reopen and preview OK");
+                await EditorMedia.Export(Edit,_assets,720,30,folder,"spatial",null,CancellationToken.None,_tracks);
+                Program.Trace("3D export OK");
+                return;
+            }
             if (File.Exists(Path.Combine(folder,"optics.bench")))
             {
                 await Task.Delay(300);
@@ -99,7 +131,7 @@ internal sealed partial class EditorWindow
             _position=45000;
             UpdateEditor();
             await RebuildPreview();
-            await WaitUntil(()=>!_opening && _thumbs.Count>0 && _still.Source!=null,"Rebuilt");
+            await WaitUntil(()=>!_opening && _thumbs.Count>0 && (_directPreview || _still.Source!=null),"Rebuilt");
             await Task.Delay(400);
             await Inspection.SaveAsync(_root,folder,"editor");
             SwitchTab(Inspector.Captions);
@@ -110,7 +142,7 @@ internal sealed partial class EditorWindow
             await Persist(project);
             await ImportMany([project]);
             if (!Ready || Edit.Duration!=duration || Edit.Clips.Count!=2 || Edit.Clips[0].Caption==null) throw new InvalidOperationException("Reopen lost edits.");
-            await WaitUntil(()=>!_opening && _thumbs.Count>0 && _still.Source!=null,"Reopened");
+            await WaitUntil(()=>!_opening && _thumbs.Count>0 && (_directPreview || _still.Source!=null),"Reopened");
             Program.Trace("Reopened");
             _clicks[Edit.Clips[0].SourceId] = [new MotionPoint(40000,.25,.32)];
             SwitchTab(Inspector.Effects);
@@ -194,14 +226,14 @@ internal sealed partial class EditorWindow
             if(File.Exists(Path.Combine(folder,"screen.cursor.json")))
             {
                 await ImportMany([Path.Combine(folder,"screen.mp4")],false);
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Pointer preview");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Pointer preview");
                 if(_session?.Selection.Pointer?.Mode!=LensMode.Clicks)throw new InvalidDataException("Missing click lens on import.");
                 SwitchTab(Inspector.Pointer);
                 Play();
                 await WaitUntil(()=>_position>185000,"Follow playback");
                 PausePlayback();
                 Seek(120000);
-                await WaitUntil(()=>_completedSeek==_seekSerial || _still.Source!=null,"Follow seek left");
+                await WaitUntil(()=>_completedSeek==_seekSerial || (_directPreview || _still.Source!=null),"Follow seek left");
                 // RenderTargetBitmap cannot include the native player's hardware plane.
                 // Decode this one still explicitly for the test screenshot.
                 if(_still.Source==null && _sequence!=null)await PosterAsync(_sequence,_previewPixels,_revision,_seekSerial);
@@ -211,18 +243,18 @@ internal sealed partial class EditorWindow
                 var current=_session.Selection.Pointer!;
                 _session.SetPointerLook(current with{Mode=LensMode.Continuous,Percent=185});
                 Changed(319500);
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Changed tracking mode");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Changed tracking mode");
                 await Task.Delay(180);
                 await Inspection.SaveAsync(_root,folder,"follow-right",1170);
                 History(false);
                 if(Edit!=original)throw new InvalidDataException("Follow undo failed.");
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Undo continuous lens");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Undo continuous lens");
                 _name="鼠标跟随";
                 _position=117000;
                 var followFile=Path.Combine(folder,"follow.baicut.json");
                 await Persist(followFile);
                 await ImportMany([followFile]);
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Reopen pointer");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Reopen pointer");
                 if(Edit.Clips[0].Pointer?.Percent!=160 || _assets[Edit.Clips[0].SourceId].Pointer?.Samples.Count<200)
                     throw new InvalidDataException("Lost the pointer recording.");
                 _framingClip=_session!.Selection.Id;
@@ -235,11 +267,11 @@ internal sealed partial class EditorWindow
                 var focusId=camera.Shots[0].Click;
                 if(!_session.SetPointerLook(UpdateShot(normalLens,focusId,new(focusId,185,.66,.33))))throw new InvalidOperationException("Cannot position camera");
                 Changed(_position);
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Manual frame");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Manual frame");
                 await Task.Delay(190);
                 await Inspection.SaveAsync(_root,folder,"manual",1170);
                 History(false);
-                await WaitUntil(()=>!_opening && _still.Source!=null,"Undo manual");
+                await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Undo manual");
                 _framingClip=null;
                 Program.Trace("GPU follow switched click/continuous, adjusted focus, seeked, undid and reopened.");
             }

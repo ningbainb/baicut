@@ -23,7 +23,7 @@ internal sealed class ScreenOptics : IDisposable
     public IDXGISurface Surface { get; }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Uniforms(Vector4 Frame, Vector4 Style, Vector4 Center);
+    private readonly record struct Uniforms(Vector4 Frame, Vector4 Style, Vector4 Center, CameraProjection Camera);
 
     private static byte[] Load(string stage)
     {
@@ -51,7 +51,7 @@ internal sealed class ScreenOptics : IDisposable
             _vs = _device.CreateVertexShader(Vertex.Value);
             _ps = _device.CreatePixelShader(Pixel.Value);
             _sampler = _device.CreateSamplerState(SamplerDescription.LinearClamp);
-            _constants = _device.CreateBuffer(48, BindFlags.ConstantBuffer);
+            _constants = _device.CreateBuffer((uint)Marshal.SizeOf<Uniforms>(), BindFlags.ConstantBuffer);
             _intermediate = _device.CreateTexture2D(new Texture2DDescription
             {
                 Width = _width, Height = _height, Format = Format.B8G8R8A8_UNorm,
@@ -64,12 +64,12 @@ internal sealed class ScreenOptics : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal void Apply(ID3D11Texture2D output, LensFinish lens, long ticks, float zoom, Vector2 focus, Vector2 origin)
+    internal void Apply(ID3D11Texture2D output, LensFinish lens, long ticks, float zoom, Vector2 focus, Vector2 origin, CameraProjection projection = default)
     {
         using var target = _device.CreateRenderTargetView(output);
         var data = new Uniforms(new(_width, _height, (float)(ticks / 90000d), zoom),
-            new((int)lens.Style, lens.Strength * .01f, lens.Scanlines * .01f, 0),
-            new(focus.X * _width, focus.Y * _height, origin.X * _width, origin.Y * _height));
+            new(lens.Strength==0 ? 0 : (int)lens.Style, lens.Strength * .01f, lens.Scanlines * .01f, projection.Enabled),
+            new(focus.X * _width, focus.Y * _height, origin.X * _width, origin.Y * _height), projection);
         _deferred.UpdateSubresource(in data, _constants);
         _deferred.OMSetRenderTargets(target);
         _deferred.RSSetViewport(0, 0, _width, _height);

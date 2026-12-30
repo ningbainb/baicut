@@ -194,7 +194,6 @@ internal sealed partial class EditorWindow
                 {
                     "highlight_add" => ClipEffect.Spotlight,
                     "blur" => ClipEffect.Blur,
-                    "motion3d_add" => ClipEffect.Move3D,
                     _ => ClipEffect.PushIn
                 };
                 var path = await ClipRenderer.Render(files[clip.SourceId], clip, new(fx, x, y, value), folder,

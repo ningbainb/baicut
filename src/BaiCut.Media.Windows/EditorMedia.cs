@@ -19,7 +19,9 @@ public sealed class VideoAsset
     public int Height { get; }
     public double Fps { get; }
     public long Duration { get; }
-    public bool HasAudio => Source.EmbeddedAudioTracks.Count > 0;
+    // This immutable fact used to cross the WinRT boundary for every visible
+    // cut on every timeline scroll, even for hundreds of copies of one asset.
+    public bool HasAudio { get; }
     public PointerSource? Pointer { get; private init; }
     public IReadOnlyList<KeyboardEvent> Keys { get; private init; } = [];
 
@@ -28,6 +30,7 @@ public sealed class VideoAsset
         Id = id;
         Path = path;
         Source = source;
+        HasAudio = source.EmbeddedAudioTracks.Count > 0;
         var props = source.GetVideoEncodingProperties();
         Width = (int)props.Width;
         Height = (int)props.Height;
@@ -68,7 +71,7 @@ public sealed class VideoAsset
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
         look = look.ForClip(edit);
-        if (video && (edit.Pointer != null || look.GpuFx))
+        if (video && (edit.Spatial != null || edit.Pointer != null || look.GpuFx))
         {
             FollowTrack plan;
             if (edit.Pointer is { } settings)
@@ -83,7 +86,7 @@ public sealed class VideoAsset
             }
             result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart,
                 look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
-                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish));
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background));
         }
         return result;
     }
@@ -112,6 +115,23 @@ public static partial class EditorMedia
         return edit.Look.Output(source.Width, source.Height, resolution);
     }
 
+    // Only the live preview composition is mutable. The exporter builds its
+    // own plan from the captured snapshot, so a slider cannot affect a render.
+    public static bool UpdateSpatialPreview(MediaComposition live, EditSnapshot before, EditSnapshot after)
+    {
+        if (before.Clips.Count!=1 || after.Clips.Count!=1 || live.Clips.Count!=1 ||
+            before.Look!=after.Look || before.Sounds!=after.Sounds || !before.Layers.SequenceEqual(after.Layers))
+            return false;
+        var old=before.Clips[0]; var next=after.Clips[0];
+        if(old.Spatial==null || next.Spatial==null || old.SameSpatial(next) ||
+            old != (next with { Spatial=old.Spatial })) return false;
+        var effects=live.Clips[0].VideoEffectDefinitions;
+        if(effects.Count!=1 || !effects[0].Properties.TryGetValue("spatial",out var control) || control is not SpatialPlan plan)
+            return false;
+        plan.Shots=next.Spatial;
+        return true;
+    }
+
     public static EditClip RunAt(EditSnapshot state, long at)
     {
         int index = state.Find(at);
@@ -120,13 +140,13 @@ public static partial class EditorMedia
         for (int i = index - 1; i >= 0; i--)
         {
             var prior = state.Clips[i];
-            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
+            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !prior.SameSpatial(part) || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
             part = prior with { Length = prior.Length + part.Length };
         }
         for (int i = index + 1; i < state.Clips.Count; i++)
         {
             var next = state.Clips[i];
-            if (part.SourceId != next.SourceId || part.Volume != next.Volume || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
+            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !part.SameSpatial(next) || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
             part = part with { Length = part.Length + next.Length };
         }
         return part;
@@ -172,7 +192,7 @@ public static partial class EditorMedia
         var prior = edit.Clips[0];
         foreach (var cut in edit.Clips.Skip(1))
         {
-            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.SameSpatial(cut) && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
                 prior = prior with { Length = prior.Length + cut.Length };
             else { yield return prior; prior = cut; }
         }

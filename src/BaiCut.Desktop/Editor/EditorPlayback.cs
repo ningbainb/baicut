@@ -32,6 +32,7 @@ internal sealed partial class EditorWindow
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
     private double _master = 1, _speed = 1, _lastScrubValue = -1;
+    private bool _directUnavailable, _directPreview;
     private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
     private long _sentAt;
     private CaptureSize _previewPixels;
@@ -265,6 +266,7 @@ internal sealed partial class EditorWindow
         _media = null;
         _sequence = null;
         _loadedEdit = null;
+        _directPreview = false;
     }
 
     private async Task RebuildPreview(bool play = false)
@@ -303,10 +305,30 @@ internal sealed partial class EditorWindow
             if (_closed || generation != _revision) return;
             _sequence = sequence;
             _loadedEdit = state;
-            var stream = sequence.GeneratePreviewMediaStreamSource(size.Width, size.Height);
-            if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
-            _media = MediaSource.CreateFromMediaStreamSource(stream);
             var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop, IsMuted = true, RealTimePlayback = true };
+            // A full continuous run needs no sample re-scheduling. Keep effects on
+            // the GPU and keep the composition ready for accurate export/posters.
+            _directPreview = !_directUnavailable && !_bakedCanvas &&
+                size.Width == first.Width && size.Height == first.Height &&
+                state.Duration == first.Duration && state.Clips[0].Start == 0 &&
+                state.Clips[0].Volume == 1 && sequence.Clips.Count == 1 &&
+                sequence.BackgroundAudioTracks.Count == 0 && sequence.OverlayLayers.Count == 0 &&
+                Path.GetExtension(first.Path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+            if (_directPreview)
+            {
+                var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
+                if (_closed || generation != _revision) return;
+                foreach (var effect in sequence.Clips[0].VideoEffectDefinitions)
+                    player.AddVideoEffect(effect.ActivatableClassId, false, effect.Properties);
+                _media = MediaSource.CreateFromStorageFile(file);
+                Program.Trace("Direct local decoder");
+            }
+            else
+            {
+                var stream = sequence.GeneratePreviewMediaStreamSource(size.Width, size.Height);
+                if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
+                _media = MediaSource.CreateFromMediaStreamSource(stream);
+            }
             player.CommandManager.IsEnabled = false;
             _video.SetMediaPlayer(player);
             UpdateSound();
@@ -349,12 +371,18 @@ internal sealed partial class EditorWindow
                     if (_closed || generation != _revision) return;
                     _opening = false;
                     Program.Trace("Media failed " + msg);
+                    if (_directPreview && !_directUnavailable)
+                    {
+                        _directUnavailable = true;
+                        _ = RebuildPreview(_clock.IsRunning || _resumePlay);
+                        return;
+                    }
                     if (_take != null) _ = FinishTake(true);
                     Notify("预览失败，请检查系统解码器。" + msg);
                 });
             };
             player.Source = _media;
-            if (!play)
+            if (!play && !_directPreview)
             {
                 if (_bakedCanvas) _ = StackPoster(state, sources, extra, size, generation, _seekSerial);
                 else _ = PosterAsync(sequence, size, generation, _seekSerial);
@@ -362,6 +390,13 @@ internal sealed partial class EditorWindow
         }
         catch (Exception ex)
         {
+            if (generation == _revision && _directPreview && !_directUnavailable)
+            {
+                _directUnavailable = true;
+                Program.Trace("Direct preview fallback " + ex.Message);
+                await RebuildPreview(play);
+                return;
+            }
             if (generation == _revision) { _opening = false; Notify("无法加载视频预览。" + ex.Message); Program.Trace(ex.ToString()); }
         }
     }
@@ -412,7 +447,7 @@ internal sealed partial class EditorWindow
             }
             var mainRect = state.Look.Frame(size, source.Width, source.Height);
             var lens = EditorMedia.RunAt(state, at);
-            if (lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
+            if (lens.Spatial != null || lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
             else await AddFrame(source.Original(), point.Ticks, mainRect);
             if (state.Look.Decorated)
             {
@@ -437,16 +472,22 @@ internal sealed partial class EditorWindow
         catch (Exception ex) { Program.Trace("Layer poster " + ex.Message); }
     }
 
+    private readonly SemaphoreSlim _posterGate = new(1,1);
     private async Task PosterAsync(MediaComposition sequence, CaptureSize size, int generation, int serial)
     {
+        // Keep at most one expensive poster decode in flight. Requests that
+        // were superseded while waiting should never clone a composition.
+        await _posterGate.WaitAsync();
         try
         {
+            if (_closed || generation!=_revision || serial!=_seekSerial || _clock.IsRunning || _session==null) return;
             using var thumb = await sequence.Clone().GetThumbnailAsync(EditSession.Time(Math.Min(_position, Math.Max(0, Edit.Duration - 1))), size.Width, size.Height, VideoFramePrecision.NearestFrame);
             var image = new BitmapImage();
             await image.SetSourceAsync(thumb);
             if (!_closed && generation == _revision && serial == _seekSerial && !_clock.IsRunning && !Playing) _still.Source = image;
         }
         catch (Exception error) { Program.Trace("Poster " + error.Message); }
+        finally { _posterGate.Release(); }
     }
 
     private void TogglePlay()
@@ -460,7 +501,9 @@ internal sealed partial class EditorWindow
     {
         if (_player == null || _session == null) return;
         if (_position >= Edit.Duration - 100) _position = 0;
-        SetMediaPosition();
+        if (_seeking) { _seekSerial++; _seeking = false; }
+        if (Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position) > 750)
+            SetMediaPosition();
         ClearPoster();
         _player.Play();
         PlayFace(true);

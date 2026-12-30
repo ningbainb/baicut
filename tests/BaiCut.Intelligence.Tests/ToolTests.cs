@@ -319,6 +319,11 @@ public class ToolTests
         Assert.True(tools.Draft.State.Keys.Enabled);
         Assert.Equal(115, tools.Draft.State.Keys.Scale);
         Assert.Equal(90, tools.Draft.State.Keys.Opacity);
+        await Run(tools,"motion3d_add",new { revision=tools.Draft.Revision,start=0.1,end=0.5,rotationY=-24,scale=.85,motionBlur=.5 });
+        var shot=Assert.Single(tools.Draft.State.Clips[0].Spatial!);
+        Assert.Equal(-24,shot.Yaw);
+        Assert.Equal(85,shot.Scale);
+        Assert.Equal(50,shot.Shutter);
     }
 
     [Fact]
