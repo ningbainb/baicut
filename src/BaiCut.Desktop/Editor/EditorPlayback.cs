@@ -32,7 +32,7 @@ internal sealed partial class EditorWindow
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
     private double _master = 1, _speed = 1, _lastScrubValue = -1;
-    private readonly SwapChainPanel _alternatePanel = new() {Opacity=0,IsHitTestVisible=false};
+    private OriginalFrames? _originalFrames;
     private readonly SwapChainPanel _seekPanel = new() { Opacity=0, IsHitTestVisible=false };
     private SeekPresenter? _seekPresenter;
     private List<PreviewRun>? _previewRuns;
@@ -52,7 +52,7 @@ internal sealed partial class EditorWindow
         }
         else if(_previewRuns!=null && _catalogWindow==null && _session!=null)
         {
-            _seekPresenter=new SeekPresenter(_seekPanel,_alternatePanel,_previewRuns,_previewPixels,_previewScene);
+            _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
             if(!_opening && !_clock.IsRunning)_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
         }
     }
@@ -76,7 +76,6 @@ internal sealed partial class EditorWindow
         _picture.Children.Add(_video);
         _picture.Children.Add(_still);
         _picture.Children.Add(_seekPanel);
-        _picture.Children.Add(_alternatePanel);
         frame.Children.Add(_picture);
         frame.Children.Add(_layerPoster);
         frame.Children.Add(_captionView);
@@ -329,6 +328,11 @@ internal sealed partial class EditorWindow
                 }
             }
             var first = sources[state.Clips[0].SourceId];
+            if(_quality!=2160 || _originalFrames?.Source!=first)
+            {
+                _originalFrames?.Dispose();
+                _originalFrames=_quality==2160 && OriginalFrames.Eligible(first)?new OriginalFrames(first):null;
+            }
             if(!play && _quality==720 && !_compareOriginal && _position==0 && !_bypassProxyWait &&
                 _conversions.TryGetValue(first.Id,out var conversion) && !conversion.IsCompleted)
             {
@@ -381,7 +385,7 @@ internal sealed partial class EditorWindow
             {
                 _previewRuns=runs;
                 _previewScene=_bakedCanvas ? new PreviewScene(state,extra,size):null;
-                if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,_alternatePanel,runs,size,_previewScene);
+                if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,runs,size,_previewScene);
             }
             if (_directPreview)
             {
@@ -421,7 +425,8 @@ internal sealed partial class EditorWindow
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
-                    else _seekPresenter?.Expect(_position,prepare:true);
+                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.Worker.IsCompleted)
+                        _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
             });
@@ -614,6 +619,19 @@ internal sealed partial class EditorWindow
         _player.Play();
         PlayFace(true);
         _clock.Start();
+        // With a short GOP the same warm DXVA decoder serves the next seek.
+        // Reopening it on pause temporarily doubles the driver's frame pool.
+        if(_originalFrames is { ShortGop:false } && _seekPresenter!=null)_=ReleaseStoppedSurface(_seekPresenter);
+    }
+
+    // Avoid keeping the 4K stop-frame device, swap chain and PiP decoder
+    // resident during sustained playback. Ignore quick play/pause taps.
+    private async Task ReleaseStoppedSurface(SeekPresenter active)
+    {
+        await Task.Delay(400);
+        if(_closed || _parked || !_clock.IsRunning || active!=_seekPresenter || _previewRuns==null)return;
+        active.Dispose();
+        _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
     }
 
     private void PausePlayback()
@@ -622,7 +640,9 @@ internal sealed partial class EditorWindow
         _clock.Stop();
         _player?.Pause();
         PlayFace(false);
-        // The native plane retains its last frame on pause.
+        // The native plane retains its last frame. Warm the replacement off-screen.
+        if(_originalFrames!=null && _session!=null && !_closed && !_opening)
+            _seekPresenter?.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
     }
 
     private void PlaybackTick()
@@ -700,7 +720,10 @@ internal sealed partial class EditorWindow
                 // Keep the last correct texture visible while paused. A seek
                 // acknowledgment can precede actual MediaComposition pixels.
             }
-            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?null:Sync))
+            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?()=>
+            {
+                if(_seekPresenter?.Indexed==true || _originalFrames?.ShortGop==true)Sync();
+            }:Sync))
             {
                 _=SafetyNet();
                 return;

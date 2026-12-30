@@ -1,8 +1,10 @@
 # BaiCut 第三方材料
 
-本说明针对 Windows x64 测试版。BaiCut 的新增代码没有在此另行授予开源许可。
+BaiCut 自有源码以根目录 LICENSE 中的 MIT 许可证发布。项目灵感来自 macOS 上的 [DogSC](https://github.com/laogou717/dogsc)，参考与改写内容保留原作者的 MIT 声明，见 [third_party/dogsc/LICENSE](third_party/dogsc/LICENSE)。依赖、可选模型与外部工具分别遵循各自的许可。
 
 ## 设计参考
+
+官网示例《雪线之上》使用本项目制作的演示页面、合成指针轨迹及 AI 生成的雪山插画素材，由 BaiCut 导出无声成片。网站使用 BaiCut 的标志、字标与合成工程截图。网站演示素材未嵌入 Windows 应用。
 
 Alpha 17 的播放时长、控制点曲线、分层展开和落位行为参考 DogSC 0.4.4（81b45fb3）的 FirstLaunchIntroduction.swift。黑白折带图标、字标路径和开场画面由本项目制作。开发期图标工具 @resvg/resvg-js 不随 Windows 应用分发。
 

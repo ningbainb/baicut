@@ -156,8 +156,10 @@ public static class ClipRenderer
             if (pointer) await Task.Run(() => PointerArtwork.Write(ink, source.Width, source.Height, clip, job, token), token);
             if (filters.Length > 18000)
                 await File.WriteAllTextAsync(script, filters, new UTF8Encoding(false), token);
+            bool recording=CaptureActivity.Active;
             foreach (bool hardware in new[] { true, false })
             {
+                if(recording && hardware)continue;
                 token.ThrowIfCancellationRequested();
                 var args = new ProcessStartInfo(Tool)
                 {
@@ -168,7 +170,7 @@ public static class ClipRenderer
                     WorkingDirectory = directory
                 };
                 void Add(params string[] tokens) { foreach (var item in tokens) args.ArgumentList.Add(item); }
-                Add("-v", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-filter_threads", "4");
+                Add("-v", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-filter_threads", recording?"1":"4","-threads",recording?"2":"4");
                 if (cameraInput != null) Add("-protocol_whitelist", "file,pipe", "-i", cameraInput);
                 if (cameraInput == null || !freeze && source.HasAudio)
                     Add("-protocol_whitelist", "file,pipe", "-ss", N((clip.Start + offset) / 90000d),
@@ -177,7 +179,7 @@ public static class ClipRenderer
                 if (filters.Length > 18000) Add("-/filter:v", script);
                 else Add("-vf", filters);
                 if (hardware) Add("-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "90", "-pix_fmt", "nv12");
-                else Add("-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p");
+                else Add("-c:v", "libx264", "-threads", recording?"2":"6", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p");
                 if (!freeze && source.HasAudio)
                 {
                     Add("-map", cameraInput == null ? "0:a:0?" : "1:a:0?", "-c:a", "aac", "-b:a", "192k");
@@ -186,6 +188,7 @@ public static class ClipRenderer
                 else Add("-an");
                 Add("-map_metadata", "-1", "-t", N(duration), "-movflags", "+faststart", temp);
                 using var process = Process.Start(args) ?? throw new InvalidOperationException("无法启动片段处理器。");
+                try { process.PriorityClass=ProcessPriorityClass.BelowNormal; } catch(Exception) { }
                 using var stop = token.Register(() => { try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } });
                 var errors = process.StandardError.ReadToEndAsync();
                 while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)

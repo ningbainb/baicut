@@ -28,6 +28,35 @@ internal sealed class LocalFrames : IDisposable
         asset.Width is >=32 and <=4096 && asset.Height is >=32 and <=4096 &&
         (asset.Width&1)==0 && (asset.Height&1)==0;
 
+    // Detect short-GOP material from compressed clean points, before allocating
+    // a decoder. A variable or unrecognised stream simply takes the normal path.
+    internal static bool HasShortGop(VideoAsset asset)
+    {
+        MFStartup().CheckError();
+        try
+        {
+            using var reader=MFCreateSourceReaderFromURL(asset.Path,null);
+            using var native=reader.GetNativeMediaType(Video,0);
+            if(native.GetGUID(Keys.Subtype)!=VideoFormatGuids.H264)return false;
+            reader.SetStreamSelection(SourceReaderIndex.AllStreams,false);
+            reader.SetStreamSelection(Video,true);
+            int last=-1,groups=0;
+            for(int i=0;i<48;i++)
+            {
+                using var sample=reader.ReadSample(Video,SourceReaderControlFlag.None,out _,out var flags,out _);
+                if(sample==null || (flags&SourceReaderFlag.Error)!=0 || i-last>9)break;
+                if(sample.GetUInt32(SampleAttributeKeys.CleanPoint,out uint point).Success && point!=0)
+                {
+                    if(last>=0 && i-last>8)return false;
+                    if(last>=0 && ++groups>=4)return true;
+                    last=i;
+                }
+            }
+            return false;
+        }
+        finally {MFShutdown();}
+    }
+
     public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null)
     {
         MFStartup().CheckError();
@@ -69,12 +98,14 @@ internal sealed class LocalFrames : IDisposable
         catch { Dispose(); throw; }
     }
 
-    public bool Read(long target, Func<bool> cancelled, Receive emit,Action<ID3D11Texture2D,uint>? surface=null)
+    internal long Stamp {get; private set;}
+    internal long End => _next;
+    public bool Read(long target, Func<bool> cancelled, Receive emit,Action<ID3D11Texture2D,uint>? surface=null,bool sequential=false)
     {
         // SetCurrentPosition returns the preceding clean sample. Some H.264
         // MFTs reset timestamps after that sample in low-latency mode. Anchor
         // the new run to its end, and restore absolute PTS at the next key.
-        if (_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3)
+        if (!sequential && (_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3))
         {
             _reader.SetCurrentPosition(target);
             _next=-1;
@@ -108,9 +139,10 @@ internal sealed class LocalFrames : IDisposable
             if (raw==0 && _next>0) _epoch=_next;
             else if (_epoch!=0 && Math.Abs(raw-_next)<=_frame/3) _epoch=0;
             long stamp=checked(raw+_epoch);
-            if (stamp>target+_frame/2 || (_next>=0 && stamp<_next-_frame/2)) { _next=-1; return false; }
+            if ((!sequential && stamp>target+_frame/2) || (_next>=0 && stamp<_next-_frame/2)) { _next=-1; return false; }
+            Stamp=stamp;
             _next=checked(stamp+duration);
-            if (_next<=target+50) continue;
+            if (!sequential && _next<=target+50) continue;
             if(Direct && surface!=null)
             {
                 using var plane=sample.GetBufferByIndex(0);
@@ -177,7 +209,7 @@ public static class TimelineThumbnails
         catch (Exception) { return null; }
     }
 
-    private static byte[] Downsample(nint ptr,int w,int h,int stride,int rows,int width,int height,bool hd,bool full)
+    internal static byte[] Downsample(nint ptr,int w,int h,int stride,int rows,int width,int height,bool hd,bool full)
     {
         var pixels=GC.AllocateUninitializedArray<byte>(width*height*4);
         static byte Channel(int v)=>(byte)Math.Clamp((v+128)>>8,0,255);

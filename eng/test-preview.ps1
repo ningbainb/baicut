@@ -1,6 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($ShortGop){$Original4K=$true}
 if($Original4K){$Multi4K=$true}
 if($Multi4K -or $MaxVisibleMs -gt 0){$CheckPixels=$true}
 $ErrorActionPreference='Stop'
@@ -31,6 +32,15 @@ try {
     }
     ffmpeg -nostdin -n -v error -f lavfi -i $source -an -t 24 -c:v libx264 -threads 4 -preset ultrafast -g 60 -bf 0 -pix_fmt yuv420p "$dest/screen.mp4"
     if($LASTEXITCODE){throw 'Could not generate synthetic screen.'}
+    if($ShortGop){
+        # Same images and frame times, but a short reference chain as requested
+        # from the Windows encoder. Preserve the long-GOP fixture for comparison.
+        $old=Get-Item -LiteralPath "$dest/screen.mp4"
+        if($old.DirectoryName -ne $dest -or $old.LinkType -or $old.PSIsContainer){throw 'Expected a local fixture.'}
+        Rename-Item -LiteralPath $old.FullName -NewName 'long-gop.mp4'
+        ffmpeg -nostdin -n -v error -i "$dest/long-gop.mp4" -pix_fmt yuv420p -threads 4 -preset ultrafast -g 8 -bf 0 -an -c:v libx264 "$dest/screen.mp4"
+        if($LASTEXITCODE){throw 'Could not generate short-GOP video.'}
+    }
     $track=for($i=0;$i -lt 2880;$i++){
         @{tick=750*$i;x=.5+.33*[Math]::Sin($i*1.4/120);y=.46+.24*[Math]::Cos($i/120);visible=$true;click=($i%54 -eq 18)}
     }
@@ -46,6 +56,12 @@ try {
         # independently of the player's much earlier SeekCompleted event.
         $movie=Get-ChildItem -LiteralPath $dest -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
         $profile=Get-Content "$dest/preview.json" -Raw |ConvertFrom-Json
+        if($Original4K -and ($profile.width -ne 3840 -or $profile.height -ne 2160 -or $profile.proxies -ne 0)){
+            throw 'Full resolution was not preserved.'
+        }
+        if($ShortGop -and (!$profile.shortGop -or $profile.hits -or $profile.indexBytes)){
+            throw 'Short GOP should read directly from the source.'
+        }
         $frames=(ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of json $movie|ConvertFrom-Json).frames
         if($LASTEXITCODE){throw 'Cannot read compositor timestamps.'}
         $tile=Join-Path $dest ([Guid]::NewGuid().ToString('N')+'.rgb')

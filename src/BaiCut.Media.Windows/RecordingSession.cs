@@ -72,12 +72,15 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         target.Item.Closed += Closed;
         try
         {
+            using var activity = new CaptureActivity();
             using var device = D3D11.D3D11CreateDevice(DriverType.Hardware,
                 DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, [FeatureLevel.Level_11_0]);
             using var context = device.ImmediateContext;
             using var guard = context.QueryInterface<ID3D11Multithread>();
             guard.SetMultithreadProtected(true);
             using var dxgi = device.QueryInterface<IDXGIDevice>();
+            // Device-local scheduling only. A driver can decline this hint.
+            _ = dxgi.SetGPUThreadPriority(2);
             using var adapter = dxgi.GetAdapter();
             using var captureDevice = CaptureInterop.AsDevice(dxgi);
             using var audio = new SessionAudio(_clock, options, Warn);
@@ -113,7 +116,11 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     {
                         MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
                         MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
-                        MaxWriteMs = Math.Round(mux.MaxWriteMs, 2)
+                        MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),
+                        MaxSourceGapMs = Math.Round(mux.MaxSourceGapMs,2),
+                        SourceGaps = mux.SourceGaps, ArrivalGaps = mux.ArrivalGaps,
+                        SlowConversions = mux.SlowConversions, SlowWrites = mux.SlowWrites,
+                        RecoveredUpdates = mux.RecoveredUpdates
                     };
                 }
                 catch (IOException) when (File.Exists(path) && index < 999) { }
@@ -143,7 +150,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     }
 
     private readonly record struct Statistics(TimeSpan Duration, long Received, long Submitted, long Skipped, int Resizes,
-        double MaxArrivalGapMs, double MaxConvertMs, double MaxWriteMs);
+        double MaxArrivalGapMs, double MaxConvertMs, double MaxWriteMs, double MaxSourceGapMs,
+        int SourceGaps, int ArrivalGaps, int SlowConversions, int SlowWrites, int RecoveredUpdates);
 
     private Statistics Pump(VideoBridge bridge, Direct3D11CaptureFramePool pool, GraphicsCaptureSession session,
         SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder)
@@ -151,6 +159,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         IMFSample? pending = null;
         long submitted = 0;
         long maxWriteTicks = 0;
+        int slowWrites = 0;
         var startup = Stopwatch.StartNew();
         long nextDiskCheck = 5000;
         int diskCheckRunning = 0;
@@ -163,6 +172,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 videoWriter(sample);
                 long dt = Stopwatch.GetTimestamp() - t0;
                 if (dt > maxWriteTicks) maxWriteTicks = dt;
+                if (dt > Stopwatch.Frequency / options.Fps) slowWrites++;
                 submitted++;
             }
         }
@@ -182,6 +192,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     if (previous is not null) Submit(previous, next.SampleTime);
                 }
                 else if (bridge.Ready.IsCompleted) break;
+                else if (bridge.FlushQuietUpdate()) continue;
                 else if (pending is null && startup.ElapsedMilliseconds > 8000)
                     throw new TimeoutException("没有收到画面，请还原窗口并确认允许录屏。");
                 else if (pending is not null && _clock.Map(Now, out long now) &&
@@ -237,7 +248,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes,
                 ToMs(Volatile.Read(ref bridge.MaxArrivalGapTicks)),
                 ToMs(Volatile.Read(ref bridge.MaxConvertTicks)),
-                ToMs(maxWriteTicks));
+                ToMs(maxWriteTicks), TimeSpan.FromTicks(bridge.MaxSourceGap).TotalMilliseconds,
+                bridge.SourceGaps,bridge.ArrivalGaps,bridge.SlowConversions,slowWrites,bridge.RecoveredUpdates);
         }
         finally
         {
@@ -257,7 +269,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         public readonly BlockingCollection<IMFSample> Ready = new(10);
         public long Received, Skipped, LastPts = -1;
         public long MaxArrivalGapTicks, MaxConvertTicks;
-        private long _lastArrivalSw;
+        private long _lastArrivalSw, _lastSource=-1;
+        private IMFSample? _trailing;
+        public long MaxSourceGap;
+        public int SourceGaps,ArrivalGaps,SlowConversions,RecoveredUpdates;
         public int Resizes;
         public Exception? Failure { get; private set; }
 
@@ -321,14 +336,36 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             {
                 long gap = arrivalSw - _lastArrivalSw;
                 if (gap > MaxArrivalGapTicks) MaxArrivalGapTicks = gap;
+                if (gap > Stopwatch.Frequency/20) ArrivalGaps++;
             }
             _lastArrivalSw = arrivalSw;
             long time = frame.SystemRelativeTime.Ticks;
             if (!owner._live) owner._clock.Start(time);
             if (!owner._clock.Map(time, out var pts)) return;
             Received++;
-            if (pts <= LastPts || !_pacer.Accept(pts)) { Skipped++; return; }
-            IMFSample? sample = Allocate();
+            if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
+            if (_lastSource>=0)
+            {
+                long gap=pts-_lastSource;
+                if (gap>MaxSourceGap) MaxSourceGap=gap;
+                if (gap>TimeSpan.TicksPerSecond/20) SourceGaps++;
+                if (gap>2*TimeSpan.TicksPerSecond/fps) PublishTrailing();
+            }
+            _lastSource=pts;
+            // A burst on a 120/144 Hz display can finish between two 60 Hz slots.
+            // Retain just its last independent NV12 sample until a newer frame
+            // supersedes it. Never retain a WGC texture or wait on the writer.
+            bool accepted=_pacer.Accept(pts);
+            if (_trailing!=null) Skipped++;
+            var sample=_trailing;
+            _trailing=null;
+            if(!accepted && Ready.Count>=5)
+            {
+                sample?.Dispose();
+                Skipped++;
+                return;
+            }
+            sample??=Allocate();
             if (sample is null) return;
             try
             {
@@ -338,8 +375,14 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 _converter.Convert(texture, sample);
                 long cdt = Stopwatch.GetTimestamp() - c0;
                 if (cdt > MaxConvertTicks) MaxConvertTicks = cdt;
+                if(cdt>Stopwatch.Frequency/fps) SlowConversions++;
                 sample.SampleTime = pts;
-                if (Ready.TryAdd(sample))
+                if(!accepted)
+                {
+                    _trailing=sample;
+                    sample=null;
+                }
+                else if (Ready.TryAdd(sample))
                 {
                     sample = null;
                     LastPts = pts;
@@ -348,6 +391,34 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 else Interlocked.Increment(ref owner._dropped);
             }
             finally { sample?.Dispose(); }
+        }
+
+        // All calls hold the same gate as FrameArrived. Preserve the actual
+        // source timestamp even when the quiet period is detected later.
+        private bool PublishTrailing()
+        {
+            if(_trailing is not { } sample)return false;
+            var pts=sample.SampleTime;
+            _trailing=null;
+            if(pts<=LastPts){Skipped++;sample.Dispose();return false;}
+            if(!Ready.TryAdd(sample))
+            {
+                sample.Dispose();
+                Interlocked.Increment(ref owner._dropped);
+                return false;
+            }
+            LastPts=pts;
+            RecoveredUpdates++;
+            return true;
+        }
+
+        public bool FlushQuietUpdate()
+        {
+            lock(owner._gate)
+            {
+                return !_finished && _trailing!=null &&
+                    Stopwatch.GetTimestamp()-_lastArrivalSw>=Stopwatch.Frequency*3/(2*fps) && PublishTrailing();
+            }
         }
 
         public IMFSample? Hold(IMFSample original, long pts)
@@ -377,6 +448,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             {
                 if (_finished) return;
                 _finished = true;
+                PublishTrailing();
                 Ready.CompleteAdding();
             }
         }

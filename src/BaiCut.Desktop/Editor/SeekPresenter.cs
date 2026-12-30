@@ -22,9 +22,9 @@ internal sealed class SeekPresenter : IDisposable
         public Action? Settled;
         public bool Delivered;
     }
-    private readonly SwapChainPanel _panel,_alternate;
-    private IPanel? _otherHost;
-    private volatile int _front;
+    private readonly SwapChainPanel _panel;
+    private readonly OriginalFrames? _original;
+    public bool Indexed=>_video?.Indexed==true;
     private readonly IReadOnlyList<PreviewRun> _runs;
     private readonly CaptureSize _size;
     private readonly PreviewScene? _scene;
@@ -39,13 +39,15 @@ internal sealed class SeekPresenter : IDisposable
     private PausedVideo? _video;
 #if BAICUT_DIAGNOSTICS
     public int Offered, Presented;
+    public bool MeasureGpu;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<double> Drained = new(), VisibleUI = new();
     public bool HardwareFrames=>_video?.HardwareFrames==true;
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Latencies = new();
 #endif
 
-    public SeekPresenter(SwapChainPanel panel,SwapChainPanel alternate,IReadOnlyList<PreviewRun> runs,CaptureSize size,PreviewScene? scene)
+    public SeekPresenter(SwapChainPanel panel,OriginalFrames? original,IReadOnlyList<PreviewRun> runs,CaptureSize size,PreviewScene? scene)
     {
-        _panel=panel; _alternate=alternate; _runs=runs; _size=size; _scene=scene;
+        _panel=panel; _original=original; _runs=runs; _size=size; _scene=scene;
         _queue=panel.DispatcherQueue;
         panel.SizeChanged+=Resize;
     }
@@ -94,7 +96,7 @@ internal sealed class SeekPresenter : IDisposable
     {
         if(keep) return;
         _wanted=null;
-        _panel.Opacity=_alternate.Opacity=0;
+        _panel.Opacity=0;
     }
 
     private bool Obsolete(Request request)
@@ -118,18 +120,24 @@ internal sealed class SeekPresenter : IDisposable
             if(Obsolete(request)) continue;
             try
             {
-                _video ??= new PausedVideo(_size);
+                _video ??= new PausedVideo(_size,_original);
 #if BAICUT_DIAGNOSTICS
                 if(request.Mode==Mode.Exact) Interlocked.Increment(ref Offered);
 #endif
-                // Keep the settled frame visible until the next texture is complete.
-                int slot=1-_front;
-                bool ok=_video.TryRender(request.Run,request.Tick,_scene,slot,()=>Obsolete(request));
+                // Flip-sequential keeps the displayed frame until the back buffer is presented.
+                bool ok=_video.TryRender(request.Run,request.Tick,_scene,()=>Obsolete(request));
                 if(Obsolete(request)) continue;
 #if BAICUT_DIAGNOSTICS
                 if(ok && request.Mode==Mode.Exact) Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
 #endif
-                _queue.TryEnqueue(()=>Show(request,ok,slot));
+                _queue.TryEnqueue(()=>Show(request,ok));
+#if BAICUT_DIAGNOSTICS
+                if (MeasureGpu && ok && request.Mode == Mode.Exact)
+                {
+                    _video.DrainForMeasurement();
+                    Drained.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
+                }
+#endif
             }
             catch(NotSupportedException)
             {
@@ -144,13 +152,13 @@ internal sealed class SeekPresenter : IDisposable
         }
     }
 
-    private void Show(Request request,bool ready,int slot=0)
+    private void Show(Request request,bool ready)
     {
         if(Obsolete(request) || _video==null) return;
         request.Delivered=true;
         if(!ready)
         {
-            _panel.Opacity=_alternate.Opacity=0;
+            _panel.Opacity=0;
             if(request.Mode==Mode.Exact)request.Ready?.Invoke();
             request.Settled?.Invoke();
             return;
@@ -160,16 +168,13 @@ internal sealed class SeekPresenter : IDisposable
             if(_host==null)
             {
                 _host=_panel.As<IPanel>();
-                _otherHost=_alternate.As<IPanel>();
-                _host.SetSwapChain(_video.SwapChain(0));
-                _otherHost.SetSwapChain(_video.SwapChain(1));
+                _host.SetSwapChain(_video.SwapChain);
                 _video.Resize(_panel.ActualWidth,_panel.ActualHeight);
             }
             if(request.Mode==Mode.Prepare) return;
-            _front=slot;
-            _panel.Opacity=1-slot; _alternate.Opacity=slot;
+            _panel.Opacity=1;
 #if BAICUT_DIAGNOSTICS
-            if(request.Mode==Mode.Exact) Presented++;
+            if(request.Mode==Mode.Exact) { Presented++; VisibleUI.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds); }
 #endif
             request.Ready?.Invoke();
             request.Settled?.Invoke();
@@ -183,7 +188,7 @@ internal sealed class SeekPresenter : IDisposable
         _closed=true;
         Clear();
         _panel.SizeChanged-=Resize;
-        try { _host?.SetSwapChain(0); _otherHost?.SetSwapChain(0); } catch(COMException) { }
+        try { _host?.SetSwapChain(0); } catch(COMException) { }
         Task? worker;
         lock(_gate) { worker=_worker; _pending=null; }
         // Teardown can overlap the next composition. Always release even if a

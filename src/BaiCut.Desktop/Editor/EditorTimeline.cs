@@ -765,6 +765,26 @@ internal sealed partial class EditorWindow
                 var job=QueueProxy(asset);
                 var input=job==null?asset:(await job.WaitAsync(cancel.Token)??asset);
                 if((long)input.Width*input.Height>2560*1440)count=Math.Min(count,5);
+                // The full-resolution index already visits these frames. Publish
+                // its strip progressively instead of opening a second 4K decoder.
+                if(_originalFrames is { } index && index.Source==input && w==160 && h==index.ThumbHeight && limit>=5)
+                {
+                    for(int n=0;n<5;n++)
+                    {
+                        var frame=await index.Thumbnail(n).WaitAsync(cancel.Token);
+                        if(_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id))return;
+                        if(frame==null)break;
+                        var bitmap=new WriteableBitmap(w,h);
+                        using(var stream=bitmap.PixelBuffer.AsStream())stream.Write(frame);
+                        bitmap.Invalidate();
+                        pool.Add(bitmap);
+                        _thumbs[asset.Id]=pool.ToArray();
+                        if(_scrubPointer==null)DrawTimeline();
+                        if(_shelf==Inspector.Library)RefreshShelf();
+                    }
+                    if(pool.Count==5)return;
+                    pool.Clear();
+                }
                 var decoded = await TimelineThumbnails.LoadAsync(input,w,h,count,cancel.Token);
                 if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
                 if (decoded!=null)

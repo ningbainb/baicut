@@ -59,7 +59,16 @@ internal static class HardwareH264
             FileFlags.None, destination);
         using var writer = MFCreateSinkWriterFromURL(destination, file, settings);
         int stream = writer.AddStream(output);
-        writer.SetInputMediaType(stream, input, null);
+        if ((long)width*height>2560*1440)
+        {
+            // CODECAPI_AVEncMPVGOPSize. Bound the dependency chain for new UHD
+            // recordings on encoders that accept the hint. Never require it.
+            using var codec=MFCreateAttributes(1);
+            codec.Set(new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"),8u).CheckError();
+            try {writer.SetInputMediaType(stream,input,codec);}
+            catch(SharpGen.Runtime.SharpGenException){writer.SetInputMediaType(stream,input,null);}
+        }
+        else writer.SetInputMediaType(stream, input, null);
         int audioStream = audio ? SessionAudio.AddStream(writer) : -1;
         writer.BeginWriting();
         bool accepted=false;

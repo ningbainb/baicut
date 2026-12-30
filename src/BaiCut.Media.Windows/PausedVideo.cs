@@ -14,10 +14,10 @@ public sealed partial class PausedVideo : IDisposable
 {
     private readonly ID3D11Device _gpu;
     private readonly ID3D11DeviceContext _context;
-    private readonly IDXGISwapChain1[] _chains=new IDXGISwapChain1[2];
-    private readonly ID3D11Texture2D[] _buffers=new ID3D11Texture2D[2];
-    private ID3D11Texture2D _back=>_buffers[_slot];
-    private int _slot;
+    private readonly IDXGISwapChain1 _chain;
+    private readonly ID3D11Texture2D _back;
+    private readonly OriginalFrames? _original;
+    private byte[]? _unpacked,_scratch;
     private readonly CaptureSize _size;
     private ID3D11Texture2D _picture;
     private CaptureSize _mainSize;
@@ -28,21 +28,20 @@ public sealed partial class PausedVideo : IDisposable
     private LocalFrames? _reader;
     private VideoAsset? _source;
     private bool _noDxva;
+    public bool Indexed {get; private set;}
     public bool HardwareFrames=>_reader?.Direct==true;
-    public nint SwapChain(int slot) => _chains[slot].NativePointer;
+    public nint SwapChain => _chain.NativePointer;
     public void Resize(double width,double height)
     {
         if(width<=0 || height<=0) return;
-        foreach(var chain in _chains)
-        {
-        using var sized=chain.QueryInterface<IDXGISwapChain2>();
+        using var sized=_chain.QueryInterface<IDXGISwapChain2>();
         sized.MatrixTransform=System.Numerics.Matrix3x2.CreateScale((float)(width/_size.Width),(float)(height/_size.Height));
-        }
     }
     public static bool Supports(VideoAsset source) => LocalFrames.CanRead(source);
 
-    public PausedVideo(CaptureSize size)
+    public PausedVideo(CaptureSize size,OriginalFrames? original=null)
     {
+        _original=original;
         _size=_mainSize=size;
         try
         {
@@ -55,16 +54,13 @@ public sealed partial class PausedVideo : IDisposable
             dxgi.MaximumFrameLatency=1;
             using var adapter=dxgi.GetAdapter();
             using var factory=adapter.GetParent<IDXGIFactory2>();
-            for(int i=0;i<_chains.Length;i++)
-            {
-            _chains[i]=factory.CreateSwapChainForComposition(_gpu,new SwapChainDescription1
+            _chain=factory.CreateSwapChainForComposition(_gpu,new SwapChainDescription1
             {
                 Width=(uint)size.Width,Height=(uint)size.Height,Format=Format.B8G8R8A8_UNorm,
                 SampleDescription=new SampleDescription(1,0),BufferUsage=Usage.RenderTargetOutput,
                 BufferCount=2,Scaling=Scaling.Stretch,SwapEffect=SwapEffect.FlipSequential,AlphaMode=AlphaMode.Ignore
             },null);
-            _buffers[i]=_chains[i].GetBuffer<ID3D11Texture2D>(0);
-            }
+            _back=_chain.GetBuffer<ID3D11Texture2D>(0);
             _picture=Texture((uint)size.Width,(uint)size.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
         }
         catch {Dispose(); throw;}
@@ -82,12 +78,6 @@ public sealed partial class PausedVideo : IDisposable
             _reader?.Dispose(); _reader=null; _source=null;
             _color?.Dispose(); _color=null;
             _planes?.Dispose(); _planes=null;
-            if(!_noDxva && (long)source.Width*source.Height>2560*1440)
-            {
-                try {_reader=new LocalFrames(source,_gpu);}
-                catch(Exception){_noDxva=true;}
-            }
-            _reader??=new LocalFrames(source);
             _source=source;
         }
         if(!ReferenceEquals(controls,_controls))
@@ -104,9 +94,8 @@ public sealed partial class PausedVideo : IDisposable
         }
     }
 
-    public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,int slot,Func<bool> cancelled)
+    public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled)
     {
-        _slot=slot;
         long delta=tick-run.From,sourceTime=run.SourceStart+delta,timestamp=run.EffectTime+delta;
         var source=run.Source;
         var controls=run.Controls;
@@ -120,48 +109,79 @@ public sealed partial class PausedVideo : IDisposable
             _mainSize=main;
         }
         if (cancelled()) return false;
-        bool Fetch()=>_reader!.Read(EditSession.Time(sourceTime).Ticks,cancelled,(data,pitch,rows)=>
+        long target=EditSession.Time(sourceTime).Ticks;
+        void Upload(nint data,int pitch,int rows,bool hd,bool full)
         {
             if(_planes==null || _planes.Description.Height!=rows)
             {
                 _planes?.Dispose(); _color?.Dispose();
                 _planes=Texture((uint)source.Width,(uint)rows,Format.NV12,BindFlags.Decoder);
-                var colorspace = Space(_reader);
+                var colorspace = Space(hd,full);
                 _color=new Nv12Converter(_gpu,_context,(uint)source.Width,(uint)rows,(uint)Math.Clamp(source.Fps,1,120),
                     _mainSize,new FrameRect(0,0,source.Width,source.Height),colorspace);
             }
             _context.UpdateSubresource(_planes,0,null,data,(uint)pitch,0);
             _color!.Convert(_planes,_picture);
-        },(texture,slice)=>
+        }
+        void Surface(ID3D11Texture2D texture,uint slice)
         {
+            if(_planes!=null)
+            {
+                _planes.Dispose();_planes=null;
+                _color?.Dispose();_color=null;
+            }
             var desc=texture.Description;
             _color??=new Nv12Converter(_gpu,_context,desc.Width,desc.Height,(uint)Math.Clamp(source.Fps,1,120),
-                _mainSize,new FrameRect(0,0,source.Width,source.Height),Space(_reader));
+                _mainSize,new FrameRect(0,0,source.Width,source.Height),Space(_reader!));
             _color.Convert(texture,_picture,sourceSlice:slice);
-        });
-        bool ok;
-        try {ok=Fetch();}
-        catch(Exception) when(_reader?.Direct==true)
+        }
+        bool Fetch()
         {
-            _noDxva=true;_reader.Dispose();_reader=null;_source=null;
-            if(cancelled())return false;
-            UseSource(source,controls);
-            ok=Fetch();
+            if(_reader==null && !_noDxva && (long)source.Width*source.Height>2560*1440)
+            {
+                try {_reader=new LocalFrames(source,_gpu);}
+                catch(Exception){_noDxva=true;}
+            }
+            _reader??=new LocalFrames(source);
+            return _reader.Read(target,cancelled,(data,pitch,rows)=>Upload(data,pitch,rows,_reader.Hd,_reader.FullRange),Surface);
+        }
+        bool ok=Indexed=_original?.TryRead(source,target,cancelled,ref _unpacked,ref _scratch,Upload)==true;
+        if(ok && _reader!=null && _original?.Worker.IsCompleted==true)
+        {
+            _reader.Dispose();
+            _reader=null;
+        }
+        if(!ok && !cancelled())
+        {
+            try {ok=Fetch();}
+            catch(Exception) when(_reader?.Direct==true)
+            {
+                _noDxva=true;_reader.Dispose();_reader=null;
+                _color?.Dispose();_color=null; _planes?.Dispose();_planes=null;
+                if(cancelled())return false;
+                ok=Fetch();
+            }
         }
         if(!ok || cancelled())return false;
         if(scene!=null)
         {
-            if(_effect!=null)
+            bool direct=run.Frame==null || run.Frame==new FrameRect(0,0,_size.Width,_size.Height);
+            if(direct)
+            {
+                if(_effect!=null)_effect.Render(_picture,_back,timestamp);
+                else _context.CopyResource(_back,_picture);
+            }
+            else if(_effect!=null)
             {
                 _processed??=Texture((uint)_mainSize.Width,(uint)_mainSize.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
                 _effect.Render(_picture,_processed,timestamp);
             }
-            if(!Composite(scene,run,tick,_effect==null?_picture:_processed!,cancelled))return false;
+            if(!Composite(scene,run,tick,direct?null:_effect==null?_picture:_processed,cancelled))return false;
         }
         else if (_effect!=null) _effect.Render(_picture,_back,timestamp);
         else _context.CopyResource(_back,_picture);
         if(cancelled())return false;
-        _chains[slot].Present(1,PresentFlags.None).CheckError();
+        _chain.Present(1,PresentFlags.None).CheckError();
         return true;
     }
 
@@ -169,8 +189,7 @@ public sealed partial class PausedVideo : IDisposable
     {
         ReleaseComposite();
         _reader?.Dispose(); _effect?.Release(); _color?.Dispose(); _planes?.Dispose();
-        foreach(var buffer in _buffers)buffer?.Dispose();
-        foreach(var chain in _chains)chain?.Dispose();
+        _back?.Dispose(); _chain?.Dispose();
         _picture?.Dispose(); _context?.Dispose(); _gpu?.Dispose();
     }
 }

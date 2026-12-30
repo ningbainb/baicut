@@ -33,11 +33,13 @@ public static class PreviewProxy
             };
             // Bound codec workers and output size. Pass through timestamps,
             // do not synthesize a new frame clock or re-encode audio.
+            bool recording=CaptureActivity.Active;
+            string workers=recording?"1":"2";
             string[] args=["-nostdin","-hide_banner","-loglevel","error","-n","-protocol_whitelist","file",
-                "-threads","2","-filter_threads","2","-f","mov","-i",source.Path,
+                "-threads",workers,"-filter_threads",workers,"-f","mov","-i",source.Path,
                 "-map","0:v:0","-map","0:a?","-map_metadata","-1","-map_chapters","-1",
                 "-vf",$"scale={size.Width}:{size.Height}:flags=fast_bilinear","-fps_mode","passthrough",
-                "-c:v","libx264","-threads","3","-preset","ultrafast","-crf","21","-g","6","-bf","0",
+                "-c:v","libx264","-threads",recording?"1":"3","-preset","ultrafast","-crf","21","-g","6","-bf","0",
                 "-refs","1","-pix_fmt","yuv420p","-c:a","copy","-fs","536870912",file];
             foreach(var arg in args) start.ArgumentList.Add(arg);
             using var process=Process.Start(start) ?? throw new IOException("预览副本未启动");

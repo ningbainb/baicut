@@ -97,9 +97,10 @@ public sealed partial class PausedVideo
         }
     }
 
-    private static ColorSpaceType Space(LocalFrames reader)=>reader.Hd
-        ? (reader.FullRange ? ColorSpaceType.YcbcrFullG22LeftP709 : ColorSpaceType.YcbcrStudioG22LeftP709)
-        : (reader.FullRange ? ColorSpaceType.YcbcrFullG22LeftP601 : ColorSpaceType.YcbcrStudioG22LeftP601);
+    private static ColorSpaceType Space(LocalFrames reader)=>Space(reader.Hd,reader.FullRange);
+    private static ColorSpaceType Space(bool hd,bool full)=>hd
+        ? (full ? ColorSpaceType.YcbcrFullG22LeftP709 : ColorSpaceType.YcbcrStudioG22LeftP709)
+        : (full ? ColorSpaceType.YcbcrFullG22LeftP601 : ColorSpaceType.YcbcrStudioG22LeftP601);
 
     private static readonly DFormat Opaque=new(Format.B8G8R8A8_UNorm,DAlpha.Ignore);
     private ID2D1Bitmap1 Upload(byte[] bgra,int w,int h,bool alpha)
@@ -125,7 +126,7 @@ public sealed partial class PausedVideo
         return bytes;
     }
 
-    private bool Composite(PreviewScene scene,PreviewRun run,long tick,ID3D11Texture2D primary,Func<bool> cancelled)
+    private bool Composite(PreviewScene scene,PreviewRun run,long tick,ID3D11Texture2D? primary,Func<bool> cancelled)
     {
         if(_draw==null)
         {
@@ -188,7 +189,7 @@ public sealed partial class PausedVideo
         try
         {
             if(rect!=bounds)Paint(_gradient!,bounds);
-            PaintTexture(primary,rect);
+            if(primary!=null)PaintTexture(primary,rect);
             if(_decoration!=null)Paint(_decoration,bounds);
             slots=0;
             foreach(var item in scene.Items)

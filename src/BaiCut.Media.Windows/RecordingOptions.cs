@@ -20,4 +20,10 @@ public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Si
     public double MaxArrivalGapMs { get; init; }
     public double MaxConvertMs { get; init; }
     public double MaxWriteMs { get; init; }
+    public double MaxSourceGapMs { get; init; }
+    public int SourceGaps { get; init; }
+    public int ArrivalGaps { get; init; }
+    public int SlowConversions { get; init; }
+    public int SlowWrites { get; init; }
+    public int RecoveredUpdates { get; init; }
 }

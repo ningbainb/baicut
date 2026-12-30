@@ -82,7 +82,7 @@ try {
     $guide=Get-Content -LiteralPath 'docs/quickstart.txt' -Encoding utf8 -Raw
     [IO.File]::WriteAllText((Join-Path $package '快速上手.txt'),$tips+[Environment]::NewLine+$guide,[Text.UTF8Encoding]::new($true))
 
-    Copy-Item -LiteralPath 'THIRD_PARTY_NOTICES.md' -Destination $folder
+    Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY_NOTICES.md' -Destination $folder
     $licenses=(New-Item -Path (Join-Path $folder 'third_party') -ItemType Directory -Force).FullName
     foreach($lib in 'dogsc','whisper.cpp','Whisper','LLamaSharp','llama.cpp','Qwen3') {
         Copy-Item -LiteralPath (Join-Path 'third_party' $lib) -Destination $licenses -Recurse

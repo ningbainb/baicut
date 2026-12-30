@@ -88,6 +88,8 @@ internal static class EnduranceChecks
                     clip.MaxArrivalGapMs,
                     clip.MaxConvertMs,
                     clip.MaxWriteMs,
+                    clip.MaxSourceGapMs,clip.SourceGaps,clip.ArrivalGaps,
+                    clip.SlowConversions,clip.SlowWrites,clip.RecoveredUpdates,
                     displayHz = source.RefreshRate,
                     sourcePresents = source.Presents,
                     averageCpu = Cpu(),

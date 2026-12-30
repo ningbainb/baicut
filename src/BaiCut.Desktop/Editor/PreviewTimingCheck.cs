@@ -109,7 +109,11 @@ internal sealed partial class EditorWindow
         try
         {
 
+        if (_seekPresenter != null) _seekPresenter.MeasureGpu = File.Exists(Path.Combine(folder, "gpu-drain.bench"));
+        int indexedAtPause=_originalFrames?.Count??0;
+        int initialHits=_originalFrames?.Hits??0;
         var seeks=new List<double>();
+        var cpuSeeks = new List<double>();
         int fallback=0;
         var posters=new List<double>();
         for(int n=0;n<24;n++)
@@ -127,6 +131,7 @@ internal sealed partial class EditorWindow
             try
             {
                 Seek(target);
+                cpuSeeks.Add(Math.Round(t.Elapsed.TotalMilliseconds,2));
                 await Until(()=>_completedSeek==_seekSerial || _still.Source!=null,"Seek display");
                 if(_still.Source!=null)fallback++;
                 posters.Add(t.Elapsed.TotalMilliseconds);
@@ -149,12 +154,15 @@ internal sealed partial class EditorWindow
         var stats=new{
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
+            indexedAtPause,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
             hardwareFrames=_seekPresenter?.HardwareFrames,proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
             width=_previewPixels.Width,height=_previewPixels.Height,clips=Edit.Clips.Count,
             pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),
             playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),
             totalSeeks=posters.Count,acknowledged=seeks.Count,seekMedianMs=Quantile(seeks,.5),seekP95Ms=Quantile(seeks,.95),
             offeredFrames=_seekPresenter?.Offered, fastFrames=_seekPresenter?.Presented,
+            cpuSeeks,drained=_seekPresenter?.Drained.Select(t=>Math.Round(t,2)).ToArray(),
+            dispatch=_seekPresenter?.VisibleUI.Select(t=>Math.Round(t,2)).ToArray(),
             gpuReadyMs=_seekPresenter?.Latencies.Select(t=>Math.Round(t,2)).ToArray(),
             fallback, observed,ackUiMedianMs=Quantile(posters,.5),ackUiP95Ms=Quantile(posters,.95),
             peakMiB=Math.Round(process.PeakWorkingSet64/1048576d,2),phases};
