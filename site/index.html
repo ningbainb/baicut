@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#ffffff">
   <title>BaiCut · Windows 录屏与剪辑</title>
   <meta name="description" content="为 Windows 打造的开源录屏与剪辑工具。跟随点击自动运镜，录完还能微调取景、剪掉口误，给讲解配上双语字幕。">
-  <link rel="canonical" href="https://ningbainb.github.io/baicut/">
+  <link rel="canonical" href="https://baicut.1521003.xyz/">
   <meta property="og:title" content="BaiCut · 让录屏，有声有色。">
   <meta property="og:description" content="为 Windows 打造的开源录屏与剪辑工具。跟随点击自动运镜，录完还能微调取景、剪掉口误，给讲解配上双语字幕。">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://ningbainb.github.io/baicut/">
-  <meta property="og:image" content="https://ningbainb.github.io/baicut/assets/cover.jpg">
+  <meta property="og:url" content="https://baicut.1521003.xyz/">
+  <meta property="og:image" content="https://baicut.1521003.xyz/assets/cover.jpg">
   <meta property="og:image:alt" content="BaiCut · 让录屏，有声有色。雪山前的滑翔伞和 Windows 录制条">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" type="image/svg+xml" href="assets/BaiCut.svg">
-  <link rel="preload" href="assets/alpine.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=18.2">
-  <script defer src="site.js?v=18.1"></script>
+  <link rel="preload" href="assets/alpine.webp" as="image" fetchpriority="high">
+  <link rel="stylesheet" href="style.css?v=19.1">
+  <script defer src="site.js?v=19.1"></script>
 </head>
 <body id="top">
   <a href="#main" class="skip">跳到主要内容</a>
@@ -48,10 +48,10 @@
         <h1 id="tagline">让录屏，<br>有声有色。</h1>
         <p>在 Windows 上录下操作，镜头跟着点击走。<br>录完还能调视角、剪口误、加字幕。</p>
         <div class="actions">
-          <a class="button solid download" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe" aria-describedby="build-stamp"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
+          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe" aria-describedby="build-stamp"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
           <a href="assets/flight.mp4" class="button glass film-link"><svg aria-hidden="true"><use href="#play"/></svg>播放样片 · 6 秒</a>
         </div>
-        <div id="build-stamp">Alpha 18 · 37.28 MiB · 未签名 <a href="#start">安装与校验</a></div>
+        <div id="build-stamp">Alpha 19 · 37.31 MiB · 未签名 <a href="#start">安装与校验</a><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe">GitHub 直连</a></div>
       </div>
       <a class="toolbar film-link" href="assets/flight.mp4" aria-label="播放样片，预览 BaiCut 的自动跟随运镜">
         <img src="assets/window.webp" width="790" height="190" alt="BaiCut 窗口录制条">
@@ -83,7 +83,7 @@
       </div>
       <figure class="product" id="screen">
         <button type="button" class="inspect" aria-label="放大当前界面">
-          <img src="assets/editor.webp" alt="在时间线上选中片段，边看画面边调字幕。" width="2314" height="1517" loading="lazy">
+          <img src="assets/editor.webp?v=19.1" alt="在时间线上选中片段，边看画面边调字幕。" width="2314" height="1517" loading="lazy">
           <span><svg aria-hidden="true"><use href="#enlarge"/></svg></span>
         </button>
         <figcaption aria-live="polite">在时间线上选中片段，边看画面边调字幕。</figcaption>
@@ -117,20 +117,25 @@
         <h2 id="start-title">先录一小段。</h2>
         <p>选一个窗口，录下几次点击。说错了就再讲一遍，录完剪掉前一句，给留下的那句配上字幕。</p>
         <div class="actions">
-          <a class="button solid download" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
+          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
           <a href="https://github.com/ningbainb/baicut/blob/main/docs/guide.md" class="text-link">打开使用指南 <svg aria-hidden="true"><use href="#out"/></svg></a>
         </div>
       </div>
       <div class="guide">
         <details open>
           <summary>第一次在 Windows 上安装？</summary>
-          <p>下载适用于 Windows 11 x64 的安装包。Alpha 18 是未签名的公开测试版，请核对来源和校验值，遵循设备的安全策略。升级前先停止录制、保存工程并退出旧版。</p>
+          <p>下载适用于 Windows 11 x64 的安装包。Alpha 19 是未签名的公开测试版，请核对来源和校验值，遵循设备的安全策略。升级前先停止录制、保存工程并退出旧版。</p>
           <p>在下载文件夹里打开 PowerShell，运行下面的命令。核对 SHA-256 后，双击安装程序，装好后从开始菜单打开 BaiCut。</p>
-          <div class="command"><pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.18-Setup-win-x64.exe'</code></pre>
+          <div class="command"><pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.19-Setup-win-x64.exe'</code></pre>
             <button type="button" class="copy" aria-live="polite">复制命令</button>
           </div>
-          <code class="checksum">af67d7a33a6cba73f426fc98c2e69b535d2170837cc8af979764bbba6eecbd59</code>
-          <div class="release-links"><a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18">发行说明 ↗</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256">下载校验文件 ↓</a></div>
+          <code class="checksum">a73a91e9ade5fcd54f97f56b0fb984829500954bb32c90dbf86a09cb4f1e8894</code>
+          <div class="release-links"><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe">GitHub 直连 ↓</a><a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19">发行说明 ↗</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe.sha256">下载校验文件 ↓</a></div>
+        </details>
+        <details>
+          <summary>装好后，怎么更新？</summary>
+          <p>打开录制条的「… → 更新」，或点项目库左侧的「检查更新」。安装版每天在空闲时检查一次，你可以随时关掉。便携版默认手动检查。</p>
+          <p>点「下载安装包」后，BaiCut 会先走加速线路，失败时自动切到 GitHub。校验通过后，保存工程并关闭其他窗口，再点「退出并安装」。Alpha 18 及更早版本需要先从本页手动安装一次。</p>
         </details>
         <details>
           <summary>录窗口、区域，还是整个屏幕？</summary>
@@ -173,6 +178,7 @@ dotnet run -c Release --project src/BaiCut.Desktop</code></pre>
         <p>灵感来自 Mac 上的 <a href="https://github.com/laogou717/dogsc">DogSC</a>。BaiCut 由 ningbainb 独立维护。<br class="wide">接下来会继续优化 Windows 长录、4K 预览和本地剪辑。</p>
       </div>
       <div class="social">
+        <a href="https://ningbainb.github.io/baicut/">备用官网</a>
         <a href="https://github.com/ningbainb/baicut/releases">更新记录</a>
         <a href="https://github.com/ningbainb/baicut/blob/main/docs/roadmap.md">路线图</a>
         <a href="https://github.com/ningbainb/baicut/issues">反馈问题</a>

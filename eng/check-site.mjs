@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = resolve(repo, 'site');
 const html = readFileSync(resolve(root, 'index.html'), 'utf8');
-const base = 'https://ningbainb.github.io/baicut/';
+const base = 'https://baicut.1521003.xyz/';
 const files = new Set(['index.html']);
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
 assert.equal(ids.length, new Set(ids).size, 'Repeated id');
@@ -16,7 +16,7 @@ for (const [, attribute, value] of html.matchAll(/\b(href|src|poster|data-image|
     assert(ids.includes(value.slice(1)), value);
   } else if (attribute === 'data-image') {
     files.add('assets/' + value + '.webp');
-  } else if (value.startsWith(base)) {
+  } else if (value.startsWith(base) && !value.startsWith(base + 'releases/')) {
     if (value !== base) files.add(value.slice(base.length));
   } else if (attribute !== 'content' && !value.startsWith('https://')) {
     files.add(value.split('?')[0]);
@@ -47,7 +47,14 @@ assert.equal(files.size, 0, 'Missing files ' + Array.from(files).join(', '));
 const downloads = [...html.matchAll(/<a class="button solid download" href="([^"]+)"/g)].map(m => m[1]);
 assert.equal(downloads.length, 2);
 assert.equal(downloads[0], downloads[1]);
-const url = new URL(downloads[0]);
+const direct = [...html.matchAll(/<a class="direct" href="([^"]+)"/g)].map(m => m[1]);
+assert.equal(direct.length, 2);
+assert.equal(direct[0], direct[1]);
+const url = new URL(direct[0]);
+assert.equal(downloads[0], direct[0].replace('https://github.com/ningbainb/baicut/', base));
+assert(html.includes('<link rel="canonical" href="' + base + '">'));
+assert(html.includes('href="https://ningbainb.github.io/baicut/">备用官网'));
+assert(readFileSync(resolve(repo,'README.md'),'utf8').includes(downloads[0]), 'Outdated accelerated URL');
 assert.equal(url.origin, 'https://github.com');
 const [, owner, project, releases, download, tag, installer] = url.pathname.split('/');
 assert.deepEqual([owner, project, releases, download], ['ningbainb', 'baicut', 'releases', 'download']);

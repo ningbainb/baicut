@@ -5,6 +5,8 @@ on:
     paths:
       - 'site/**'
       - 'eng/check-site.mjs'
+      - 'eng/check-edge.mjs'
+      - 'edge/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -25,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node eng/check-site.mjs
+      - run: node eng/check-edge.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site

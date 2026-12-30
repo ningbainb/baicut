@@ -1,5 +1,22 @@
 # BaiCut 发布检查
 
+## Alpha 19 公开测试版
+
+2026-12-31 · Windows 11 x64 · 应用提交 [7dceec2](https://github.com/ningbainb/baicut/commit/7dceec24ba487976140e075b088a8cb60eba9523) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19)
+
+- Release 构建零警告、零错误，核心 175 项、智能模块 40 项通过。新测试覆盖版本排序、稳定版通道、摘要错误、取消下载、截断、错误重定向和安装前复检。
+- 实际更新客户端以旧版本号查询 GitHub，选择 Alpha 18，下载并复核了 39,095,915 字节。再次检查相同版本未提示升级。模拟加速源返回错误内容时，自动改用 GitHub 官方附件。
+- [官网](https://baicut.1521003.xyz/)保留 [Pages 备用入口](https://ningbainb.github.io/baicut/)。站点只允许指定静态资源和本仓库按版本命名的安装包与校验文件。已检查缓存命中、分段视频与安装包的 206 响应。发布与回退见[运维说明](../edge/README.md)。
+- 录制条、剪辑台、项目库、引导与更新页使用黑白标志。文档中的演示工程和样片为合成内容。本机离线语音识别、翻译和剪辑验证通过。
+- 两个本地 ZIP 核对了 215 份相同文件、品牌资源与许可，离线包另含两份模型。在隔离目录通过 Alpha 18 升级、降级、再安装、锁定文件回滚、录屏与剪辑入口启动和退出、卸载保留工程检查。
+- 未签名。只公开安装 EXE 与 SHA-256 文件，便携和完整离线 ZIP 仅列出本地构建记录。仍需覆盖干净系统、多显卡、真实麦克风和系统声长录。媒体性能沿用 [Alpha 18 实机报告](performance.md)。
+
+| 本地产物 | MiB | SHA-256 |
+| --- | ---: | --- |
+| 轻量便携 ZIP | 37.09 | `9d15f80089a4c07da84dfb5f35be90f0d75117adc260acb5963494f24958128a` |
+| [安装 EXE](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe) | 37.31 | `a73a91e9ade5fcd54f97f56b0fb984829500954bb32c90dbf86a09cb4f1e8894` |
+| 完整离线 ZIP | 1274.48 | `b1a4d34d25f211322be77435aa5b0edce36a30447cf3ad5f04dbf98e2ad05129` |
+
 ## Alpha 18 公开测试版
 
 2026-12-31 · Windows 11 x64 · 程序 `c56486d` · 自有源码 MIT · [Windows 安装程序与校验文件](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)

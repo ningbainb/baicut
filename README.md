@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://ningbainb.github.io/baicut/"><img src="src/BaiCut.Desktop/Assets/BaiCut.png" width="112" alt="BaiCut 图标"></a>
+  <a href="https://baicut.1521003.xyz/"><img src="src/BaiCut.Desktop/Assets/BaiCut.png" width="112" alt="BaiCut 图标"></a>
 </p>
 
 <h1 align="center">BaiCut</h1>
@@ -10,9 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://ningbainb.github.io/baicut/">官网与样片</a>
+  <a href="https://baicut.1521003.xyz/">官网与样片</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe"><strong>下载 Windows 版</strong></a>
+  <a href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe"><strong>下载 Windows 版</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe">GitHub 直连</a>
   &nbsp; · &nbsp;
   <a href="docs/guide.md">使用指南</a>
   &nbsp; · &nbsp;
@@ -23,10 +25,10 @@
   <a href="https://github.com/ningbainb/baicut/issues">反馈问题</a>
 </p>
 
-<p align="center">Windows 11 x64 · <a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18">Alpha 18</a> · 37.28 MiB · <a href="LICENSE">MIT</a></p>
+<p align="center">Windows 11 x64 · <a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19">Alpha 19</a> · 37.31 MiB · <a href="LICENSE">MIT</a></p>
 
 <p align="center">
-  <a href="https://ningbainb.github.io/baicut/#studio"><img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台。左栏逐句校对，中间预览双语字幕，右栏修改原文和译文，下方是字幕、画面和贴图轨。"></a>
+  <a href="https://baicut.1521003.xyz/#studio"><img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台。左栏逐句校对，中间预览双语字幕，右栏修改原文和译文，下方是字幕、画面和贴图轨。"></a>
   <br>
   <sub>选中一句字幕，拖动蓝色片段两端，调整它出现和消失的时间。</sub>
 </p>
@@ -40,7 +42,7 @@
   <img src="docs/images/live.png" width="42%" alt="录制中可以标记、暂停或停止">
 </p>
 
-1. **安装**　[下载 Windows 安装包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)，核对文件后双击安装，从开始菜单打开 BaiCut。
+1. **安装**　[下载 Windows 安装包](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe)（[GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe)），核对文件后双击安装，从开始菜单打开 BaiCut。
 2. **录一段操作**　只讲一个软件就选「窗口」，只录其中一块就选「区域」，要在几个软件间切换就选「屏幕」。要录讲解就打开麦克风，想让镜头自动推近就选「点击后跟随」，再点蓝色录制键。
 3. **说错了，留个标记**　按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>，把这句再讲一遍。录完点停止，选「开始剪辑」。快捷键遇到冲突时，点录制条的「…」查看实际键位。
 4. **剪掉口误**　找到刚才的标记，把播放头移到说错那句的开头和结尾，各按一次 <kbd>S</kbd>。选中切出来的中间一段，按 <kbd>Delete</kbd>，后面的画面就会接上。
@@ -49,7 +51,9 @@
 **直接剪已有素材**　从录制条的「…」打开剪辑台，把视频拖进窗口。按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> 回到项目库，搜索上次的工程，或把几个项目拖进同一分组。
 
 > [!NOTE]
-> Alpha 18 是未签名的公开测试版。请核对[下载来源](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)和 [SHA-256 校验值](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)，参阅[安装与校验](docs/guide.md#安装与校验)。升级前先停止录制、保存工程并退出旧版。
+**软件内更新**　录制条打开「… → 更新」，或在项目库和剪辑设置里点「检查更新」。安装版每天空闲时检查一次，下载和安装均由你确认。便携版默认手动检查。[查看更新窗口](docs/guide.md#软件内更新) · [备用官网](https://ningbainb.github.io/baicut/)
+
+> Alpha 19 是未签名的公开测试版。请核对[下载来源](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19)和 [SHA-256 校验值](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe.sha256)，参阅[安装与校验](docs/guide.md#安装与校验)。升级前先停止录制、保存工程并退出旧版。
 
 ## 功能
 
@@ -93,7 +97,7 @@
 
 ## 剪辑台用法
 
-在[官网看 6 秒样片](https://ningbainb.github.io/baicut/#compare)，拖动白线，对比同一时刻的原片和成片。
+在[官网看 6 秒样片](https://baicut.1521003.xyz/#compare)，拖动白线，对比同一时刻的原片和成片。
 
 <table>
   <tr>
