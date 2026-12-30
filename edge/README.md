@@ -4,7 +4,7 @@
 
 ## 发布网站
 
-改动 `site/` 后运行 `node eng/check-site.mjs` 和 `node eng/check-edge.mjs`。合并到主分支后，GitHub Actions 部署 Pages。页面缓存 90 秒，普通静态文件缓存 1 小时。改动带版本的脚本、样式或截图时同步递增 `?v=` 版本号，带版本资源缓存 7 天。
+改动 `site/` 后运行 `node eng/check-site.mjs` 和 `node eng/check-edge.mjs`。合并到主分支后，GitHub Actions 部署 Pages。页面缓存 90 秒，普通静态文件缓存 1 小时。HTML 单独设置 [no-transform](https://developers.cloudflare.com/web-analytics/get-started/)，避免代理自动注入额外脚本。该设置只作用于此站点，不改变其他子域名。改动带版本的脚本、样式或截图时同步递增 `?v=` 版本号，带版本资源缓存 7 天。
 
 改 Worker 时使用对该域名有权限的 Cloudflare 登录，先核对 `edge/wrangler.jsonc` 中的唯一域名。手动部署只在路由代码变更时需要。凭据留在本机认证工具中。
 

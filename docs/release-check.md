@@ -5,8 +5,9 @@
 2026-12-31 · Windows 11 x64 · 应用提交 [7dceec2](https://github.com/ningbainb/baicut/commit/7dceec24ba487976140e075b088a8cb60eba9523) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19)
 
 - Release 构建零警告、零错误，核心 175 项、智能模块 40 项通过。新测试覆盖版本排序、稳定版通道、摘要错误、取消下载、截断、错误重定向和安装前复检。
-- 实际更新客户端以旧版本号查询 GitHub，选择 Alpha 18，下载并复核了 39,095,915 字节。再次检查相同版本未提示升级。模拟加速源返回错误内容时，自动改用 GitHub 官方附件。
-- [官网](https://baicut.1521003.xyz/)保留 [Pages 备用入口](https://ningbainb.github.io/baicut/)。站点只允许指定静态资源和本仓库按版本命名的安装包与校验文件。已检查缓存命中、分段视频与安装包的 206 响应。发布与回退见[运维说明](../edge/README.md)。
+- 发布后，更新模块从 Alpha 18 版本号查询 GitHub，自动选中 Alpha 19，经官网获取 39,122,868 字节。GitHub 匿名直连重新下载的完整文件、加速线路、GitHub 附件摘要、两处校验文件均与本地 SHA-256 一致。模拟加速源返回错误内容时，自动改用 GitHub 官方附件。
+- 从打包后的录制条实际打开「更新」，看到完整版本号并收到「已是最新版本」。更新模块保留当前版本，不执行重复安装。[Windows 构建](https://github.com/ningbainb/baicut/actions/runs/52828746143)与[网站部署](https://github.com/ningbainb/baicut/actions/runs/52828746230)通过。
+- [官网](https://baicut.1521003.xyz/)保留 [Pages 备用入口](https://ningbainb.github.io/baicut/)。站点只允许指定静态资源和本仓库按版本命名的安装包与校验文件。视频与安装包均实测边缘缓存命中、206 分段响应，字节 100–599 与本地文件逐字节相符。发布与回退见[运维说明](../edge/README.md)。
 - 录制条、剪辑台、项目库、引导与更新页使用黑白标志。文档中的演示工程和样片为合成内容。本机离线语音识别、翻译和剪辑验证通过。
 - 两个本地 ZIP 核对了 215 份相同文件、品牌资源与许可，离线包另含两份模型。在隔离目录通过 Alpha 18 升级、降级、再安装、锁定文件回滚、录屏与剪辑入口启动和退出、卸载保留工程检查。
 - 未签名。只公开安装 EXE 与 SHA-256 文件，便携和完整离线 ZIP 仅列出本地构建记录。仍需覆盖干净系统、多显卡、真实麦克风和系统声长录。媒体性能沿用 [Alpha 18 实机报告](performance.md)。

@@ -56,4 +56,13 @@ assert.equal(puts, 1);
 globalThis.fetch = async () => Response.redirect('https://evil.invalid/unsafe');
 assert.equal((await req()).status, 502);
 assert.equal(puts, 1);
-console.log('Verified edge routes, credentials, origin redirects and range caching.');
+// A proxied HTML document must not pick up third-party scripts, even on a cache hit.
+for (const cached of [true, false]) {
+  globalThis.caches.default.match = async () => cached ? new Response('<html/>') : undefined;
+  globalThis.caches.default.put = async () => {};
+  globalThis.fetch = async () => new Response('<html/>', { headers: { 'Content-Type': 'text/html' } });
+  const page = await worker.fetch(new Request(host), {}, ctx);
+  assert.match(page.headers.get('Cache-Control') || '', /no-transform/);
+  assert.equal(await page.text(), '<html/>');
+}
+console.log('Verified edge routes, credentials, redirects, unmodified HTML and range caching.');
