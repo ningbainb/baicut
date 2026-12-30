@@ -122,12 +122,114 @@ internal sealed partial class EditorWindow
         }
     }
 
+    private Task<bool> EnsureSpeechModelAsync() =>
+        EnsureLocalModelAsync(
+            SpeechModelStore.WhisperSpec,
+            "获取本机语音模型 · 181 MB",
+            "轻量版默认不内置 181 MB 语音权重。下载或导入后，所有语音识别均在本机离线完成，不会上传音频。",
+            ".bin",
+            () => SpeechReader.Available);
+
+    private Task<bool> EnsureLanguageModelAsync() =>
+        EnsureLocalModelAsync(
+            SpeechModelStore.QwenSpec,
+            "获取本机离线 AI · 1.06 GB",
+            "使用本机 Qwen3-1.7B 可在完全断网、不登录外部账号的情况下进行自然语言 AI 剪辑和双语字幕翻译。你也可以直接免费使用 Codex CLI（GPT-6-Luna）等外部助手而无需下载此模型。",
+            ".gguf",
+            () => BaiCut.Intelligence.LocalLanguageModel.Available);
+
+    private async Task<bool> EnsureLocalModelAsync(LocalModelSpec spec, string title, string intro, string extension, Func<bool> isReady)
+    {
+        if (isReady()) return true;
+        if (Program.Inspect != null || _dialog) return false;
+        _dialog = true;
+        PausePlayback();
+        try
+        {
+            var body = Rail(10, true); body.Width = 402;
+            body.Children.Add(Tip(intro));
+            var source = SelectBox("下载源", ["国内镜像  ·  hf-mirror.com", "官方源  ·  huggingface.co"], 0);
+            body.Children.Add(source);
+            var status = Copy($"保存位置：{SpeechModelStore.UserModelsDirectory}", 11.2, Sub);
+            status.TextWrapping = TextWrapping.Wrap;
+            body.Children.Add(status);
+            var dlg = new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = title,
+                Content = body,
+                PrimaryButtonText = "按需下载",
+                SecondaryButtonText = $"导入本地 {extension}",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            var choice = await dlg.ShowAsync();
+            if (choice == ContentDialogResult.None) return false;
+
+            if (choice == ContentDialogResult.Secondary)
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads };
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+                picker.FileTypeFilter.Add(extension);
+                var picked = await picker.PickSingleFileAsync();
+                if (picked == null) return false;
+                var importing = Rail(10, true); importing.Width = 360;
+                var info = Copy("正在复制并校验 SHA-256…", 12, Text);
+                var pBar = new ProgressBar { Minimum = 0, Maximum = 1, Foreground = ColorOf(Blue) };
+                importing.Children.Add(info); importing.Children.Add(pBar);
+                using var cts = new CancellationTokenSource();
+                var waitDlg = new ContentDialog { XamlRoot = _root.XamlRoot, Title = $"导入 {spec.FileName}", Content = importing, CloseButtonText = "取消" };
+                bool done = false;
+                waitDlg.Closing += (_, a) => { if (!done) { a.Cancel = true; cts.Cancel(); } };
+                var show = waitDlg.ShowAsync();
+                try
+                {
+                    await SpeechModelStore.ImportModelAsync(spec, picked.Path,
+                        new Progress<double>(v => { pBar.Value = v; info.Text = $"正在复制并校验  {v:P0}"; }),
+                        cts.Token);
+                }
+                finally { done = true; waitDlg.Hide(); await show; }
+                Notify($"{spec.FileName} 导入成功，已支持本机离线使用。");
+                RefreshTranscript();
+                return isReady();
+            }
+
+            bool useMirror = source.SelectedIndex == 0;
+            var dlBody = Rail(10, true); dlBody.Width = 360;
+            var dlInfo = Copy(useMirror ? "正在连接国内镜像…" : "正在连接 HuggingFace…", 12, Text);
+            var dlBar = new ProgressBar { Minimum = 0, Maximum = 1, Foreground = ColorOf(Blue) };
+            dlBody.Children.Add(dlInfo); dlBody.Children.Add(dlBar);
+            using var dlCts = new CancellationTokenSource();
+            var dlDlg = new ContentDialog { XamlRoot = _root.XamlRoot, Title = $"下载 {spec.FileName} · {spec.SizeLabel}", Content = dlBody, CloseButtonText = "取消下载" };
+            bool dlDone = false;
+            dlDlg.Closing += (_, a) => { if (!dlDone) { a.Cancel = true; dlCts.Cancel(); dlInfo.Text = "正在取消…"; } };
+            var dlShow = dlDlg.ShowAsync();
+            try
+            {
+                await SpeechModelStore.DownloadModelAsync(spec, useMirror,
+                    new Progress<(long Downloaded, long Total, string Stage)>(p =>
+                    {
+                        double frac = p.Total > 0 ? Math.Clamp((double)p.Downloaded / p.Total, 0, 1) : 0;
+                        dlBar.Value = frac;
+                        dlInfo.Text = $"{p.Stage}  {p.Downloaded / 1048576d:F1} / {p.Total / 1048576d:F1} MiB ({frac:P0})";
+                    }), dlCts.Token);
+            }
+            finally { dlDone = true; dlDlg.Hide(); await dlShow; }
+            Notify($"{spec.FileName} 下载并校验完成，后续完全离线可用。");
+            RefreshTranscript();
+            return isReady();
+        }
+        catch (OperationCanceledException) { Notify("已取消获取模型。"); return false; }
+        catch (Exception ex) { Notify("获取模型失败：" + ex.Message); return false; }
+        finally { _dialog = false; if (!_closed) RefreshTranscript(); }
+    }
+
     private async Task<bool> Recognize(bool english = false, bool stay = false)
     {
         if (!Ready) { Notify("请先打开含有声音的视频。"); return false; }
         if (_voiceStop != null || _dialog) return false;
         if (_cueLocked) { Notify("请先解锁字幕轨。"); return false; }
-        if (!SpeechReader.Available) { Notify("未找到本地语音模型，请检查 Models 目录。"); return false; }
+        if (!SpeechReader.Available && !await EnsureSpeechModelAsync()) return false;
         var snapshot = Edit;
         if (!HasSound(snapshot)) { Notify("当前视频没有声音，请先加入录音。"); return false; }
         PausePlayback();

@@ -137,7 +137,7 @@ public sealed class FramePacer
     public bool Accept(long ticks)
     {
         if (ticks < 0) return false;
-        long slot = (ticks * _fps + TimeSpan.TicksPerSecond / 5) / TimeSpan.TicksPerSecond;
+        long slot = (ticks * _fps + TimeSpan.TicksPerSecond * 6 / 25) / TimeSpan.TicksPerSecond;
         if (slot <= _lastSlot) return false;
         _lastSlot = slot;
         return true;

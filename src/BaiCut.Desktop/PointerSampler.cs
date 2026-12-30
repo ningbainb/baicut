@@ -11,16 +11,31 @@ internal sealed class PointerSampler : IAsyncDisposable
 {
     private readonly ManualResetEvent _stop = new(false);
     public Task<PointerHistory> Result { get; }
+    private readonly List<KeyboardEvent> _keys = [];
+    public IReadOnlyList<KeyboardEvent> Keys { get { lock (_keys) return _keys.ToArray(); } }
 
-    internal static PointerSampler Start(RecordingSession capture, SourceChoice source, FrameRect? crop)
+    internal static PointerSampler Start(RecordingSession capture, SourceChoice source, FrameRect? crop, bool trackShortcuts = false)
     {
         bool left = true, right = true;
+        KeyboardActivity lastShortcut = 0;
+        List<KeyboardEvent>? shortcutSink = trackShortcuts ? [] : null;
         PointerSample? Read()
         {
             if (capture.PointerTime() is not { } now)
             {
                 left = right = true;
+                lastShortcut = 0;
                 return null;
+            }
+            if (shortcutSink != null)
+            {
+                if (Native.TryReadSafeShortcut(out var act))
+                {
+                    if (act != lastShortcut && shortcutSink.Count < 4000)
+                        shortcutSink.Add(new KeyboardEvent(now, act));
+                    lastShortcut = act;
+                }
+                else lastShortcut = 0;
             }
             bool down = Native.PrimaryButtonDown(), other = Native.RightButtonDown();
             bool pressed = down && !left || other && !right;
@@ -29,12 +44,17 @@ internal sealed class PointerSampler : IAsyncDisposable
                 return new PointerSample(now, 0, 0, false);
             return new PointerSample(now, x, y, true, pressed, shape);
         }
-        return new PointerSampler(Read);
+        return new PointerSampler(Read, shortcutSink);
     }
 
-    internal PointerSampler(Func<PointerSample?> sample)
+    internal PointerSampler(Func<PointerSample?> sample, List<KeyboardEvent>? shortcutSink = null)
     {
-        Result = Task.Factory.StartNew(() => Run(sample), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Result = Task.Factory.StartNew(() =>
+        {
+            var hist = Run(sample);
+            if (shortcutSink != null) lock (_keys) _keys.AddRange(shortcutSink);
+            return hist;
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     private PointerHistory Run(Func<PointerSample?> sample)

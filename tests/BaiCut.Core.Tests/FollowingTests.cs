@@ -135,4 +135,40 @@ public class FollowingTests
         Assert.True(session.Undo());
         Assert.Same(original, session.Current);
     }
+
+    [Fact]
+    public void MotionFeelAndEasingCurvesProduceMonotonicBoundedTransitions()
+    {
+        foreach (var feel in Enum.GetValues<LensFeel>())
+        foreach (var easing in Enum.GetValues<LensEasing>())
+        {
+            var look = new PointerLook(LensMode.Clicks, 180, TransitionMs: 600, HoldMs: 800, Feel: feel, Easing: easing);
+            var plan = new FollowTrack([P(1.0, .4, .5, true)], 0, 450000, look);
+            var shot = Assert.Single(plan.Shots);
+            Assert.Equal(1, plan.ScaleAt(Math.Max(0, shot.Begin - 1)), 5);
+            Assert.Equal(1.8, plan.ScaleAt((shot.Begin + 600 * 90 + shot.HoldEnd) / 2), 4);
+            Assert.Equal(1, plan.ScaleAt(Math.Min(449999, shot.End + 1)), 5);
+            double mid = plan.Ease(0.5);
+            Assert.InRange(mid, 0, 1);
+            Assert.Equal(0, plan.Ease(0), 6);
+            Assert.Equal(1, plan.Ease(1), 6);
+        }
+        Assert.Equal(0.5, FollowTrack.Bezier(0.65, 0, 0.35, 1, 0.5), 2);
+        Assert.Equal(0.5, FollowTrack.Bezier(0.82, 0, 0.18, 1, 0.5), 2);
+    }
+
+    [Fact]
+    public void AdjacentShotsHandOffWithoutDippingToFullFrame()
+    {
+        var look = new PointerLook(LensMode.Clicks, 160, TransitionMs: 700, HoldMs: 900,
+            Shots: [new ShotAdjustment(90000, 150), new ShotAdjustment(225000, 200)]);
+        var plan = new FollowTrack([P(1.0, .25, .5, true), P(2.5, .75, .5, true)], 0, 450000, look);
+        var shot = Assert.Single(plan.Shots);
+        Assert.Equal(150, shot.Percent);
+        for (long t = 121500; t <= shot.HoldEnd; t += 4500)
+        {
+            double s = plan.At(t).Scale;
+            Assert.InRange(s, 1.49, 1.51);
+        }
+    }
 }

@@ -56,7 +56,7 @@ internal sealed partial class EditorWindow
                 }
             }
         }
-        if (_cardViews.Count == 0 && _outlined == null) return;
+        if (_cardViews.Count == 0 && _outlined == null && _tab != Inspector.Layers && _outlinedLayerId == null && !_cropEditing && !_cropDrawn) return;
         var size = EditorMedia.Size(Edit, _assets, 1080);
         double sx = _canvas.Width / size.Width, sy = _canvas.Height / size.Height;
         LayerClip? selected = null;
@@ -77,8 +77,13 @@ internal sealed partial class EditorWindow
         if (selected != _outlined || _lastScale != sx || force)
         {
             _lastScale = sx; _outlined = selected;
-            _editPlane.Children.Clear(); _toolbar = null; _cardEditing = false;
+            _editPlane.Children.Clear(); _toolbar = null; _cardEditing = false; _outlinedLayerId = null; _cropDrawn = false;
             if (selected != null) CardToolbar(selected, _cardViews[selected.Id]);
+        }
+        if (selected == null)
+        {
+            PaintLayerHandles(size, sx, sy, live, force);
+            if (_outlinedLayerId == null) PaintCropHandles(size, live, force);
         }
     }
 

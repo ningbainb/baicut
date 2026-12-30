@@ -15,4 +15,9 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
 }
 
 public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Size, bool Audio,
-    long Received, long Submitted, long Skipped, long Dropped, int Resizes, string? Warning, string Adapter);
+    long Received, long Submitted, long Skipped, long Dropped, int Resizes, string? Warning, string Adapter)
+{
+    public double MaxArrivalGapMs { get; init; }
+    public double MaxConvertMs { get; init; }
+    public double MaxWriteMs { get; init; }
+}

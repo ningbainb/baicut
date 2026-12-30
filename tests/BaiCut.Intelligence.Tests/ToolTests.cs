@@ -53,6 +53,65 @@ public class ToolTests
     }
 
     [Fact]
+    public async Task MarkerAddWordRangeCutAndPointerFeelToolsWork()
+    {
+        var session = new EditSession(Guid.NewGuid(), 900000);
+        var marks = new List<(long At, string Note)>();
+        var speech = new StudioSpeech(new(900000, [new(90000, 180000), new(360000, 540000)], -40),
+            [new(Guid.NewGuid(), 90000, 180000, "口误"), new(Guid.NewGuid(), 360000, 540000, "正文")])
+        {
+            Words = [new(90000, 180000, "口误"), new(360000, 540000, "正文")]
+        };
+        var tools = new StudioTools(new(session), 0, new())
+        {
+            Analyze = (_, _, _) => Task.FromResult(speech),
+            HasSound = true,
+            PointerAvailable = _ => true,
+            Sources = _ => [],
+            Clicks = _ => [],
+            Marks = _ => marks.Select(m => m.At),
+            AddMark = (at, note) => marks.Add((at, note)),
+            Render = (_, _, _, _, _, _) => Task.FromResult(new RenderedSource(Guid.NewGuid(), 900000))
+        };
+        await Run(tools, "marker_add", new { revision = tools.Draft.Revision, start = 2.0, name = "复核点" });
+        Assert.Single(marks);
+        Assert.Equal(180000, marks[0].At);
+        Assert.Equal("复核点", marks[0].Note);
+
+        await Run(tools, "pointer_update", new { revision = tools.Draft.Revision, n = 1, mode = "clicks", feel = "snappy", easing = "quintic", percent = 190 });
+        Assert.Equal(LensFeel.Snappy, tools.Draft.State.Clips[0].Pointer?.Feel);
+        Assert.Equal(LensEasing.Quintic, tools.Draft.State.Clips[0].Pointer?.Easing);
+
+        var read = JsonSerializer.SerializeToElement(await Run(tools, "audio_transcribe", new { }));
+        var analysis = read.GetProperty("analysisId").GetString();
+        var preview = JsonSerializer.SerializeToElement(await Run(tools, "audio_preview_cuts",
+            new { analysisId = analysis, wordRanges = new[] { new { from = 0, to = 0 } } }));
+        Assert.Equal(9.0, preview.GetProperty("seconds").GetDouble(), 2);
+        var cut = JsonSerializer.SerializeToElement(await Run(tools, "timeline_cut",
+            new { revision = tools.Draft.Revision, analysisId = analysis, wordRanges = new[] { new { from = 0, to = 0 } } }));
+        Assert.True(cut.GetProperty("changed").GetBoolean());
+        Assert.Equal(810000, tools.Draft.State.Duration);
+    }
+
+    [Fact]
+    public void LocalLanguageModelResolvesFirstValidCandidateAndSkipsSmallFiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "baicut-model-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var missing = Path.Combine(dir, "missing.gguf");
+            var tiny = Path.Combine(dir, "tiny.gguf");
+            File.WriteAllBytes(tiny, [1, 2, 3]);
+            Assert.Null(LocalLanguageModel.ResolveFrom(missing, tiny));
+            var valid = Path.Combine(dir, "valid.gguf");
+            using (var fs = File.Create(valid)) fs.SetLength(10_500_000);
+            Assert.Equal(Path.GetFullPath(valid), LocalLanguageModel.ResolveFrom(missing, tiny, valid));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task CanRefineQuietCaptionEdgesWithoutRewritingWords()
     {
         var tools = Sample();
@@ -184,6 +243,78 @@ public class ToolTests
     }
 
     [Fact]
+    public async Task SettingsToolUpdatesFrameVignetteAndInteractionSounds()
+    {
+        var tools = Sample();
+        await Run(tools, "settings_set", new
+        {
+            revision = tools.Draft.Revision,
+            frame = "browser_dark",
+            vignette = 42,
+            motionSounds = true,
+            clickSounds = true,
+            motionVoice = "soft",
+            clickVoice = "trackpad",
+            motionVolume = 60,
+            clickVolume = 35
+        });
+        var read = JsonSerializer.SerializeToElement(await Run(tools, "settings_get", new { }));
+        Assert.Equal("browserdark", read.GetProperty("frame").GetString());
+        Assert.Equal(42, read.GetProperty("vignette").GetInt32());
+        Assert.True(tools.Draft.State.Sounds.MotionEnabled);
+        Assert.True(tools.Draft.State.Sounds.ClickEnabled);
+        Assert.Equal(MotionSoundVoice.Soft, tools.Draft.State.Sounds.MotionVoice);
+        Assert.Equal(ClickSoundVoice.Trackpad, tools.Draft.State.Sounds.ClickVoice);
+        Assert.Equal(60, tools.Draft.State.Sounds.MotionVolume);
+        Assert.Equal(35, tools.Draft.State.Sounds.ClickVolume);
+
+        await Run(tools, "settings_set", new { revision = tools.Draft.Revision, frameText = "docs.baicut.app", exposure = 12, contrast = 15, saturation = -20, depth = 35, focusAngle = -20, cropLeft = 0.05, cropRight = 0.05, keysEnabled = true, keysScale = 115, keysOpacity = 90 });
+        var graded = JsonSerializer.SerializeToElement(await Run(tools, "settings_get", new { }));
+        Assert.Equal("docs.baicut.app", graded.GetProperty("frameText").GetString());
+        Assert.Equal(12, graded.GetProperty("exposure").GetInt32());
+        Assert.Equal(15, graded.GetProperty("contrast").GetInt32());
+        Assert.Equal(-20, graded.GetProperty("saturation").GetInt32());
+        Assert.Equal(35, graded.GetProperty("depth").GetInt32());
+        Assert.Equal(-20, graded.GetProperty("focusAngle").GetInt32());
+        Assert.Equal(0.05, graded.GetProperty("cropLeft").GetDouble(), 3);
+        Assert.True(tools.Draft.State.Keys.Enabled);
+        Assert.Equal(115, tools.Draft.State.Keys.Scale);
+        Assert.Equal(90, tools.Draft.State.Keys.Opacity);
+    }
+
+    [Fact]
+    public async Task MarkerListAppendRangeAndAddOverlayToolsWork()
+    {
+        var srcId = Guid.NewGuid();
+        var photoId = Guid.NewGuid();
+        var session = new EditSession(srcId, 900_000);
+        var tools = new StudioTools(new(session), 0, new())
+        {
+            Analyze = Sample().Analyze,
+            Render = Sample().Render,
+            Sources = _ => [new StudioSource(srcId, 1280, 720, 30, false) { Duration = 900_000 }],
+            LayerMedia = () => [new StudioLayerAsset(photoId, LayerType.Photo, long.MaxValue)],
+            Clicks = _ => [],
+            Marks = _ => [450_000, 180_000]
+        };
+        var marks = JsonSerializer.SerializeToElement(await Run(tools, "marker_list", new { }));
+        Assert.Equal(2, marks.GetProperty("markers").GetArrayLength());
+        Assert.Equal(2.0, marks.GetProperty("markers")[0].GetProperty("time").GetDouble(), 2);
+
+        await Run(tools, "media_append_range", new { revision = tools.Draft.Revision, mediaIndex = 1, start = 2.0, end = 5.0 });
+        Assert.Equal(2, tools.Draft.State.Clips.Count);
+        Assert.Equal(1_170_000, tools.Draft.State.Duration);
+
+        await Run(tools, "timeline_add_overlay", new { revision = tools.Draft.Revision, kind = "photo", mediaIndex = 1, start = 1.0, duration = 2.5, scale = 35, left = 80, top = 20, opacity = 90 });
+        var layer = Assert.Single(tools.Draft.State.Layers);
+        Assert.Equal(photoId, layer.MediaId);
+        Assert.Equal(35, layer.Scale);
+        Assert.Equal(80, layer.Left);
+        Assert.Equal(20, layer.Top);
+        Assert.Equal(90, layer.Opacity);
+    }
+
+    [Fact]
     public void GlossaryPreservesOriginalSubtitlesAndUpdatesModelContext()
     {
         var line = new CaptionCue(Guid.NewGuid(), 0, 90000, "库存宝入门");
@@ -218,5 +349,131 @@ public class ToolTests
         var bad = await Request(4, "tools/call", new { name = "settings_set", arguments = new { revision = "stale", aspect = 3 } });
         Assert.True(bad.GetProperty("isError").GetBoolean());
         Assert.False(tools.Draft.Changed);
+    }
+
+    [Fact]
+    public void AgentCliReplyParsesCodexAndClaudeStreamsAndDeduplicatesFinalText()
+    {
+        var codex = new AgentCliReply();
+        var (a1, b1) = codex.ConsumeCodex(JsonSerializer.SerializeToElement(new
+        {
+            type = "item.started",
+            item = new { type = "mcp_tool_call", tool = "mcp__baicut__audio_analyze_edits" }
+        }));
+        Assert.Equal(AgentActivityKind.Tool, a1!.Kind);
+        Assert.Equal("正在分析语音与停顿", a1.Title);
+        Assert.Null(b1);
+
+        var (a2, _) = codex.ConsumeCodex(JsonSerializer.SerializeToElement(new
+        {
+            type = "item.completed",
+            item = new { type = "reasoning", summary = new[] { new { type = "summary_text", text = "核对第 2 段重录" } } }
+        }));
+        Assert.Equal(AgentActivityKind.Thinking, a2!.Kind);
+        Assert.Equal("核对第 2 段重录", a2.Summary);
+
+        var (_, msg) = codex.ConsumeCodex(JsonSerializer.SerializeToElement(new
+        {
+            type = "item.completed",
+            item = new { type = "agent_message", text = "已剪去重复句。" }
+        }));
+        Assert.Equal("已剪去重复句。", msg);
+        codex.ConsumeCodex(JsonSerializer.SerializeToElement(new { type = "turn.completed" }));
+        var done = codex.Finish(0, "已剪去重复句。");
+        Assert.True(done.Succeeded);
+        Assert.Null(done.AdditionalText);
+
+        var claude = new AgentCliReply();
+        var (ca, _) = claude.ConsumeClaude(JsonSerializer.SerializeToElement(new
+        {
+            type = "stream_event",
+            @event = new { delta = new { text = "正在整理字幕" } }
+        }));
+        Assert.Equal(AgentActivityKind.Writing, ca!.Kind);
+        Assert.Equal("正在整理字幕", ca.Summary);
+        var (_, cblocks) = claude.ConsumeClaude(JsonSerializer.SerializeToElement(new
+        {
+            type = "assistant",
+            message = new { content = new[] { new { type = "text", text = "字幕已完成。" } } }
+        }));
+        Assert.Single(cblocks);
+        Assert.Equal("字幕已完成。", cblocks[0]);
+        claude.ConsumeClaude(JsonSerializer.SerializeToElement(new { type = "result", is_error = false, result = "字幕已完成。" }));
+        var cdone = claude.Finish(0);
+        Assert.True(cdone.Succeeded);
+        Assert.Null(cdone.AdditionalText);
+    }
+
+    [Fact]
+    public void CodexCatalogReadsEntriesEffortsAndLabels()
+    {
+        string json = """
+            {"models":[
+              {"slug":"gpt-5.4","display_name":"GPT-5.4","description":"Fast","visibility":"list","supported_in_api":true,"default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]},
+              {"slug":"gpt-6-luna","display_name":"GPT-6-Luna","description":"Luna","visibility":"list","supported_in_api":true,"default_reasoning_level":"high","supported_reasoning_levels":["medium","high","xhigh"]}
+            ]}
+            """;
+        var entries = CodexCatalog.ReadEntries(json);
+        Assert.Equal(2, entries.Length);
+        Assert.Equal(CodexCatalog.Luna, entries[0].Slug);
+        Assert.Equal("high", entries[0].DefaultEffort);
+        Assert.Equal(["medium", "high", "xhigh"], entries[0].Efforts);
+        Assert.Equal("Codex · GPT-6-Luna · 高", CodexCatalog.Label(new ModelOptions(Engine.Codex, CodexCatalog.Luna, Effort: "high")));
+        Assert.Equal("Claude · Sonnet · 中", CodexCatalog.Label(new ModelOptions(Engine.Claude, "sonnet", Effort: "medium")));
+        Assert.Equal("极高", CodexCatalog.EffortLabel("xhigh"));
+        Assert.Equal(3, CodexCatalog.ClaudeModels.Length);
+    }
+
+    [Fact]
+    public async Task HelpTopicsPausesTightenAndSnapshotToolsWork()
+    {
+        var session = new EditSession(Guid.NewGuid(), 900_000);
+        var evidence = new SpeechEvidence(900_000, [new TimeSpan90(90_000, 180_000), new TimeSpan90(270_000, 450_000)], -40);
+        SpeechWord[] words = [new(90_000, 180_000, "大家好"), new(270_000, 450_000, "欢迎")];
+        var tools = new StudioTools(new(session), 0, new())
+        {
+            HasSound = true,
+            Analyze = (_, _, _) => Task.FromResult(new StudioSpeech(evidence, [new CaptionCue(Guid.NewGuid(), 90_000, 180_000, "大家好"), new CaptionCue(Guid.NewGuid(), 270_000, 450_000, "欢迎")]) { Words = words }),
+            Render = Sample().Render,
+            Sources = _ => [],
+            Clicks = _ => [],
+            Marks = _ => [],
+            Snapshot = (_, t, maxDim, _) => Task.FromResult(new CanvasSnapshotResult($"snap-{t}-{maxDim}.png", 640, 360))
+        };
+
+        var speechHelp = JsonSerializer.SerializeToElement(await Run(tools, "app_help", new { topic = "口播剪辑" }));
+        Assert.Contains("audio_preview_cuts", speechHelp.GetProperty("help").GetString());
+        var subHelp = JsonSerializer.SerializeToElement(await Run(tools, "app_help", new { topic = "字幕" }));
+        Assert.Contains("忠实口语", subHelp.GetProperty("help").GetString());
+
+        var reviewMulti = JsonSerializer.SerializeToElement(await Run(tools, "canvas_review", new { times = new[] { 0.5, 2.0, 4.0 } }));
+        Assert.Equal(3, reviewMulti.GetProperty("frames").GetArrayLength());
+
+        var snap = JsonSerializer.SerializeToElement(await Run(tools, "canvas_snapshot", new { time = 1.0, maxDimension = 800 }));
+        Assert.True(snap.GetProperty("available").GetBoolean());
+        Assert.Equal(640, snap.GetProperty("width").GetInt32());
+
+        var analysis = JsonSerializer.SerializeToElement(await Run(tools, "audio_analyze_edits", new { includeWords = true }));
+        string analysisId = analysis.GetProperty("analysisId").GetString()!;
+        Assert.Equal(3, analysis.GetProperty("pauses").GetArrayLength());
+        Assert.Equal(3, analysis.GetProperty("programPauseSummary").GetProperty("totalPauses").GetInt32());
+        Assert.Equal(2, analysis.GetProperty("words").GetArrayLength());
+
+        var preview = JsonSerializer.SerializeToElement(await Run(tools, "audio_preview_cuts", new
+        {
+            analysisId,
+            tightenPausesIn = new[] { new { start = 1.5, end = 3.5 } }
+        }));
+        Assert.True(preview.GetProperty("seconds").GetDouble() < 10.0);
+        Assert.Contains("大家好", preview.GetProperty("retained").GetString());
+
+        var cutRes = JsonSerializer.SerializeToElement(await Run(tools, "timeline_cut", new
+        {
+            revision = tools.Draft.Revision,
+            analysisId,
+            pauses = new[] { new { id = 2, keep = 0.08 } }
+        }));
+        Assert.True(cutRes.GetProperty("changed").GetBoolean());
+        Assert.Equal(37, StudioTools.Catalog.Count);
     }
 }

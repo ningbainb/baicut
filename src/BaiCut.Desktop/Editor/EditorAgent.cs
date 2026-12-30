@@ -1,10 +1,14 @@
+using System.Diagnostics;
 using System.Text.Json;
 using BaiCut.Core;
 using BaiCut.Intelligence;
 using BaiCut.Media.Windows;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
+using Windows.Media.Editing;
 
 namespace BaiCut.Desktop;
 
@@ -14,6 +18,118 @@ internal sealed partial class EditorWindow
     private readonly List<string> _runs = [];
     private ToolTurn? _turnPreview;
     private ModelOptions? _approvedModel;
+    private string? _snapshotDir;
+    private DispatcherQueueTimer? _activityTimer;
+    private readonly Stopwatch _turnClock = new();
+    private long _lastEventTick;
+    private AgentActivity? _liveActivity;
+    private bool _interruptForQueue;
+
+    private void EnsureActivityTimer()
+    {
+        if (_activityTimer != null) return;
+        _activityTimer = DispatcherQueue.CreateTimer();
+        _activityTimer.Interval = TimeSpan.FromSeconds(1);
+        _activityTimer.Tick += (_, _) =>
+        {
+            if (_closed || !Working) { _activityTimer?.Stop(); return; }
+            UpdateLiveActivityText();
+        };
+    }
+
+    private void BeginTurnTimer()
+    {
+        _turnClock.Restart();
+        _lastEventTick = Environment.TickCount64;
+        _liveActivity = new(AgentActivityKind.Thinking, "正在思考");
+        EnsureActivityTimer();
+        _activityTimer!.Start();
+        UpdateLiveActivityText();
+    }
+
+    private void EndTurnTimer()
+    {
+        _turnClock.Stop();
+        _activityTimer?.Stop();
+        _liveActivity = null;
+    }
+
+    private void SetLiveActivity(AgentActivity activity)
+    {
+        if (_closed) return;
+        _lastEventTick = Environment.TickCount64;
+        _liveActivity = activity;
+        UpdateLiveActivityText();
+    }
+
+    private void UpdateLiveActivityText()
+    {
+        if (_closed || !Working) return;
+        string title = _liveActivity?.Title ?? "正在思考";
+        long idleMs = Environment.TickCount64 - _lastEventTick;
+        if ((_liveActivity == null || _liveActivity.Kind == AgentActivityKind.Thinking) && idleMs >= 15_000)
+            title = "等待 AI 响应";
+        string elapsed = ElapsedText(_turnClock.Elapsed);
+        _taskStatus.Text = $"{title}  ·  {elapsed}";
+        string summary = _liveActivity?.Summary ?? "";
+        _taskSummary.Text = summary;
+        _taskSummary.Visibility = string.IsNullOrWhiteSpace(summary) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string ElapsedText(TimeSpan elapsed)
+    {
+        int s = Math.Max(1, (int)Math.Round(elapsed.TotalSeconds));
+        return s < 60 ? $"{s} 秒" : $"{s / 60} 分 {s % 60} 秒";
+    }
+
+    private void CleanupSnapshots()
+    {
+        string? dir = _snapshotDir;
+        _snapshotDir = null;
+        if (dir == null || !Directory.Exists(dir)) return;
+        try { Directory.Delete(dir, true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private async Task<CanvasSnapshotResult> RenderSnapshotAsync(EditSnapshot state, Dictionary<Guid, VideoAsset> files,
+        long time, int maxDim, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var src = files[state.Clips[0].SourceId];
+        int cap = maxDim <= 720 ? 720 : maxDim <= 1080 ? 1080 : 1440;
+        var size = EditorMedia.Size(state, files, cap);
+        if (Math.Max(size.Width, size.Height) > maxDim)
+        {
+            double ratio = (double)maxDim / Math.Max(size.Width, size.Height);
+            int w = Math.Max(2, ((int)Math.Round(size.Width * ratio)) & ~1);
+            int h = Math.Max(2, ((int)Math.Round(size.Height * ratio)) & ~1);
+            size = new CaptureSize(w, h);
+        }
+        bool useCompose = state.Look.Decorated || state.Look.Padding > 0 || state.Clips.Any(c => c.Pointer != null) ||
+            state.Clips.Any(c => Math.Abs((double)files[c.SourceId].Width / files[c.SourceId].Height - (double)src.Width / src.Height) > .002);
+        var sequence = useCompose ? await EditorMedia.Compose(state, files, size) : EditorMedia.Plain(state, files);
+        using var thumb = await sequence.GetThumbnailAsync(
+            EditSession.Time(Math.Clamp(time, 0, Math.Max(0, state.Duration - 1))),
+            size.Width, size.Height, VideoFramePrecision.NearestFrame);
+        token.ThrowIfCancellationRequested();
+        _snapshotDir ??= Path.Combine(Path.GetTempPath(), "BaiCut-Snapshots-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_snapshotDir);
+        string pngPath = Path.Combine(_snapshotDir, $"snap-{Guid.NewGuid():N}.png");
+        var decoder = await BitmapDecoder.CreateAsync(thumb);
+        var pixels = await decoder.GetPixelDataAsync(
+            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+        using (var fs = File.Open(pngPath, FileMode.CreateNew, FileAccess.ReadWrite))
+        using (var ras = fs.AsRandomAccessStream())
+        {
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
+            await encoder.FlushAsync();
+        }
+        return new CanvasSnapshotResult(pngPath, (int)decoder.PixelWidth, (int)decoder.PixelHeight);
+    }
 
     private ToolTurn StartTools()
     {
@@ -29,12 +145,22 @@ internal sealed partial class EditorWindow
             LockCaptions = _cueLocked,
             PointerAvailable = id => files.TryGetValue(id, out var asset) && asset.Pointer?.HasPath == true,
             Sources = s => s.Clips.Select(c => c.SourceId).Distinct().Select(id => files[id])
-                .Select(a => new StudioSource(a.Id, a.Width, a.Height, a.Fps, a.HasAudio)).ToArray(),
+                .Select(a => new StudioSource(a.Id, a.Width, a.Height, a.Fps, a.HasAudio) { Duration = a.Duration }).ToArray(),
+            LayerMedia = () => _tracks.Select(kv => new StudioLayerAsset(kv.Key, kv.Value.Kind, kv.Value.Duration)).ToArray(),
             Clicks = s => s.Clips.SelectMany((c, i) => (events.GetValueOrDefault(c.SourceId) ?? [])
                 .Where(p => p.Tick >= c.Start && p.Tick < c.Start + c.Length).Select(p => p with { Tick = s.At(i) + p.Tick - c.Start })),
             Marks = s => marks.SelectMany(m => s.Map.Occurrences(m.SourceId, m.Ticks).Select(point => point.Ticks)),
+            Snapshot = (state, t, maxDim, ct) => RenderSnapshotAsync(state, files, t, maxDim, ct),
+            AddMark = (at, _) =>
+            {
+                if (!Ready) return;
+                var point = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
+                if (point is { } p) { _marks.Add(new(p.SourceId, p.Ticks)); _metadataChange = true; DrawTimeline(); }
+            },
             Analyze = async (state, words, token) =>
             {
+                if (words && !SpeechReader.Available)
+                    throw new InvalidOperationException("未安装本机语音模型（约 181 MB）。请先在左侧「字幕」中按需下载或导入 ggml-small-q5_1.bin 后再试。");
                 var monitor = new Progress<SpeechProgress>(p => { if (!token.IsCancellationRequested) ChatProgress(p.Step, p.Fraction); });
                 var result = await AnalyzeSpeech(state, words, false, monitor, token, files);
                 return new(result.Evidence, result.Cues) { Words = result.Words };
@@ -92,10 +218,13 @@ internal sealed partial class EditorWindow
             !turn.Tools.Draft.Commit(turn.Source)) return false;
         foreach (var file in turn.Files.Values)
             if (_assets.TryAdd(file.Id, file)) StartThumbnails(file);
+        var changes = turn.Tools.Draft.Activity.Take(20).ToArray();
+        var steps = _runs.Take(30).ToArray();
         _turnPreview = null;
         _cueId = null;
         _lastAI = Edit;
-        _bubbles.Add((false, "已应用本轮编辑。当前时长 " + Stamp(Edit.Duration, true) + "，可一次撤销。"));
+        _chatEntries.Add(new("result", $"已应用 · {Stamp(Edit.Duration, true)}", Changes: changes, Steps: steps));
+        SaveConversation();
         Changed(Math.Min(_position, Edit.Duration - 1));
         return true;
     }
@@ -104,6 +233,7 @@ internal sealed partial class EditorWindow
     {
         if (_turnPreview is not { } turn || Working || _dialog) return;
         using var stop = _assistantStop = new CancellationTokenSource();
+        BeginTurnTimer();
         try
         {
             PausePlayback();
@@ -111,29 +241,58 @@ internal sealed partial class EditorWindow
             if (!CommitTurn(turn)) Notify("时间线已更新，未应用旧方案。");
         }
         catch (Exception e) { Notify(e.Message); }
-        finally { _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); } }
+        finally { EndTurnTimer(); _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); } }
     }
 
-    private async Task RunModelTools(ModelOptions options, string input, CancellationToken token)
+    private async Task RunModelTools(ModelOptions options, string input, IReadOnlyList<ChatAttachment> attachments, CancellationToken token)
     {
         var turn = StartTools();
         if (!await MaySend(options, Edit.Dialogue.Cues.Count)) throw new OperationCanceledException();
         token.ThrowIfCancellationRequested();
-        ChatProgress("连接 " + ModelClient.Name(options.Engine) + "…", -1);
-        var history = _bubbles.SkipLast(1).TakeLast(12).Select(x => new { role = x.Me ? "user" : "assistant", text = x.Text[..Math.Min(x.Text.Length, 3000)] });
-        string text = AssistantLanguage.Serialize(new { history, request = input });
-        string result = await ModelClient.Agent(options, text, (name, args, ct) => DispatchTool(turn, name, args, ct), token);
+        SetLiveActivity(new(AgentActivityKind.Thinking, "连接 " + ModelClient.Name(options.Engine) + "…"));
+        var history = _chatEntries
+            .Where(x => x.Role is "user" or "assistant")
+            .SkipLast(1)
+            .TakeLast(12)
+            .Select(x => new { role = x.Role, text = x.Text[..Math.Min(x.Text.Length, 3000)] });
+        var attachText = BuildAttachmentNote(attachments);
+        var imagePaths = attachments.Where(a => a.IsImage && File.Exists(a.Path)).Select(a => a.Path).ToArray();
+        string text = AssistantLanguage.Serialize(new { history, request = input + attachText });
+        bool streamedBlock = false;
+        string result = await ModelClient.Agent(
+            options,
+            text,
+            (name, args, ct) => DispatchTool(turn, name, args, ct),
+            token,
+            act => DispatcherQueue.TryEnqueue(() => { if (_assistantStop != null && !_closed) SetLiveActivity(act); }),
+            block => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed || _assistantStop == null || string.IsNullOrWhiteSpace(block)) return;
+                streamedBlock = true;
+                string meta = $"{CodexCatalog.Label(options)} · {ElapsedText(_turnClock.Elapsed)}";
+                _chatEntries.Add(new("assistant", block[..Math.Min(block.Length, 10000)], Meta: meta));
+                RefreshChat();
+            }),
+            imagePaths);
         token.ThrowIfCancellationRequested();
         if (!Ready || turn.Source != _session || turn.Tools.Draft.Basis != Edit) throw new InvalidOperationException("时间线已更新，已保留你的改动。");
-        if (!string.IsNullOrWhiteSpace(result)) _bubbles.Add((false, result[..Math.Min(result.Length, 10000)]));
+        string metaFinal = $"{CodexCatalog.Label(options)} · {ElapsedText(_turnClock.Elapsed)}";
+        if (!string.IsNullOrWhiteSpace(result))
+            _chatEntries.Add(new("assistant", result[..Math.Min(result.Length, 10000)], Meta: metaFinal));
+        else if (!streamedBlock && !turn.Tools.Draft.Changed)
+            _chatEntries.Add(new("assistant", "本轮没有修改时间线。", Meta: metaFinal));
         if (!turn.Tools.Draft.Changed)
         {
-            _bubbles.Add((false, "本轮没有修改时间线。")); return;
+            if (streamedBlock) _chatEntries.Add(new("activity", "本轮未改动时间线。"));
+            SaveConversation();
+            return;
         }
         if (options.ReviewFirst)
         {
             _turnPreview = turn;
-            _bubbles.Add((false, "本轮修改在右侧，预览或应用后可继续编辑。")); return;
+            _chatEntries.Add(new("activity", "本轮修改已就绪，请在右侧预览或应用。"));
+            SaveConversation();
+            return;
         }
         if (!CommitTurn(turn)) throw new InvalidOperationException("原工程已更改，请重新开始。");
     }

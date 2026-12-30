@@ -10,16 +10,61 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private Task AskAgent() => Generate(_instruction.Text.Trim(), false, null);
-    private Task SmartCut() => Generate("精剪口播，去掉长停顿、连续重录和单独的语气词。", true, null);
-    private Task TranslateAll(string language) => Generate("为整条时间线添加" + language + "字幕。", false, language);
+    private Task AskAgent()
+    {
+        string text = _instruction.Text.Trim();
+        if (text.Length == 0 && _pendingAttachments.Count == 0) return Task.CompletedTask;
+        if (text.Length == 0) text = "请结合附件参考内容检查当前视频并给出或应用修改。";
+        var attachments = _pendingAttachments.ToArray();
+        _pendingAttachments.Clear();
+        _instruction.Text = "";
+        if (Working)
+        {
+            _queuedPrompts.Add(new(text, attachments));
+            RefreshChat();
+            return Task.CompletedTask;
+        }
+        return Generate(text, false, null, attachments);
+    }
+
+    private void InterruptWithQueued()
+    {
+        if (_queuedPrompts.Count == 0 || !Working) return;
+        _interruptForQueue = true;
+        _assistantStop?.Cancel();
+        _voiceStop?.Cancel();
+    }
+
+    private void DrainQueuedPrompt()
+    {
+        if (_closed || Working || _queuedPrompts.Count == 0) return;
+        var next = _queuedPrompts.ToArray();
+        _queuedPrompts.Clear();
+        string combined = string.Join("\n", next.Select(q => q.Text));
+        var mergedAtt = next.SelectMany(q => q.Attachments).Take(6).ToArray();
+        _interruptForQueue = false;
+        _ = Generate(combined, false, null, mergedAtt);
+    }
+
+    private Task RetryLastAssistantAsync()
+    {
+        if (Working || _dialog) return Task.CompletedTask;
+        int idx = _chatEntries.FindLastIndex(m => m.Role == "user");
+        if (idx < 0) return Task.CompletedTask;
+        string prompt = _chatEntries[idx].Text;
+        _chatEntries.RemoveRange(idx, _chatEntries.Count - idx);
+        return Generate(prompt, false, null, []);
+    }
+
+    private Task SmartCut() => Generate("精剪口播，去掉长停顿、连续重录和单独的语气词。", true, null, []);
+    private Task TranslateAll(string language) => Generate("为整条时间线添加" + language + "字幕。", false, language, []);
 
     private async Task<bool> MaySend(ModelOptions options, int lines)
     {
         if (options.Engine == Engine.Offline || _approvedModel == options) return true;
         if (Program.Inspect != null) return false;
         var name = options.Engine == Engine.Compatible ? ModelClient.Endpoint(options.Endpoint).Host : CodexCatalog.Label(options);
-        var text = $"允许 {name} 读取本工程的对话、时间线、字幕（现有 {lines} 句）、本地语音转写、标记与点击坐标，并编辑本轮副本。不会附上原始视频、音频、截图或素材路径。服务可能联网并计费。";
+        var text = $"允许 {name} 读取本工程的对话、时间线、字幕（现有 {lines} 句）、本地语音转写、标记与点击坐标，并编辑本轮副本。不会附上原始视频、音频、截图或素材路径（主动添加的参考附件除外）。服务可能联网并计费。";
         if (options.Engine != Engine.Compatible) text += " CLI 沿用本机登录，在单独的工作目录运行。";
         if (!options.ReviewFirst) text += " 完成后自动应用，可一次撤销。";
         _dialog = true;
@@ -51,34 +96,39 @@ internal sealed partial class EditorWindow
         var text = plan.Message;
         if (plan.Changes.Count > 0) text += (text.Length == 0 ? "" : "\n") + "已准备 " + plan.Changes.Count + " 项建议，可在右侧预览和取舍。";
         if (string.IsNullOrWhiteSpace(text)) text = "没有生成可执行的编辑。";
-        _bubbles.Add((false, text));
+        string meta = $"{CodexCatalog.Label(_options)} · {ElapsedText(_turnClock.Elapsed)}";
+        _chatEntries.Add(new("assistant", text, Meta: meta));
+        SaveConversation();
         if (plan.Changes.Count == 0 && offer == null) _aiPlan = null;
     }
 
-    private async Task Generate(string prompt, bool quick, string? translate)
+    private async Task Generate(string prompt, bool quick, string? translate, IReadOnlyList<ChatAttachment>? attachments = null)
     {
         if (!Ready) { Notify("请先导入视频。"); return; }
         if (_dialog || Working || prompt.Length == 0) return;
+        var attList = attachments ?? [];
         var session = _session!;
         var basis = Edit;
         int selection = session.Selected;
         long cursor = _position;
         var options = _options;
-        var before = string.Join("\n", _bubbles.TakeLast(4).Select(b => (b.Me ? "我" : "助手") + "  " + b.Text));
+        var before = string.Join("\n", _chatEntries.Where(m => m.Role is "user" or "assistant").TakeLast(4)
+            .Select(b => (b.Role == "user" ? "我" : "助手") + "  " + b.Text));
         _runs.Clear(); _turnPreview = null;
         PausePlayback();
         _aiPlan = null; _offerTrack = null; _zoomAssets.Clear(); _selectedSteps = [];
-        _instruction.Text = "";
-        _bubbles.Add((true, prompt));
+        _chatEntries.Add(new("user", prompt, Attachments: attList.Count > 0 ? attList.Select(a => a.Name).ToArray() : null));
+        SaveConversation();
         using var stop = _assistantStop = new CancellationTokenSource();
         var token = stop.Token;
+        BeginTurnTimer();
         SwitchTab(Inspector.Assistant);
         ChatProgress("分析时间线…", -1);
         try
         {
             if (!quick && options.Engine != Engine.Offline)
             {
-                await RunModelTools(options, prompt, token);
+                await RunModelTools(options, prompt, attList, token);
                 return;
             }
             var evidence = _evidenceSource != null && basis.SameAudioAs(_evidenceSource) ? _evidence : null;
@@ -86,6 +136,8 @@ internal sealed partial class EditorWindow
             CaptionTrack? offer = null;
             if ((recognize || (translate == null && evidence == null)) && HasSound(basis))
             {
+                if (recognize && !SpeechReader.Available)
+                    throw new InvalidOperationException("未安装本机语音模型（约 181 MB）。请在左侧「字幕」中按需下载或导入本地 .bin 文件后再试。");
                 var monitor = new Progress<SpeechProgress>(p => { if (_assistantStop == stop) ChatProgress(p.Step + "  " + p.Fraction.ToString("P0"), p.Fraction); });
                 var report = await AnalyzeSpeech(basis, recognize, false, monitor, token);
                 if (recognize && report.Cues.Length > 0) offer = new(report.Cues, basis.Dialogue.Style);
@@ -146,12 +198,27 @@ internal sealed partial class EditorWindow
             if (_session != session || basis != Edit) throw new InvalidOperationException("时间线已变更，请重新生成方案。");
             ShowPlan(new(basis, message.Trim(), steps), offer);
         }
-        catch (OperationCanceledException) { _bubbles.Add((false, "已取消，工程未变。")); }
-        catch (Exception e) { Program.Trace(e.ToString()); _bubbles.Add((false, "未应用任何编辑。" + e.Message)); }
+        catch (OperationCanceledException)
+        {
+            _chatEntries.Add(new("activity", _interruptForQueue ? "已打断，继续处理你的新消息。" : "已停止，工程未变。"));
+        }
+        catch (Exception e)
+        {
+            Program.Trace(e.ToString());
+            _chatEntries.Add(new("error", "未应用任何编辑。" + e.Message));
+        }
         finally
         {
+            EndTurnTimer();
             _assistantStop = null;
-            if (!_closed) { RefreshChat(); DrawInspector(); DrawTimeline(); }
+            if (!_closed)
+            {
+                RefreshChat();
+                DrawInspector();
+                DrawTimeline();
+                if (_queuedPrompts.Count > 0 && (_interruptForQueue || !stop.IsCancellationRequested))
+                    DispatcherQueue.TryEnqueue(DrainQueuedPrompt);
+            }
         }
     }
 
@@ -167,6 +234,7 @@ internal sealed partial class EditorWindow
         var source = _session!;
         PausePlayback();
         using var stop = _assistantStop = new CancellationTokenSource();
+        BeginTurnTimer();
         RefreshChat(); DrawInspector();
         try
         {
@@ -199,13 +267,15 @@ internal sealed partial class EditorWindow
             { Notify("没有需要应用的变化，或时间线已更新。"); return; }
             foreach (var pair in files) if (_assets.TryAdd(pair.Key, pair.Value)) StartThumbnails(pair.Value);
             _lastAI = Edit;
-            _bubbles.Add((false, "已应用。当前时长 " + Stamp(Edit.Duration, true) + "，可撤销本轮。"));
+            _chatEntries.Add(new("result", $"已应用 · {Stamp(Edit.Duration, true)}",
+                Changes: chosen.Select(c => c.Label).Take(16).ToArray()));
+            SaveConversation();
             _offerTrack = null; _aiPlan = null; _zoomAssets.Clear(); _cueId = null;
             Changed(Math.Min(_position, Edit.Duration - 1));
         }
         catch (OperationCanceledException) { Notify("已停止。"); }
         catch (Exception ex) { Program.Trace(ex.ToString()); Notify(ex.Message); }
-        finally { _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); DrawTimeline(); } }
+        finally { EndTurnTimer(); _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); DrawTimeline(); } }
     }
 
     private async Task<bool> WatchDraft(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset> files,

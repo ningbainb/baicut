@@ -1,11 +1,14 @@
 namespace BaiCut.Core;
 
 public enum LensMode { CursorOnly, Clicks, Continuous, Fixed }
+public enum LensFeel { Balanced, Fluid, Snappy, Gentle }
+public enum LensEasing { Spring, Cubic, Quintic, Linear }
 public sealed record ShotAdjustment(long Click, int Percent, double? X = null, double? Y = null, bool Disabled = false);
 public sealed record PointerLook(LensMode Mode = LensMode.Clicks, int Percent = 160, int TransitionMs = 700, int HoldMs = 900,
     int Size = 130, int Ink = 0, bool Visible = true, bool Rings = true, bool Smooth = true, double X = .5, double Y = .5,
     ShotAdjustment[]? Shots = null, bool HideWhenIdle = false, int IdleMs = 1200, int Tilt = 2, bool Press = true,
-    CursorShape Shape = CursorShape.Auto, ClickFeedback Feedback = ClickFeedback.Ripple, int RingSize = 100, int RingOpacity = 80, int RingInk = 0)
+    CursorShape Shape = CursorShape.Auto, ClickFeedback Feedback = ClickFeedback.Ripple, int RingSize = 100, int RingOpacity = 80, int RingInk = 0,
+    LensFeel Feel = LensFeel.Balanced, LensEasing Easing = LensEasing.Spring)
 {
     // An array deserialized twice has two identities. A camera shot crossing an
     // otherwise lossless split must remain one shot after saving and reopening.
@@ -16,6 +19,7 @@ public sealed record PointerLook(LensMode Mode = LensMode.Clicks, int Percent = 
     public void Validate()
     {
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Shape) || !Enum.IsDefined(Feedback) ||
+            !Enum.IsDefined(Feel) || !Enum.IsDefined(Easing) ||
             RingSize is < 40 or > 300 || RingOpacity is < 5 or > 100 || RingInk is < 0 or > 4 || Percent is < 105 or > 400 || TransitionMs is < 0 or > 3000 || HoldMs is < 100 or > 8000 ||
             Size is < 50 or > 350 || Ink is < 0 or > 2 || X is not (>= 0 and <= 1) || Y is not (>= 0 and <= 1) ||
             IdleMs is < 200 or > 15000 || Tilt is < 0 or > 4 || Shots is { Length: > 10000 } || Shots?.Any(s => s == null || s.Click < 0 || s.Percent is < 105 or > 400 ||
@@ -35,7 +39,15 @@ public sealed class FollowTrack
 {
     private const long Step = 750;                    // 90 kHz / 120
     private const long Idle = 126000, Settle = 49500;    // 1.4 s and 550 ms
-    private const double Mass = 2.4, K = 210, Damping = 42;
+    private const long AdjacencyTicks = 1500;            // 1/60 s hand-off threshold
+    private readonly double _mass, _k, _damping;
+    private static (double Mass, double K, double Damping) Physics(LensFeel feel) => feel switch
+    {
+        LensFeel.Fluid => (2.6, 155, 34),
+        LensFeel.Snappy => (1.6, 320, 44),
+        LensFeel.Gentle => (3.2, 130, 38),
+        _ => (2.4, 210, 42)
+    };
     private readonly long _origin, _length, _ramp;
     private readonly PointerLook _look;
     private readonly PointerSample[] _points, _clicks;
@@ -52,6 +64,7 @@ public sealed class FollowTrack
         if (start < 0 || length <= 0 || start > long.MaxValue - length || length > 90000L * 86400) throw new ArgumentOutOfRangeException(nameof(length));
         look.Validate();
         _origin = start; _length = length; _look = look; _ramp = look.TransitionMs * 90L;
+        (_mass, _k, _damping) = Physics(look.Feel);
         PointerPath.Validate(keys);
         var points = new List<PointerSample>();
         PointerSample? last = null;
@@ -76,10 +89,11 @@ public sealed class FollowTrack
     {
         look.Validate();
         _origin = input._origin; _length = input._length; _look = look; _ramp = look.TransitionMs * 90L;
+        (_mass, _k, _damping) = Physics(look.Feel);
         _points = input._points; _clicks = input._clicks; _cursor = input._cursor;
         var prior = input._look;
         if (look.Mode == prior.Mode && look.Percent == prior.Percent && _ramp == input._ramp && look.HoldMs == prior.HoldMs &&
-            look.Shots == prior.Shots && look.X == prior.X && look.Y == prior.Y)
+            look.Shots == prior.Shots && look.X == prior.X && look.Y == prior.Y && look.Feel == prior.Feel && look.Easing == prior.Easing)
         {
             _shots = input._shots; _frames = input._frames;
         }
@@ -201,8 +215,8 @@ public sealed class FollowTrack
                 }
                 if (held) { yield return new(now, (float)x, (float)y); held = false; }
                 double dt = (t - now) / 90000d;
-                vx += (K * (tx - x) - Damping * vx) / Mass * dt;
-                vy += (K * (ty - y) - Damping * vy) / Mass * dt;
+                vx += (_k * (tx - x) - _damping * vx) / _mass * dt;
+                vy += (_k * (ty - y) - _damping * vy) / _mass * dt;
                 x = Math.Clamp(x + vx * dt, 0, 1); y = Math.Clamp(y + vy * dt, 0, 1);
                 yield return new(t, (float)x, (float)y);
                 now = t;
@@ -210,20 +224,88 @@ public sealed class FollowTrack
         }
     }
 
-    private static double Spring(double p)
+    private double Spring(double p)
     {
         if (p <= 0 || p >= 1) return Math.Clamp(p, 0, 1);
-        const double z = Damping / (2 * Mass);
-        double w = Math.Sqrt(K / Mass - z * z);
-        double Response(double t) => 1 - Math.Exp(-z * t) * (Math.Cos(w * t) + z / w * Math.Sin(w * t));
+        double z = _damping / (2 * _mass);
+        double disc = _k / _mass - z * z;
+        double Response(double t)
+        {
+            if (disc > 1e-6)
+            {
+                double w = Math.Sqrt(disc);
+                return 1 - Math.Exp(-z * t) * (Math.Cos(w * t) + z / w * Math.Sin(w * t));
+            }
+            return 1 - Math.Exp(-z * t) * (1 + z * t);
+        }
         return Math.Clamp(Response(p * .72) / Response(.72), 0, 1);
     }
+
+    // Port of DogSC ZoomBezierCurve.value(at:) (f57b469, MIT).
+    public static double Bezier(double x1, double y1, double x2, double y2, double targetX)
+    {
+        double tx = Math.Clamp(targetX, 0, 1);
+        if (tx <= 0 || tx >= 1) return tx;
+        double Sample(double u, double a, double b)
+        {
+            double inv = 1 - u;
+            return 3 * inv * inv * u * a + 3 * inv * u * u * b + u * u * u;
+        }
+        double Deriv(double u, double a, double b)
+        {
+            double inv = 1 - u;
+            return 3 * inv * inv * a + 6 * inv * u * (b - a) + 3 * u * u * (1 - b);
+        }
+        double u = tx;
+        for (int i = 0; i < 7; i++)
+        {
+            double err = Sample(u, x1, x2) - tx;
+            if (Math.Abs(err) < 1e-5) return Math.Clamp(Sample(u, y1, y2), 0, 1);
+            double d = Deriv(u, x1, x2);
+            if (Math.Abs(d) < 1e-5) break;
+            double next = u - err / d;
+            if (next is < 0 or > 1) break;
+            u = next;
+        }
+        double lo = 0, hi = 1;
+        u = tx;
+        for (int i = 0; i < 18; i++)
+        {
+            double err = Sample(u, x1, x2) - tx;
+            if (Math.Abs(err) < 1e-5) break;
+            if (err < 0) lo = u; else hi = u;
+            u = (lo + hi) * .5;
+        }
+        return Math.Clamp(Sample(u, y1, y2), 0, 1);
+    }
+
+    public double Ease(double p) => _look.Easing switch
+    {
+        LensEasing.Linear => Math.Clamp(p, 0, 1),
+        LensEasing.Cubic => Bezier(.65, 0, .35, 1, p),
+        LensEasing.Quintic => Bezier(.82, 0, .18, 1, p),
+        _ => Spring(p)
+    };
 
     private double Phase(LensShot shot, long time)
     {
         long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
-        return time < shot.Begin + entering ? Spring((time - shot.Begin) / (double)entering) :
-            time < shot.HoldEnd ? 1 : 1 - Spring((time - shot.HoldEnd) / (double)Math.Max(1, shot.End - shot.HoldEnd));
+        if (time < shot.Begin + entering) return Ease((time - shot.Begin) / (double)Math.Max(1, entering));
+        if (time < shot.HoldEnd) return 1;
+        return 1 - Ease((time - shot.HoldEnd) / (double)Math.Max(1, shot.End - shot.HoldEnd));
+    }
+
+    private LensShot? PreviousAdjacent(int index)
+    {
+        for (int j = index - 1; j >= 0; j--)
+        {
+            var prev = _shots[j];
+            if (prev.Disabled) continue;
+            if (prev.HoldEnd >= _shots[index].Begin - AdjacencyTicks && prev.End >= _shots[index].Begin)
+                return prev;
+            break;
+        }
+        return null;
     }
 
     public (double X, double Y) FocusAt(LensShot shot, long time)
@@ -244,7 +326,15 @@ public sealed class FollowTrack
         time = Math.Clamp(time, 0, _length - 1);
         int n = Floor(_shots, time, static s => s.Begin);
         if (n < 0 || time >= _shots[n].End || _shots[n].Disabled) return 1;
-        return 1 + (_shots[n].Percent / 100d - 1) * Phase(_shots[n], time);
+        var shot = _shots[n];
+        long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
+        if (time < shot.Begin + entering && PreviousAdjacent(n) is { } prev)
+        {
+            double p = Ease((time - shot.Begin) / (double)Math.Max(1, entering));
+            double s0 = prev.Percent / 100d, s1 = shot.Percent / 100d;
+            return s0 + (s1 - s0) * p;
+        }
+        return 1 + (shot.Percent / 100d - 1) * Phase(shot, time);
     }
 
     public CameraFrame At(long time)
@@ -255,15 +345,30 @@ public sealed class FollowTrack
         if (n >= 0 && time < _shots[n].End && !_shots[n].Disabled)
         {
             var shot = _shots[n];
-            double phase = Phase(shot, time);
-            scale = 1 + (shot.Percent / 100d - 1) * phase;
-            var focus = FocusAt(shot, time);
-            double Edge(double focus)
+            long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
+            if (time < shot.Begin + entering && PreviousAdjacent(n) is { } prev)
             {
-                double dest = focus + (Math.Clamp(focus, .3, .7) - focus) * phase;
-                return Math.Clamp(focus - dest / scale, 0, 1 - 1 / scale);
+                double p = Ease((time - shot.Begin) / (double)Math.Max(1, entering));
+                double s0 = prev.Percent / 100d, s1 = shot.Percent / 100d;
+                var f0 = FocusAt(prev, Math.Min(time, prev.HoldEnd));
+                var f1 = FocusAt(shot, time);
+                double EdgeFixed(double focus, double z) => Math.Clamp(focus - Math.Clamp(focus, .3, .7) / z, 0, 1 - 1 / z);
+                scale = s0 + (s1 - s0) * p;
+                left = EdgeFixed(f0.X, s0) + (EdgeFixed(f1.X, s1) - EdgeFixed(f0.X, s0)) * p;
+                top = EdgeFixed(f0.Y, s0) + (EdgeFixed(f1.Y, s1) - EdgeFixed(f0.Y, s0)) * p;
             }
-            left = Edge(focus.X); top = Edge(focus.Y);
+            else
+            {
+                double phase = Phase(shot, time);
+                scale = 1 + (shot.Percent / 100d - 1) * phase;
+                var focus = FocusAt(shot, time);
+                double Edge(double f)
+                {
+                    double dest = f + (Math.Clamp(f, .3, .7) - f) * phase;
+                    return Math.Clamp(f - dest / scale, 0, 1 - 1 / scale);
+                }
+                left = Edge(focus.X); top = Edge(focus.Y);
+            }
         }
         var cursor = Raw(time);
         int rawIndex = Floor(_points, time, static p => p.Tick);

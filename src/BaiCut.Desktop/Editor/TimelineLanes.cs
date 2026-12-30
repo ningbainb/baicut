@@ -11,18 +11,18 @@ internal sealed partial class EditorWindow
 {
     private static Border CueChipFace(double width, string label, bool active)
     {
-        var cue = Tile(active ? Blue : 0xEBECEEu, 5);
-        cue.Width = width; cue.Height = 23; cue.IsHitTestVisible = false;
+        var cue = Tile(active ? Blue : 0xEBECEEu, 6);
+        cue.Width = width; cue.Height = 25; cue.IsHitTestVisible = false;
         if (width > 29)
         {
-            var title = Copy(label.Replace('\n', ' '), 10.8, active ? White : Text, active ? (ushort)630 : (ushort)520);
-            title.Margin = new Thickness(8, 0, 6, 0);
+            var title = Copy(label.Replace('\n', ' '), 11, active ? White : Text, active ? (ushort)630 : (ushort)520);
+            title.Margin = new Thickness(9, 0, 7, 0);
             if (active)
             {
-                var row = Matrix([3, -1, 3]); row.Padding = new Thickness(2, 0, 2, 0);
+                var row = Matrix([4, -1, 4]); row.Padding = new Thickness(2, 0, 2, 0);
                 foreach (int k in new[] { 0, 2 })
                 {
-                    var grip = Put(row, Tile(White, 1), k); grip.Width = 1.5; grip.Height = 10;
+                    var grip = Put(row, Tile(White, 1.5), k); grip.Width = 2; grip.Height = 11;
                 }
                 Put(row, title, 1).Margin = new Thickness(3, 0, 2, 0);
                 cue.Child = row;
@@ -31,7 +31,7 @@ internal sealed partial class EditorWindow
         }
         return cue;
     }
-    private Border CueChip(double left, double width, string label, bool active) => Pin(_timeline, CueChipFace(width, label, active), left, 30);
+    private Border CueChip(double left, double width, string label, bool active) => Pin(_timeline, CueChipFace(width, label, active), left, 33);
 
     private long Snap(long at, CaptionCue? omit = null)
     {
@@ -107,7 +107,7 @@ internal sealed partial class EditorWindow
                 double start = left + width * (first - local) / clip.Length;
                 double w = Math.Max(1, width * (last - first) / clip.Length - 1);
                 if (start > _scroll.HorizontalOffset + _scroll.ViewportWidth + 350 || start + w < _scroll.HorizontalOffset - 350) continue;
-                var box = Tile(_tab == Inspector.Pointer ? Tint : Well, 5); box.Width = w; box.Height = 20; box.IsHitTestVisible = false;
+                var box = Tile(_tab == Inspector.Pointer ? Tint : Well, 5); box.Width = w; box.Height = 24; box.IsHitTestVisible = false;
                 var content = Matrix([Math.Min(w, 52), -1]); box.Child = content;
                 uint tint = shot.Disabled ? Sub : Blue;
                 if (w > 43) Put(content, Copy(shot.Disabled ? "  关闭" : $"  {shot.Percent / 100d:0.##}×", 10.6, tint, 620));
@@ -131,7 +131,7 @@ internal sealed partial class EditorWindow
                         stroke.Points.Add(new Windows.Foundation.Point((w - 59) * u, 13 - 9 * level));
                     }
                 }
-                Pin(_timeline, box, start, 127); visible++;
+                Pin(_timeline, box, start, 132); visible++;
             }
             return;
         }
@@ -145,7 +145,7 @@ internal sealed partial class EditorWindow
             double w = Math.Max(2, width * (item.End - item.Begin) / frames);
             var bar = Tile(Well, 5); bar.Height = 19; bar.Width = w;
             if (w >= 49) bar.Child = Copy("  · 点击", 10, Sub);
-            Pin(_timeline, bar, x, 128);
+            Pin(_timeline, bar, x, 132);
         }
     }
 
@@ -159,14 +159,14 @@ internal sealed partial class EditorWindow
             var segment = Tile(track.AudioOnly ? 0x288879u : 0x8548CFu, 2);
             segment.IsHitTestVisible = false;
             segment.Width = Math.Max(2, X(Math.Min(track.Start + track.Length, edit.Duration)) - X(track.Start));
-            bool hasSpace = _scroll.ActualHeight >= 175;
-            segment.Height = hasSpace ? 10 : 3;
+            bool hasSpace = _scroll.ActualHeight >= 180;
+            segment.Height = hasSpace ? 15 : 4;
             if (hasSpace && segment.Width > 52)
             {
-                var name = Copy(track.Card != null ? "  动效" : track.AudioOnly ? "  声音" : "  画中画", 8, White);
+                var name = Copy(track.Card != null ? "  动效" : track.AudioOnly ? "  声音" : "  画中画", 9.5, White, 560);
                 segment.Child = name;
             }
-            double y = hasSpace ? (track.AudioOnly ? 163 : 151) : (track.AudioOnly ? 149 : 122);
+            double y = hasSpace ? 160 : (track.AudioOnly ? 157 : 128);
             Pin(_timeline, segment, X(track.Start), y);
         }
     }
@@ -174,9 +174,14 @@ internal sealed partial class EditorWindow
     private LayerClip? PickLayer(double y, long at)
     {
         if (_hideOverlay || !_attachLanes) return null;
-        bool more = _scroll.ActualHeight >= 175;
-        bool audio = more ? y >= 162 : y >= 147;
-        if (!audio && !(more ? y is >= 150 and < 162 : y is >= 120 and < 126)) return null;
+        bool more = _scroll.ActualHeight >= 180;
+        if (more)
+        {
+            if (y is < 159 or > 179) return null;
+            return Edit.Layers.LastOrDefault(l => l.Start <= at && l.Start + l.Length > at);
+        }
+        bool audio = y >= 155;
+        if (!audio && y is < 126 or >= 133) return null;
         return Edit.Layers.LastOrDefault(l => l.AudioOnly == audio && l.Start <= at && l.Start + l.Length > at);
     }
 
@@ -187,8 +192,8 @@ internal sealed partial class EditorWindow
     {
         if (width < 10 || _hideMotion) return;
         var asset = _assets[clip.SourceId];
-        var band = Pin(_timeline, Tile(asset.HasAudio ? 0xD9EFE9u : Well, 4), left, 126);
-        band.Width = width; band.Height = 22;
+        var band = Pin(_timeline, Tile(asset.HasAudio ? 0xD9EFE9u : Well, 5), left, 132);
+        band.Width = width; band.Height = 24;
         if (!asset.HasAudio) { if (width > 55) band.Child = Copy("  无音轨", 10.5, Sub); return; }
         if (!_peaks.TryGetValue(asset.Id, out var peaks))
         {

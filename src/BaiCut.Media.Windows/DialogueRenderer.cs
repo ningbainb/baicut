@@ -68,11 +68,11 @@ public static partial class CaptionRenderer
             }
             while (true)
             {
-                padding = Math.Max(3, (int)(fontSize * .62));
-                vertical = Math.Max(2, fontSize / 4);
-                spacing = secondary.Length == 0 ? 0 : Math.Max(1, fontSize / 10);
+                padding = Math.Max(4, (int)Math.Round(fontSize * .68));
+                vertical = Math.Max(3, (int)Math.Round(fontSize * .32));
+                spacing = secondary.Length == 0 ? 0 : Math.Max(2, (int)Math.Round(fontSize * .14));
                 font = Font(fontSize);
-                small = Font(Math.Max(6, (int)Math.Round(fontSize * .78)));
+                small = Font(Math.Max(6, (int)Math.Round(fontSize * .80)));
                 if (font == 0 || small == 0) throw new Win32Exception();
                 var a = Measure(font, primary);
                 var b = secondary.Length > 0 ? Measure(small, secondary) : new Bounds();
@@ -102,18 +102,21 @@ public static partial class CaptionRenderer
             Paint(font, primary, vertical);
             if (secondary.Length > 0) Paint(small, secondary, vertical + firstHeight + spacing);
             Marshal.Copy(address, bgra, 0, bgra.Length);
-            int radius = Math.Max(2, fontSize / 3);
+            int radius = Math.Max(3, (int)Math.Round(fontSize * .42));
             int[] color = [(int)(style.Color & 255), (int)((style.Color >> 8) & 255), (int)(style.Color >> 16)];
             int dark = style.BoxOpacity * 255 / 100;
+            int splitY = vertical + firstHeight + spacing / 2;
             for (int y = 0; y < height; y++)
                 for (int x = 0; x < width; x++)
                 {
                     int pos = (y * width + x) * 4;
                     int ink = bgra[pos + 1];
+                    // Slight softening on secondary line for DogSC-style hierarchy.
+                    int effInk = (secondary.Length > 0 && y >= splitY) ? ink * 230 / 255 : ink;
                     double dx = Math.Max(0, radius - Math.Min(x + .5, width - x - .5)), dy = Math.Max(0, radius - Math.Min(y + .5, height - y - .5));
                     double round = (dx == 0 || dy == 0) ? 1 : Math.Clamp(radius + .5 - Math.Sqrt(dx * dx + dy * dy), 0, 1);
-                    int alpha = ink + (int)((255 - ink) * round * dark / 255);
-                    for (int c = 0; c < 3; c++) bgra[pos + c] = (byte)((color[c] * ink + 127) / 255);
+                    int alpha = effInk + (int)((255 - effInk) * round * dark / 255);
+                    for (int c = 0; c < 3; c++) bgra[pos + c] = (byte)((color[c] * effInk + 127) / 255);
                     bgra[pos + 3] = (byte)Math.Min(255, alpha);
                 }
             int top = Math.Max(0, size.Height - height - size.Height * style.Bottom / 100);

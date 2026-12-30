@@ -104,6 +104,21 @@ public class RecordingTests
     }
 
     [Fact]
+    public void PacerAbsorbsRealistic60HzJitterWithoutSkippingFrames()
+    {
+        var rate = new FramePacer(60);
+        int accepted = 0;
+        long baseStep = TimeSpan.TicksPerSecond / 60;
+        int[] offsetsMs = [0, -3, 2, -3, 3, -2, 1, -3, 2, 0];
+        for (int i = 0; i < 600; i++)
+        {
+            long jitter = i == 0 ? 0 : offsetsMs[i % offsetsMs.Length] * TimeSpan.TicksPerMillisecond;
+            if (rate.Accept(i * baseStep + jitter)) accepted++;
+        }
+        Assert.Equal(600, accepted);
+    }
+
+    [Fact]
     public void SelectionCancelAndDoubleStartNeverCreateAnotherSession()
     {
         var flow = new RecorderFlow();

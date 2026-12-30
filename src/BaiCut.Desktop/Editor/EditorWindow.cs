@@ -153,10 +153,14 @@ internal sealed partial class EditorWindow : Window
         {
             _closed = true;
             _clock.Stop();
+            _activityTimer?.Stop();
             _exportCancel?.Cancel();
             _thumbCancel.Cancel();
             _assistantStop?.Cancel();
             _voiceStop?.Cancel();
+            InteractionAudio.StopAudition();
+            SaveConversation();
+            CleanupSnapshots();
             ReleasePlayer();
         };
         if (_dark) { _dark = false; ToggleAppearance(); }
@@ -222,21 +226,225 @@ internal sealed partial class EditorWindow : Window
         if (!_closed && id == _noticeId) _toastBox.Visibility = Visibility.Collapsed;
     }
 
+    private static readonly Dictionary<string, WinKey> DefaultKeys = new()
+    {
+        ["split"] = WinKey.S,
+        ["delete"] = WinKey.D,
+        ["cutLeft"] = WinKey.Q,
+        ["cutRight"] = WinKey.W,
+        ["marker"] = WinKey.M,
+        ["compare"] = (WinKey)220,
+        ["focus"] = WinKey.F
+    };
+
+    private WinKey KeyFor(string action) =>
+        _customKeys.TryGetValue(action, out var k) ? k : DefaultKeys[action];
+
+    private static string KeyLabel(WinKey key) => (int)key switch
+    {
+        220 => "\\",
+        219 => "[",
+        221 => "]",
+        191 => "/",
+        186 => ";",
+        187 => "=",
+        188 => ",",
+        189 => "-",
+        190 => ".",
+        192 => "`",
+        222 => "'",
+        _ => key.ToString()
+    };
+
     private async Task Help()
     {
         if (_dialog) return;
         _dialog = true;
         try
         {
-            await new ContentDialog
+            string? listening = null;
+            string? keyError = null;
+            (string Group, (string Action, string Keys, string? Id)[] Items)[] Groups() =>
+            [
+                ("剪辑（点击高亮键帽可改键）", [
+                    ("在播放头分割", $"{KeyLabel(KeyFor("split"))} / Ctrl+B", "split"),
+                    ("在鼠标位置分割", "Alt+单击", null),
+                    ("裁去左侧", KeyLabel(KeyFor("cutLeft")), "cutLeft"),
+                    ("裁去右侧", KeyLabel(KeyFor("cutRight")), "cutRight"),
+                    ("删除片段并合拢", $"{KeyLabel(KeyFor("delete"))} / Delete", "delete"),
+                    ("复制片段", "Ctrl+D", null),
+                    ("复制 / 粘贴片段", "Ctrl+C / Ctrl+V", null),
+                    ("粘贴属性（含多选）", "Ctrl+Shift+V", null),
+                    ("添加时间标记", KeyLabel(KeyFor("marker")), "marker"),
+                    ("粘贴剪贴板图片为贴图", "Ctrl+V", null)
+                ]),
+                ("播放与浏览", [
+                    ("播放或暂停", "空格", null),
+                    ("上一帧 / 下一帧", "← / →", null),
+                    ("后退 / 前进 5 秒", "Shift+← / Shift+→", null),
+                    ("跳至上 / 下一个剪点", "↑ / ↓", null),
+                    ("对比原画", KeyLabel(KeyFor("compare")), "compare"),
+                    ("专注预览", $"{KeyLabel(KeyFor("focus"))} / Esc", "focus")
+                ]),
+                ("面板与通用", [
+                    ("撤销 / 重做", "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y", null),
+                    ("打开 / 追加视频", "Ctrl+O / Ctrl+I", null),
+                    ("保存 / 另存工程", "Ctrl+S / Ctrl+Shift+S", null),
+                    ("编辑标题", "Ctrl+T", null),
+                    ("字幕校对", "Ctrl+J", null),
+                    ("AI 剪辑助手", "Ctrl+K", null),
+                    ("快捷键速查", "Ctrl+/", null),
+                    ("导出项目 / 选中范围", "Ctrl+E / Alt+X", null)
+                ])
+            ];
+
+            var root = Rail(10, true);
+            root.Width = 440;
+            var header = Matrix([-1, 6, 72]);
+            var search = new TextBox { PlaceholderText = "搜索快捷键或操作" };
+            var errText = Copy("", 11.5, 0xDC2626u, 540);
+            errText.Visibility = Visibility.Collapsed;
+            var listHost = Rail(8, true);
+            Button resetBtn = null!;
+            void Render(string q)
+            {
+                listHost.Children.Clear();
+                errText.Text = keyError ?? "";
+                errText.Visibility = string.IsNullOrEmpty(keyError) ? Visibility.Collapsed : Visibility.Visible;
+                resetBtn.IsEnabled = _customKeys.Count > 0;
+                string term = q.Trim();
+                int matches = 0;
+                foreach (var (group, items) in Groups())
+                {
+                    var filtered = string.IsNullOrEmpty(term) ? items :
+                        items.Where(x => x.Action.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                         x.Keys.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                         group.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (filtered.Length == 0) continue;
+                    matches += filtered.Length;
+                    listHost.Children.Add(Copy(group, 11.5, AccentBlue, 620));
+                    foreach (var (action, keys, id) in filtered)
+                    {
+                        var row = Matrix([-1, 0]);
+                        Put(row, Copy(action, 12.5, Text, 500));
+                        if (id != null)
+                        {
+                            bool active = listening == id;
+                            bool custom = _customKeys.ContainsKey(id);
+                            var cap = Tile(active ? Tint : Well, 5);
+                            cap.Padding = new Thickness(7, 2, 7, 2);
+                            cap.BorderBrush = ColorOf(active || custom ? Blue : Faint);
+                            cap.BorderThickness = new Thickness(active ? 1.2 : 0.8);
+                            cap.Child = Copy(active ? "按下新键… (Esc 取消)" : keys, 11.5, active ? Blue : Sub, 580);
+                            Put(row, ActionKey(cap, "修改快捷键 " + action, () =>
+                            {
+                                keyError = null;
+                                listening = active ? null : id;
+                                Render(search.Text);
+                            }, 0, 24), 1);
+                        }
+                        else
+                        {
+                            var cap = Tile(Well, 5);
+                            cap.Padding = new Thickness(7, 2, 7, 2);
+                            cap.BorderBrush = ColorOf(Faint);
+                            cap.BorderThickness = new Thickness(0.8);
+                            cap.Child = Copy(keys, 11.5, Sub, 580);
+                            Put(row, cap, 1);
+                        }
+                        listHost.Children.Add(row);
+                    }
+                }
+                if (matches == 0) listHost.Children.Add(Copy("没有匹配的快捷键。", 12, Sub));
+            }
+            resetBtn = Word("恢复默认", "恢复默认快捷键", () =>
+            {
+                _customKeys.Clear();
+                listening = null;
+                keyError = null;
+                SavePreferences();
+                Render(search.Text);
+            }, 0, height: 30, fill: Paper);
+            Put(header, search);
+            Put(header, resetBtn, 2);
+            search.TextChanged += (_, _) => Render(search.Text);
+            Render("");
+            root.Children.Add(header);
+            root.Children.Add(errText);
+            root.Children.Add(new ScrollViewer { Content = listHost, MaxHeight = 390 });
+            var dlg = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "键盘快捷键",
+                Title = "快捷键速查",
                 CloseButtonText = "完成",
-                Content = "空格    播放或暂停\n← / →    上一帧或下一帧\nS 或 Ctrl+B    在播放头分割\nAlt + 单击画面轨    在鼠标位置分割\nQ / W    裁去左侧或右侧\nD 或 Delete    删除片段并合拢\nCtrl+D    复制片段\nCtrl+C / Ctrl+V    复制、粘贴片段\nCtrl+Shift+V    粘贴音量与文字样式\nCtrl+Z / Ctrl+Y    撤销或重做\nCtrl+O / Ctrl+S    打开或保存工程\nCtrl+Shift+S    另存工程\nCtrl+T    编辑标题\nCtrl+J    字幕校对\nCtrl+K    AI 剪辑\nCtrl+E    导出项目\nAlt+X    导出选中片段"
-            }.ShowAsync();
+                Content = root
+            };
+            KeyEventHandler capture = (_, e) =>
+            {
+                if (listening == null) return;
+                var k = e.Key;
+                if (k is WinKey.Control or WinKey.Shift or WinKey.Menu or WinKey.LeftControl or WinKey.RightControl or WinKey.LeftShift or WinKey.RightShift or WinKey.LeftMenu or WinKey.RightMenu or WinKey.LeftWindows or WinKey.RightWindows)
+                    return;
+                e.Handled = true;
+                if (k == WinKey.Escape) { listening = null; keyError = null; Render(search.Text); return; }
+                if (k is WinKey.Space or WinKey.Enter or WinKey.Tab or WinKey.Left or WinKey.Right or WinKey.Up or WinKey.Down or WinKey.Home or WinKey.End)
+                {
+                    keyError = $"按键 {KeyLabel(k)} 为系统导航键，请换一个按键。";
+                    Render(search.Text);
+                    return;
+                }
+                var conflict = DefaultKeys.Keys.FirstOrDefault(other => other != listening && KeyFor(other) == k);
+                if (conflict != null)
+                {
+                    keyError = $"按键 {KeyLabel(k)} 已被其他操作占用。";
+                    Render(search.Text);
+                    return;
+                }
+                if (DefaultKeys[listening] == k) _customKeys.Remove(listening);
+                else _customKeys[listening] = k;
+                listening = null;
+                keyError = null;
+                SavePreferences();
+                Render(search.Text);
+            };
+            dlg.AddHandler(UIElement.KeyDownEvent, capture, true);
+            try { await dlg.ShowAsync(); }
+            finally { dlg.RemoveHandler(UIElement.KeyDownEvent, capture); }
         }
         finally { _dialog = false; }
+    }
+
+    private async Task TryPasteClipboardImageAsync()
+    {
+        if (!Ready || _dialog) return;
+        try
+        {
+            var data = Clipboard.GetContent();
+            if (!data.Contains(StandardDataFormats.Bitmap)) return;
+            var refStream = await data.GetBitmapAsync();
+            using var stream = await refStream.OpenReadAsync();
+            string dir = Path.Combine(AppStorage.Home, "Clipboard");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, $"clip-{Guid.NewGuid():N}.png");
+            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+            var pixels = await decoder.GetPixelDataAsync(
+                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+                new Windows.Graphics.Imaging.BitmapTransform(),
+                Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation,
+                Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+            using (var fs = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+            using (var ras = fs.AsRandomAccessStream())
+            {
+                var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
+                encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+                    decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
+                await encoder.FlushAsync();
+            }
+            await AddLayer(path, LayerType.Photo, _position);
+            Notify("已粘贴剪贴板图片为贴图。");
+        }
+        catch (Exception ex) { Notify("无法粘贴图片。" + ex.Message); }
     }
 
     private EditClip? _clipboardClip;
@@ -252,7 +460,7 @@ internal sealed partial class EditorWindow : Window
         if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
         bool ctrl = KeyIsDown(WinKey.Control);
         if (e.Key == WinKey.X && KeyIsDown(WinKey.Menu)) { e.Handled = true; _ = ExportDialog(true); return; }
-        if (!ctrl && (e.Key == WinKey.F || (e.Key == WinKey.Escape && _focusMode)))
+        if (!ctrl && (e.Key == KeyFor("focus") || (e.Key == WinKey.Escape && _focusMode)))
         { e.Handled = true; FocusPreview(); return; }
         if (ctrl)
         {
@@ -264,12 +472,13 @@ internal sealed partial class EditorWindow : Window
                     if (Ready) { _clipboardClip = _session!.Selection; Notify("已复制选中片段。"); }
                     break;
                 case WinKey.V:
-                    if (!Ready || _clipboardClip is not { } copied) break;
-                    if (KeyIsDown(WinKey.Shift) || KeyIsDown(WinKey.Menu))
-                    {
-                        if (_session!.PasteStyle(copied)) Changed(_position);
-                    }
-                    else if (_session!.CopyAfter(copied)) Changed(Edit.At(_session.Selected));
+                    if (!Ready) break;
+                    if (_clipboardClip is { } copied && (KeyIsDown(WinKey.Shift) || KeyIsDown(WinKey.Menu)))
+                        _ = PasteAttributesDialogAsync();
+                    else if (_clipboardClip is { } clipCopy && _session!.CopyAfter(clipCopy))
+                        Changed(Edit.At(_session.Selected));
+                    else if (_clipboardClip == null)
+                        _ = TryPasteClipboardImageAsync();
                     else Notify("当前工程中没有这段素材。");
                     break;
                 case WinKey.S: _ = SaveProject(KeyIsDown(WinKey.Shift)); break;
@@ -279,8 +488,9 @@ internal sealed partial class EditorWindow : Window
                 case WinKey.J: SwitchTab(Inspector.Captions); break;
                 case WinKey.D: Change(EditOp.Duplicate); break;
                 case WinKey.B: Change(EditOp.Split); break;
-                case WinKey.Z: History(false); break;
+                case WinKey.Z: History(KeyIsDown(WinKey.Shift)); break;
                 case WinKey.Y: History(true); break;
+                case (WinKey)191: _ = Help(); break;
                 default: return;
             }
         }
@@ -289,15 +499,43 @@ internal sealed partial class EditorWindow : Window
             switch (e.Key)
             {
                 case WinKey.Space: TogglePlay(); break;
-                case WinKey.Left: Step(-1); break;
-                case WinKey.Right: Step(1); break;
+                case WinKey.Left:
+                    if (KeyIsDown(WinKey.Shift)) Seek(_position - 5 * 90_000);
+                    else Step(-1);
+                    break;
+                case WinKey.Right:
+                    if (KeyIsDown(WinKey.Shift)) Seek(_position + 5 * 90_000);
+                    else Step(1);
+                    break;
+                case WinKey.Up:
+                    if (Ready)
+                    {
+                        int cur = Edit.Find(_position);
+                        long curStart = Edit.At(cur);
+                        Seek(_position > curStart + 3000 ? curStart : cur > 0 ? Edit.At(cur - 1) : 0);
+                    }
+                    break;
+                case WinKey.Down:
+                    if (Ready)
+                    {
+                        int cur = Edit.Find(_position);
+                        Seek(cur + 1 < Edit.Clips.Count ? Edit.At(cur + 1) : Edit.Duration);
+                    }
+                    break;
                 case WinKey.Home: Seek(0); break;
                 case WinKey.End: if (Ready) Seek(Edit.Duration); break;
-                case WinKey.S: Change(EditOp.Split); break;
-                case WinKey.D: case WinKey.Delete: case WinKey.Back: DeleteFocused(); break;
-                case WinKey.Q: case (WinKey)219: Change(EditOp.CutLeft); break;
-                case WinKey.W: case (WinKey)221: Change(EditOp.CutRight); break;
-                default: return;
+                case WinKey.Delete: case WinKey.Back: DeleteFocused(); break;
+                case (WinKey)219: Change(EditOp.CutLeft); break;
+                case (WinKey)221: Change(EditOp.CutRight); break;
+                default:
+                    if (e.Key == KeyFor("split")) Change(EditOp.Split);
+                    else if (e.Key == KeyFor("delete")) DeleteFocused();
+                    else if (e.Key == KeyFor("cutLeft")) Change(EditOp.CutLeft);
+                    else if (e.Key == KeyFor("cutRight")) Change(EditOp.CutRight);
+                    else if (e.Key == KeyFor("marker")) AddPoint();
+                    else if (e.Key == KeyFor("compare")) ToggleCompareOriginal();
+                    else return;
+                    break;
             }
         }
         e.Handled = true;

@@ -46,10 +46,24 @@ internal static class EffectBridge
     {
         public nint ActivateInstance() => MarshalInspectable<object>.FromManaged(new PointerEffect());
     }
-    public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart)
+    public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
+        int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0)
     {
         _ = Initialized.Value;
-        var properties = new PropertySet { ["camera"] = plan, ["timelineStart"] = timelineStart };
+        var properties = new PropertySet
+        {
+            ["camera"] = plan,
+            ["timelineStart"] = timelineStart,
+            ["exposure"] = exposure,
+            ["contrast"] = contrast,
+            ["saturation"] = saturation,
+            ["depth"] = depth,
+            ["focusAngle"] = focusAngle,
+            ["cropLeft"] = cropLeft,
+            ["cropTop"] = cropTop,
+            ["cropRight"] = cropRight,
+            ["cropBottom"] = cropBottom
+        };
         return new VideoEffectDefinition(ClassName, properties);
     }
 }
@@ -64,8 +78,16 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     private ID2D1DeviceContext? _dc;
     private ID2D1PathGeometry? _cursor;
     private ID2D1SolidColorBrush? _paper, _ink, _tint, _shade;
+    private Vortice.Direct2D1.Effects.ColorMatrix? _colorMatrix;
+    private Vortice.Direct2D1.Effects.GaussianBlur? _blur;
+    private ID2D1LinearGradientBrush? _depthBrush;
+    private ID2D1Layer? _depthLayer;
+    private float _depthW, _depthH;
     private FollowTrack? _camera;
     private long _timelineStart;
+    private int _exposure, _contrast, _saturation, _depth, _focusAngle;
+    private double _cropLeft, _cropTop, _cropRight, _cropBottom;
+    private bool _colorGraded => _exposure != 0 || _contrast != 0 || _saturation != 0;
     public bool IsReadOnly => false;
     public bool TimeIndependent => false;
     public MediaMemoryTypes SupportedMemoryTypes => MediaMemoryTypes.Gpu;
@@ -75,6 +97,15 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
+        _exposure = properties.TryGetValue("exposure", out var ev) ? (int)ev : 0;
+        _contrast = properties.TryGetValue("contrast", out var cv) ? (int)cv : 0;
+        _saturation = properties.TryGetValue("saturation", out var sv) ? (int)sv : 0;
+        _depth = properties.TryGetValue("depth", out var dv) ? (int)dv : 0;
+        _focusAngle = properties.TryGetValue("focusAngle", out var av) ? (int)av : 0;
+        _cropLeft = properties.TryGetValue("cropLeft", out var cl) ? (double)cl : 0;
+        _cropTop = properties.TryGetValue("cropTop", out var ct) ? (double)ct : 0;
+        _cropRight = properties.TryGetValue("cropRight", out var cr) ? (double)cr : 0;
+        _cropBottom = properties.TryGetValue("cropBottom", out var cb) ? (double)cb : 0;
     }
     public void DiscardQueuedFrames() { }
     public void SetEncodingProperties(VideoEncodingProperties properties, IDirect3DDevice device)
@@ -99,6 +130,34 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
             sink.AddLine(new Vector2(17, 19)); sink.AddLine(new Vector2(29, 19));
             sink.EndFigure(FigureEnd.Closed);
             sink.Close();
+            if (_colorGraded)
+            {
+                float e = MathF.Pow(2f, _exposure / 100f);
+                float c = 1f + _contrast / 100f;
+                float s = 1f + _saturation / 100f;
+                float g = e * c;
+                float t = 0.5f * (1f - c);
+                float sr = (1f - s) * 0.2126f, sg = (1f - s) * 0.7152f, sb = (1f - s) * 0.0722f;
+                _colorMatrix = new Vortice.Direct2D1.Effects.ColorMatrix(_dc)
+                {
+                    AlphaMode = Vortice.Direct2D1.ColorMatrixAlphaMode.Straight,
+                    Matrix = new Matrix5x4(
+                        (sr + s) * g, sr * g, sr * g, 0f,
+                        sg * g, (sg + s) * g, sg * g, 0f,
+                        sb * g, sb * g, (sb + s) * g, 0f,
+                        0f, 0f, 0f, 1f,
+                        t, t, t, 0f)
+                };
+            }
+            if (_depth > 0)
+            {
+                _blur = new Vortice.Direct2D1.Effects.GaussianBlur(_dc)
+                {
+                    BorderMode = BorderMode.Hard,
+                    Optimization = GaussianBlurOptimization.Speed
+                };
+                _depthLayer = _dc.CreateLayer(null);
+            }
         }
         catch { Release(); throw; }
     }
@@ -119,14 +178,59 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         using var surface = dc.CreateBitmapFromDxgiSurface(target, new BitmapProperties1(FormatBgra, 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
         var w = surface.Size.Width; var h = surface.Size.Height;
         var sw = picture.Size.Width; var sh = picture.Size.Height;
-        var crop = new RawRectF((float)(pose.Left * sw), (float)(pose.Top * sh),
-            (float)((pose.Left + 1 / pose.Scale) * sw), (float)((pose.Top + 1 / pose.Scale) * sh));
+        double cW = Math.Max(0.1, 1.0 - _cropLeft - _cropRight);
+        double cH = Math.Max(0.1, 1.0 - _cropTop - _cropBottom);
+        double srcL = _cropLeft + pose.Left * cW;
+        double srcT = _cropTop + pose.Top * cH;
+        double spanX = cW / pose.Scale;
+        double spanY = cH / pose.Scale;
+        var crop = new RawRectF((float)(srcL * sw), (float)(srcT * sh),
+            (float)((srcL + spanX) * sw), (float)((srcT + spanY) * sh));
         dc.Target = surface;
         try
         {
             dc.BeginDraw();
             dc.Transform = Matrix3x2.Identity;
-            dc.DrawBitmap(picture, new RawRectF(0, 0, w, h), 1, InterpolationMode.Linear, crop, null);
+            ID2D1Image? gradedImg = null;
+            try
+            {
+                if (_colorMatrix != null)
+                {
+                    float cropW = Math.Max(1f, crop.Right - crop.Left);
+                    float cropH = Math.Max(1f, crop.Bottom - crop.Top);
+                    _colorMatrix.SetInput(0, picture, true);
+                    dc.Transform = Matrix3x2.CreateScale(w / cropW, h / cropH);
+                    gradedImg = _colorMatrix.Output;
+                    dc.DrawImage(gradedImg, Vector2.Zero, crop, InterpolationMode.Linear, CompositeMode.SourceCopy);
+                    dc.Transform = Matrix3x2.Identity;
+                }
+                else dc.DrawBitmap(picture, new RawRectF(0, 0, w, h), 1, InterpolationMode.Linear, crop, null);
+
+                if (_blur != null && _depthLayer != null)
+                {
+                    EnsureDepthBrush(dc, w, h);
+                    float cropW = Math.Max(1f, crop.Right - crop.Left);
+                    float cropH = Math.Max(1f, crop.Bottom - crop.Top);
+                    _blur.StandardDeviation = (_depth / 100f) * MathF.Max(2f, MathF.Min(w, h) * 0.014f);
+                    _blur.SetInput(0, gradedImg ?? picture, true);
+                    using var blurred = _blur.Output;
+                    var lp = new LayerParameters1
+                    {
+                        ContentBounds = new RawRectF(0, 0, w, h),
+                        Opacity = 1f,
+                        OpacityBrush = _depthBrush,
+                        MaskAntialiasMode = AntialiasMode.PerPrimitive,
+                        MaskTransform = Matrix3x2.Identity,
+                        LayerOptions = LayerOptions1.None
+                    };
+                    dc.PushLayer(lp, _depthLayer);
+                    dc.Transform = Matrix3x2.CreateScale(w / cropW, h / cropH);
+                    dc.DrawImage(blurred, Vector2.Zero, crop, InterpolationMode.Linear, CompositeMode.SourceOver);
+                    dc.Transform = Matrix3x2.Identity;
+                    dc.PopLayer();
+                }
+            }
+            finally { gradedImg?.Dispose(); }
             float unit = Math.Max(.2f, Math.Min(w, h) / 1080f * (44f / 34) * view.Style.Size / 100f);
             if (pose.Ring >= 0) DrawFeedback(dc, view.Style, pose, w, h, unit);
             if (pose.Visible) DrawPointer(dc, view.Style, pose, w * (float)pose.CursorX, h * (float)pose.CursorY, unit * (float)pose.Press);
@@ -135,10 +239,37 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         finally { dc.Target = null; }
     }
 
+    private void EnsureDepthBrush(ID2D1DeviceContext dc, float w, float h)
+    {
+        if (_depthBrush != null && MathF.Abs(_depthW - w) < 0.5f && MathF.Abs(_depthH - h) < 0.5f) return;
+        _depthBrush?.Dispose();
+        _depthW = w; _depthH = h;
+        float rad = (_focusAngle + 90f) * MathF.PI / 180f;
+        float dx = MathF.Cos(rad), dy = MathF.Sin(rad);
+        float halfSpan = 0.5f * (MathF.Abs(dx) * w + MathF.Abs(dy) * h);
+        var center = new Vector2(w * 0.5f, h * 0.5f);
+        GradientStop[] stops =
+        [
+            new(0.00f, new Color4(0, 0, 0, 1.0f)),
+            new(0.26f, new Color4(0, 0, 0, 0.0f)),
+            new(0.50f, new Color4(0, 0, 0, 0.0f)),
+            new(0.74f, new Color4(0, 0, 0, 0.0f)),
+            new(1.00f, new Color4(0, 0, 0, 1.0f))
+        ];
+        using var collection = dc.CreateGradientStopCollection(stops);
+        _depthBrush = dc.CreateLinearGradientBrush(
+            new LinearGradientBrushProperties(center - new Vector2(dx, dy) * halfSpan, center + new Vector2(dx, dy) * halfSpan),
+            collection);
+    }
+
     public void Close(MediaEffectClosedReason reason) => Release();
     private void Release()
     {
+        _depthBrush?.Dispose(); _depthBrush = null; _depthW = _depthH = 0;
+        _depthLayer?.Dispose(); _depthLayer = null;
+        _blur?.Dispose(); _blur = null;
         _hand?.Dispose(); _hand = null;
+        _colorMatrix?.Dispose(); _colorMatrix = null;
         _effect?.Dispose(); _effect = null;
         _cursor?.Dispose(); _cursor = null;
         _shade?.Dispose(); _shade = null;

@@ -67,6 +67,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         string partial = Path.Combine(directory, $".{name}-{Guid.NewGuid():N}.partial.mp4");
         if (Stopping) throw new OperationCanceledException();
         CheckSpace(directory, 100);
+        var previousPriority = Thread.CurrentThread.Priority;
+        try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch { }
         target.Item.Closed += Closed;
         try
         {
@@ -80,7 +82,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             using var captureDevice = CaptureInterop.AsDevice(dxgi);
             using var audio = new SessionAudio(_clock, options, Warn);
             using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
-                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, initial);
+                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, initial);
             using var session = frames.CreateCaptureSession(target.Item);
             session.IsCursorCaptureEnabled = options.Cursor;
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
@@ -107,7 +109,12 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     File.Move(partial, path, false);
                     audio.CommitStems(path);
                     return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
-                        mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description);
+                        mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description)
+                    {
+                        MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
+                        MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
+                        MaxWriteMs = Math.Round(mux.MaxWriteMs, 2)
+                    };
                 }
                 catch (IOException) when (File.Exists(path) && index < 999) { }
             }
@@ -122,6 +129,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         {
             Stop();
             target.Item.Closed -= Closed;
+            try { Thread.CurrentThread.Priority = previousPriority; } catch { }
             if (File.Exists(partial) && new FileInfo(partial).Length == 0) File.Delete(partial);
         }
     }
@@ -134,21 +142,27 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             throw new IOException("保存位置可用空间不足，请选择其他文件夹。");
     }
 
-    private readonly record struct Statistics(TimeSpan Duration, long Received, long Submitted, long Skipped, int Resizes);
+    private readonly record struct Statistics(TimeSpan Duration, long Received, long Submitted, long Skipped, int Resizes,
+        double MaxArrivalGapMs, double MaxConvertMs, double MaxWriteMs);
 
     private Statistics Pump(VideoBridge bridge, Direct3D11CaptureFramePool pool, GraphicsCaptureSession session,
         SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder)
     {
         IMFSample? pending = null;
         long submitted = 0;
+        long maxWriteTicks = 0;
         var startup = Stopwatch.StartNew();
         long nextDiskCheck = 5000;
+        int diskCheckRunning = 0;
         void Submit(IMFSample sample, long until)
         {
             using (sample)
             {
                 sample.SampleDuration = Math.Max(1, until - sample.SampleTime);
+                long t0 = Stopwatch.GetTimestamp();
                 videoWriter(sample);
+                long dt = Stopwatch.GetTimestamp() - t0;
+                if (dt > maxWriteTicks) maxWriteTicks = dt;
                 submitted++;
             }
         }
@@ -196,8 +210,15 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 if (startup.ElapsedMilliseconds >= nextDiskCheck)
                 {
                     nextDiskCheck = startup.ElapsedMilliseconds + 5000;
-                    try { CheckSpace(folder, 96); }
-                    catch (IOException) { Warn("磁盘空间不足，已提前停止录制。"); Stop(); }
+                    if (Interlocked.CompareExchange(ref diskCheckRunning, 1, 0) == 0)
+                    {
+                        _ = Task.Run(() =>
+                        {
+                            try { CheckSpace(folder, 96); }
+                            catch (IOException) { Warn("磁盘空间不足，已提前停止录制。"); Stop(); }
+                            finally { Volatile.Write(ref diskCheckRunning, 0); }
+                        });
+                    }
                 }
             }
             if (pending is null)
@@ -212,7 +233,11 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             pending = null;
             Submit(last, end);
             audio.WriteThrough(end, true, audioWriter);
-            return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes);
+            static double ToMs(long swTicks) => swTicks * 1000d / Stopwatch.Frequency;
+            return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes,
+                ToMs(Volatile.Read(ref bridge.MaxArrivalGapTicks)),
+                ToMs(Volatile.Read(ref bridge.MaxConvertTicks)),
+                ToMs(maxWriteTicks));
         }
         finally
         {
@@ -229,8 +254,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         private readonly FramePacer _pacer = new(fps);
         private Nv12Converter? _converter;
         private bool _finished;
-        public readonly BlockingCollection<IMFSample> Ready = new(6);
+        public readonly BlockingCollection<IMFSample> Ready = new(10);
         public long Received, Skipped, LastPts = -1;
+        public long MaxArrivalGapTicks, MaxConvertTicks;
+        private long _lastArrivalSw;
         public int Resizes;
         public Exception? Failure { get; private set; }
 
@@ -264,7 +291,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     _converter = null;
                     using var dxgi = device.QueryInterface<IDXGIDevice>();
                     using var captureDevice = CaptureInterop.AsDevice(dxgi);
-                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, resized);
+                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, resized);
                     _size = resized;
                     Resizes++;
                 }
@@ -289,6 +316,13 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
 
         private void Enqueue(Direct3D11CaptureFrame frame)
         {
+            long arrivalSw = Stopwatch.GetTimestamp();
+            if (_lastArrivalSw != 0)
+            {
+                long gap = arrivalSw - _lastArrivalSw;
+                if (gap > MaxArrivalGapTicks) MaxArrivalGapTicks = gap;
+            }
+            _lastArrivalSw = arrivalSw;
             long time = frame.SystemRelativeTime.Ticks;
             if (!owner._live) owner._clock.Start(time);
             if (!owner._clock.Map(time, out var pts)) return;
@@ -300,7 +334,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             {
                 using var texture = CaptureInterop.GetTexture(frame.Surface);
                 _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop);
+                long c0 = Stopwatch.GetTimestamp();
                 _converter.Convert(texture, sample);
+                long cdt = Stopwatch.GetTimestamp() - c0;
+                if (cdt > MaxConvertTicks) MaxConvertTicks = cdt;
                 sample.SampleTime = pts;
                 if (Ready.TryAdd(sample))
                 {

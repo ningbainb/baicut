@@ -111,8 +111,14 @@ internal sealed partial class RecorderWindow
         Option(192, "系统光标", "指针直接录进画面", null, true);
         Option(239, "隐藏光标", "不录制鼠标或点击", null);
         Divider(card, 291);
-        Place(card, TextSlot("前三项在录制期间另存画面内的移动和点击。", 279, 21, 11.3, Secondary, 460), 17, 297);
-        Place(card, TextSlot("原片不含指针，进入剪辑台即可预览和导出。", 279, 21, 11.3, Secondary, 460), 17, 317);
+        Place(card, TextSlot("键盘提示（仅记录组合键）", 215, 30, 12.2), 20, 298);
+        Place(card, Toggle("键盘提示（仅记录组合键）", _settings.KeyboardHints, () =>
+        {
+            _settings.KeyboardHints = !_settings.KeyboardHints;
+            _settings.Save();
+            Render(false);
+        }), 252, 297);
+        Place(card, TextSlot("不记录任何输入文本或密码，仅记录 Ctrl 快捷键。", 279, 20, 10.8, Secondary, 460), 17, 326);
         return card;
     }
 

@@ -5,16 +5,24 @@ using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Pickers;
 
 namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private readonly Grid _chatPanel = Matrix(rows: [0, -1, 0, 0]);
+    private sealed record ChatAttachment(string Name, string Path, bool IsImage);
+    private sealed record QueuedPrompt(string Text, ChatAttachment[] Attachments);
+
+    private readonly Grid _chatPanel = Matrix(rows: [0, -1, 0, 0, 0]);
     private readonly StackPanel _conversation = Rail(10, true);
-    private readonly StackPanel _taskProgress = Rail(5, true);
-    private readonly TextBlock _taskStatus = Copy("", 11, Blue, 560);
+    private readonly StackPanel _taskProgress = Rail(4, true);
+    private readonly TextBlock _taskStatus = Copy("", 11, Blue, 580);
+    private readonly TextBlock _taskSummary = Tip("");
     private readonly ProgressBar _taskBar = new() { Minimum = 0, Maximum = 1, Foreground = ColorOf(Blue) };
+    private readonly StackPanel _queueBar = Rail(5, true);
+    private readonly StackPanel _attachBar = Rail(5);
     private readonly TextBox _instruction = new()
     {
         PlaceholderText = "告诉我你想怎么剪…",
@@ -28,8 +36,12 @@ internal sealed partial class EditorWindow
         Padding = new Thickness(7, 5, 7, 5),
         VerticalContentAlignment = VerticalAlignment.Top
     };
-    private readonly List<(bool Me, string Text)> _bubbles = [];
-    private Button _ask = null!, _engine = null!;
+    private readonly List<ChatMessage> _chatEntries = [];
+    private readonly List<QueuedPrompt> _queuedPrompts = [];
+    private readonly List<ChatAttachment> _pendingAttachments = [];
+    private string? _threadKey;
+    private string _threadId = Guid.NewGuid().ToString("N")[..12];
+    private Button _ask = null!, _engine = null!, _stopBtn = null!;
     private ScrollViewer _messages = null!;
     private ModelOptions _options = new();
     private EditProposal? _aiPlan;
@@ -40,7 +52,61 @@ internal sealed partial class EditorWindow
     private CancellationTokenSource? _assistantStop;
     private readonly Dictionary<EditInstruction, VideoAsset> _zoomAssets = [];
     private static string AISettingsFile => Path.Combine(ProjectHome, "providers.json");
+    private static readonly string[] RefImageExts = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
+    private static readonly string[] RefTextExts = [".txt", ".md", ".srt", ".vtt", ".csv", ".json"];
     private bool Working => _assistantStop != null || _voiceStop != null;
+
+    private void SaveAIOptions()
+    {
+        if (Program.Inspect != null) return;
+        try
+        {
+            Directory.CreateDirectory(ProjectHome);
+            File.WriteAllText(AISettingsFile, JsonSerializer.Serialize(_options with { Key = "" }, JsonSerializerOptions.Web));
+        }
+        catch (Exception) { }
+    }
+
+    private void LoadProjectConversation()
+    {
+        if (Program.Inspect != null) return;
+        string? firstVideo = _assets.Values.FirstOrDefault()?.Path;
+        _threadKey = ConversationStore.ProjectKey(_project, firstVideo);
+        var (id, msgs) = ConversationStore.LoadLatest(_threadKey);
+        _threadId = id;
+        _chatEntries.Clear();
+        _chatEntries.AddRange(msgs);
+    }
+
+    private void SaveConversation()
+    {
+        if (Program.Inspect != null || _threadKey == null) return;
+        ConversationStore.SaveThread(_threadKey, _threadId, _chatEntries);
+    }
+
+    private static string BuildAttachmentNote(IReadOnlyList<ChatAttachment> attachments)
+    {
+        if (attachments.Count == 0) return "";
+        var sb = new System.Text.StringBuilder("\n\nAttachments from the user:\n");
+        foreach (var att in attachments)
+        {
+            if (att.IsImage)
+            {
+                sb.AppendLine($"- Reference image \"{att.Name}\" ({att.Path}). Match its visual style if requested.");
+            }
+            else
+            {
+                try
+                {
+                    string text = File.ReadAllText(att.Path);
+                    if (text.Length > 20_000) text = text[..20_000];
+                    sb.AppendLine($"- File \"{att.Name}\":\n```\n{text}\n```");
+                }
+                catch (IOException) { }
+            }
+        }
+        return sb.ToString();
+    }
 
     private void BuildAssistant()
     {
@@ -52,18 +118,27 @@ internal sealed partial class EditorWindow
                 if (File.Exists(AISettingsFile) && new FileInfo(AISettingsFile).Length <= 16384)
                 {
                     var preferences = JsonSerializer.Deserialize<ModelOptions>(File.ReadAllText(AISettingsFile), JsonSerializerOptions.Web);
-                    if (preferences != null && Enum.IsDefined(preferences.Engine) && (preferences.Engine != Engine.Offline || LocalLanguageModel.Available)) _options = preferences with { Key = "" };
+                    if (preferences != null && Enum.IsDefined(preferences.Engine) && (preferences.Engine != Engine.Offline || LocalLanguageModel.Available))
+                        _options = preferences with { Key = "" };
                 }
             }
             catch (Exception) { }
-        var header = Put(_chatPanel, Matrix([-1, 31]));
-        header.Margin = new Thickness(11, 8, 11, 0);
-        _engine = Put(header, Word(CodexCatalog.Label(_options), "选择 AI 服务与模型", () => _ = AISettings(), 0, height: 28, fill: Well));
+
+        var header = Put(_chatPanel, Matrix([-1, 26, 26]));
+        header.Margin = new Thickness(11, 8, 9, 0);
+        _engine = Put(header, Word(CodexCatalog.Label(_options) + "  ﹀", "快速切换模型与推理强度", () => ShowModelQuickMenu(_engine), 0, height: 28, fill: Well));
+        Button historyBtn = null!;
+        historyBtn = Put(header, Glyph("\uE81C", "历史对话", () => ShowHistoryMenu(historyBtn), 13, 25), 1);
         Put(header, Glyph("\uE710", "新对话", () =>
         {
             if (Working) return;
-            ResetConversation(); RefreshChat(); DrawInspector();
-        }, 14, 26), 1);
+            SaveConversation();
+            _threadId = Guid.NewGuid().ToString("N")[..12];
+            ResetConversation();
+            RefreshChat();
+            DrawInspector();
+        }, 14, 25), 2);
+
         _conversation.Margin = new Thickness(13, 10, 13, 9);
         _messages = Put(_chatPanel, new ScrollViewer
         {
@@ -72,27 +147,200 @@ internal sealed partial class EditorWindow
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         }, 0, 1);
-        _taskProgress.Margin = new Thickness(12, 2, 12, 5);
-        _taskProgress.Children.Add(_taskStatus); _taskProgress.Children.Add(_taskBar);
+
+        _taskSummary.MaxLines = 3;
+        _taskSummary.FontSize = 11;
+        _taskSummary.Visibility = Visibility.Collapsed;
+        _taskProgress.Margin = new Thickness(12, 2, 12, 4);
+        _taskProgress.Children.Add(_taskStatus);
+        _taskProgress.Children.Add(_taskSummary);
+        _taskProgress.Children.Add(_taskBar);
         Put(_chatPanel, _taskProgress, 0, 2);
-        var composer = Put(_chatPanel, Matrix(rows: [-1, 32]), 0, 3); composer.Background = ColorOf(Well); composer.Padding = new Thickness(4);
-        composer.CornerRadius = new CornerRadius(12); composer.Margin = new Thickness(10, 5, 10, 10);
-        Put(composer, _instruction);
+
+        _queueBar.Margin = new Thickness(10, 2, 10, 2);
+        _queueBar.Visibility = Visibility.Collapsed;
+        Put(_chatPanel, _queueBar, 0, 3);
+
+        var composer = Put(_chatPanel, Matrix(rows: [0, -1, 32]), 0, 4);
+        composer.Background = ColorOf(Well);
+        composer.Padding = new Thickness(4);
+        composer.CornerRadius = new CornerRadius(12);
+        composer.Margin = new Thickness(10, 4, 10, 10);
+
+        _attachBar.Margin = new Thickness(5, 2, 5, 0);
+        _attachBar.Visibility = Visibility.Collapsed;
+        Put(composer, _attachBar, 0, 0);
+        Put(composer, _instruction, 0, 1);
+
         _instruction.KeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter || KeyIsDown(Windows.System.VirtualKey.Shift)) return;
             e.Handled = true;
-            if (!Working) _ = AskAgent();
+            _ = AskAgent();
         };
-        var toolbar = Put(composer, Matrix([0, -1, 32]), 0, 1);
+        _instruction.TextChanged += (_, _) => UpdateComposerButtons();
+
+        var toolbar = Put(composer, Matrix([0, -1, 0, 32]), 0, 2);
         Button shortcuts = null!;
-        shortcuts = Put(toolbar, Glyph("plus", "常用剪辑指令", () => Menu(shortcuts, QuickActions()), 16, 28, Text, Well));
-        var context = Put(toolbar, Copy("当前时间线", 11, Sub), 1); context.Margin = new Thickness(6, 0, 0, 0);
+        shortcuts = Put(toolbar, Glyph("plus", "常用指令与附件", () => Menu(shortcuts, QuickActions()), 16, 28, Text, Well));
+        var context = Put(toolbar, Copy("当前时间线", 11, Sub), 1);
+        context.Margin = new Thickness(6, 0, 0, 0);
+        _stopBtn = Put(toolbar, Glyph("\uE71A", "停止当前任务", () => { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }, 12, 26, 0xDC2626u, Well), 2);
+        _stopBtn.Margin = new Thickness(0, 0, 4, 0);
+        _stopBtn.Visibility = Visibility.Collapsed;
         _ask = Put(toolbar, Glyph("\uE74A", "发送或停止", () =>
         {
-            if (Working) { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }
+            bool hasDraft = !string.IsNullOrWhiteSpace(_instruction.Text) || _pendingAttachments.Count > 0;
+            if (Working && !hasDraft) { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }
             else _ = AskAgent();
-        }, 14, 28, White, Blue), 2);
+        }, 14, 28, White, Blue), 3);
+    }
+
+    private void ShowModelQuickMenu(Button anchor)
+    {
+        if (Working) return;
+        var items = new List<(string Label, Action Action)>();
+        var codexEntries = CodexCatalog.InstalledEntries();
+        if (_options.Engine == Engine.Codex)
+        {
+            foreach (var entry in codexEntries.Take(6))
+            {
+                string mark = entry.Slug == _options.Model ? "✓ " : "   ";
+                items.Add((mark + entry.Name, () =>
+                {
+                    _options = _options with { Model = entry.Slug, Effort = entry.DefaultEffort };
+                    _approvedModel = null; SaveAIOptions(); RefreshChat();
+                }));
+            }
+        }
+        else if (_options.Engine == Engine.Claude)
+        {
+            foreach (var entry in CodexCatalog.ClaudeModels)
+            {
+                string mark = entry.Slug == _options.Model ? "✓ " : "   ";
+                items.Add((mark + entry.Name, () =>
+                {
+                    _options = _options with { Model = entry.Slug, Effort = entry.DefaultEffort };
+                    _approvedModel = null; SaveAIOptions(); RefreshChat();
+                }));
+            }
+        }
+        if (_options.Engine is Engine.Codex or Engine.Claude)
+        {
+            foreach (var (code, label) in new[] { ("", "自动"), ("low", "低"), ("medium", "中"), ("high", "高"), ("xhigh", "极高") })
+            {
+                string mark = string.Equals(_options.Effort, code, StringComparison.OrdinalIgnoreCase) ? "✓ " : "   ";
+                items.Add(($"{mark}推理强度：{label}", () =>
+                {
+                    _options = _options with { Effort = code };
+                    SaveAIOptions(); RefreshChat();
+                }));
+            }
+        }
+        foreach (var eng in new[] { Engine.Codex, Engine.Claude, Engine.Antigravity, Engine.Offline })
+        {
+            if (eng == _options.Engine) continue;
+            if (eng == Engine.Offline && !LocalLanguageModel.Available) continue;
+            if (eng != Engine.Offline && ModelClient.Find(eng) == null) continue;
+            items.Add(("切换至 " + ModelClient.Name(eng), () =>
+            {
+                string defModel = eng == Engine.Codex && codexEntries.Any(e => e.Slug == CodexCatalog.Luna) ? CodexCatalog.Luna
+                    : eng == Engine.Claude ? "sonnet" : "";
+                string defEffort = eng == Engine.Claude ? "medium" : "";
+                _options = _options with { Engine = eng, Model = defModel, Effort = defEffort };
+                _approvedModel = null; SaveAIOptions(); RefreshChat();
+            }));
+        }
+        items.Add(("AI 设置…", () => _ = AISettings()));
+        Menu(anchor, items);
+    }
+
+    private void ShowHistoryMenu(Button anchor)
+    {
+        if (Working) return;
+        var items = new List<(string Label, Action Action)>();
+        if (_threadKey != null)
+        {
+            var threads = ConversationStore.ListThreads(_threadKey);
+            foreach (var t in threads.Take(10))
+            {
+                string mark = t.Id == _threadId ? "✓ " : "   ";
+                items.Add(($"{mark}{t.Title}", () =>
+                {
+                    SaveConversation();
+                    _threadId = t.Id;
+                    _chatEntries.Clear();
+                    _chatEntries.AddRange(ConversationStore.LoadThread(_threadKey, t.Id));
+                    RefreshChat();
+                }));
+            }
+            if (threads.Any(t => t.Id == _threadId))
+            {
+                items.Add(("删除当前对话", () =>
+                {
+                    ConversationStore.DeleteThread(_threadKey, _threadId);
+                    _threadId = Guid.NewGuid().ToString("N")[..12];
+                    _chatEntries.Clear();
+                    RefreshChat();
+                }));
+            }
+        }
+        if (items.Count == 0) items.Add(("暂无历史对话", () => { }));
+        Menu(anchor, items);
+    }
+
+    private async Task PickAttachmentsAsync()
+    {
+        if (_dialog || _pendingAttachments.Count >= 6) return;
+        _dialog = true;
+        try
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+            foreach (var ext in RefImageExts.Concat(RefTextExts)) picker.FileTypeFilter.Add(ext);
+            var files = await picker.PickMultipleFilesAsync();
+            if (files == null) return;
+            foreach (var f in files)
+            {
+                if (_pendingAttachments.Count >= 6) break;
+                bool isImg = RefImageExts.Contains(Path.GetExtension(f.Path), StringComparer.OrdinalIgnoreCase);
+                _pendingAttachments.Add(new(f.Name, f.Path, isImg));
+            }
+            RefreshChat();
+        }
+        catch (Exception ex) { Notify("无法添加附件。" + ex.Message); }
+        finally { _dialog = false; }
+    }
+
+    private async Task PasteAttachmentImageAsync()
+    {
+        if (_pendingAttachments.Count >= 6) return;
+        try
+        {
+            var data = Clipboard.GetContent();
+            if (!data.Contains(StandardDataFormats.Bitmap)) { Notify("剪贴板中没有图片。"); return; }
+            var refStream = await data.GetBitmapAsync();
+            using var stream = await refStream.OpenReadAsync();
+            string dir = Path.Combine(AppStorage.Home, "Clipboard");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, $"ref-{Guid.NewGuid():N}.png");
+            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+            var pixels = await decoder.GetPixelDataAsync(
+                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+                new Windows.Graphics.Imaging.BitmapTransform(), Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation,
+                Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+            using (var fs = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+            using (var ras = fs.AsRandomAccessStream())
+            {
+                var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
+                encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+                    decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
+                await encoder.FlushAsync();
+            }
+            _pendingAttachments.Add(new($"参考图 {_pendingAttachments.Count + 1}.png", path, true));
+            RefreshChat();
+        }
+        catch (Exception ex) { Notify("无法粘贴参考图。" + ex.Message); }
     }
 
     private IEnumerable<(string Label, Action Action)> QuickActions()
@@ -104,6 +352,8 @@ internal sealed partial class EditorWindow
         yield return ("标出口误建议", () => _instruction.Text = "找出重录和重复的内容，保留最后一遍。");
         yield return ("改成竖屏视频", () => _instruction.Text = "把画布调整为竖屏，加一个简短的中文开场标题。");
         yield return ("聚焦选中片段", () => _instruction.Text = "把选中的画面平滑放大到 160%，焦点在中心。");
+        yield return ("附加参考图或文本文件…", () => _ = PickAttachmentsAsync());
+        yield return ("粘贴剪贴板图片作为参考", () => _ = PasteAttachmentImageAsync());
         yield return ("连接外部助手  ·  MCP", () => _ = OpenEndpoint());
         yield return ("AI 设置", () => _ = AISettings());
     }
@@ -112,7 +362,8 @@ internal sealed partial class EditorWindow
     {
         _assistantStop?.Cancel(); _voiceStop?.Cancel();
         _turnPreview = null; _runs.Clear(); _approvedModel = null;
-        _aiPlan = null; _offerTrack = null; _lastAI = null; _zoomAssets.Clear(); _bubbles.Clear();
+        _aiPlan = null; _offerTrack = null; _lastAI = null; _zoomAssets.Clear(); _chatEntries.Clear();
+        _queuedPrompts.Clear(); _pendingAttachments.Clear();
         _selectedSteps = []; _instruction.Text = ""; _evidence = null; _evidenceSource = null; _wordAudio = null; _recognitionWords = [];
         _cueCache.Clear(); _cueId = null; _indexed = null; _cueLocked = false;
     }
@@ -125,16 +376,68 @@ internal sealed partial class EditorWindow
         _taskStatus.Text = text;
     }
 
+    private void UpdateComposerButtons()
+    {
+        bool hasDraft = !string.IsNullOrWhiteSpace(_instruction.Text) || _pendingAttachments.Count > 0;
+        _stopBtn.Visibility = Working && hasDraft ? Visibility.Visible : Visibility.Collapsed;
+        _ask.Content = Mark(Working && !hasDraft ? "\uE71A" : "\uE74A", 14, White);
+    }
+
     private void RefreshChat()
     {
         if (_closed || _shelf != Inspector.Assistant) return;
-        _engine.Content = Copy(CodexCatalog.Label(_options) + "   ﹀", 11.7, Text, 590);
+        _engine.Content = Copy(CodexCatalog.Label(_options) + "  ﹀", 11.4, Text, 590);
         _engine.IsEnabled = !Working;
-        _instruction.IsReadOnly = Working;
-        _ask.Content = Mark(Working ? "\uE71A" : "\uE74A", 14, White);
+        _instruction.PlaceholderText = Working ? "补充说明，当前任务结束后自动发送…" : "告诉我你想怎么剪…";
+        UpdateComposerButtons();
         _taskProgress.Visibility = Working ? Visibility.Visible : Visibility.Collapsed;
+
+        // Attachment chips
+        _attachBar.Children.Clear();
+        _attachBar.Visibility = _pendingAttachments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var att in _pendingAttachments.ToArray())
+        {
+            var chip = Tile(Chrome, 6);
+            chip.Padding = new Thickness(6, 2, 3, 2);
+            chip.BorderBrush = ColorOf(Faint);
+            chip.BorderThickness = new Thickness(0.8);
+            var row = Rail(4);
+            row.Children.Add(Copy(att.IsImage ? "🖼 " + att.Name : att.Name, 10.5, Text, 530));
+            row.Children.Add(Glyph("\uE711", "移除附件", () => { _pendingAttachments.Remove(att); RefreshChat(); }, 9, 16, Sub));
+            chip.Child = row;
+            _attachBar.Children.Add(chip);
+        }
+
+        // Queue bar
+        _queueBar.Children.Clear();
+        _queueBar.Visibility = _queuedPrompts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_queuedPrompts.Count > 0)
+        {
+            var qCard = Tile(Well, 9);
+            qCard.Padding = new Thickness(9, 6, 9, 6);
+            qCard.BorderBrush = ColorOf(Faint);
+            qCard.BorderThickness = new Thickness(0.8);
+            var qStack = Rail(4, true);
+            for (int i = 0; i < _queuedPrompts.Count; i++)
+            {
+                int idx = i;
+                var qRow = Matrix([-1, 20]);
+                var qTxt = Copy(_queuedPrompts[i].Text, 11.5, Text, 500);
+                qTxt.MaxLines = 1;
+                Put(qRow, qTxt);
+                Put(qRow, Glyph("\uE711", "取消排队", () => { _queuedPrompts.RemoveAt(idx); RefreshChat(); }, 9, 18, Sub), 1);
+                qStack.Children.Add(qRow);
+            }
+            var qFoot = Matrix([-1, 0]);
+            Put(qFoot, Copy("当前任务结束后自动发送", 10.5, Sub));
+            if (Working) Put(qFoot, Word("立即打断并发送", "打断当前任务并发送排队消息", InterruptWithQueued, 0, height: 22, fill: Tint), 1);
+            qStack.Children.Add(qFoot);
+            qCard.Child = qStack;
+            _queueBar.Children.Add(qCard);
+        }
+
         _conversation.Children.Clear();
-        if (_bubbles.Count == 0)
+        if (_chatEntries.Count == 0)
         {
             var top = Rail(6); top.Margin = new Thickness(1, 6, 0, 2);
             top.Children.Add(Mark("sparkle", 21, Blue)); top.Children.Add(Copy("AI 剪辑", 15, Text, 650));
@@ -145,15 +448,95 @@ internal sealed partial class EditorWindow
             foreach (var (label, run) in QuickActions().Take(3))
                 _conversation.Children.Add(Labeled("sparkle", label, label, run, 0, 32, Text, Well, 15, 12));
         }
-        foreach (var (me, body) in _bubbles.TakeLast(16))
+
+        foreach (var entry in _chatEntries.TakeLast(24))
         {
-            var box = Tile(me ? Tint : Well, 10);
-            box.Padding = new Thickness(10, 9, 10, 9);
-            var text = Tip(body); text.FontSize = 12.5; text.Foreground = ColorOf(Text); text.LineHeight = 19;
-            box.Child = text; box.Margin = me ? new Thickness(23, 0, 0, 0) : new Thickness(0, 0, 16, 0);
-            _conversation.Children.Add(box);
+            switch (entry.Role)
+            {
+                case "user":
+                    {
+                        var box = Tile(Tint, 10);
+                        box.Padding = new Thickness(10, 8, 10, 8);
+                        box.Margin = new Thickness(23, 0, 0, 0);
+                        var stack = Rail(4, true);
+                        var text = Tip(entry.Text); text.FontSize = 12.5; text.Foreground = ColorOf(Text); text.LineHeight = 19;
+                        stack.Children.Add(text);
+                        if (entry.Attachments is { Length: > 0 } atts)
+                            stack.Children.Add(Copy("附件：" + string.Join("、", atts), 10.5, Sub));
+                        box.Child = stack;
+                        _conversation.Children.Add(box);
+                        break;
+                    }
+                case "assistant":
+                    {
+                        var box = Tile(Well, 10);
+                        box.Padding = new Thickness(10, 8, 10, 6);
+                        box.Margin = new Thickness(0, 0, 14, 0);
+                        var stack = Rail(5, true);
+                        var text = Tip(entry.Text); text.FontSize = 12.5; text.Foreground = ColorOf(Text); text.LineHeight = 19;
+                        stack.Children.Add(text);
+                        var foot = Matrix([-1, 22, 22]);
+                        foot.Margin = new Thickness(0, 2, 0, 0);
+                        Put(foot, Copy(entry.Meta ?? "", 11, Sub));
+                        Put(foot, Glyph("\uE8C8", "复制回复", () =>
+                        {
+                            var dp = new DataPackage(); dp.SetText(entry.Text); Clipboard.SetContent(dp);
+                            Notify("已复制回复。");
+                        }, 11, 20, Sub), 1);
+                        Put(foot, Glyph("\uE72C", "重试上一条", () => _ = RetryLastAssistantAsync(), 11, 20, Sub), 2);
+                        stack.Children.Add(foot);
+                        box.Child = stack;
+                        _conversation.Children.Add(box);
+                        break;
+                    }
+                case "result":
+                    {
+                        var box = Tile(0xEDF8F2u, 10);
+                        box.BorderBrush = ColorOf(0xB8E4CB, 255);
+                        box.BorderThickness = new Thickness(0.8);
+                        box.Padding = new Thickness(10, 8, 9, 8);
+                        box.Margin = new Thickness(0, 0, 10, 0);
+                        var stack = Rail(4, true);
+                        var head = Matrix([-1, 6, 0]);
+                        Put(head, Copy("✓ " + entry.Text, 11.5, 0x166534u, 620));
+                        if (_lastAI == Edit && ReferenceEquals(entry, _chatEntries.LastOrDefault(m => m.Role == "result")))
+                            Put(head, Word("撤销", "撤销本轮 AI 编辑", () => { History(false); _lastAI = null; RefreshChat(); }, 42, height: 22, fill: White), 2);
+                        stack.Children.Add(head);
+                        if (entry.Changes is { Length: > 0 } changes)
+                        {
+                            foreach (var line in changes.Take(5))
+                                stack.Children.Add(Copy("  · " + line, 11, 0x1F4D34u));
+                            if (changes.Length > 5)
+                                stack.Children.Add(Copy($"  …共 {changes.Length} 项改动", 10.5, Sub));
+                        }
+                        if (entry.Steps is { Length: > 0 } steps)
+                            stack.Children.Add(Copy($"已完成 {steps.Length} 步工具调用", 10.5, Sub));
+                        box.Child = stack;
+                        _conversation.Children.Add(box);
+                        break;
+                    }
+                case "error":
+                    {
+                        var box = Tile(0xFEF2F2u, 10);
+                        box.BorderBrush = ColorOf(0xFECACAu);
+                        box.BorderThickness = new Thickness(0.8);
+                        box.Padding = new Thickness(10, 8, 10, 8);
+                        box.Margin = new Thickness(0, 0, 12, 0);
+                        var text = Tip(entry.Text); text.FontSize = 12; text.Foreground = ColorOf(0x991B1Bu);
+                        box.Child = text;
+                        _conversation.Children.Add(box);
+                        break;
+                    }
+                default:
+                    {
+                        var note = Copy("· " + entry.Text, 11, Sub);
+                        note.Margin = new Thickness(4, 0, 4, 0);
+                        _conversation.Children.Add(note);
+                        break;
+                    }
+            }
         }
-        if (_bubbles.Count > 0) DispatcherQueue.TryEnqueue(() => { if (!_closed) { _messages.UpdateLayout(); _messages.ChangeView(null, _messages.ScrollableHeight, null, true); } });
+        if (_chatEntries.Count > 0) DispatcherQueue.TryEnqueue(() => { if (!_closed) { _messages.UpdateLayout(); _messages.ChangeView(null, _messages.ScrollableHeight, null, true); } });
     }
 
     private void ReviewPanel(StackPanel column)
@@ -234,59 +617,127 @@ internal sealed partial class EditorWindow
         _dialog = true; PausePlayback();
         try
         {
-            var form = Rail(9, true); form.Width = 378;
-            var engines = Enum.GetValues<Engine>().Where(e => e != Engine.Offline || LocalLanguageModel.Available || Program.Inspect != null).ToArray();
-            var names = engines.Select(x => ModelClient.Name(x) + (x == Engine.Compatible ? "" : ModelClient.Find(x) != null ? "  ·  已检测到" : "  ·  未检测到")).ToArray();
+            var form = Rail(9, true); form.Width = 386;
+            var engines = Enum.GetValues<Engine>().ToArray();
+            var names = engines.Select(x => x == Engine.Offline
+                ? (LocalLanguageModel.Available ? "本机 Qwen3  ·  已就绪（离线）" : "本机 Qwen3  ·  未下载（按需 1.06 GB）")
+                : ModelClient.Name(x) + (x == Engine.Compatible ? "" : ModelClient.Find(x) != null ? "  ·  已检测到" : "  ·  未检测到")).ToArray();
             var provider = SelectBox("剪辑助手", names, Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
             var details = Tip(""); form.Children.Add(details);
+            bool requestQwen = false;
+            ContentDialog? settingsDialog = null;
+            var qwenBtn = Word("按需下载 / 导入本机 Qwen3 (.gguf)", "下载国内镜像/官方源或导入本地 Qwen3-1.7B-Q4_K_M.gguf", () =>
+            {
+                requestQwen = true;
+                settingsDialog?.Hide();
+            }, 0, height: 30, fill: Tint);
+            form.Children.Add(qwenBtn);
             var model = new TextBox { Header = "模型名称", PlaceholderText = "留空使用 CLI 默认模型", Text = _options.Model, MaxLength = 120 };
             var endpoint = new TextBox { Header = "兼容 OpenAI 的服务地址", Text = _options.Endpoint, MaxLength = 400 };
             var key = new PasswordBox { Header = "API 密钥，仅本次进程使用", Password = _options.Key, MaxLength = 2048 };
             form.Children.Add(model);
-            var catalog = CodexCatalog.Installed();
+
+            var catalog = CodexCatalog.InstalledEntries();
             var picks = Matrix([-1, 6, -1]);
-            Put(picks, Word("GPT-6-Luna", "使用 Codex 的 GPT-6-Luna", () => model.Text = CodexCatalog.Luna, 0, height: 28, fill: Tint));
+            string[] effortCodes = ["", "low", "medium", "high", "xhigh"];
+            var effortBox = SelectBox("推理强度", ["自动（CLI 默认）", "低  ·  更快", "中  ·  均衡", "高  ·  深入", "极高  ·  复杂创作"],
+                Math.Max(0, Array.IndexOf(effortCodes, _options.Effort.ToLowerInvariant())));
+
+            Put(picks, Word("GPT-6-Luna", "使用 Codex 的 GPT-6-Luna", () =>
+            {
+                model.Text = CodexCatalog.Luna;
+                var hit = catalog.FirstOrDefault(e => e.Slug == CodexCatalog.Luna);
+                if (hit != null && hit.DefaultEffort.Length > 0)
+                    effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, hit.DefaultEffort));
+            }, 0, height: 28, fill: Tint));
             IEnumerable<(string Label, Action Action)> AvailableModels()
             {
-                yield return ("CLI 默认模型", () => model.Text = "");
-                foreach (var id in catalog.Where(m => m != CodexCatalog.Luna))
-                    yield return (CodexCatalog.DisplayName(id), () => model.Text = id);
+                yield return ("CLI 默认模型", () => { model.Text = ""; effortBox.SelectedIndex = 0; });
+                foreach (var entry in catalog.Where(m => m.Slug != CodexCatalog.Luna))
+                {
+                    string lbl = string.IsNullOrEmpty(entry.Summary) ? entry.Name : $"{entry.Name}  ·  {entry.Summary[..Math.Min(18, entry.Summary.Length)]}";
+                    yield return (lbl, () =>
+                    {
+                        model.Text = entry.Slug;
+                        if (entry.DefaultEffort.Length > 0)
+                            effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, entry.DefaultEffort));
+                    });
+                }
             }
             Button choose = null!;
             choose = Put(picks, Word("其他模型  ﹀", "读取本机 Codex 的模型列表", () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
             form.Children.Add(picks);
+
+            var claudePicks = Matrix([-1, 6, -1, 6, -1]);
+            for (int ci = 0; ci < CodexCatalog.ClaudeModels.Length; ci++)
+            {
+                var cm = CodexCatalog.ClaudeModels[ci];
+                Put(claudePicks, Word(cm.Name, cm.Summary, () =>
+                {
+                    model.Text = cm.Slug;
+                    effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, cm.DefaultEffort));
+                }, 0, height: 28, fill: cm.Slug == "sonnet" ? Tint : Well), ci * 2);
+            }
+            form.Children.Add(claudePicks);
+            form.Children.Add(effortBox);
             form.Children.Add(endpoint); form.Children.Add(key);
             var modeSwitch = new CheckBox { Content = "应用前先看方案", IsChecked = _options.ReviewFirst };
             form.Children.Add(modeSwitch);
+
             void Display()
             {
                 var mode = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
                 modeSwitch.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
+                qwenBtn.Visibility = mode == Engine.Offline && !LocalLanguageModel.Available ? Visibility.Visible : Visibility.Collapsed;
                 picks.Visibility = mode == Engine.Codex ? Visibility.Visible : Visibility.Collapsed;
+                claudePicks.Visibility = mode == Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
+                effortBox.Visibility = mode is Engine.Codex or Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
                 model.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
                 endpoint.Visibility = key.Visibility = mode == Engine.Compatible ? Visibility.Visible : Visibility.Collapsed;
-                details.Text = mode == Engine.Offline ? "内置 Qwen3 1.7B 在电脑上运行。输入与字幕不离开本机。" :
-                    mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。" :
-                    "使用本机 CLI 登录状态。提交前需确认发送内容，服务可能产生费用。请先在终端完成登录。";
+                details.Text = mode == Engine.Offline
+                    ? (LocalLanguageModel.Available
+                        ? "本机 Qwen3 1.7B 已就绪。输入与字幕不离开本机，完全断网可用。"
+                        : "未安装本机 Qwen3 1.7B（约 1.06 GB）。可按需下载或导入本地 .gguf，也可直接选用 Codex CLI。")
+                    : mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。"
+                    : "使用本机 CLI 登录状态（支持流式状态显示与静态缓存）。提交前需确认发送内容。";
             }
-            provider.SelectionChanged += (_, _) => { Display(); model.Text = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)] == Engine.Codex && catalog.Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : ""; }; Display();
-            var result = await new ContentDialog { XamlRoot = _root.XamlRoot, Title = "AI 设置", Content = form, PrimaryButtonText = "保存", CloseButtonText = "取消" }.ShowAsync();
+            provider.SelectionChanged += (_, _) =>
+            {
+                var mode = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
+                Display();
+                if (mode == Engine.Codex && catalog.Any(e => e.Slug == CodexCatalog.Luna)) model.Text = CodexCatalog.Luna;
+                else if (mode == Engine.Claude) { model.Text = "sonnet"; effortBox.SelectedIndex = 2; }
+                else { model.Text = ""; effortBox.SelectedIndex = 0; }
+            };
+            Display();
+            settingsDialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "AI 设置", Content = new ScrollViewer { Content = form, MaxHeight = 490 }, PrimaryButtonText = "保存", CloseButtonText = "取消" };
+            var result = await settingsDialog.ShowAsync();
+            if (requestQwen)
+            {
+                _dialog = false;
+                if (await EnsureLanguageModelAsync())
+                {
+                    _options = new(Engine.Offline, "", _options.Endpoint, "", _options.ReviewFirst);
+                    _approvedModel = null; SaveAIOptions(); RefreshChat();
+                }
+                return;
+            }
             if (result != ContentDialogResult.Primary) return;
             var selected = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
-            if (selected == Engine.Compatible)
+            if (selected == Engine.Offline && !LocalLanguageModel.Available)
+            {
+                _dialog = false;
+                if (!await EnsureLanguageModelAsync()) return;
+            }
+            else if (selected == Engine.Compatible)
             {
                 ModelClient.Endpoint(endpoint.Text);
                 if (string.IsNullOrWhiteSpace(model.Text)) throw new InvalidDataException("请填写本机或远端服务的模型名。");
             }
             else if (ModelClient.Find(selected) == null) throw new InvalidDataException("未检测到对应程序或模型，当前助手未切换。");
-            _options = new(selected, model.Text.Trim(), endpoint.Text.Trim(), selected == Engine.Compatible ? key.Password : "", modeSwitch.IsChecked == true);
-            _approvedModel = null;
-            if (Program.Inspect == null)
-            {
-                Directory.CreateDirectory(ProjectHome);
-                await File.WriteAllTextAsync(AISettingsFile, JsonSerializer.Serialize(_options with { Key = "" }, JsonSerializerOptions.Web));
-            }
-            RefreshChat();
+            string pickedEffort = selected is Engine.Codex or Engine.Claude ? effortCodes[Math.Clamp(effortBox.SelectedIndex, 0, effortCodes.Length - 1)] : "";
+            _options = new(selected, model.Text.Trim(), endpoint.Text.Trim(), selected == Engine.Compatible ? key.Password : "", modeSwitch.IsChecked == true, pickedEffort);
+            _approvedModel = null; SaveAIOptions(); RefreshChat();
         }
         catch (Exception ex) { Notify(ex.Message); }
         finally { _dialog = false; }

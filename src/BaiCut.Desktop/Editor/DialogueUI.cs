@@ -168,12 +168,23 @@ internal sealed partial class EditorWindow
                 var words = _recognitionWords.Skip(lo).TakeWhile(t => t.Start < cue.End).Take(80).ToArray();
                 if (words.Length > 1)
                 {
+                    var actions = Matrix([-1, 5, 76]);
                     Button pick = null!;
-                    pick = Word("按词定位    ﹀", "按真实识别时间定位到词", () => Menu(pick, words.Select(w =>
-                        (Stamp(w.Start, true) + "   " + w.Text.Trim(), (Action)(() => { PausePlayback(); Seek(w.Start); FollowCursor(true); })))), 0, height: 25, fill: Well);
-                    panel.Children.Add(pick);
+                    pick = Put(actions, Word("按词定位    ﹀", "按真实识别时间定位到词", () => Menu(pick, words.Select(w =>
+                        (Stamp(w.Start, true) + "   " + w.Text.Trim(), (Action)(() => { PausePlayback(); Seek(w.Start); FollowCursor(true); })))), 0, height: 25, fill: Well));
+                    Put(actions, Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well), 2);
+                    panel.Children.Add(actions);
+                }
+                else
+                {
+                    panel.Children.Add(Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well));
                 }
             }
+            else
+            {
+                panel.Children.Add(Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well));
+            }
+            Pair(panel, "拆分字幕", "合并下句", () => SplitCueAtPlayhead(cue), () => MergeCueWithNext(cue));
             var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(270); timer.IsRepeating = false;
             bool changed = false;
             void Commit()
@@ -215,6 +226,52 @@ internal sealed partial class EditorWindow
         erase.HorizontalAlignment = HorizontalAlignment.Right; panel.Children.Add(erase);
     }
 
+    private void SplitCueAtPlayhead(CaptionCue cue)
+    {
+        if (!Ready || _cueLocked) return;
+        if (_position <= cue.Start + 4500 || _position >= cue.End - 4500)
+        {
+            Notify("请先把播放头移到这句字幕内部再拆分。"); return;
+        }
+        double ratio = (double)(_position - cue.Start) / Math.Max(1, cue.Length);
+        static (string A, string B) Cut(string text, double r)
+        {
+            var t = text.Trim();
+            if (t.Length < 2) return (t, "");
+            int idx = Math.Clamp((int)Math.Round(t.Length * r), 1, t.Length - 1);
+            int space = t.LastIndexOf(' ', Math.Min(t.Length - 1, idx + 3), Math.Min(idx + 3, 7));
+            if (space > 0 && space < t.Length - 1) idx = space;
+            return (t[..idx].Trim(), t[idx..].Trim());
+        }
+        var (p1, p2) = Cut(cue.Text, ratio);
+        var (s1, s2) = string.IsNullOrEmpty(cue.Secondary) ? ("", "") : Cut(cue.Secondary, ratio);
+        var first = cue with { End = _position, Text = p1.Length > 0 ? p1 : cue.Text, Secondary = s1 };
+        var second = new CaptionCue(Guid.NewGuid(), _position, cue.End, p2.Length > 0 ? p2 : "…", s2);
+        var list = Edit.Dialogue.Cues.ToList();
+        int i = list.FindIndex(x => x.Id == cue.Id);
+        if (i < 0) return;
+        list[i] = first; list.Insert(i + 1, second);
+        _cueId = second.Id;
+        CommitDialogue(new CaptionTrack(list, Edit.Dialogue.Style, Edit.Dialogue.Visible));
+        DrawInspector();
+    }
+
+    private void MergeCueWithNext(CaptionCue cue)
+    {
+        if (!Ready || _cueLocked) return;
+        var list = Edit.Dialogue.Cues.ToList();
+        int i = list.FindIndex(x => x.Id == cue.Id);
+        if (i < 0 || i + 1 >= list.Count) { Notify("没有下一句可合并。"); return; }
+        var next = list[i + 1];
+        string sep = (cue.Text.Length > 0 && char.IsAsciiLetterOrDigit(cue.Text[^1])) ? " " : "";
+        string sec = string.Join(" ", new[] { cue.Secondary.Trim(), next.Secondary.Trim() }.Where(s => s.Length > 0));
+        list[i] = cue with { End = next.End, Text = cue.Text.Trim() + sep + next.Text.Trim(), Secondary = sec };
+        list.RemoveAt(i + 1);
+        _cueId = list[i].Id;
+        CommitDialogue(new CaptionTrack(list, Edit.Dialogue.Style, Edit.Dialogue.Visible));
+        DrawInspector();
+    }
+
     private void DeleteCue(CaptionCue cue)
     {
         if (!Ready || _cueLocked) return;
@@ -246,7 +303,7 @@ internal sealed partial class EditorWindow
         hue = Put(tones, ActionKey(swatch, "字幕颜色", () => Menu(hue, new uint[] { 0xFFFFFF, 0xFFDA67, 0xFF9F6B, 0x8CF1CF, 0x85CBFF, 0x191B25 }
             .Select(c => ($"#{c:X6}", (Action)(() => Set(look with { Color = c }, true))))), 0, 23, Well), 1);
         panel.Children.Add(tones);
-        void Setting(string label, int min, int max, int value, Action<int> update)
+        void Setting(string label, int min, int max, int value, int defaultVal, Action<int> update)
         {
             var row = Matrix([54, -1, 40]);
             Put(row, Copy(label, 11.5, Sub, 530));
@@ -257,11 +314,12 @@ internal sealed partial class EditorWindow
             var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(100); timer.IsRepeating = false;
             timer.Tick += (_, _) => { if (slider.IsLoaded) update((int)slider.Value); };
             slider.ValueChanged += (_, e) => { pct.Text = $"{e.NewValue:0}%"; timer.Stop(); timer.Start(); };
+            slider.DoubleTapped += (_, _) => { timer.Stop(); slider.Value = defaultVal; pct.Text = defaultVal + "%"; update(defaultVal); };
             panel.Children.Add(row);
         }
-        Setting("字号", 2, 10, look.FontPercent, v => Set(look with { FontPercent = v }));
-        Setting("底框", 0, 100, look.BoxOpacity, v => Set(look with { BoxOpacity = v }));
-        Setting("距底部", 0, 75, look.Bottom, v => Set(look with { Bottom = v }));
+        Setting("字号", 2, 10, look.FontPercent, 4, v => Set(look with { FontPercent = v }));
+        Setting("底框", 0, 100, look.BoxOpacity, 81, v => Set(look with { BoxOpacity = v }));
+        Setting("距底部", 0, 75, look.Bottom, 8, v => Set(look with { Bottom = v }));
         var motion = Matrix([-1, -1, -1, -1, -1]); motion.Padding = new Thickness(2); motion.CornerRadius = new CornerRadius(8); motion.Background = ColorOf(Well);
         var names = new[] { "无", "淡入", "上浮", "弹出", "打字" };
         for (int i = 0; i < names.Length; i++)

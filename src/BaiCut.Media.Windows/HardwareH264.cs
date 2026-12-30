@@ -53,7 +53,7 @@ internal static class HardwareH264
         using var allocator = new IMFVideoSampleAllocatorEx(
             MFCreateVideoSampleAllocatorEx(typeof(IMFVideoSampleAllocatorEx).GUID));
         allocator.SetDirectXManager(manager);
-        allocator.InitializeSampleAllocatorEx(4, 12, memory, input);
+        allocator.InitializeSampleAllocatorEx(6, 16, memory, input);
 
         using var file = MFCreateFile(FileAccessMode.MfAccessModeReadwrite, FileOpenMode.MfOpenModeFailIfExist,
             FileFlags.None, destination);

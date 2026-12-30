@@ -36,15 +36,16 @@ public sealed partial class StudioTools
             Read("timeline_get","读取当前主轨、标记、叠加层和最新 revision。n 从 1 开始，offset 从 0 开始，每页最多 100 项。",page),
             Read("timeline_inspect","读取该时刻出现的画面、字幕和可见图层。",new(){{"time",seconds}}),
             Read("media_list","列出本工程可复用的媒体编号及规格。",page),
-            Read("canvas_review","检查取景、叠加层与字幕布局。只返回画布参数，不包含画面像素。",new(){{"time",seconds}}),
+            Read("canvas_review","检查取景、叠加层与字幕布局。传入 time 查看单帧参数，或传入 times 数组（最多 9 个成片秒数）批量对照多个时刻。只返回画布参数，不包含像素。",new(){{"time",seconds},{"times",new { type = "array", items = seconds, minItems = 1, maxItems = 9 }}}),
+            Read("canvas_snapshot","渲染指定成片时刻的画布预览图并返回本地 PNG 路径与构图信息（可配合视觉模型检查画面、字幕、停顿或动效）。",new(){{"time",seconds},{"maxDimension",n}}),
             Read("settings_get","读取当前画布与字幕外观参数。"),
             Read("subtitles_get","逐句读取已存在的双语字幕、n、起止时间和置信度。",page),
             Read("pointer_events","读取录制时用户选择保存的点击及归一化位置，不含键盘输入。",page),
             Read("audio_transcribe","本机识别语音与逐词时间。词编号 i 从 0 开始，s 和 e 为成片秒数，t 保留原词。使用 fromWord 和 analysisId 继续读取，再用 subtitles_set_from_words 写入。",new(page){{"fromWord",n},{"analysisId",str}}),
-            Read("audio_analyze_edits","分析当前声音和字幕，提供连续重录、独立语气词、静音的候选区间与声学证据，结合语义自行选择或另定剪点。",page),
-            Read("audio_preview_cuts","试算删除 ranges [{start,end}] 后的新时长、字幕与接缝，不修改工程。",new(){{"ranges",list}}),
-            Read("app_help","读取 BaiCut 功能说明。",new(){{"topic",str}}),
-            Write("timeline_cut","删除 ranges 数组中指定的成片区间并合拢所有轨道。每项 {start,end}，均为修改前的秒。",new(){{"ranges",list}},"ranges"),
+            Read("audio_analyze_edits","分析当前声音和字幕，返回 analysisId、可寻址 pauses（>=0.25s）、programPauseSummary、candidates（连续重录/语气词/静音证据）、phrases 与可选词级时间。支持 from/to 窗口过滤与 includeWords。",new(page){{"from",seconds},{"to",seconds},{"analysisId",str},{"includeWords",Type("boolean")}}),
+            Read("audio_preview_cuts","试算删除 ranges [{start,end}]、analysisId + wordRanges [{from,to,start?,end?}]、pauses [{id,keep?}] 或 tightenPausesIn [{start,end}] 后的新时长、retained 文本、blockedCuts 与 longestRemainingPauses，不修改工程。",new(){{"ranges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"analysisId",str},{"wordRanges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"pauses",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"tightenPausesIn",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }}}),
+            Read("app_help","读取 BaiCut 功能说明或按需专项规范。topic 可选：'口播剪辑'、'字幕'、'动效与包装'、'使用说明'。",new(){{"topic",str}}),
+            Write("timeline_cut","删除指定的成片区间并合拢所有轨道。支持 ranges [{start,end}]、analysisId + wordRanges [{from,to,start?,end?}]、pauses [{id,keep?}]（默认留 0.067s ≈ 2 帧）或 tightenPausesIn [{start,end}]（收紧区间内 >=0.25s 停顿至 2 帧）。返回接缝复核与剩余 >=0.25s 停顿数。",new(){{"ranges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"analysisId",str},{"wordRanges",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"pauses",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }},{"tightenPausesIn",new { type = "array", items = new { type = "object" }, minItems = 1, maxItems = 512 }}}),
             Write("timeline_update","原子执行 edits 数组。可用 {op:'cut',from,to}、{op:'remove',n:字幕序号} 删画面与声音，{op:'volume',n:片段序号,value:0到100}、{op:'title',from,to,text}、{op:'scene',n:1原画2横屏3暮色4竖屏5方形}、{op:'caption',n,text,second}、{op:'add',from,to,text}、{op:'style',value:2到10}。",new(){{"edits",list}},"edits"),
             Write("timeline_split","在指定成片秒数分割主轨，保留画面和声音。",new(){{"time",seconds}},"time"),
             Write("timeline_remove","删除指定编号 n 的单个对象。track 为 clip、layer 或 subtitle，字幕删除不剪视频。",new(){{"track",str},{"n",n}},"track","n"),
@@ -55,13 +56,60 @@ public sealed partial class StudioTools
             Write("subtitles_set","替换完整字幕轨。cues 为按时间排序且不重叠的 [{start,end,text,second?}]。",new(){{"cues",list}},"cues"),
             Write("subtitles_update_text","批量校对原文或写入译文。items 每项 {n,text?,second?}，保留未提供的字段。",new(){{"items",list}},"items"),
             Write("subtitles_style","统一设置字号、粗体、十六进制颜色、底框透明度、距底部、第二语言和动画。motion 取 0无 1淡入 2上浮 3弹出 4打字。",new(){{"font",str},{"bold",Type("boolean")},{"color",str},{"fontPercent",n},{"boxOpacity",n},{"bottom",n},{"secondary",Type("boolean")},{"motion",n}}),
-            Write("settings_set","设置当前工程画布。aspect 0适应 1横屏 2竖屏 3方形 4传统，padding 0到30，background 0到7，radius 0到12，shadow 0到100，chrome 为窗口边框。",new(){{"aspect",n},{"padding",n},{"background",n},{"radius",n},{"shadow",n},{"chrome",Type("boolean")}}),
-            Write("pointer_update","对画面段 n 设置原生鼠标跟随。mode 可选 clicks 点击跟随、continuous 始终跟随、cursor 仅光标、fixed 手动焦点。percent 为倍率百分比，x,y 为手动焦点，clicks 为点击光圈，hideIdle 为静止后隐藏。shape 选 auto、arrow、hand、text、cross 或 dot。feedback 选 ripple、glow、pulse 或 burst。ringSize 40–300，ringOpacity 5–100，ringInk 0–4 依次为橙蓝红绿白。",new(){{"n",n},{"mode",str},{"percent",n},{"transitionMs",n},{"holdMs",n},{"size",n},{"ink",n},{"visible",Type("boolean")},{"clicks",Type("boolean")},{"smooth",Type("boolean")},{"hideIdle",Type("boolean")},{"press",Type("boolean")},{"shape",str},{"feedback",str},{"ringSize",n},{"ringOpacity",n},{"ringInk",n},{"tilt",n},{"x",Range(0,1)},{"y",Range(0,1)}},"n"),
+            Write("settings_set","设置当前工程画布、调色、景深、裁切、操作音效与键盘提示。aspect 0适应 1横屏 2竖屏 3方形 4传统，padding 0到30，background 0到7，radius 0到12，shadow 0到100，chrome 为窗口边框，frame 可选 none、window、window_dark、browser、browser_dark、phone、tablet，frameText 为窗口标题或浏览器网址，vignette 0到100，exposure -50到50，contrast -50到50，saturation -100到100，depth 0到100，focusAngle -90到90，cropLeft/cropTop/cropRight/cropBottom 0到0.85。motionSounds/clickSounds 为音效开关，motionVoice 可选 bass/soft，clickVoice 可选 quiet/crisp/trackpad，motionVolume/clickVolume 0到100。keysEnabled/keysScale(50-160)/keysOpacity(0-100) 控制键盘提示。",new(){{"aspect",n},{"padding",n},{"background",n},{"radius",n},{"shadow",n},{"chrome",Type("boolean")},{"frame",str},{"frameText",str},{"vignette",n},{"exposure",n},{"contrast",n},{"saturation",n},{"depth",n},{"focusAngle",n},{"cropLeft",Range(0,0.85)},{"cropTop",Range(0,0.85)},{"cropRight",Range(0,0.85)},{"cropBottom",Range(0,0.85)},{"motionSounds",Type("boolean")},{"clickSounds",Type("boolean")},{"motionVoice",str},{"clickVoice",str},{"motionVolume",n},{"clickVolume",n},{"keysEnabled",Type("boolean")},{"keysScale",n},{"keysOpacity",n}}),
+            Read("marker_list","列出当前时间线上的所有审阅标记（按秒排序）。"),
+            Write("media_append_range","从工程已有视频素材 mediaIndex（从 1 开始）截取 [start, end] 秒并追加到主轨末尾。",new(){{"mediaIndex",n},{"start",seconds},{"end",seconds}},"mediaIndex","start","end"),
+            Write("timeline_add_overlay","在 start 秒处复用工程中已加载的叠加素材（mediaIndex 从 1 开始）新增一层叠加轨。未传 mediaIndex 时使用第一个匹配 kind 的已加载图层素材。",new(){{"kind",str},{"mediaIndex",n},{"start",seconds},{"duration",seconds},{"scale",n},{"left",n},{"top",n},{"opacity",n},{"volume",Range(0,100)}},"kind","start"),
+            Write("marker_add","在时间线添加审阅标记。start 为秒，可选 end 为范围终点，name 为简短备注。",new(){{"start",seconds},{"end",seconds},{"name",str}},"start"),
+            Write("pointer_update","对画面段 n 设置原生鼠标跟随。mode 可选 clicks 点击跟随、continuous 始终跟随、cursor 仅光标、fixed 手动焦点。feel 可选 balanced、fluid、snappy、gentle。easing 可选 spring、cubic、quintic、linear。percent 为倍率百分比，x,y 为手动焦点，clicks 为点击光圈，hideIdle 为静止后隐藏。shape 选 auto、arrow、hand、text、cross 或 dot。feedback 选 ripple、glow、pulse 或 burst。ringSize 40–300，ringOpacity 5–100，ringInk 0–4 依次为橙蓝红绿白。",new(){{"n",n},{"mode",str},{"feel",str},{"easing",str},{"percent",n},{"transitionMs",n},{"holdMs",n},{"size",n},{"ink",n},{"visible",Type("boolean")},{"clicks",Type("boolean")},{"smooth",Type("boolean")},{"hideIdle",Type("boolean")},{"press",Type("boolean")},{"shape",str},{"feedback",str},{"ringSize",n},{"ringOpacity",n},{"ringInk",n},{"tilt",n},{"x",Range(0,1)},{"y",Range(0,1)}},"n"),
             Write("zoom_add","片段 n 平滑放大至 value 百分比。x,y 为相对焦点。",new(effect),"n","value"),
             Write("motion3d_add","片段 n 增加透视运镜。",new(){{"n",n}},"n"),
             Write("highlight_add","片段 n 指定 x,y 处聚光，blur=true 则柔化遮挡。",new(){{"n",n},{"x",Range(0,1)},{"y",Range(0,1)},{"blur",Type("boolean")}},"n","x","y")
         ];
     }
+
+    public static string HelpFor(string? topic) => topic?.Trim() switch
+    {
+        "口播剪辑" or "剪口播" or "精剪" => SpeechCutGuide,
+        "字幕" or "双语字幕" or "校对" => SubtitlesGuide,
+        "动效与包装" or "动效" or "包装" => MotionGuide,
+        "使用说明" or "帮助" => UsageGuide,
+        _ => Help
+    };
+
+    private const string SpeechCutGuide = """
+        # BaiCut 专项规范 · 口播剪辑
+        1. 先读 project_summary 和 timeline_get，再调用 audio_analyze_edits（传 includeWords: true 获取词级时间与 pauses / programPauseSummary）。
+        2. 通读字幕与 candidate，区分重复重录、无义语气词和有意强调。多遍同样合格时保留最后一遍；前一遍有独有数字、专名或结论时只剪重复开头。
+        3. 可用 pauses [{id, keep?}] 精准收紧 >=0.25s 停顿（默认留约 0.067s ≈ 2 帧），或用 tightenPausesIn [{start, end}] 批量收紧纯口播区间。保留需要观众观看的演示和故意留白。
+        4. 提交前必须调用 audio_preview_cuts（传同一 analysisId），核对 blockedCuts、retained 文本和 longestRemainingPauses；确认无误后用 timeline_cut 一次合拢。
+        5. 剪切后旧词号和停顿编号失效，重新调用 timeline_get 复核接缝和时长。
+        """;
+
+    private const string SubtitlesGuide = """
+        # BaiCut 专项规范 · 字幕生成、断句与校对
+        1. 先读 timeline_get 和 subtitles_get。已有字幕只改字或译文时用 subtitles_update_text，无需重新转写。
+        2. 新建字幕先调用 audio_transcribe(fromWord: 0) 并按 nextWord 翻页（后续页传同一 analysisId），再用 subtitles_set_from_words 一次提交闭区间词编号 from/to。
+        3. 忠实口语与最小修正原则：只要原话能听懂，保留口语表达与语序；仅在同音错字、专有名词、英文大小写、数字或明显歧义时传 text 最小替换，严禁擅自书面化润色。
+        4. 双语字幕保留原文，按句译文写入 secondary / second；无义纯填充音跳过不补译文。
+        5. 样式调整用 subtitles_style，边缘静音微调用 subtitles_align_to_speech。
+        """;
+
+    private const string MotionGuide = """
+        # BaiCut 专项规范 · 动效与包装
+        1. 先用 template_read 读取示例 HTML 与属性；创建步骤卡用 html_create，保留原有卡片修改用 html_update，复查用 html_preview。
+        2. 卡片位置 left/top、缩放 scale、透明度 opacity 均为百分比，颜色使用 #RRGGBB；intro 可选 Rise、Pop、Fade、None。
+        3. 画面包装可配合 settings_set 调整画布比例、边距、背景、5 类屏幕边框（none/window/window_dark/browser/browser_dark/phone/tablet）、暗角、GPU 调色、景深虚化、裁切、操作音效与键盘提示。
+        4. 关键视觉改动后可调用 canvas_snapshot(time) 或 canvas_review(times) 核对构图与字幕避让。
+        """;
+
+    private const string UsageGuide = """
+        # BaiCut 使用说明
+        - 录制：主工具栏支持屏幕/区域/窗口录制、独立光标轨迹、可选隐私安全键盘快捷键提示（Ctrl 组合键）。
+        - 剪辑快捷键：Space 播放/暂停，S/Ctrl+B 分割，Q/W 裁左/右，D/Delete 删除，M 添加标记，\ 对比原画，F 专注预览，Ctrl+Z/Ctrl+Shift+Z 撤销/重做，Ctrl+/ 快捷键速查与改键。
+        - 字幕与 AI：Ctrl+J 打开字幕校对，Ctrl+K 打开 AI 剪辑助手，Ctrl+E 导出 MP4/HEVC/M4A。
+        - 外部助手：支持通过仅本轮生效的 Named Pipe stdio MCP（--baicut-mcp）连接 Codex、Claude Code 或其他信任的 MCP 客户端。
+        """;
 
     public const string Help = """
         BaiCut 是 Windows 录屏剪辑器。先看 project_summary、timeline_get 和已有标记。时间使用当前成片的秒，编号从 1 开始。

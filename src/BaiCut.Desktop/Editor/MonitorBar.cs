@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaiCut.Core;
+using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -13,7 +14,7 @@ internal sealed partial class EditorWindow
     private readonly List<FrameworkElement> _monitorExtras = [];
     private Grid? _monitor;
     private Border _scrubProgress = null!;
-    private Button? _gridKey;
+    private Button? _gridKey, _compareKey;
     private int _quality = 720, _exportKind, _exportSize = 1, _exportRate;
     private bool _autoSubtitles;
     private int _languageChoice, _gapMs = 720;
@@ -21,7 +22,9 @@ internal sealed partial class EditorWindow
     private string _vocabulary = "";
     private static string PreferenceFile => Path.Combine(ProjectHome, "editor.json");
     private sealed record Preferences(bool Dark, int Quality, int ExportKind, int ExportSize, int ExportRate,
-        bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "", bool PreferMic = true);
+        bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "", bool PreferMic = true,
+        Dictionary<string, int>? Shortcuts = null);
+    private readonly Dictionary<string, Windows.System.VirtualKey> _customKeys = [];
 
     private void ReadPreferences()
     {
@@ -37,6 +40,15 @@ internal sealed partial class EditorWindow
             _languageChoice = Math.Clamp(p.Language, 0, Languages.Length - 1); _accurate = p.Accurate; _gapMs = Math.Clamp(p.GapMs, 330, 3000);
             _preferMic = p.PreferMic;
             _vocabulary = p.Vocabulary is { Length: <= 240 } ? p.Vocabulary : "";
+            _customKeys.Clear();
+            if (p.Shortcuts != null)
+            {
+                foreach (var (k, v) in p.Shortcuts)
+                {
+                    if (v is > 0 and < 255 && v is not (13 or 27 or 32))
+                        _customKeys[k] = (Windows.System.VirtualKey)v;
+                }
+            }
             _dark = p.Dark;
         }
         catch (Exception) { }
@@ -49,7 +61,8 @@ internal sealed partial class EditorWindow
         {
             Directory.CreateDirectory(ProjectHome);
             string file = Path.Combine(ProjectHome, "." + Guid.NewGuid().ToString("N") + ".tmp");
-            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic);
+            var map = _customKeys.Count == 0 ? null : _customKeys.ToDictionary(kv => kv.Key, kv => (int)kv.Value);
+            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic, map);
             File.WriteAllText(file, JsonSerializer.Serialize(p, JsonSerializerOptions.Web)); File.Move(file, PreferenceFile, true);
         }
         catch (Exception) { Notify("当前设置生效，但无法写入本机。"); }
@@ -107,6 +120,7 @@ internal sealed partial class EditorWindow
         audio.Children.Add(ActionKey(_soundIcon, "预览静音", () => { _mute = !_mute; UpdateSound(); }, 24, 24));
         var volume = Slim(0, 100, 100); volume.Width = 71; volume.Margin = new Thickness(0, -3, 0, -3);
         volume.ValueChanged += (_, e) => { _master = e.NewValue / 100; _mute = false; UpdateSound(); };
+        volume.DoubleTapped += (_, _) => { volume.Value = 100; _master = 1; _mute = false; UpdateSound(); };
         audio.Children.Add(TrackControl(volume));
 
         var lower = Put(region, Matrix([0, -1, 0]), 0, 3); lower.Margin = new Thickness(16, 0, 13, 5);
@@ -141,6 +155,8 @@ internal sealed partial class EditorWindow
         right.Children.Add(_qualityKeys); QualityButtons();
         var overlay = Glyph("\uE81E", "叠加图层", () => SwitchTab(Inspector.Layers), 15, 23);
         right.Children.Add(overlay); _monitorExtras.Add(overlay);
+        _compareKey = ActionKey(Copy("对比", 11, Sub, 600), "对比原画  \\", ToggleCompareOriginal, 36, 23, Chrome, 6);
+        right.Children.Add(_compareKey); _needsMedia.Add(_compareKey); _monitorExtras.Add(_compareKey);
         right.Children.Add(Glyph("expand", "专注预览或还原  F", FocusPreview, 16, 24));
     }
 
@@ -258,9 +274,32 @@ internal sealed partial class EditorWindow
             var auto = new CheckBox { Content = "打开有声视频后自动识别字幕", IsChecked = _autoSubtitles };
             var silence = new Slider { Header = "保留短停顿，压缩超过此毫秒数的停顿", Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
             var snap = new CheckBox { Content = "时间线自动吸附", IsChecked = _snapping };
-            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap);
-            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "剪辑设置", Content = new ScrollViewer { Content = panel, MaxHeight = 400 }, PrimaryButtonText = "保存", SecondaryButtonText = "AI 设置", CloseButtonText = "取消" };
+            bool openWhisperDialog = false;
+            bool openQwenDialog = false;
+            ContentDialog? dialog = null;
+            var whisperReady = SpeechReader.Available;
+            var qwenReady = BaiCut.Intelligence.LocalLanguageModel.Available;
+            var modelRow = Matrix([-1, 6, 98]);
+            Put(modelRow, Copy(whisperReady ? "语音模型 Whisper：已就绪（离线）" : "语音模型 Whisper：未安装（181 MB）", 11.5, whisperReady ? Text : Sub, 530));
+            Put(modelRow, Word(whisperReady ? "已就绪" : "下载 / 导入", "获取本机 Whisper 语音模型", () =>
+            {
+                if (whisperReady) { Notify($"模型路径：{SpeechReader.ModelPath}"); return; }
+                openWhisperDialog = true;
+                dialog?.Hide();
+            }, 0, height: 26, fill: whisperReady ? Well : Tint), 2);
+            var qwenRow = Matrix([-1, 6, 98]);
+            Put(qwenRow, Copy(qwenReady ? "离线 AI Qwen3：已就绪（离线）" : "离线 AI Qwen3：未安装（1.06 GB）", 11.5, qwenReady ? Text : Sub, 530));
+            Put(qwenRow, Word(qwenReady ? "已就绪" : "下载 / 导入", "获取本机 Qwen3-1.7B 离线模型", () =>
+            {
+                if (qwenReady) { Notify($"模型路径：{BaiCut.Intelligence.LocalLanguageModel.ModelPath}"); return; }
+                openQwenDialog = true;
+                dialog?.Hide();
+            }, 0, height: 26, fill: qwenReady ? Well : Tint), 2);
+            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap); panel.Children.Add(modelRow); panel.Children.Add(qwenRow);
+            dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "剪辑设置", Content = new ScrollViewer { Content = panel, MaxHeight = 470 }, PrimaryButtonText = "保存", SecondaryButtonText = "AI 设置", CloseButtonText = "取消" };
             var result = await dialog.ShowAsync();
+            if (openWhisperDialog) { _dialog = false; await EnsureSpeechModelAsync(); return; }
+            if (openQwenDialog) { _dialog = false; await EnsureLanguageModelAsync(); return; }
             if (result == ContentDialogResult.Secondary) { _dialog = false; await AISettings(); return; }
             if (result != ContentDialogResult.Primary) return;
             _preferMic = voiceSource.SelectedIndex == 0;

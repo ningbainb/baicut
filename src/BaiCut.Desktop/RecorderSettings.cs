@@ -15,6 +15,7 @@ internal sealed class RecorderSettings
     public bool EditablePointer => Cursor && Tracking != null;
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
+    public bool KeyboardHints { get; set; }
     public int Fps { get; set; } = 60;
     public int Resolution { get; set; } = 1080;
     public int Countdown { get; set; } = 3;

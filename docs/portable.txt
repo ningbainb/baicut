@@ -1,8 +1,9 @@
-BaiCut 轻量便携版
+BaiCut 便携版说明（0.1.0-alpha.8 · 双版本同构）
 
 把整个文件夹解压到可写位置。BaiCut.exe 打开录制条，BaiCut.Editor.exe 直接打开剪辑台。
-此版本保留本地语音识别、按词定位、口播去停顿和重复、鼠标跟随、剪辑和导出。
-按 Ctrl+K，在助手标题栏选择 Codex CLI 和 GPT-6-Luna。请先在本机安装并登录 Codex，外部服务可能消耗额度。
-便携包未附千问 GGUF 权重，离线字幕仍可用。要完全离线理解自然语言指令及生成双语字幕，请使用完整版。
-本程序的偏好、场景和画布缓存默认保存在 Data，录屏默认保存在 Recordings。请保留 BaiCut.portable 文件。
+两个便携包包含完全一致的 212 个程序文件、UI 和功能（均已通过 ILLink 精简，无需预装 .NET 运行时，自带 3.5 KB 原生启动器与最小 Whisper/Qwen3 CPU 推理引擎），唯一区别是 Models\ 是否预装模型：
+- 轻量便携版（BaiCut-0.1.0-alpha.8-portable-win-x64.zip，约 36.63 MiB）：Models\ 为空。首次点「自动识别字幕」或进入「剪辑设置」「AI 设置」可选择国内镜像 hf-mirror.com / HuggingFace 按需下载，或导入本地 ggml-small-q5_1.bin（181 MB）/ Qwen3-1.7B-Q4_K_M.gguf（1.06 GB）到 Data\Models（自动校验 SHA-256）。
+- 完整离线版（BaiCut-0.1.0-alpha.8-win-x64.zip，约 1.27 GiB）：Models\ 已预装上述两份模型，解压即可完全离线使用字幕和本机 AI 剪辑。
+不下载/不使用本机模型时，也可直接用 Codex CLI（GPT-6-Luna）、Claude Code 或兼容 API。
+本程序的偏好、场景、画布缓存、音效缓存和按需模型默认保存在 Data，录屏默认保存在 Recordings。请保留 BaiCut.portable 文件。
 移动文件夹前先退出程序。选择了文件夹以外的保存位置时，请在换电脑后重新选择。Windows 临时文件和其他客户端的登录仍由所在机器管理。

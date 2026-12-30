@@ -1,4 +1,5 @@
 using BaiCut.Core;
+using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -90,7 +91,8 @@ internal sealed partial class EditorWindow
                 {
                     var c = cues[_lineIndices[i]];
                     _lineLookup[c.Id] = i;
-                    text[i] = Stamp(c.Start, true) + "     " + c.Text.Replace('\n', ' ');
+                    string badge = c.Confidence is < 0.65 ? "? " : "";
+                    text[i] = Stamp(c.Start, true) + "     " + badge + c.Text.Replace('\n', ' ');
                 }
                 _lines.ItemsSource = text; _indexed = Edit.Dialogue;
             }
@@ -125,8 +127,11 @@ internal sealed partial class EditorWindow
             return;
         }
         var controls = Matrix([-1, 4, 30]);
-        Put(controls, Labeled("\uE720", _session != null && Edit.Dialogue.Cues.Count > 0 ? "重新识别" : "自动识别字幕",
-            "自动识别字幕", () => _ = Recognize(), 0, 29, Blue, Tint, 14, 11.5));
+        if (!SpeechReader.Available)
+            Put(controls, Labeled("\uE896", "获取语音模型 · 181 MB", "按需下载或导入本地 Whisper 语音模型", () => _ = EnsureSpeechModelAsync(), 0, 29, Blue, Tint, 14, 11.2));
+        else
+            Put(controls, Labeled("\uE720", _session != null && Edit.Dialogue.Cues.Count > 0 ? "重新识别" : "自动识别字幕",
+                "自动识别字幕", () => _ = Recognize(), 0, 29, Blue, Tint, 14, 11.5));
         Put(controls, Glyph("sliders", "识别语言与精度", () => _ = EditorPreferences(), 14, 28, Blue, Tint), 2);
         _voiceInfo.Child = controls;
     }

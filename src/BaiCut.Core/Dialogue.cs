@@ -167,7 +167,7 @@ public sealed partial class EditSession
 
     public EditSession Fork()
     {
-        var next = new EditSession(_lengths, Current.Clips, Current.Look, Current.Layers, Current.Dialogue);
+        var next = new EditSession(_lengths, Current.Clips, Current.Look, Current.Layers, Current.Dialogue, Current.Sounds, Current.Keys);
         next.Select(Selected);
         return next;
     }
@@ -181,7 +181,7 @@ public sealed partial class EditSession
         foreach (var pair in draft._lengths) _lengths.TryAdd(pair.Key, pair.Value);
         var state = draft.Current;
         if (basis.Clips.SequenceEqual(state.Clips) && basis.Layers.SequenceEqual(state.Layers) &&
-            basis.Look == state.Look && basis.Dialogue == state.Dialogue) return false;
-        return Apply(state.Clips, draft.Selected, state.Look, state.Layers, state.Dialogue);
+            basis.Look == state.Look && basis.Dialogue == state.Dialogue && basis.Sounds == state.Sounds && basis.Keys == state.Keys) return false;
+        return Apply(state.Clips, draft.Selected, state.Look, state.Layers, state.Dialogue, state.Sounds, state.Keys);
     }
 }

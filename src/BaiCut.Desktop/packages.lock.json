@@ -8,6 +8,12 @@
         "resolved": "1.1.2",
         "contentHash": "NdUbD6GrrzRYJLaaIg038kDsClILJmJK1vhJMK1kxsa0efeWWSNYmgnYnL62yv17yfh555VhpA5mMidubJlrBg=="
       },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "Q9Ipt6b/cL2Kf6bxu432xjUUccvzBcsUq/4Ki8a+ZcDvs2Vz4U4jmVzt/iOKfFooEXmiLS4NQPgp/GmOny8y/Q=="
+      },
       "Microsoft.Windows.SDK.BuildTools": {
         "type": "Direct",
         "requested": "[10.0.26100.9457, )",
@@ -243,14 +249,14 @@
       "baicut.intelligence": {
         "type": "Project",
         "dependencies": {
-          "BaiCut.Core": "[0.1.0-alpha.7, )",
+          "BaiCut.Core": "[0.1.0-alpha.8, )",
           "LLamaSharp": "[1.1.2, )"
         }
       },
       "baicut.media.windows": {
         "type": "Project",
         "dependencies": {
-          "BaiCut.Core": "[0.1.0-alpha.7, )",
+          "BaiCut.Core": "[0.1.0-alpha.8, )",
           "NAudio.Wasapi": "[2.4.0, )",
           "Vortice.Direct2D1": "[3.9.0, )",
           "Vortice.Direct3D11": "[3.9.0, )",

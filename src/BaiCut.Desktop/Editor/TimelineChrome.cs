@@ -140,24 +140,24 @@ internal sealed partial class EditorWindow
         }
         Add(2, "layers", "轨道", () => Menu(_visibilityKey, PanelMenu()), false, null, true, null);
         if (ShowMotionLane)
-            Add(29, "sparkle", "动效", () => SwitchTab(Inspector.Motion), false, null, _motionPlane.Visibility == Visibility.Visible, () =>
+            Add(33, "sparkle", "动效", () => SwitchTab(Inspector.Motion), false, null, _motionPlane.Visibility == Visibility.Visible, () =>
             {
                 _motionPlane.Visibility = _motionPlane.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 _editPlane.Visibility = _motionPlane.Visibility; Labels();
             });
-        else Add(29, "subtitle", "字幕", () => SwitchTab(Inspector.Captions), _cueLocked, () => { _cueLocked = !_cueLocked; Labels(); DrawInspector(); },
+        else Add(33, "subtitle", "字幕", () => SwitchTab(Inspector.Captions), _cueLocked, () => { _cueLocked = !_cueLocked; Labels(); DrawInspector(); },
             _session?.Current.Dialogue.Visible != false, () => { if (Ready && !_cueLocked) { CommitDialogue(Edit.Dialogue.Toggle()); Labels(); } });
-        Add(76, "media", "画面", () => SwitchTab(Inspector.Clip), _clipLocked, () => { _clipLocked = !_clipLocked; Labels(); }, !_hideVideo, () =>
+        Add(83, "media", "画面", () => SwitchTab(Inspector.Clip), _clipLocked, () => { _clipLocked = !_clipLocked; Labels(); }, !_hideVideo, () =>
         {
             _hideVideo = !_hideVideo;
             _picture.Visibility = _layerPoster.Visibility = _hideVideo ? Visibility.Collapsed : Visibility.Visible;
             if (!_hideVideo && _layerPoster.Child == null) _layerPoster.Visibility = Visibility.Collapsed;
             Notify(_hideVideo ? "主画面已在预览中隐藏，不影响导出。" : "主画面已显示。"); Labels();
         });
-        Add(126, _soundView ? "wave" : "\uE71E", _soundView ? "声音" : "运镜", () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
+        Add(132, _soundView ? "wave" : "\uE71E", _soundView ? "声音" : "运镜", () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
             false, null, !_hideMotion, () => { _hideMotion = !_hideMotion; Labels(); DrawTimeline(); });
-        if (_laneLabels.ActualHeight > 169)
-            Add(150, "projects", "叠加", () => SwitchTab(Inspector.Layers), false, null, !_hideOverlay, () => { _hideOverlay = !_hideOverlay; Labels(); DrawTimeline(); });
+        if (_laneLabels.ActualHeight > 170)
+            Add(158, "projects", "叠加", () => SwitchTab(Inspector.Layers), false, null, !_hideOverlay, () => { _hideOverlay = !_hideOverlay; Labels(); DrawTimeline(); });
     }
 
     private void BuildOverview(Grid panel)

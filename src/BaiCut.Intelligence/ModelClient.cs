@@ -36,6 +36,169 @@ public static partial class ModelClient
         return null;
     }
 
+    private static async Task<string> RequestStream(ModelOptions options, ModelRequest request, CancellationToken token, string bridge,
+        Action<AgentActivity>? onActivity, Action<string>? onBlock, IReadOnlyList<string>? imagePaths)
+    {
+        token.ThrowIfCancellationRequested();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(20));
+        string? tool = Find(options.Engine);
+        if (tool == null) throw new InvalidOperationException($"没有找到 {Name(options.Engine)}。请检查模型文件或 CLI 安装。");
+        static string Quote(string path) => "\"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        var start = new ProcessStartInfo(tool)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        void Args(params string[] args) { foreach (string a in args) start.ArgumentList.Add(a); }
+        string? replyFile = null;
+        string stdinPayload;
+        switch (options.Engine)
+        {
+            case Engine.Codex:
+                replyFile = Path.Combine(Path.GetTempPath(), $"baicut-agent-{Guid.NewGuid():N}.txt");
+                Args("exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--color", "never");
+                Args("--disable", "shell_tool", "--disable", "unified_exec", "--disable", "plugins", "--disable", "apps",
+                    "-c", "web_search=\"disabled\"");
+                Args("-c", "mcp_servers.baicut.command=" + Quote(Environment.ProcessPath!),
+                    "-c", "mcp_servers.baicut.args=[\"--baicut-mcp\"," + Quote(bridge) + "]",
+                    "-c", "mcp_servers.baicut.default_tools_approval_mode=\"approve\"",
+                    "-c", "mcp_servers.baicut.required=true",
+                    "-c", "mcp_servers.baicut.tool_timeout_sec=900",
+                    "--output-last-message", replyFile);
+                if (!string.IsNullOrWhiteSpace(options.Model)) Args("--model", options.Model);
+                if (!string.IsNullOrWhiteSpace(options.Effort)) Args("-c", "model_reasoning_effort=" + Quote(options.Effort));
+                if (imagePaths != null)
+                {
+                    foreach (var img in imagePaths)
+                        if (!string.IsNullOrWhiteSpace(img) && File.Exists(img))
+                            Args($"--image={img}");
+                }
+                Args("-");
+                stdinPayload = request.System + "\n\n" + request.Input;
+                break;
+
+            case Engine.Claude:
+                var cfg = AssistantLanguage.Serialize(new
+                {
+                    mcpServers = new
+                    {
+                        baicut = new
+                        {
+                            type = "stdio",
+                            command = Environment.ProcessPath,
+                            args = new[] { "--baicut-mcp", bridge }
+                        }
+                    }
+                });
+                // Keep --append-system-prompt strictly static for Anthropic prompt cache hits.
+                Args("-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                    "--tools", "", "--no-session-persistence", "--disable-slash-commands",
+                    "--append-system-prompt", request.System,
+                    "--strict-mcp-config", "--mcp-config", cfg, "--allowedTools", "mcp__baicut");
+                if (!string.IsNullOrWhiteSpace(options.Model)) Args("--model", options.Model);
+                if (!string.IsNullOrWhiteSpace(options.Effort)) Args("--effort", options.Effort);
+                stdinPayload = request.Input;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(options));
+        }
+
+        string dir = Path.Combine(Path.GetTempPath(), "BaiCut-AI-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        start.WorkingDirectory = dir;
+        try
+        {
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"无法启动 {Name(options.Engine)}。");
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
+            using var stop = timeout.Token.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(true); }
+                catch (Exception) { }
+            });
+            var stderrTask = Drain(process.StandardError, 14000, timeout.Token);
+            var parser = new AgentCliReply();
+            var fallbackLog = new StringBuilder();
+            var stdoutTask = Task.Run(async () =>
+            {
+                string? line;
+                while ((line = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false)) != null)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 24 });
+                        if (options.Engine == Engine.Codex)
+                        {
+                            var (act, block) = parser.ConsumeCodex(doc.RootElement);
+                            if (act != null) onActivity?.Invoke(act);
+                            if (block != null) onBlock?.Invoke(block);
+                        }
+                        else
+                        {
+                            var (act, blocks) = parser.ConsumeClaude(doc.RootElement);
+                            if (act != null) onActivity?.Invoke(act);
+                            foreach (var b in blocks) onBlock?.Invoke(b);
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        if (fallbackLog.Length < 12000) fallbackLog.AppendLine(line);
+                    }
+                }
+            }, timeout.Token);
+            try
+            {
+                await process.StandardInput.WriteAsync(stdinPayload.AsMemory(), timeout.Token).ConfigureAwait(false);
+                process.StandardInput.Close();
+            }
+            catch (IOException) when (!timeout.Token.IsCancellationRequested) { }
+            await Task.WhenAll(stdoutTask, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
+            string reason = await stderrTask.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            string? fileText = null;
+            if (replyFile != null && File.Exists(replyFile))
+            {
+                try { fileText = await File.ReadAllTextAsync(replyFile, timeout.Token).ConfigureAwait(false); }
+                catch (IOException) { }
+            }
+            var completion = parser.Finish(process.ExitCode, fileText);
+            if (!completion.Succeeded)
+            {
+                string detail = string.IsNullOrWhiteSpace(parser.Error) ? reason : parser.Error + "\n" + reason;
+                if (detail.Contains("required MCP", StringComparison.OrdinalIgnoreCase) || detail.Contains("handshaking with MCP", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("BaiCut 工具握手失败，剪辑指令未送出。请确认使用的是完整的 Windows 测试版。");
+                if (detail.Contains("login", StringComparison.OrdinalIgnoreCase) || detail.Contains("unauthorized", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"请先在 {Name(options.Engine)} 中登录。");
+                throw new InvalidOperationException($"{Name(options.Engine)} 没有返回可用方案（{process.ExitCode}），请检查登录、模型和网络。");
+            }
+            if (onBlock != null)
+            {
+                return completion.AdditionalText ?? "";
+            }
+            var all = new List<string>(parser.Blocks);
+            if (!string.IsNullOrWhiteSpace(completion.AdditionalText)) all.Add(completion.AdditionalText);
+            return all.Count > 0 ? string.Join("\n\n", all) : fallbackLog.ToString().Trim();
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { throw new TimeoutException("助手在时限内未完成，已停止本次请求。"); }
+        finally
+        {
+            if (replyFile != null)
+            {
+                try { if (File.Exists(replyFile)) File.Delete(replyFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            try { Directory.Delete(dir, false); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     public static async Task<string> Request(ModelOptions options, ModelRequest request, CancellationToken token, string? bridge = null)
     {
         token.ThrowIfCancellationRequested();

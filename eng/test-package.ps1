@@ -1,18 +1,19 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Archive)
-# Run against an extracted copy. No settings are changed and no media sources are opened.
+param([Parameter(Mandatory)][string]$Archive, [string]$ModelCache)
+# Run against an extracted copy in a Chinese + space path. Verifies unified portable layout,
+# tiny editor launcher, relative Data storage, and on-demand Qwen3 worker execution.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . "$PSScriptRoot/bar-controls.ps1"
 $zip=Get-Item -LiteralPath $Archive
 $expected=(Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expected) {throw 'Checksum mismatch.'}
-$portable=$zip.BaseName -like '*-portable-win-x64'
 foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
     if(!$running.Path){continue}
-    $activePortable=Test-Path -LiteralPath (Join-Path (Split-Path -Parent $running.Path) 'BaiCut.portable')
-    if($activePortable -eq $portable){throw 'A matching copy of the recorder is already open.'}
+    if(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $running.Path) 'BaiCut.portable')){
+        throw 'A matching portable copy of BaiCut is already open.'
+    }
 }
 $base=Split-Path -Parent $PSScriptRoot
 $unpack=(New-Item -ItemType Directory -Path (Join-Path $base ("artifacts/unpacked/测试 目录 "+[guid]::NewGuid().ToString('N'))) -Force).FullName
@@ -38,43 +39,80 @@ try {
     $env:DOTNET_ROOT=$null
     $env:DOTNET_CLI_HOME=$null
     $env:Path=[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')
-    if($portable) {
-        if(!(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.portable')) -or
-            !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe')) -or
-            !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.pri')) -or
-            (Get-ChildItem -LiteralPath (Join-Path $prod 'Models') -Filter '*.gguf')){throw 'Invalid portable layout.'}
-        & "$PSScriptRoot/get-models.ps1" -Destination (Join-Path $prod 'Models') -Offline -SpeechOnly | Out-Null
+
+    # Verify unified portable layout.
+    if(!(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.portable')) -or
+       !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe'))){throw 'Invalid unified portable layout.'}
+    if(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.pri')){throw 'Unexpected duplicate BaiCut.Editor.pri.'}
+    if(!(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/whisper.dll')) -or
+       !(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx2/llama.dll')) -or
+       !(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/noavx/llama.dll'))){throw 'Missing on-demand inference runtimes.'}
+    if((Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx')) -or
+       (Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx512')) -or
+       (Get-ChildItem -LiteralPath (Join-Path $prod 'runtimes/win-x64/native') -Recurse -Filter 'mtmd.dll')){throw 'Unexpected redundant CPU backends in unified package.'}
+    $bundledWeights=@(Get-ChildItem -LiteralPath (Join-Path $prod 'Models') -File -ErrorAction SilentlyContinue)
+    Write-Host "Unified layout verified ($($bundledWeights.Count) bundled weights, tiny editor launcher: $((Get-Item -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe')).Length) bytes)."
+
+    # Test Qwen3 worker execution directly against pre-bundled Models\ (full offline) or staged Data\Models\ (portable) under a Chinese + space path.
+    $stagedQwen=$null
+    $dataModels=$null
+    $expectWorker=$false
+    if ($bundledWeights.Count -eq 2) {
+        if (!(Test-Path -LiteralPath (Join-Path $prod 'Models/ggml-small-q5_1.bin')) -or
+            !(Test-Path -LiteralPath (Join-Path $prod 'Models/Qwen3-1.7B-Q4_K_M.gguf'))) {
+            throw 'Full offline package is missing expected bundled model files.'
+        }
+        $expectWorker=$true
+        $workerLabel='Pre-bundled Qwen3 in Models'
+    } elseif ($bundledWeights.Count -eq 0) {
+        $cacheDir=if($ModelCache){$ModelCache}else{Join-Path (Split-Path -Parent $base) '.local-tools/speech'}
+        $cachedQwen=Join-Path $cacheDir 'Qwen3-1.7B-Q4_K_M.gguf'
+        if (Test-Path -LiteralPath $cachedQwen) {
+            $dataModels=(New-Item -ItemType Directory -Path (Join-Path $prod 'Data/Models') -Force).FullName
+            $stagedQwen=Join-Path $dataModels 'Qwen3-1.7B-Q4_K_M.gguf'
+            Copy-Item -LiteralPath $cachedQwen -Destination $stagedQwen -Force
+            $expectWorker=$true
+            $workerLabel='On-demand Qwen3 in Data/Models'
+        }
     } else {
-    # Exercise the shipped CPU kernels and bundled weights, offline with invented dialogue.
-    $info=[Diagnostics.ProcessStartInfo]::new($binary)
-    $info.ArgumentList.Add('--baicut-inference')
-    $info.UseShellExecute=$false
-    $info.CreateNoWindow=$true
-    $info.RedirectStandardInput=$true
-    $info.RedirectStandardOutput=$true
-    $info.RedirectStandardError=$true
-    $info.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
-    $info.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
-    $info.WorkingDirectory=$prod
-    $request=@{
-        system='只返回 JSON 剪辑建议，格式 {"message":"简介","edits":[{"op":"remove","n":2}]}。去掉重复的前一句。'
-        input='第1句大家好。第2句请打开画面。第3句请打开画面。'
-        maxTokens=145
-        structured=$true
-    } | ConvertTo-Json -Compress
-    $worker=[Diagnostics.Process]::Start($info)
-    try {
-        $output=$worker.StandardOutput.ReadToEndAsync()
-        $errorText=$worker.StandardError.ReadToEndAsync()
-        $worker.StandardInput.WriteLine($request)
-        $worker.StandardInput.Close()
-        if(!$worker.WaitForExit(90000)){ $worker.Kill($true); throw 'Offline inference timed out.' }
-        if($worker.ExitCode){ throw "Offline inference worker exited $($worker.ExitCode) $($errorText.Result)" }
-        $plan=$output.Result | ConvertFrom-Json
-        if($null -eq $plan.edits -or !$plan.message){ throw 'Invalid offline editing result.' }
-        Write-Host "Offline model produced a structured response with $($plan.edits.Count) edits."
-    } finally { $worker.Dispose() }
+        throw "Unexpected bundled model count: $($bundledWeights.Count)"
     }
+    if ($expectWorker) {
+        try {
+            $info=[Diagnostics.ProcessStartInfo]::new($binary)
+            $info.ArgumentList.Add('--baicut-inference')
+            $info.UseShellExecute=$false
+            $info.CreateNoWindow=$true
+            $info.RedirectStandardInput=$true
+            $info.RedirectStandardOutput=$true
+            $info.RedirectStandardError=$true
+            $info.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+            $info.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
+            $info.WorkingDirectory=$prod
+            $request=@{
+                system='只返回 JSON 剪辑建议，格式 {"message":"简介","edits":[{"op":"remove","n":2}]}。去掉重复的前一句。'
+                input='第1句大家好。第2句请打开画面。第3句请打开画面。'
+                maxTokens=145
+                structured=$true
+            } | ConvertTo-Json -Compress
+            $worker=[Diagnostics.Process]::Start($info)
+            try {
+                $output=$worker.StandardOutput.ReadToEndAsync()
+                $errorText=$worker.StandardError.ReadToEndAsync()
+                $worker.StandardInput.WriteLine($request)
+                $worker.StandardInput.Close()
+                if(!$worker.WaitForExit(90000)){ $worker.Kill($true); throw "$workerLabel inference timed out." }
+                if($worker.ExitCode){ throw "$workerLabel worker exited $($worker.ExitCode) $($errorText.Result)" }
+                $plan=$output.Result | ConvertFrom-Json
+                if($null -eq $plan.edits -or !$plan.message){ throw "Invalid $workerLabel response." }
+                Write-Host "$workerLabel produced a structured response with $($plan.edits.Count) edits (avx2/noavx only, no mtmd.dll)."
+            } finally { $worker.Dispose() }
+        } finally {
+            if ($stagedQwen) { Remove-Item -LiteralPath $stagedQwen -Force -ErrorAction SilentlyContinue }
+            if ($dataModels) { Remove-Item -LiteralPath $dataModels -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     $app=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'
@@ -83,27 +121,73 @@ try {
     Invoke-BarControl '录制设置'
     $null=Wait-BarControl '退出 BaiCut'
     $null=Wait-BarControl '帧率 60 fps'
-    if($portable) {
-        Invoke-BarControl '帧率 30 fps'
-        $profile=Join-Path $prod 'Data/recorder.json'
-        $deadline=[Diagnostics.Stopwatch]::StartNew()
-        while(!(Test-Path -LiteralPath $profile) -and $deadline.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(80)}
-        $prefs=Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
-        if($prefs.folder -ne '@app/Recordings' -or $prefs.fps -ne 30){throw 'Portable settings did not use a relative path.'}
-        Write-Host 'Local Data and portable relative recording path verified.'
-    }
+    Invoke-BarControl '帧率 30 fps'
+    $profile=Join-Path $prod 'Data/recorder.json'
+    $deadline=[Diagnostics.Stopwatch]::StartNew()
+    while(!(Test-Path -LiteralPath $profile) -and $deadline.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(80)}
+    $prefs=Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
+    if($prefs.folder -ne '@app/Recordings' -or $prefs.fps -ne 30){throw 'Portable settings did not use a relative path.'}
+    Write-Host 'Local Data and portable relative recording path verified.'
     Invoke-BarControl '退出 BaiCut'
     if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
     Write-Host "Self-contained release opened settings and exited cleanly. $binary"
-    $app=if($portable) {
-        Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
-    } else {
-        Start-Process -FilePath $binary -ArgumentList '--editor' -PassThru -WindowStyle Hidden
+
+    $app=$null
+    $null=Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden
+    $waitLaunch=[Diagnostics.Stopwatch]::StartNew()
+    while(!$app -and $waitLaunch.ElapsedMilliseconds -lt 8000){
+        $app=Get-Process BaiCut -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $binary } | Select-Object -First 1
+        if(!$app){[Threading.Thread]::Sleep(80)}
     }
+    if(!$app){throw 'Editor launcher did not start BaiCut.exe --editor.'}
     $null=Wait-BarControl 'AI 剪辑*' 15000
     Write-Host 'Editor launcher opened the native workspace.'
     $null=$app.CloseMainWindow()
     if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
+    $app=$null
+
+    # Regression check: published/trimmed BaiCut.exe must activate PointerEffect without E_POINTER / invalid pointer errors.
+    if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+        $sampleMp4 = Join-Path $unpack 'preview-check.mp4'
+        $sampleCursor = [IO.Path]::ChangeExtension($sampleMp4, '.cursor.json')
+        & ffmpeg -v error -nostdin -y -f lavfi -i 'color=c=0x1e3a5f:s=640x360:r=30' -t 1.5 -an -pix_fmt yuv420p -c:v libx264 -preset ultrafast $sampleMp4
+        if ($LASTEXITCODE) { throw 'Failed to generate preview regression video.' }
+        [IO.File]::WriteAllText($sampleCursor, '{"samples":[{"tick":0,"x":0.25,"y":0.35,"visible":true,"click":false},{"tick":30000,"x":0.5,"y":0.5,"visible":true,"click":true},{"tick":90000,"x":0.75,"y":0.6,"visible":true,"click":false}],"mode":1}', [Text.UTF8Encoding]::new($false))
+        $app = Start-Process -FilePath $binary -PassThru -WindowStyle Hidden -ArgumentList ('--editor "' + $sampleMp4 + '"')
+        $uiaRoot = [System.Windows.Automation.AutomationElement]::RootElement
+        $pidCond = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)
+        $sawWindow = $false
+        $sawControls = $false
+        $poll = [Diagnostics.Stopwatch]::StartNew()
+        while ($poll.ElapsedMilliseconds -lt 4500) {
+            [Threading.Thread]::Sleep(250)
+            $app.Refresh()
+            if ($app.HasExited) { throw "Editor preview exited early with code $($app.ExitCode)." }
+            $wins = $uiaRoot.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCond)
+            foreach ($w in $wins) {
+                if ($w.Current.Name -like '*preview-check*') {
+                    $sawWindow = $true
+                    $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                    foreach ($el in $all) {
+                        $elName = $el.Current.Name
+                        if (!$elName) { continue }
+                        if ($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $elName -match '无法加载视频预览|预览失败|无效指针|Failed to activate video effect') {
+                            throw "Published editor preview failed: $elName"
+                        }
+                        if ($elName -match '指针形状|播放或暂停') { $sawControls = $true }
+                    }
+                }
+            }
+            if ($sawWindow -and $sawControls -and $poll.ElapsedMilliseconds -ge 3500) { break }
+        }
+        if (!$sawWindow -or !$sawControls) { throw "Published editor preview did not finish loading (sawWindow=$sawWindow sawControls=$sawControls)." }
+        $null = $app.CloseMainWindow()
+        if (!$app.WaitForExit(6000) -or $app.ExitCode) { throw 'Editor preview did not shut down cleanly.' }
+        $app = $null
+        Write-Host 'Published pointer-effect preview loaded cleanly (zero E_POINTER / activation errors).'
+    } else {
+        Write-Host 'Skipping published pointer-effect preview check (ffmpeg not on PATH).'
+    }
 } finally {
     $env:DOTNET_ROOT=$dotnet
     $env:DOTNET_CLI_HOME=$homePath

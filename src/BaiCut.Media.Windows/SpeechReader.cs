@@ -19,9 +19,9 @@ public sealed record SpeechReport(SpeechEvidence Evidence, CaptionCue[] Cues, lo
 /// <summary>Two passes over bounded 16 kHz PCM, one prepared model. Never record an input device.</summary>
 public static partial class SpeechReader
 {
-    public const string ModelName = "ggml-small-q5_1.bin";
-    public static string ModelPath => Path.Combine(AppContext.BaseDirectory, "Models", ModelName);
-    public static bool Available => File.Exists(ModelPath);
+    public const string ModelName = SpeechModelStore.ModelName;
+    public static string ModelPath => SpeechModelStore.ResolveModelPath() ?? SpeechModelStore.BundledModelPath;
+    public static bool Available => SpeechModelStore.ResolveModelPath() != null;
     private const int Hz = 16000, Window = 320;
     private static readonly SemaphoreSlim Exclusive = new(1, 1);
 

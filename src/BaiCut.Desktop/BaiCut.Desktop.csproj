@@ -15,10 +15,39 @@
     <DefineConstants Condition="'$(BaiCutDiagnostics)'=='true'">$(DefineConstants);BAICUT_DIAGNOSTICS</DefineConstants>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
-    <PublishTrimmed>false</PublishTrimmed>
+    <BaiCutPortable Condition="'$(BaiCutPortable)' == ''">false</BaiCutPortable>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <SatelliteResourceLanguages>zh-CN;en-US</SatelliteResourceLanguages>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/BaiCut.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="BaiCut" />
+    <TrimmerRootAssembly Include="BaiCut.Core" />
+    <TrimmerRootAssembly Include="BaiCut.Intelligence" />
+    <TrimmerRootAssembly Include="BaiCut.Media.Windows" />
+    <TrimmerRootAssembly Include="Whisper.net" />
+    <TrimmerRootAssembly Include="NAudio.Wasapi" />
+    <TrimmerRootAssembly Include="NAudio.Core" />
+    <TrimmerRootAssembly Include="Vortice.Direct3D11" />
+    <TrimmerRootAssembly Include="Vortice.Direct2D1" />
+    <TrimmerRootAssembly Include="Vortice.DXGI" />
+    <TrimmerRootAssembly Include="Vortice.MediaFoundation" />
+    <TrimmerRootAssembly Include="SharpGen.Runtime" />
+    <TrimmerRootAssembly Include="SharpGen.Runtime.COM" />
+    <TrimmerRootAssembly Include="WinRT.Runtime" />
+    <TrimmerRootAssembly Include="LLamaSharp" />
+  </ItemGroup>
   <ItemGroup>
     <Content Update="Assets/BaiCut.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="Assets/BaiCut.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -41,7 +70,8 @@
        always include them in a custom publish directory. The templates live in App.xbf. -->
   <Target Name="PublishBaiCutWinUIResources" AfterTargets="Publish">
     <ItemGroup>
-      <BaiCutCpuLibrary Include="$(PkgLLamaSharp_Backend_Cpu)\LLamaSharpRuntimes\$(RuntimeIdentifier)\native\**\*.dll" />
+      <BaiCutCpuLibrary Include="$(PkgLLamaSharp_Backend_Cpu)\LLamaSharpRuntimes\$(RuntimeIdentifier)\native\avx2\*.dll;$(PkgLLamaSharp_Backend_Cpu)\LLamaSharpRuntimes\$(RuntimeIdentifier)\native\noavx\*.dll"
+                        Exclude="$(PkgLLamaSharp_Backend_Cpu)\LLamaSharpRuntimes\$(RuntimeIdentifier)\native\**\mtmd.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(BaiCutCpuLibrary)"
           DestinationFiles="@(BaiCutCpuLibrary->'$(PublishDir)runtimes\$(RuntimeIdentifier)\native\%(RecursiveDir)%(Filename)%(Extension)')"

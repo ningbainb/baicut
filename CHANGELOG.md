@@ -1,5 +1,42 @@
 # 变更记录
 
+## 0.1.0-alpha.8 · 单 EXE 安装程序 + 双便携同构包（36.78 MB / 36.99 MB / 1.27 GB）与 Mac 1:1 完整复刻
+
+- **新增单文件原生安装程序 `BaiCut-0.1.0-alpha.8-Setup-win-x64.exe`（36.99 MiB，217 KiB Win32 引导壳）**：
+  - 无需管理员权限（默认装至 `%LocalAppData%\Programs\BaiCut`，可自定义目录并保留已有数据），自动生成桌面/开始菜单快捷方式（录屏、剪辑台、卸载）并注册「应用与功能」卸载项；卸载仅删除程序目录，保留 `%LocalAppData%\BaiCut` 与 `Videos\BaiCut`。
+  - 修复 200% DPI 缩放下的窗口裁切、标题截断及 `&` 助记符吞字符问题（改用 `g_dpi` / `AdjustWindowRectExForDpi` 全控件缩放与 `录屏、剪辑台` 文案）。
+  - 支持静默参数 `/S`、`/DIR="..."`、`/NODESKTOP`、`/NOSTART`、`/UNINSTALL`。
+- **双版本同构便携包（212 个程序文件逐字节完全相同，仅预装模型不同）**：两个包都自带 `BaiCut.portable`（设置、录屏、按需模型均随程序在 `Data/`、`Recordings/` 移动）与 **3,584 字节**原生 `BaiCut.Editor.exe` 启动器，自包含 .NET 10 与 WinUI 3，UI 与全部功能 100% 一致：
+  - **轻量便携版** `BaiCut-0.1.0-alpha.8-portable-win-x64.zip`：**36.78 MiB**（解压 **94.86 MiB**，212 文件，低于 Mac 约 40 MB），零预装权重，另附即用解压目录；在「字幕」「AI 设置」「剪辑设置」中提供 **Whisper（181.28 MiB）** 与 **Qwen3-1.7B（1,056.11 MiB）** 的国内镜像 `hf-mirror.com` / HuggingFace 下载与本地文件导入（流式 SHA-256 校验，落盘至 `Data\Models` 后完全离线可用）。
+  - **完整离线版** `BaiCut-0.1.0-alpha.8-win-x64.zip`：**1,274.16 MiB**（解压 **1,332.24 MiB**，214 文件），预装 `Models\ggml-small-q5_1.bin` 与 `Models\Qwen3-1.7B-Q4_K_M.gguf`，开箱即用无需联网。
+  - 保留最小 `LLamaSharp` CPU 后端（仅 `avx2` + `noavx`，剔除 `avx`、`avx512`、`mtmd.dll`），实测两版在含中文与空格路径下分别直接加载 `Data\Models\` 与 `Models\` 的 `Qwen3-1.7B-Q4_K_M.gguf` 完成结构化推理。
+  - 启用 ILLink 部分裁剪（`PublishTrimmed=true`、`TrimMode=partial`、`BuiltInComInteropSupport=true`），剔除调试器 DLL、`WebView2`、`Microsoft.UI.Xaml.Phone`、`msquic` 及 85+ 非中英语言包（保留 `zh-CN`/`zh-TW`/`en-us`/`en-GB` 与必备 `WinUIEdit.dll`）；保留 `WinRT.Runtime` 与 `SharpGen.Runtime.COM` 根程序集（`TrimmerRootAssembly`），修复裁剪导致的预览指针效果激活异常（`0x80004003` / `无效指针`）。
+- **1:1 对齐 Mac DogSC UI 与细节交互**：
+  - DogSC 配色（纯白 Chrome、浅灰 Desk、`#2563EB` 主蓝）、52 px 无裁切左侧导航栏、重排时间线各轨高度与标签、蓝底白点播放头、双语字幕圆角底框层级。
+  - **5 类屏幕边框样机、自定义标题/网址与原生径向暗角**：支持 `无边框` / `窗口` / `浏览器`（含浅色 / 深色切换、交通灯按钮、地址栏胶囊及**自定义窗口标题 / 浏览器网址文字** Win32 GDI 渲染）/ `手机`（铝金属边框与灵动岛）/ `平板`（金属边框与前置镜头点）及 `0–100%` 暗角强度；概览「样机」行实时显示状态。
+  - **实时 GPU 画面调色与对角线景深虚化（零 FFmpeg）**：通过 Direct2D1 `ColorMatrix` 实现 **曝光（-50..+50）/ 对比度（-50..+50%）/ 饱和度（-100..+100%）**；通过 `GaussianBlur` + 线性渐变遮罩 `CreateLayer` 实现 **景深虚化（0–100%）与焦点角度（-90..+90°）**，预览与导出完全一致，「对比」原画模式下自动绕过。
+  - **无损 GPU 画布自由裁切**：支持「框选裁切」直接在画布拖动四角或框内调整，含 `自由 / 16:9 / 9:16 / 1:1 / 4:3` 比例预设、四边距滑杆、裁切后分辨率实时显示及一键还原。
+  - **隐私安全的键盘快捷键屏幕提示**（复刻 DogSC `KeyboardHints.swift`）：录制条「鼠标跟随」弹窗中默认关闭可选开启「键盘提示（仅记录组合键）」，仅检测 `Ctrl` 组合键（`C/X/V/Z/Shift+Z/Y/A/F/S`），绝不记录输入文本或密码；剪辑台实时显示并导出深色半透明圆角胶囊，自动避让底部字幕。
+  - **画布直拖叠加层（画中画 / 图片）**：选中叠加图层时在画布上显示蓝框选区、提示角标与右下角缩放手柄，支持直接拖动调整位置、拖拽角标等比缩放。
+  - **素材箱音频试听与视频选段预裁剪**：音频条目支持不入轨一键试听 / 停止（`MediaFoundationReader` + `WasapiOut`）；视频/录制条目右键支持「选段追加…」，设置入出点滑杆后直接追加裁剪段。
+  - **纯 C# 合成操作音效（零资源包体积增量）**：在声音面板新增「运镜音效」（`低沉推拉` / `轻柔气感`，仅在点击跟随/固定镜头触发，`持续跟随` 保持安静）与「鼠标点击声」（`轻柔微动` / `清脆机械` / `触控板`，带黄金比例微调音高与双击衰减），支持 `WasapiOut` 实时试听、预览与导出混音及工程持久化。
+  - **「对比」原画前后对比切换（`\`）**：隐藏边框、暗角、字幕、动效、参考线与跟随缩放，直看原片；左上角显示「原画对比」角标，与预览清晰度 `[流畅 | 原画]` 明确区分。
+  - **可搜索、可改键快捷键速查（`Ctrl+/`）与 Mac 习惯快捷键**：支持点击高亮键帽原地重绑 7 项常用剪辑键（冲突检测、持久化到 `editor.json`、一键恢复默认），补齐 `Ctrl+Shift+Z` 重做、`Shift+←/→` 前后跳 5 秒、`↑/↓` 跳切点、`M` 添加标记、`\` 对比原画、`Ctrl+V` 粘贴剪贴板图片为贴图。
+  - **切口合并**、**`Shift` 多选与 `Ctrl+Shift+V` 批量粘贴属性**（`Alt+X` 自动预填选中范围）、**时间线悬停预览线与时间戳**、**`Ctrl + 滚轮` 缩放与滚轮平移**、**时间尺单击跳标记 / 双击加标记 / 右键清除**、**片段/字幕/画布右键菜单**、**字幕在播放头拆分与合并下一句**、**所有滑杆双击恢复默认值**、**点击画布背景边距直达外观设置**、**关闭工程自动轻度回收内存**。
+- **鼠标跟随、字幕与 Codex Luna 工具增强**：
+  - `FollowTrack` 新增 4 种运镜风格（适中 / 灵动 / 快速 / 柔和）、4 种缓动曲线（弹簧 / 三次方 / 五次平滑 / 线性，移植自 DogSC `ZoomBezierCurve`）和相邻镜头连续衔接。
+  - 字幕列表增加低置信度（`< 0.65`）提示标记 `? `，右侧检查器增加快捷「按语音校准」按钮。
+  - **AI 助手代码级对齐 Mac DogSC**：
+    - 支持 Codex / Claude JSONL 实时流式响应（`AgentStream.cs` / `AgentCliReply`），解析并去重最终答复；保持提示词前缀静态以复用上下文缓存。
+    - 推理强度与模型目录升级：读取 Codex 模型描述、默认与可选 `reasoning_effort`，内置 Claude `Opus / Sonnet / Haiku` 快捷档位与顶部模型/强度快速切换器。
+    - 按工程原子化持久化对话（`ConversationStore.cs`），支持「历史对话」切换/删除、运行中输入排队与「立即打断并发送」、参考图片选择与剪贴板粘贴、实时活动卡与耗时计时（15 秒无响应提示）、气泡复制/重试，以及紧凑绿色结果卡（`已应用 · mm:ss.ff` + 一键「撤销」）。
+  - MCP / Luna 工具扩展至 **37 项**（Mac 为 39 项）：新增 `canvas_snapshot`（当前画面截图）、`marker_list`、`media_append_range`、`timeline_add_overlay`、`marker_add`；`canvas_review` 支持 `times` 多时刻审阅（1–9 帧）；`app_help(topic)` 提供口播剪辑/字幕/动效与包装/使用说明 4 份专项指南；`audio_analyze_edits` 返回可寻址停顿列表（`pauses`、`>= 0.25s`）与分段摘要；`audio_preview_cuts` 与 `timeline_cut` 支持 `analysisId`、`wordRanges`、`pauses`、`tightenPausesIn` 并返回 `blockedCuts`、`retained` 预览与 `longestRemainingPauses`；`pointer_update` 支持 `feel` 与 `easing`；`settings_get` / `settings_set` 支持 `frame`、`frameText`、`vignette`、`exposure`、`contrast`、`saturation`、`depth`、`focusAngle`、`cropLeft/Top/Right/Bottom`、`keysEnabled/Scale/Opacity` 及全部操作音效参数。
+  - 修复 `InteractionAudio.StopAudition()` 持锁停止 `WasapiOut` 引起的死锁风险，改为锁外释放句柄并捕获设备异常。
+- **内存、流畅度与长录稳定性**：
+  - 500 片段 1080p60 播放器跳转中位数 **43.99 ms** / P95 **49.90 ms**（0 回退）；窗口可见画面变化中位数 **145.83 → 133.42 ms** / P95 **161.30 → 139.66 ms**（24/24 匹配）；播放 CPU **7.74% → 7.53%**；预览峰值工作集 **743.28 → 690.29 MiB（-53.0 MiB）**；结束空闲私有内存 **383.61 MiB**；AI 主+子峰值 **2,034.05 → 1,963.40 MiB**。
+  - 录制会话异步磁盘检查、WGC 缓冲池增至 4、MF 样本池增至 6–16、写入队列增至 10，新增零分配分阶段遥测；`FramePacer` 早到容差微调至 `0.24`（60 fps 下 4.0 ms），60 s 压测跳过帧由 379 降至 289（-24%），0 丢弃、0 次 >50 ms（`maxWriteMs 0.29 ms`、`handles 2107→2107`）。
+- **157 项单测**（Core 129 + Intelligence 28，0 警告 0 错误）、UI 检查、跟随导出、剪辑台、预览延迟、离线语音/Qwen3/MCP（37 项工具，含中文空格路径）、已发布裁剪包指针效果预览回归、双便携包逐字节对比（212/212）及单 EXE 安装程序 200% DPI 视觉与静默安装/卸载全流程全部通过。未签名。
+
 ## 0.1.0-alpha.7 · 轻量便携版、Codex Luna 和按词校对
 
 - 新增 266.25 MiB 的免安装便携包。`BaiCut.exe` 录屏，`BaiCut.Editor.exe` 进入剪辑台。默认配置、录屏和目录内的最近工程可以随程序移动。修复独立剪辑台启动时缺少同名 WinUI 资源导致的退出。

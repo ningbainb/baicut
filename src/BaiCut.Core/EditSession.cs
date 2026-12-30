@@ -33,9 +33,15 @@ public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, d
 {
     public PointerLook? Pointer { get; init; }
 }
-public readonly record struct CanvasLook(int Aspect, int Padding, int Background, int Radius = 0, int Shadow = 0, bool Chrome = false)
+public enum FrameStyle { None = 0, WindowLight = 1, WindowDark = 2, BrowserLight = 3, BrowserDark = 4, Phone = 5, Tablet = 6 }
+
+public readonly record struct CanvasLook(int Aspect, int Padding, int Background, int Radius = 0, int Shadow = 0, bool Chrome = false, int FrameKind = 0, int Vignette = 0, string? FrameText = null, int Exposure = 0, int Contrast = 0, int Saturation = 0, int Depth = 0, int FocusAngle = 0, double CropLeft = 0, double CropTop = 0, double CropRight = 0, double CropBottom = 0)
 {
-    public bool Decorated => Radius != 0 || Shadow != 0 || Chrome;
+    public FrameStyle EffectiveFrame => FrameKind != 0 ? (FrameStyle)FrameKind : (Chrome ? FrameStyle.WindowLight : FrameStyle.None);
+    public bool Decorated => Radius != 0 || Shadow != 0 || Chrome || FrameKind != 0 || Vignette != 0;
+    public bool ColorGraded => Exposure != 0 || Contrast != 0 || Saturation != 0;
+    public bool HasCrop => CropLeft > 0 || CropTop > 0 || CropRight > 0 || CropBottom > 0;
+    public bool GpuFx => ColorGraded || Depth > 0 || HasCrop;
     public CaptureSize Output(int width, int height, int limit)
     {
         if (limit is not (720 or 1080 or 1440 or 2160)) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -67,10 +73,12 @@ public sealed class EditSnapshot
     public CaptionTrack Dialogue { get; }
     public TimelineMap Map { get; }
     public CanvasLook Look { get; }
+    public InteractionSoundLook Sounds { get; }
+    public KeyboardHintLook Keys { get; }
     public long Duration => Map.Duration;
     private readonly long[] _starts;
 
-    internal EditSnapshot(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null)
+    internal EditSnapshot(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default)
     {
         var array = clips.ToArray();
         foreach (var item in array) item.Pointer?.Validate();
@@ -79,8 +87,18 @@ public sealed class EditSnapshot
         if (tracks.Select(x => x.Id).Distinct().Count() != tracks.Length || tracks.Length > 2048) throw new InvalidDataException("图层数量或编号无效。");
         Layers = Array.AsReadOnly(tracks);
         if (look.Aspect is < 0 or > 4 || look.Background is < 0 or > 7 || look.Padding is < 0 or > 30 ||
-            look.Radius is < 0 or > 12 || look.Shadow is < 0 or > 100)
+            look.Radius is < 0 or > 12 || look.Shadow is < 0 or > 100 || look.FrameKind is < 0 or > 6 || look.Vignette is < 0 or > 100 ||
+            look.FrameText is { Length: > 120 } || look.FrameText?.Contains('\0') == true ||
+            look.Exposure is < -50 or > 50 || look.Contrast is < -50 or > 50 || look.Saturation is < -100 or > 100 ||
+            look.Depth is < 0 or > 100 || look.FocusAngle is < -90 or > 90 ||
+            !double.IsFinite(look.CropLeft) || !double.IsFinite(look.CropTop) || !double.IsFinite(look.CropRight) || !double.IsFinite(look.CropBottom) ||
+            look.CropLeft is < 0 or > 0.85 || look.CropTop is < 0 or > 0.85 || look.CropRight is < 0 or > 0.85 || look.CropBottom is < 0 or > 0.85 ||
+            look.CropLeft + look.CropRight > 0.90 || look.CropTop + look.CropBottom > 0.90)
             throw new ArgumentOutOfRangeException(nameof(look));
+        sounds.Validate();
+        Sounds = sounds;
+        if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled) keys.Validate();
+        Keys = keys;
         if (array.Any(c => !double.IsFinite(c.Volume) || c.Volume is < 0 or > 1))
             throw new ArgumentOutOfRangeException(nameof(clips));
         if (array.Any(c => c.Caption is { } t && (t.Value is not { Length: > 0 and <= 120 } ||
@@ -105,11 +123,11 @@ public sealed class EditSnapshot
 
     // Different cut boundaries can represent identical video/audio samples. Walk both
     // timelines together so a split, caption change, or its undo keeps the player alive.
-    public bool SamePlaybackAs(EditSnapshot other) => SameMediaAs(other, true);
+    public bool SamePlaybackAs(EditSnapshot other) => Keys == other.Keys && SameMediaAs(other, true);
     public bool SameAudioAs(EditSnapshot other) => SameMediaAs(other, false);
     private bool SameMediaAs(EditSnapshot other, bool video)
     {
-        if (Duration != other.Duration || !Layers.Where(x => x.Card == null).SequenceEqual(other.Layers.Where(x => x.Card == null))) return false;
+        if (Duration != other.Duration || Sounds != other.Sounds || !Layers.Where(x => x.Card == null).SequenceEqual(other.Layers.Where(x => x.Card == null))) return false;
         long position = 0;
         int i = 0, j = 0;
         while (position < Duration)
@@ -143,17 +161,17 @@ public sealed partial class EditSession
         [new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }], default)
     { }
 
-    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null)
+    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default)
     {
         _lengths = new(lengths);
-        Current = new(_lengths, clips, look, layers, dialogue);
+        Current = new(_lengths, clips, look, layers, dialogue, sounds, keys);
     }
 
     public void Select(int index) => Selected = Math.Clamp(index, 0, Current.Clips.Count - 1);
 
-    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null)
+    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook? sounds = null, KeyboardHintLook? keys = null)
     {
-        var next = new EditSnapshot(_lengths, clips, look ?? Current.Look, layers ?? Current.Layers, dialogue ?? Current.Dialogue);
+        var next = new EditSnapshot(_lengths, clips, look ?? Current.Look, layers ?? Current.Layers, dialogue ?? Current.Dialogue, sounds ?? Current.Sounds, keys ?? Current.Keys);
         _undo.Add((Current, Selected));
         if (_undo.Count > 100) _undo.RemoveAt(0);
         _redo.Clear();
@@ -164,12 +182,16 @@ public sealed partial class EditSession
 
     public bool SetPointerLook(PointerLook? look) => !PointerLook.Same(Selection.Pointer, look) && Replace(Selection with { Pointer = look });
 
-    public void Append(Guid source, long duration, PointerLook? pointer = null)
+    public void Append(Guid source, long duration, PointerLook? pointer = null) => AppendRange(source, duration, 0, duration, pointer);
+
+    public void AppendRange(Guid source, long duration, long start, long length, PointerLook? pointer = null)
     {
         if (duration < 1 || source == Guid.Empty || (_lengths.TryGetValue(source, out long old) && old != duration))
             throw new ArgumentOutOfRangeException(nameof(duration));
+        if (start < 0 || length < 1 || length > duration || start > duration - length)
+            throw new ArgumentOutOfRangeException(nameof(length));
         _lengths[source] = duration;
-        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }), Current.Clips.Count);
+        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count);
     }
 
     public bool Split(long pts)
@@ -227,6 +249,47 @@ public sealed partial class EditSession
         Volume = source.Volume,
         Caption = source.Caption is { } style && Selection.Caption is { } caption ? style with { Value = caption.Value } : Selection.Caption
     });
+
+    public bool CanMergeWithNext(int index)
+    {
+        if (index < 0 || index + 1 >= Current.Clips.Count) return false;
+        var a = Current.Clips[index];
+        var b = Current.Clips[index + 1];
+        return a.SourceId == b.SourceId && a.Start + a.Length == b.Start;
+    }
+
+    public bool MergeWithNext(int index)
+    {
+        if (!CanMergeWithNext(index)) return false;
+        var clips = Current.Clips.ToList();
+        var a = clips[index];
+        var b = clips[index + 1];
+        clips[index] = a with { Length = a.Length + b.Length };
+        clips.RemoveAt(index + 1);
+        return Apply(clips, index);
+    }
+
+    public bool PasteAttributesRange(EditClip source, int from, int to, bool volume, bool pointer, bool caption,
+        Func<Guid, bool>? canApplyPointer = null)
+    {
+        if (!volume && !pointer && !caption) return false;
+        int lo = Math.Clamp(Math.Min(from, to), 0, Current.Clips.Count - 1);
+        int hi = Math.Clamp(Math.Max(from, to), 0, Current.Clips.Count - 1);
+        var clips = Current.Clips.ToArray();
+        bool changed = false;
+        for (int i = lo; i <= hi; i++)
+        {
+            var cur = clips[i];
+            var next = cur;
+            if (volume) next = next with { Volume = source.Volume };
+            if (pointer && (source.Pointer == null || source.Pointer.Mode == LensMode.Fixed || canApplyPointer == null || canApplyPointer(cur.SourceId)))
+                next = next with { Pointer = source.Pointer };
+            if (caption && source.Caption is { } style && cur.Caption is { } existing)
+                next = next with { Caption = style with { Value = existing.Value } };
+            if (next != cur) { clips[i] = next; changed = true; }
+        }
+        return changed && Apply(clips, Selected);
+    }
 
     public bool SlideBoundary(int right, long cursor)
     {
@@ -350,13 +413,15 @@ public sealed partial class EditSession
     public bool SetText(ClipText? text) => Replace(Selection with { Caption = text });
     public bool SetVolume(double volume) => Replace(Selection with { Volume = Math.Clamp(volume, 0, 1) });
     public bool SetCanvas(CanvasLook look) => look != Current.Look && Apply(Current.Clips, Selected, look);
+    public bool SetSounds(InteractionSoundLook sounds) { sounds.Validate(); return sounds != Current.Sounds && Apply(Current.Clips, Selected, sounds: sounds); }
+    public bool SetKeys(KeyboardHintLook keys) { keys.Validate(); return keys != Current.Keys && Apply(Current.Clips, Selected, keys: keys); }
 
     public EditSnapshot Range(int first, int last)
     {
         if (first < 0 || first > last || last >= Current.Clips.Count) throw new ArgumentOutOfRangeException(nameof(last));
         long begin = Current.At(first), end = Current.At(last) + Current.Clips[last].Length;
         var layers = Current.Layers.Select(x => x.Intersect(begin, end)).OfType<LayerClip>();
-        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)));
+        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys);
     }
 
     public bool ApplySubtitles(IReadOnlyList<Subtitle> cues)

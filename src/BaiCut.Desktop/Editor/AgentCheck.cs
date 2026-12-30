@@ -55,7 +55,7 @@ internal sealed partial class EditorWindow
                 throw new InvalidDataException("MCP turn failed.");
             History(false);
             if(!ReferenceEquals(Edit,basis))throw new InvalidDataException("MCP undo failed.");
-            _runs.Clear();_bubbles.Clear();_lastAI=null;
+            _runs.Clear();_chatEntries.Clear();_lastAI=null;
             process.StandardInput.Close();
             await process.WaitForExitAsync(stop.Token);
             if(process.ExitCode!=0)throw new InvalidDataException("MCP stdio process error.");

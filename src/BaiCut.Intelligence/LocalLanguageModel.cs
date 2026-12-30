@@ -10,8 +10,33 @@ namespace BaiCut.Intelligence;
 public static class LocalLanguageModel
 {
     public const string ModelName = "Qwen3-1.7B-Q4_K_M.gguf";
-    public static string ModelPath => Path.Combine(AppContext.BaseDirectory, "Models", ModelName);
-    public static bool Available => File.Exists(ModelPath);
+    public static string? ResolveModelPath() =>
+        ResolveFrom(
+            Path.Combine(AppContext.BaseDirectory, "Models", ModelName),
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "BaiCut.portable"))
+                ? Path.Combine(AppContext.BaseDirectory, "Data", "Models", ModelName)
+                : "",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut", "Models", ModelName));
+
+    public static string? ResolveFrom(params string[] candidates)
+    {
+        foreach (var path in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Length >= 10_000_000)
+                    return info.FullName;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
+    public static string ModelPath => ResolveModelPath() ?? Path.Combine(AppContext.BaseDirectory, "Models", ModelName);
+    public static bool Available => ResolveModelPath() != null;
 
     private const string Syntax = """
         root ::= "{" ws "\"message\"" ws ":" ws string ws "," ws "\"edits\"" ws ":" ws "[" ws (step (ws "," ws step)*)? ws "]" ws "}"
@@ -121,12 +146,14 @@ public static class LocalLanguageModel
             if (line is not { Length: > 0 and < 120000 }) return 2;
             var task = JsonSerializer.Deserialize<ModelRequest>(line, JsonSerializerOptions.Web);
             if (task == null || !task.Structured) return 2;
+            var modelPath = ResolveModelPath();
+            if (modelPath == null) return 1;
             using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             // Only this disposable worker changes directory. An ANSI marshaller in the
             // native loader can corrupt absolute paths on Chinese Windows. Keep the
-            // GGUF path ASCII while Windows resolves the parent directory as Unicode.
-            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-            string value = await Generate(Path.Combine("Models", ModelName), task, stop.Token);
+            // GGUF filename ASCII while Windows resolves the parent directory as Unicode.
+            Directory.SetCurrentDirectory(Path.GetDirectoryName(modelPath)!);
+            string value = await Generate(Path.GetFileName(modelPath), task, stop.Token);
             await using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
             await output.WriteAsync(value);
             return 0;

@@ -53,7 +53,21 @@ internal sealed partial class EditorWindow
         panel.Spacing = 6;
         Row("\uE91B", "背景", look.Padding == 0 ? "原始画面" : new[] { "深空", "海风", "暮色", "珊瑚", "松石", "靛蓝", "薄雾", "白色" }[look.Background], () => SwitchTab(Inspector.Design));
         Row("crop", "布局", $"{Ratios[look.Aspect]} · 边距 {look.Padding}%", () => SwitchTab(Inspector.Design));
-        Row("sidebar", "样机", look.Chrome ? "桌面窗口" : "无窗框", () => SwitchTab(Inspector.Design));
+        var frameLabel = look.EffectiveFrame switch
+        {
+            FrameStyle.WindowLight => "浅色窗口",
+            FrameStyle.WindowDark => "深色窗口",
+            FrameStyle.BrowserLight => "浅色浏览器",
+            FrameStyle.BrowserDark => "深色浏览器",
+            FrameStyle.Phone => "手机样机",
+            FrameStyle.Tablet => "平板样机",
+            _ => "无窗框"
+        };
+        string frameSummary = look.Vignette > 0 ? $"{frameLabel} · 暗角" : frameLabel;
+        if (look.ColorGraded) frameSummary += " · 调色";
+        if (look.Depth > 0) frameSummary += " · 景深";
+        if (look.HasCrop) frameSummary += " · 裁切";
+        Row("sidebar", "样机", frameSummary, () => SwitchTab(Inspector.Design));
         panel.Children.Add(Line());
         var clicks = _clicks.GetValueOrDefault(clip.SourceId);
         int count = clicks?.Count(p => p.Tick >= clip.Start && p.Tick < clip.Start + clip.Length) ?? 0;
@@ -64,7 +78,7 @@ internal sealed partial class EditorWindow
         panel.Children.Add(Line());
         var full = Copy("全片", 10.5, Sub, 500); full.Margin = new Thickness(1, 2, 0, 0); panel.Children.Add(full);
         Row("media", "画面", $"{source.Width} × {source.Height}", () => SwitchTab(Inspector.Clip));
-        Row("sound", "声音", source.HasAudio || Edit.Layers.Any(x => x.AudioOnly) ? "音量与混音" : "未添加", () => SwitchTab(Inspector.Audio));
+        Row("sound", "声音", Edit.Sounds.Enabled ? "已开操作音效" : source.HasAudio || Edit.Layers.Any(x => x.AudioOnly) ? "音量与混音" : "未添加", () => SwitchTab(Inspector.Audio));
         Row("sparkle", "开场", Edit.Clips[0].Caption == null ? "未开启" : "已添加标题", () => SwitchTab(Inspector.Opening));
         Row("bookmark", "标记", _marks.Count + " 处", () => SwitchTab(Inspector.Marks));
     }

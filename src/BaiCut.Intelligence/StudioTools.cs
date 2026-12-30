@@ -4,13 +4,18 @@ using BaiCut.Core;
 
 namespace BaiCut.Intelligence;
 
-public sealed record StudioSource(Guid Id, int Width, int Height, double Fps, bool Audio);
+public sealed record StudioSource(Guid Id, int Width, int Height, double Fps, bool Audio)
+{
+    public long Duration { get; init; }
+}
+public sealed record StudioLayerAsset(Guid MediaId, LayerType Kind, long Duration);
 public sealed record StudioSpeech(SpeechEvidence Evidence, CaptionCue[] Cues)
 {
     public SpeechWord[] Words { get; init; } = [];
     public string AnalysisId { get; } = Guid.NewGuid().ToString("N");
 }
 public sealed record RenderedSource(Guid Id, long Duration);
+public sealed record CanvasSnapshotResult(string Path, int Width, int Height);
 
 // The only operations available to a provider. All values use the working cut's clock.
 // Local adapters retain control of files, decoding, devices and user-facing windows.
@@ -22,6 +27,9 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
     public required Func<EditSnapshot, IEnumerable<StudioSource>> Sources { get; init; }
     public required Func<EditSnapshot, IEnumerable<MotionPoint>> Clicks { get; init; }
     public required Func<EditSnapshot, IEnumerable<long>> Marks { get; init; }
+    public Func<EditSnapshot, long, int, CancellationToken, Task<CanvasSnapshotResult>>? Snapshot { get; init; }
+    public Func<IEnumerable<StudioLayerAsset>> LayerMedia { get; init; } = () => [];
+    public Action<long, string>? AddMark { get; init; }
     public Func<Guid, bool> PointerAvailable { get; init; } = _ => false;
     public Action<string>? Progress { get; init; }
     public bool HasSound { get; init; }
@@ -65,10 +73,15 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         "settings_set" => "调整画布",
         "pointer_events" => "读取点击位置",
         "pointer_update" => "调整鼠标和运镜",
+        "marker_add" => "添加时间线标记",
+        "marker_list" => "读取时间线标记",
+        "media_append_range" => "选段追加视频",
+        "timeline_add_overlay" => "添加叠加图层",
         "subtitles_update_text" or "subtitles_set_from_words" or "subtitles_set" => "更新字幕",
         "highlight_add" or "motion3d_add" or "zoom_add" => "处理镜头",
         "media_list" => "核对项目媒体",
         "canvas_review" => "检查画布",
+        "canvas_snapshot" => "渲染预览画面",
         "app_help" => "阅读操作说明",
         "settings_get" => "读取画布设置",
         _ => "编辑当前时间线"
@@ -125,7 +138,11 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         var style = state.Dialogue.Style;
         switch (name)
         {
-            case "app_help": return new { help = Help };
+            case "app_help":
+                {
+                    string topic = Str("topic");
+                    return new { topic = string.IsNullOrWhiteSpace(topic) ? "使用说明" : topic.Trim(), help = HelpFor(topic) };
+                }
             case "template_read":
                 {
                     var model = new MotionCard("01", "添加素材", "先选择一段视频");
@@ -206,7 +223,60 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     subtitlesLocked = LockCaptions,
                     canvas = look
                 };
-            case "settings_get": return new { revision, canvas = look, subtitles = style };
+            case "settings_get": return new { revision, canvas = look, frame = look.EffectiveFrame.ToString().ToLowerInvariant(), frameText = look.FrameText, vignette = look.Vignette, exposure = look.Exposure, contrast = look.Contrast, saturation = look.Saturation, depth = look.Depth, focusAngle = look.FocusAngle, cropLeft = look.CropLeft, cropTop = look.CropTop, cropRight = look.CropRight, cropBottom = look.CropBottom, sounds = state.Sounds, keys = state.Keys, subtitles = style };
+            case "marker_list":
+                {
+                    var items = Marks(state).OrderBy(x => x).Select((t, i) => new { n = i + 1, time = Sec(t) }).ToArray();
+                    return new { revision, markers = items };
+                }
+            case "media_append_range":
+                {
+                    var srcs = Sources(state).ToArray();
+                    int idx = Int("mediaIndex", 0) - 1;
+                    if (idx < 0 || idx >= srcs.Length) throw new InvalidDataException("素材编号超出当前范围。");
+                    var src = srcs[idx];
+                    long fullDur = src.Duration > 0 ? src.Duration : state.Duration;
+                    long sTick = (long)Math.Round(Math.Max(0, Num("start", 0)) * 90000);
+                    long eTick = (long)Math.Round(Num("end", Sec(fullDur)) * 90000);
+                    if (eTick <= sTick || sTick < 0 || eTick > fullDur) throw new InvalidDataException("选段起止时间无效。");
+                    draft.Update(revision, "选段追加视频", s => { s.AppendRange(src.Id, fullDur, sTick, eTick - sTick); return true; });
+                    break;
+                }
+            case "timeline_add_overlay":
+                {
+                    var kindStr = Str("kind").ToLowerInvariant();
+                    var kind = kindStr switch
+                    {
+                        "video" => LayerType.Video,
+                        "photo" or "image" => LayerType.Photo,
+                        "audio" => LayerType.Audio,
+                        _ => throw new InvalidDataException("图层类型可选 video、photo 或 audio。")
+                    };
+                    var assets = LayerMedia().Where(a => a.Kind == kind || (kind == LayerType.Audio && a.Kind is LayerType.Narration or LayerType.Mic or LayerType.SystemSound)).ToArray();
+                    int idx = Int("mediaIndex", 1) - 1;
+                    if (assets.Length == 0 || idx < 0 || idx >= assets.Length)
+                        throw new InvalidOperationException("当前工程尚未加载该类型的叠加素材。请先在素材面板导入。");
+                    var asset = assets[idx];
+                    long start = At(Num("start", 0));
+                    long maxLen = Math.Max(0, state.Duration - start);
+                    if (maxLen < 1500) throw new InvalidDataException("起点过近结尾，无法放置叠加层。");
+                    long dur = p.TryGetProperty("duration", out _) ? Math.Min(maxLen, (long)Math.Round(Num("duration", 0) * 90000)) : Math.Min(maxLen, asset.Duration == long.MaxValue ? Math.Min(maxLen, 3 * 90000) : asset.Duration);
+                    if (dur < 1500) throw new InvalidDataException("叠加层时长过短。");
+                    var layer = new LayerClip(
+                        Guid.NewGuid(),
+                        asset.Kind,
+                        start,
+                        dur,
+                        0,
+                        Math.Clamp(Num("volume", asset.Kind == LayerType.Audio ? 38 : 100) / 100d, 0, 1),
+                        Math.Clamp(Int("scale", 28), 5, 100),
+                        Math.Clamp(Int("left", 94), 0, 100),
+                        Math.Clamp(Int("top", 92), 0, 100),
+                        Math.Clamp(Int("opacity", 100), 0, 100))
+                    { SharedSource = asset.MediaId };
+                    draft.Update(revision, "添加叠加图层", s => s.SetLayer(layer));
+                    break;
+                }
             case "timeline_get":
                 return new
                 {
@@ -242,7 +312,55 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     markers = Marks(state).Order().Skip(offset).Take(count).Select(Sec),
                     subtitles = lines.Count
                 };
+            case "canvas_snapshot":
+                {
+                    long time = Math.Min(state.Duration - 1, At(Num("time", Sec(Math.Min(cursor, state.Duration)))));
+                    int maxDim = Math.Clamp(Int("maxDimension", 1024), 256, 1920);
+                    int i = state.Find(time);
+                    var line = state.Dialogue.At(time);
+                    var layers = state.Layers.Where(l => !l.AudioOnly && l.Start <= time && l.Start + l.Length > time)
+                        .Take(100).Select(l => new { kind = l.Kind.ToString(), l.Left, l.Top, l.Scale, l.Opacity }).ToArray();
+                    if (Snapshot == null)
+                        return new { revision, available = false, message = "当前环境不支持画面截图，请使用 canvas_review 查看参数。", time = Sec(time), clip = i + 1, canvas = look, subtitle = line?.Lines(true), subtitleStyle = style, layers };
+                    var shot = await Snapshot(state, time, maxDim, token);
+                    return new
+                    {
+                        revision,
+                        available = true,
+                        path = shot.Path,
+                        width = shot.Width,
+                        height = shot.Height,
+                        time = Sec(time),
+                        clip = i + 1,
+                        canvas = look,
+                        subtitle = line?.Lines(true),
+                        subtitleStyle = style,
+                        layers
+                    };
+                }
             case "canvas_review":
+                if (p.TryGetProperty("times", out var timesProp) && timesProp.ValueKind == JsonValueKind.Array)
+                {
+                    if (timesProp.GetArrayLength() is < 1 or > 9) throw new InvalidDataException("times 请提供 1 至 9 个时间点。");
+                    var frames = new List<object>();
+                    foreach (var tp in timesProp.EnumerateArray())
+                    {
+                        long t = Math.Min(state.Duration - 1, At(tp.GetDouble()));
+                        int ci = state.Find(t);
+                        var ln = state.Dialogue.At(t);
+                        frames.Add(new
+                        {
+                            time = Sec(t),
+                            clip = ci + 1,
+                            title = state.Clips[ci].Caption,
+                            subtitle = ln?.Lines(true),
+                            layers = state.Layers.Where(l => !l.AudioOnly && l.Start <= t && l.Start + l.Length > t)
+                                .Take(100).Select(l => new { kind = l.Kind.ToString(), l.Left, l.Top, l.Scale, l.Opacity }).ToArray()
+                        });
+                    }
+                    return new { revision, canvas = look, subtitleStyle = style, frames };
+                }
+                goto case "timeline_inspect";
             case "timeline_inspect":
                 {
                     long time = Math.Min(state.Duration - 1, At(Num("time", Sec(Math.Min(cursor, state.Duration)))));
@@ -283,32 +401,193 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                 }
             case "audio_analyze_edits":
                 {
-                    var sound = await Listen(lines.Count == 0, token);
+                    CheckAnalysis();
+                    bool wantWords = Bool("includeWords", lines.Count == 0);
+                    var sound = await Listen(wantWords || lines.Count == 0, token);
                     var text = lines.Count > 0 ? lines.ToArray() : sound.Cues;
                     var candidates = ReviewEdits.Candidates(text, sound.Evidence, rules);
+                    long winStart = p.TryGetProperty("from", out _) ? At(Num("from", 0)) : 0;
+                    long winEnd = p.TryGetProperty("to", out _) ? At(Num("to", Sec(state.Duration))) : state.Duration;
+                    if (winEnd < winStart) throw new InvalidDataException("分析窗口结束时间不能早于开始时间。");
+
+                    var allPauses = BuildPauses(sound.Evidence, state.Duration);
+                    var winPauses = allPauses.Where(g => g.Span.End > winStart && g.Span.Start < winEnd).ToArray();
+                    var winCandidates = candidates.Where(c => c.End > winStart && c.Start < winEnd).ToArray();
+                    var winPhrases = sound.Evidence.Phrases.Where(x => x.End > winStart && x.Start < winEnd).ToArray();
+                    var winText = text.Where(c => c.End > winStart && c.Start < winEnd).ToArray();
+                    var pauseSummary = new
+                    {
+                        totalPauses = allPauses.Count,
+                        totalPauseSeconds = Sec(allPauses.Sum(g => g.Span.Length)),
+                        longestPauseSeconds = allPauses.Count == 0 ? 0 : Sec(allPauses.Max(g => g.Span.Length))
+                    };
+                    var wordsOut = wantWords && sound.Words.Length > 0
+                        ? sound.Words.Select((w, i) => (w, i))
+                            .Where(x => x.w.End > winStart && x.w.Start < winEnd)
+                            .Skip(offset).Take(count)
+                            .Select(x => new { i = x.i, s = Sec(x.w.Start), e = Sec(x.w.End), t = x.w.Text }).ToArray()
+                        : null;
                     return new
                     {
                         revision,
-                        total = candidates.Count,
+                        analysisId = sound.AnalysisId,
+                        total = winCandidates.Length,
                         gate = sound.Evidence.GateDb,
-                        candidates = candidates.Skip(offset).Take(count).Select(c => new { note = c.Label, start = Sec(c.Start), end = Sec(c.End) }),
-                        phrases = sound.Evidence.Phrases.Skip(offset).Take(count).Select(x => new { start = Sec(x.Start), end = Sec(x.End) }),
-                        text = Texts(text, offset, count)
+                        programPauseSummary = pauseSummary,
+                        pauses = winPauses.Skip(offset).Take(count).Select(g => new { id = g.Id, start = Sec(g.Span.Start), end = Sec(g.Span.End), duration = Sec(g.Span.Length) }),
+                        candidates = winCandidates.Skip(offset).Take(count).Select(c => new { note = c.Label, start = Sec(c.Start), end = Sec(c.End) }),
+                        phrases = winPhrases.Skip(offset).Take(count).Select(x => new { start = Sec(x.Start), end = Sec(x.End) }),
+                        text = Texts(winText, offset, count),
+                        wordCount = wantWords ? sound.Words.Length : (int?)null,
+                        words = wordsOut
                     };
+                }
+            case "marker_add":
+                {
+                    if (AddMark == null) throw new InvalidOperationException("当前模式不支持添加标记。");
+                    long start = At(Num("start", -1));
+                    string note = Str("name", "");
+                    if (note.Length > 80) note = note[..80];
+                    if (p.TryGetProperty("end", out var endProp) && endProp.ValueKind == JsonValueKind.Number)
+                    {
+                        long end = At(endProp.GetDouble());
+                        if (end < start) throw new InvalidDataException("标记结束时间不能早于开始时间。");
+                        AddMark(start, note);
+                        if (end > start) AddMark(end, note);
+                    }
+                    else AddMark(start, note);
+                    return new { revision, added = true, start = Sec(start), name = note };
                 }
             case "audio_preview_cuts":
             case "timeline_cut":
                 {
-                    var cuts = ArrayOf("ranges").Select(x => new TimeSpan90(At(x.GetProperty("start").GetDouble()), At(x.GetProperty("end").GetDouble()))).ToArray();
-                    if (cuts.Any(c => c.Length < 1500)) throw new InvalidDataException("剪切区间为空或太短。");
-                    var merged = TimeSpan90.Union(cuts, state.Duration);
+                    const long DefaultKeepTicks = 6030; // ~0.067s ≈ 2 frames at 30 fps
+                    var cutList = new List<TimeSpan90>();
+                    var manualRanges = new List<TimeSpan90>();
+                    if (p.TryGetProperty("ranges", out _))
+                    {
+                        foreach (var x in ArrayOf("ranges"))
+                        {
+                            var r = new TimeSpan90(At(x.GetProperty("start").GetDouble()), At(x.GetProperty("end").GetDouble()));
+                            manualRanges.Add(r);
+                            cutList.Add(r);
+                        }
+                    }
+                    bool needsAnalysis = p.TryGetProperty("wordRanges", out _) || p.TryGetProperty("pauses", out _) || p.TryGetProperty("tightenPausesIn", out _);
+                    if (needsAnalysis)
+                    {
+                        if (!p.TryGetProperty("analysisId", out _))
+                            throw new InvalidOperationException("使用 wordRanges、pauses 或 tightenPausesIn 前请传入 analysisId。");
+                        if (_sound == null || _analyzed == null || p.GetProperty("analysisId").GetString() != _sound.AnalysisId || !state.SameAudioAs(_analyzed))
+                            throw new InvalidOperationException("语音分析已失效，请重新调用 audio_analyze_edits 获取最新 analysisId。");
+                    }
+                    if (p.TryGetProperty("wordRanges", out _))
+                    {
+                        if (_sound == null || _sound.Words.Length == 0)
+                            throw new InvalidOperationException("请先调用 audio_transcribe 获取词级时间。");
+                        foreach (var w in ArrayOf("wordRanges"))
+                        {
+                            int fromIdx = w.GetProperty("from").GetInt32();
+                            int toIdx = w.GetProperty("to").GetInt32();
+                            if (fromIdx < 0 || toIdx < fromIdx || toIdx >= _sound.Words.Length)
+                                throw new InvalidDataException("词编号超出转写范围。");
+                            long s = w.TryGetProperty("start", out var sp) ? At(sp.GetDouble()) : _sound.Words[fromIdx].Start;
+                            long e = w.TryGetProperty("end", out var ep) ? At(ep.GetDouble()) : _sound.Words[toIdx].End;
+                            cutList.Add(new TimeSpan90(s, e));
+                        }
+                    }
+                    var allPauses = _sound != null && _analyzed != null && state.SameAudioAs(_analyzed)
+                        ? BuildPauses(_sound.Evidence, state.Duration)
+                        : [];
+                    if (p.TryGetProperty("pauses", out _))
+                    {
+                        foreach (var item in ArrayOf("pauses"))
+                        {
+                            int pid = item.GetProperty("id").GetInt32();
+                            if (pid < 1 || pid > allPauses.Count) throw new InvalidDataException("停顿编号超出范围。");
+                            var gap = allPauses[pid - 1].Span;
+                            long keep = item.TryGetProperty("keep", out var kp) ? Math.Max(0, (long)Math.Round(kp.GetDouble() * 90000)) : DefaultKeepTicks;
+                            if (gap.Length - keep >= 1500)
+                            {
+                                long leftKeep = keep / 2;
+                                long rightKeep = keep - leftKeep;
+                                cutList.Add(new TimeSpan90(gap.Start + leftKeep, gap.End - rightKeep));
+                            }
+                        }
+                    }
+                    if (p.TryGetProperty("tightenPausesIn", out _))
+                    {
+                        foreach (var winEl in ArrayOf("tightenPausesIn"))
+                        {
+                            long ws = At(winEl.GetProperty("start").GetDouble());
+                            long we = At(winEl.GetProperty("end").GetDouble());
+                            if (we <= ws) throw new InvalidDataException("收紧停顿区间无效。");
+                            foreach (var g in allPauses)
+                            {
+                                if (g.Span.End <= ws || g.Span.Start >= we) continue;
+                                if (g.Span.Length - DefaultKeepTicks >= 1500)
+                                {
+                                    long leftKeep = DefaultKeepTicks / 2;
+                                    long rightKeep = DefaultKeepTicks - leftKeep;
+                                    cutList.Add(new TimeSpan90(g.Span.Start + leftKeep, g.Span.End - rightKeep));
+                                }
+                            }
+                        }
+                    }
+                    if (cutList.Count == 0) throw new InvalidDataException("没有可应用的剪切区间（停顿已足够紧凑或参数为空）。");
+                    if (cutList.Any(c => c.Length < 1500)) throw new InvalidDataException("剪切区间为空或太短。");
+                    var merged = TimeSpan90.Union(cutList, state.Duration);
+                    var remainingList = allPauses
+                        .Where(g => !merged.Any(m => m.Start <= g.Span.Start + 1800 && m.End >= g.Span.End - 1800) &&
+                                    !merged.Any(m => Math.Min(m.End, g.Span.End) - Math.Max(m.Start, g.Span.Start) >= g.Span.Length - 22500))
+                        .OrderByDescending(g => g.Span.Length)
+                        .ToArray();
+                    int remainingLongPauses = remainingList.Length;
                     if (name == "audio_preview_cuts")
                     {
                         long next = state.Duration - merged.Sum(c => c.Length);
+                        var blockedCuts = new List<object>();
+                        if (_sound != null && _sound.Words.Length > 0 && manualRanges.Count > 0)
+                        {
+                            foreach (var r in manualRanges)
+                            {
+                                foreach (var w in _sound.Words)
+                                {
+                                    bool cutsHead = r.Start > w.Start + 1800 && r.Start < w.End - 1800;
+                                    bool cutsTail = r.End > w.Start + 1800 && r.End < w.End - 1800;
+                                    if (cutsHead || cutsTail)
+                                        blockedCuts.Add(new { start = Sec(r.Start), end = Sec(r.End), word = w.Text, wordStart = Sec(w.Start), wordEnd = Sec(w.End) });
+                                }
+                            }
+                        }
+                        string retained;
+                        if (_sound != null && _sound.Words.Length > 0)
+                        {
+                            var kept = _sound.Words.Where(w =>
+                            {
+                                long mid = (w.Start + w.End) / 2;
+                                return !merged.Any(m => mid >= m.Start && mid <= m.End);
+                            }).Select(w => w.Text);
+                            retained = string.Concat(kept);
+                        }
+                        else
+                        {
+                            var kept = lines.Where(c =>
+                            {
+                                long mid = (c.Start + c.End) / 2;
+                                return !merged.Any(m => mid >= m.Start && mid <= m.End);
+                            }).Select(c => c.Text);
+                            retained = string.Join(" ", kept);
+                        }
+                        if (retained.Length > 2000) retained = retained[..2000];
                         return new
                         {
                             revision,
                             seconds = Sec(next),
+                            remainingPauses = remainingLongPauses,
+                            longestRemainingPauses = remainingList.Take(5).Select(g => new { id = g.Id, start = Sec(g.Span.Start), end = Sec(g.Span.End), duration = Sec(g.Span.Length) }),
+                            blockedCuts,
+                            retained,
                             cuts = merged.Take(100).Select(c => new
                             {
                                 start = Sec(c.Start),
@@ -319,7 +598,16 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         };
                     }
                     draft.Apply(revision, new(state, "", merged.Select(c => EditProposal.Cut(c, "删除"))));
-                    break;
+                    return new
+                    {
+                        revision = draft.Revision,
+                        changed = revision != draft.Revision,
+                        seconds = Sec(draft.State.Duration),
+                        subtitles = draft.State.Dialogue.Cues.Count,
+                        clips = draft.State.Clips.Count,
+                        appliedRanges = merged.Take(100).Select(c => new { start = Sec(c.Start), end = Sec(c.End) }),
+                        remainingPauses = remainingLongPauses
+                    };
                 }
             case "timeline_update":
                 {
@@ -428,16 +716,89 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     break;
                 }
             case "settings_set":
-                draft.Update(revision, "调整画布", s => s.SetCanvas(look with
                 {
-                    Aspect = Int("aspect", look.Aspect),
-                    Padding = Int("padding", look.Padding),
-                    Background = Int("background", look.Background),
-                    Radius = Int("radius", look.Radius),
-                    Shadow = Int("shadow", look.Shadow),
-                    Chrome = Bool("chrome", look.Chrome)
-                }));
-                break;
+                    int nextFrame = look.FrameKind;
+                    bool nextChrome = Bool("chrome", look.Chrome);
+                    if (p.TryGetProperty("frame", out _))
+                    {
+                        var frameStr = Str("frame").ToLowerInvariant();
+                        var parsed = frameStr switch
+                        {
+                            "none" => FrameStyle.None,
+                            "window" or "windowlight" or "window_light" => FrameStyle.WindowLight,
+                            "window_dark" or "windowdark" => FrameStyle.WindowDark,
+                            "browser" or "browserlight" or "browser_light" => FrameStyle.BrowserLight,
+                            "browser_dark" or "browserdark" => FrameStyle.BrowserDark,
+                            "phone" => FrameStyle.Phone,
+                            "tablet" => FrameStyle.Tablet,
+                            _ => throw new InvalidDataException("无效的边框样式。")
+                        };
+                        nextFrame = (int)parsed;
+                        nextChrome = parsed == FrameStyle.WindowLight;
+                    }
+                    else if (p.TryGetProperty("chrome", out _))
+                    {
+                        nextFrame = nextChrome ? (int)FrameStyle.WindowLight : (int)FrameStyle.None;
+                    }
+                    var curLook = look with
+                    {
+                        Aspect = Int("aspect", look.Aspect),
+                        Padding = Int("padding", look.Padding),
+                        Background = Int("background", look.Background),
+                        Radius = Int("radius", look.Radius),
+                        Shadow = Int("shadow", look.Shadow),
+                        Chrome = nextChrome,
+                        FrameKind = nextFrame,
+                        FrameText = p.TryGetProperty("frameText", out _) ? (string.IsNullOrWhiteSpace(Str("frameText")) ? null : Str("frameText").Trim()) : look.FrameText,
+                        Vignette = Int("vignette", look.Vignette),
+                        Exposure = Int("exposure", look.Exposure),
+                        Contrast = Int("contrast", look.Contrast),
+                        Saturation = Int("saturation", look.Saturation),
+                        Depth = Int("depth", look.Depth),
+                        FocusAngle = Int("focusAngle", look.FocusAngle),
+                        CropLeft = Num("cropLeft", look.CropLeft),
+                        CropTop = Num("cropTop", look.CropTop),
+                        CropRight = Num("cropRight", look.CropRight),
+                        CropBottom = Num("cropBottom", look.CropBottom)
+                    };
+                    var curSound = state.Sounds;
+                    var nextSound = curSound with
+                    {
+                        MotionEnabled = Bool("motionSounds", curSound.MotionEnabled),
+                        ClickEnabled = Bool("clickSounds", curSound.ClickEnabled),
+                        MotionVoice = p.TryGetProperty("motionVoice", out _) ? Str("motionVoice").ToLowerInvariant() switch
+                        {
+                            "bass" => MotionSoundVoice.Bass,
+                            "soft" => MotionSoundVoice.Soft,
+                            _ => throw new InvalidDataException("无效的运镜音色。")
+                        } : curSound.MotionVoice,
+                        ClickVoice = p.TryGetProperty("clickVoice", out _) ? Str("clickVoice").ToLowerInvariant() switch
+                        {
+                            "quiet" => ClickSoundVoice.Quiet,
+                            "crisp" => ClickSoundVoice.Crisp,
+                            "trackpad" => ClickSoundVoice.Trackpad,
+                            _ => throw new InvalidDataException("无效的点击音色。")
+                        } : curSound.ClickVoice,
+                        MotionVolume = Int("motionVolume", curSound.MotionVolume),
+                        ClickVolume = Int("clickVolume", curSound.ClickVolume)
+                    };
+                    nextSound.Validate();
+                    var curKeys = state.Keys;
+                    var nextKeys = new KeyboardHintLook(
+                        Bool("keysEnabled", curKeys.Enabled),
+                        Int("keysScale", curKeys.Scale == 0 ? 100 : curKeys.Scale),
+                        Int("keysOpacity", curKeys.Opacity == 0 ? 100 : curKeys.Opacity),
+                        curKeys.BackgroundOpacity == 0 ? 81 : curKeys.BackgroundOpacity);
+                    nextKeys.Validate();
+                    draft.Update(revision, "调整画布、音效与键盘提示", s =>
+                    {
+                        bool a = s.SetCanvas(curLook);
+                        bool b = s.SetSounds(nextSound);
+                        bool c = s.SetKeys(nextKeys);
+                        return a || b || c;
+                    });
+                    break;
+                }
             case "pointer_update":
                 {
                     int i = Index(state.Clips.Count);
@@ -455,11 +816,15 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     };
                     if (!available && mode != LensMode.Fixed) throw new InvalidOperationException("当前片段没有独立指针轨迹，请使用手动焦点。");
                     if (!Enum.TryParse<CursorShape>(Str("shape", lens.Shape.ToString()), true, out var shape) ||
-                        !Enum.TryParse<ClickFeedback>(Str("feedback", lens.Feedback.ToString()), true, out var feedback))
-                        throw new InvalidDataException("指针样式或点击效果无效。");
+                        !Enum.TryParse<ClickFeedback>(Str("feedback", lens.Feedback.ToString()), true, out var feedback) ||
+                        !Enum.TryParse<LensFeel>(Str("feel", lens.Feel.ToString()), true, out var feel) ||
+                        !Enum.TryParse<LensEasing>(Str("easing", lens.Easing.ToString()), true, out var easing))
+                        throw new InvalidDataException("指针样式、运镜风格或缓动曲线无效。");
                     var next = lens with
                     {
                         Mode = mode,
+                        Feel = feel,
+                        Easing = easing,
                         Percent = Int("percent", lens.Percent),
                         TransitionMs = Int("transitionMs", lens.TransitionMs),
                         HoldMs = Int("holdMs", lens.HoldMs),
@@ -505,5 +870,26 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
             subtitles = draft.State.Dialogue.Cues.Count,
             clips = draft.State.Clips.Count
         };
+    }
+
+    private sealed record PauseEntry(int Id, TimeSpan90 Span);
+
+    private static List<PauseEntry> BuildPauses(SpeechEvidence evidence, long duration)
+    {
+        var list = new List<PauseEntry>();
+        var phrases = evidence.Phrases;
+        if (phrases.Count == 0) return list;
+        int nextId = 1;
+        if (phrases[0].Start >= 22500)
+            list.Add(new PauseEntry(nextId++, new TimeSpan90(0, phrases[0].Start)));
+        for (int k = 1; k < phrases.Count; k++)
+        {
+            long s = phrases[k - 1].End;
+            long e = phrases[k].Start;
+            if (e - s >= 22500) list.Add(new PauseEntry(nextId++, new TimeSpan90(s, e)));
+        }
+        if (duration - phrases[^1].End >= 22500)
+            list.Add(new PauseEntry(nextId++, new TimeSpan90(phrases[^1].End, duration)));
+        return list;
     }
 }

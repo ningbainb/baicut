@@ -125,9 +125,13 @@ internal sealed partial class EditorWindow
         ++_revision; ReleasePlayer(); ResetThumbnails(); ClearPoster();
         _session = null; _savedState = null; _project = null; _position = 0; _name = "新建剪辑";
         _assets.Clear(); _tracks.Clear(); _clicks.Clear(); _paths.Clear(); _marks.Clear(); _clipboardClip = null;
+        _compareOriginal = false;
+        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+        _compareBadge.Visibility = Visibility.Collapsed;
         _shelf = null; _tab = Inspector.Canvas; _folder = RecorderSettings.DefaultFolder();
         ResetConversation();
         UpdateEditor();
+        GC.Collect(1, GCCollectionMode.Optimized);
     }
 
     private void ToggleAppearance()
@@ -161,7 +165,7 @@ internal sealed partial class EditorWindow
             {
                 if (_shelf == page) { _shelf = null; DrawInspector(); }
                 else SwitchTab(page);
-            }, 47, 45);
+            }, 48, 50);
             list.Children.Add(button); _nav.Add(page, button);
         }
         var bottom = Put(_railBox, Rail(3, true), 0, 1);
@@ -201,17 +205,19 @@ internal sealed partial class EditorWindow
             {
                 bool active = page == _shelf;
                 uint tone = active ? Blue : Text;
-                var surface = new Grid { Width = 45, Height = 45 };
+                var surface = new Grid { Width = 48, Height = 50 };
                 var box = Tile(active ? Tint : Chrome, 10);
-                box.Width = 35; box.Height = 42;
-                var content = Rail(3, true); content.VerticalAlignment = VerticalAlignment.Center;
-                var ink = Mark(icon, 17.5, tone); ink.HorizontalAlignment = HorizontalAlignment.Center;
-                var name = Copy(label, 10, tone, active ? (ushort)650 : (ushort)530); name.HorizontalAlignment = HorizontalAlignment.Center;
+                box.Width = 42; box.Height = 46;
+                var content = Rail(2, true); content.VerticalAlignment = VerticalAlignment.Center;
+                var ink = Mark(icon, 17, tone); ink.HorizontalAlignment = HorizontalAlignment.Center;
+                var name = Copy(label, 10.5, tone, active ? (ushort)650 : (ushort)530);
+                name.LineHeight = 13;
+                name.HorizontalAlignment = HorizontalAlignment.Center;
                 content.Children.Add(ink); content.Children.Add(name); box.Child = content;
                 surface.Children.Add(box);
                 if (active)
                 {
-                    var line = Tile(Blue, 1); line.Width = 2; line.Height = 15; line.HorizontalAlignment = HorizontalAlignment.Left; line.Margin = new Thickness(2, 0, 0, 0);
+                    var line = Tile(Blue, 1.5); line.Width = 2.5; line.Height = 18; line.HorizontalAlignment = HorizontalAlignment.Left; line.Margin = new Thickness(1, 0, 0, 0);
                     surface.Children.Add(line);
                 }
                 _nav[page].Content = surface;
@@ -266,11 +272,11 @@ internal sealed partial class EditorWindow
         if (_shelf == Inspector.Assistant) leftWidth = Math.Clamp(w * .247, 270, 363);
         double rightWidth = Math.Clamp(w * .205, 240, 316);
         if (w < 1120 && hasBin) { leftWidth = Math.Min(228, leftWidth); rightWidth = 238; }
-        _body.ColumnDefinitions[0].Width = new GridLength(_focusMode ? 0 : 46);
+        _body.ColumnDefinitions[0].Width = new GridLength(_focusMode ? 0 : 52);
         _body.ColumnDefinitions[1].Width = new GridLength(hasBin ? leftWidth : 0);
         _body.ColumnDefinitions[3].Width = new GridLength(right ? rightWidth : 0);
-        double timeline = _customTimeline ?? Math.Clamp(h * .313, 214, 320);
-        _root.RowDefinitions[3].Height = new GridLength(_focusMode ? 0 : Math.Clamp(timeline, 174, Math.Max(176, h * .55)));
+        double timeline = _customTimeline ?? Math.Clamp(h * .32, 232, 336);
+        _root.RowDefinitions[3].Height = new GridLength(_focusMode ? 0 : Math.Clamp(timeline, 210, Math.Max(212, h * .55)));
         _root.RowDefinitions[2].Height = new GridLength(_focusMode ? 0 : 2);
         FitTransport();
     }

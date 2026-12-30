@@ -35,9 +35,9 @@ internal sealed partial class RecorderWindow
             }
         }
         if (_session == null || _session.Stopping) throw new OperationCanceledException();
-        if (!_settings.EditablePointer) return;
+        if (!_settings.EditablePointer && !_settings.KeyboardHints) return;
         if (_activeSource == null) throw new InvalidOperationException("没有可录制的指针目标。");
-        _pointerCapture = PointerSampler.Start(_session, _activeSource, _crop);
+        _pointerCapture = PointerSampler.Start(_session, _activeSource, _crop, _settings.KeyboardHints);
     }
 
     private void StopExtras(bool keep)
@@ -76,7 +76,7 @@ internal sealed partial class RecorderWindow
             try { history = await _pointerCapture.Result; }
             catch (Exception) { warnings.Add("鼠标轨迹未能采集，已保留录屏。"); }
         }
-        if (history?.Samples.Count > 0)
+        if (_settings.EditablePointer && history?.Samples.Count > 0)
         {
             try
             {
@@ -85,10 +85,15 @@ internal sealed partial class RecorderWindow
             }
             catch (Exception) { warnings.Add("独立光标文件未能写入。"); }
         }
-        if (history?.Clicks.Count > 0)
+        if (_settings.EditablePointer && history?.Clicks.Count > 0)
         {
             try { await WriteExtras(Path.ChangeExtension(clip.Path, ".focus.json"), history.Clicks); }
             catch (Exception) { warnings.Add("点击位置未能保存。"); }
+        }
+        if (_settings.KeyboardHints && _pointerCapture?.Keys is { Count: > 0 } keys)
+        {
+            try { await WriteExtras(Path.ChangeExtension(clip.Path, ".keys.json"), keys); }
+            catch (Exception) { warnings.Add("键盘提示文件未能写入。"); }
         }
         return clip with { Warning = warnings.Count == 0 ? null : string.Join(" ", warnings) };
     }

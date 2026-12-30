@@ -111,7 +111,7 @@
       "baicut.media.windows": {
         "type": "Project",
         "dependencies": {
-          "BaiCut.Core": "[0.1.0-alpha.7, )",
+          "BaiCut.Core": "[0.1.0-alpha.8, )",
           "NAudio.Wasapi": "[2.4.0, )",
           "Vortice.Direct2D1": "[3.9.0, )",
           "Vortice.Direct3D11": "[3.9.0, )",

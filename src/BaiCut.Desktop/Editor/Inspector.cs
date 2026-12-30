@@ -49,6 +49,7 @@ internal sealed partial class EditorWindow
     private void History(bool redo)
     {
         if (!Ready) return;
+        _rangeAnchor = null;
         var s = _session!;
         if (redo ? s.Redo() : s.Undo()) Changed(Math.Clamp(_position, 0, Edit.Duration));
     }
@@ -56,7 +57,8 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
-        if (_loadedEdit is { } loaded && _player != null && ((!_bakedCanvas && !Edit.Look.Decorated) || loaded.Look == Edit.Look) &&
+        if (_loadedEdit is { } loaded && _player != null &&
+            ((!_bakedCanvas && !Edit.Look.Decorated && !Edit.Look.GpuFx) || loaded.Look == Edit.Look) &&
             Edit.SamePlaybackAs(loaded))
         {
             _loadedEdit = Edit;
@@ -73,8 +75,13 @@ internal sealed partial class EditorWindow
 
     private void ChangeLook(CanvasLook look)
     {
-        if (!Ready || !_session!.SetCanvas(look)) return;
-        if (_bakedCanvas || look.Decorated) { Changed(_position); return; }
+        if (!Ready) return;
+        var prev = Edit.Look;
+        if (!_session!.SetCanvas(look)) return;
+        bool gpuChanged = prev.Exposure != look.Exposure || prev.Contrast != look.Contrast || prev.Saturation != look.Saturation ||
+            prev.Depth != look.Depth || prev.FocusAngle != look.FocusAngle ||
+            prev.CropLeft != look.CropLeft || prev.CropTop != look.CropTop || prev.CropRight != look.CropRight || prev.CropBottom != look.CropBottom;
+        if (_bakedCanvas || look.Decorated || gpuChanged) { Changed(_position); return; }
         FitStage();
         DrawInspector();
         _status.Text = "有未保存的更改";
@@ -82,15 +89,54 @@ internal sealed partial class EditorWindow
         Enable(_redoKey, false);
     }
 
-    private void AddPoint()
+    private void AddPoint() => AddPointAt(_position);
+
+    private void AddPointAt(long at)
     {
         if (!Ready) return;
-        var sample = Edit.Map.Resolve(Math.Min(Edit.Duration - 1, _position));
+        var sample = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
         if (sample is not { } point) return;
         var mark = new EditorMark(point.SourceId, point.Ticks);
         if (!_marks.Contains(mark)) { _marks.Add(mark); _metadataChange = true; }
         _tab = Inspector.Marks;
         UpdateEditor();
+    }
+
+    private async Task PasteAttributesDialogAsync()
+    {
+        if (!Ready || _dialog || _clipboardClip is not { } source) return;
+        if (_clipLocked) { Notify("画面轨已锁定。"); return; }
+        var (from, to) = SelectedRange();
+        _dialog = true;
+        try
+        {
+            var panel = Rail(10, true); panel.Width = 320;
+            panel.Children.Add(Tip(from == to
+                ? $"将复制的属性粘贴到第 {from + 1} 段（可一次撤销）。"
+                : $"将复制的属性批量粘贴到第 {from + 1} – {to + 1} 段（共 {to - from + 1} 段，可一次撤销）。"));
+            var vol = new CheckBox { Content = $"片段音量  ({Math.Round(source.Volume * 100)}%)", IsChecked = true };
+            var ptr = new CheckBox { Content = "鼠标跟随与运镜设置", IsChecked = source.Pointer != null, IsEnabled = source.Pointer != null };
+            var cap = new CheckBox { Content = "片段标题样式（保留各段文字）", IsChecked = source.Caption != null, IsEnabled = source.Caption != null };
+            panel.Children.Add(vol); panel.Children.Add(ptr); panel.Children.Add(cap);
+            var dlg = new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "粘贴属性",
+                Content = panel,
+                PrimaryButtonText = "粘贴",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+            if (_session!.PasteAttributesRange(source, from, to, vol.IsChecked == true, ptr.IsChecked == true, cap.IsChecked == true,
+                id => _assets.TryGetValue(id, out var a) && a.Pointer != null))
+            {
+                Changed(_position);
+                Notify($"已将属性粘贴到第 {from + 1}–{to + 1} 段。");
+            }
+            else Notify("没有可更新的属性。");
+        }
+        finally { _dialog = false; }
     }
 
     private IEnumerable<(EditorMark Mark, long Stamp)> VisibleMarks()
@@ -197,6 +243,8 @@ internal sealed partial class EditorWindow
                 break;
             case Inspector.Audio:
                 Pair(column, "添加音频", "录制旁白", () => _ = ImportTrack(true), () => _ = BeginTake(false));
+                InteractionSoundPanel(column, s);
+                column.Children.Add(Line());
                 AudioLayers(column, asset);
                 column.Children.Add(Copy(asset.HasAudio ? "片段音量" : "当前视频没有声音轨道", 13, Text, 600));
                 if (asset.HasAudio)
@@ -204,7 +252,7 @@ internal sealed partial class EditorWindow
                     Adjust(column, 0, 100, (int)Math.Round(selected.Volume * 100), "%", v =>
                     {
                         if (s.SetVolume(v / 100d)) Changed(_position);
-                    });
+                    }, defaultValue: 100);
                     column.Children.Add(Word(selected.Volume == 0 ? "恢复声音" : "片段静音", "切换片段静音", () =>
                     {
                         if (s.SetVolume(selected.Volume == 0 ? 1 : 0)) Changed(_position);
@@ -235,7 +283,7 @@ internal sealed partial class EditorWindow
         host.Children.Add(row);
     }
 
-    private static void Adjust(StackPanel panel, int min, int max, int value, string suffix, Action<int> change, bool immediate = false)
+    private static void Adjust(StackPanel panel, int min, int max, int value, string suffix, Action<int> change, bool immediate = false, int? defaultValue = null)
     {
         var row = Matrix([-1, 48]);
         var slider = Put(row, new Slider
@@ -254,7 +302,65 @@ internal sealed partial class EditorWindow
         timer.Interval = TimeSpan.FromMilliseconds(190); timer.IsRepeating = false;
         timer.Tick += (_, _) => { if (slider.IsLoaded) change((int)slider.Value); };
         slider.ValueChanged += (_, e) => { text.Text = $"{e.NewValue:F0}" + suffix; if (immediate) change((int)e.NewValue); else { timer.Stop(); timer.Start(); } };
+        if (defaultValue is { } def)
+            slider.DoubleTapped += (_, _) => { timer.Stop(); slider.Value = def; change(def); };
         panel.Children.Add(row);
+    }
+
+    private void InteractionSoundPanel(StackPanel panel, EditSession s)
+    {
+        var sounds = s.Current.Sounds;
+        void ApplySounds(InteractionSoundLook next)
+        {
+            if (!Ready || _session != s) return;
+            if (s.SetSounds(next)) Changed(_position);
+        }
+        bool hasClicks = Edit.Clips.Any(c => _assets.TryGetValue(c.SourceId, out var a) && a.Pointer?.Clicks.Count > 0);
+        bool hasShots = Edit.Clips.Any(c => c.Pointer is { Mode: LensMode.Clicks or LensMode.Fixed });
+
+        panel.Children.Add(Line());
+        panel.Children.Add(Copy("操作音效", 13, Text, 600));
+
+        void SoundRow(string label, bool isMotion, bool enabled, int voice, string[] voices, int volume, int defaultVol,
+            Action toggle, Action<int> pickVoice, Action<int> setVolume, string? emptyHint)
+        {
+            var head = Matrix([-1, 4, 28, 4, 34]);
+            Put(head, Copy(label, 12, Text, 550));
+            Put(head, ActionKey(Mark("play", 11, volume > 0 ? AccentBlue : Sub), $"试听{label}",
+                () => InteractionAudio.Audition(isMotion, voice, Math.Max(15, volume)), 26, 24, Tint, 12), 2);
+            var thumb = Tile(White, 7); thumb.Width = thumb.Height = 12; thumb.Margin = new Thickness(2);
+            thumb.HorizontalAlignment = enabled ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            var sw = Tile(enabled ? Blue : 0xB8B9BEu, 9); sw.Width = 29; sw.Height = 16; sw.Child = thumb;
+            Put(head, ActionKey(sw, $"切换{label}", toggle, 32, 22), 4);
+            panel.Children.Add(head);
+
+            var voiceRow = Matrix([48, -1]);
+            Put(voiceRow, Copy("音色", 11.5, Sub, 530));
+            Button pick = null!;
+            pick = Put(voiceRow, Word(voices[voice] + "    ﹀", $"选择{label}音色",
+                () => Menu(pick, voices.Select((name, idx) => (name, (Action)(() => pickVoice(idx))))), 0, height: 24, fill: Well), 1);
+            panel.Children.Add(voiceRow);
+
+            if (enabled)
+            {
+                Adjust(panel, 0, 100, volume, "%", setVolume, defaultValue: defaultVol);
+                if (emptyHint != null) panel.Children.Add(Tip(emptyHint));
+            }
+        }
+
+        SoundRow("运镜音效", true, sounds.MotionEnabled, (int)sounds.MotionVoice, ["低沉推拉", "轻柔气感"],
+            sounds.MotionVolume, 55,
+            () => ApplySounds(sounds with { MotionEnabled = !sounds.MotionEnabled }),
+            idx => ApplySounds(sounds with { MotionVoice = (MotionSoundVoice)idx }),
+            v => ApplySounds(sounds with { MotionVolume = v }),
+            hasShots ? null : "开启「点击后跟随」镜头时会自动触发运镜音效。");
+
+        SoundRow("鼠标点击声", false, sounds.ClickEnabled, (int)sounds.ClickVoice, ["轻柔微动", "清脆机械", "触控板"],
+            sounds.ClickVolume, 40,
+            () => ApplySounds(sounds with { ClickEnabled = !sounds.ClickEnabled }),
+            idx => ApplySounds(sounds with { ClickVoice = (ClickSoundVoice)idx }),
+            v => ApplySounds(sounds with { ClickVolume = v }),
+            hasClicks ? null : "当前剪辑没有点击记录，仍可试听音色。");
     }
 
     private void CanvasPanel(StackPanel panel, CanvasLook look)
@@ -293,21 +399,190 @@ internal sealed partial class EditorWindow
                 54, 34), i % 4, i / 4);
         }
         panel.Children.Add(palette);
-        panel.Children.Add(Copy("画面边距", 12.5, Text, 610));
-        Adjust(panel, 0, 30, look.Padding, "%", v => ChangeLook(look with { Padding = v, Chrome = look.Chrome && v >= 5 }));
-        var corners = Matrix([-1, 0]);
-        Put(corners, Copy("画面圆角", 12.5, Text, 610));
-        Put(corners, Word(look.Chrome ? "关闭窗框" : "加窗框", "切换简洁窗口外框", () =>
+
+        var curFrame = look.EffectiveFrame;
+        bool isDesktopFrame = curFrame is FrameStyle.WindowLight or FrameStyle.WindowDark or FrameStyle.BrowserLight or FrameStyle.BrowserDark;
+        bool isDarkFrame = curFrame is FrameStyle.WindowDark or FrameStyle.BrowserDark;
+        void SelectFrame(FrameStyle target)
+        {
+            bool none = target == FrameStyle.None;
             ChangeLook(look with
             {
-                Chrome = !look.Chrome,
-                Padding = look.Chrome ? look.Padding : Math.Max(7, look.Padding),
-                Radius = look.Chrome ? look.Radius : Math.Max(2, look.Radius)
-            }), 74, height: 27, fill: look.Chrome ? Tint : Paper), 1);
-        panel.Children.Add(corners);
-        Adjust(panel, 0, 12, look.Radius, "%", v => ChangeLook(look with { Radius = v }));
+                FrameKind = (int)target,
+                Chrome = target == FrameStyle.WindowLight,
+                Padding = none ? look.Padding : Math.Max(7, look.Padding),
+                Radius = none ? look.Radius : Math.Max(2, look.Radius)
+            });
+        }
+        panel.Children.Add(Copy("屏幕边框", 12.5, Text, 610));
+        var frames = Matrix([-1, -1, -1, -1, -1]);
+        frames.Background = ColorOf(Paper); frames.CornerRadius = new CornerRadius(8);
+        (string Name, FrameStyle Style)[] families =
+        [
+            ("无", FrameStyle.None),
+            ("窗口", isDarkFrame ? FrameStyle.WindowDark : FrameStyle.WindowLight),
+            ("浏览器", isDarkFrame ? FrameStyle.BrowserDark : FrameStyle.BrowserLight),
+            ("手机", FrameStyle.Phone),
+            ("平板", FrameStyle.Tablet)
+        ];
+        bool Matches(FrameStyle a, FrameStyle b) => (a, b) switch
+        {
+            (FrameStyle.None, FrameStyle.None) => true,
+            (FrameStyle.WindowLight or FrameStyle.WindowDark, FrameStyle.WindowLight or FrameStyle.WindowDark) => true,
+            (FrameStyle.BrowserLight or FrameStyle.BrowserDark, FrameStyle.BrowserLight or FrameStyle.BrowserDark) => true,
+            (FrameStyle.Phone, FrameStyle.Phone) => true,
+            (FrameStyle.Tablet, FrameStyle.Tablet) => true,
+            _ => false
+        };
+        for (int i = 0; i < families.Length; i++)
+        {
+            var (fname, fstyle) = families[i];
+            bool active = Matches(curFrame, fstyle);
+            Put(frames, ActionKey(Copy(fname, 11, active ? AccentBlue : Sub, 600), "边框 " + fname,
+                () => SelectFrame(fstyle), 0, 28, active ? Tint : null, 7), i);
+        }
+        panel.Children.Add(frames);
+        if (isDesktopFrame)
+        {
+            bool isBrowser = curFrame is FrameStyle.BrowserLight or FrameStyle.BrowserDark;
+            var toneRow = Matrix([48, -1, 4, -1]);
+            Put(toneRow, Copy("外观", 11.5, Sub, 540));
+            Put(toneRow, Word("浅色", "浅色边框", () => SelectFrame(isBrowser ? FrameStyle.BrowserLight : FrameStyle.WindowLight),
+                0, height: 25, fill: !isDarkFrame ? Tint : Paper), 1);
+            Put(toneRow, Word("深色", "深色边框", () => SelectFrame(isBrowser ? FrameStyle.BrowserDark : FrameStyle.WindowDark),
+                0, height: 25, fill: isDarkFrame ? Tint : Paper), 3);
+            panel.Children.Add(toneRow);
+
+            var frameInput = new TextBox
+            {
+                Header = isBrowser ? "网址或文字" : "窗口标题",
+                PlaceholderText = isBrowser ? "example.com" : "可留空",
+                Text = look.FrameText ?? "",
+                MaxLength = 120,
+                FontSize = 12
+            };
+            var textTimer = frameInput.DispatcherQueue.CreateTimer();
+            textTimer.Interval = TimeSpan.FromMilliseconds(350);
+            textTimer.IsRepeating = false;
+            void CommitFrameText()
+            {
+                textTimer.Stop();
+                string next = frameInput.Text.Trim();
+                string? stored = next.Length == 0 ? null : next;
+                if (stored != Edit.Look.FrameText) ChangeLook(Edit.Look with { FrameText = stored });
+            }
+            textTimer.Tick += (_, _) => { if (frameInput.IsLoaded) CommitFrameText(); };
+            frameInput.TextChanged += (_, _) => { textTimer.Stop(); textTimer.Start(); };
+            frameInput.LostFocus += (_, _) => CommitFrameText();
+            frameInput.KeyDown += (_, e) =>
+            {
+                if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; CommitFrameText(); }
+                else if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; textTimer.Stop(); frameInput.Text = Edit.Look.FrameText ?? ""; }
+            };
+            panel.Children.Add(frameInput);
+        }
+
+        panel.Children.Add(Copy("画面边距", 12.5, Text, 610));
+        Adjust(panel, 0, 30, look.Padding, "%", v => ChangeLook(look with { Padding = v, Chrome = look.Chrome && v >= 5, FrameKind = v >= 5 ? look.FrameKind : 0 }), defaultValue: 0);
+        panel.Children.Add(Copy("画面圆角", 12.5, Text, 610));
+        Adjust(panel, 0, 12, look.Radius, "%", v => ChangeLook(look with { Radius = v }), defaultValue: 0);
         panel.Children.Add(Copy("阴影强度", 12.5, Text, 610));
-        Adjust(panel, 0, 100, look.Shadow, "%", v => ChangeLook(look with { Shadow = v, Padding = v > 0 && look.Padding == 0 ? 8 : look.Padding }));
+        Adjust(panel, 0, 100, look.Shadow, "%", v => ChangeLook(look with { Shadow = v, Padding = v > 0 && look.Padding == 0 ? 8 : look.Padding }), defaultValue: 0);
+        panel.Children.Add(Copy("暗角强度", 12.5, Text, 610));
+        Adjust(panel, 0, 100, look.Vignette, "%", v => ChangeLook(look with { Vignette = v }), defaultValue: 0);
+        panel.Children.Add(Line());
+        var gradeHead = Matrix([-1, 0]);
+        Put(gradeHead, Copy("画面调色（GPU）", 12.5, Text, 610));
+        if (look.ColorGraded)
+            Put(gradeHead, Word("重置调色", "重置曝光、对比度和饱和度", () => ChangeLook(look with { Exposure = 0, Contrast = 0, Saturation = 0 }), 64, height: 22, fill: Paper), 1);
+        panel.Children.Add(gradeHead);
+        panel.Children.Add(Copy("曝光", 11.5, Sub, 540));
+        Adjust(panel, -50, 50, look.Exposure, "", v => ChangeLook(look with { Exposure = v }), defaultValue: 0);
+        panel.Children.Add(Copy("对比度", 11.5, Sub, 540));
+        Adjust(panel, -50, 50, look.Contrast, "%", v => ChangeLook(look with { Contrast = v }), defaultValue: 0);
+        panel.Children.Add(Copy("饱和度", 11.5, Sub, 540));
+        Adjust(panel, -100, 100, look.Saturation, "%", v => ChangeLook(look with { Saturation = v }), defaultValue: 0);
+        panel.Children.Add(Line());
+        panel.Children.Add(Copy("景深虚化（GPU）", 12.5, Text, 610));
+        Adjust(panel, 0, 100, look.Depth, "%", v => ChangeLook(look with { Depth = v }), defaultValue: 0);
+        if (look.Depth > 0)
+        {
+            panel.Children.Add(Copy("焦点角度", 11.5, Sub, 540));
+            Adjust(panel, -90, 90, look.FocusAngle, "°", v => ChangeLook(look with { FocusAngle = v }), defaultValue: 0);
+        }
+        panel.Children.Add(Line());
+        var cropHead = Matrix([-1, 0]);
+        Put(cropHead, Copy("画面裁切", 12.5, Text, 610));
+        Put(cropHead, Word(_cropEditing ? "完成裁切" : "框选裁切", "在预览画布直接拖动裁切框", () =>
+        {
+            _cropEditing = !_cropEditing;
+            DrawInspector();
+            PaintCards(true);
+        }, 72, height: 24, fill: _cropEditing ? Tint : Paper), 1);
+        panel.Children.Add(cropHead);
+        var cropPresets = Matrix([-1, -1, -1, -1, -1]);
+        cropPresets.Background = ColorOf(Paper); cropPresets.CornerRadius = new CornerRadius(7);
+        (string Label, double Ratio)[] cRatios = [("自由", 0), ("16:9", 16d / 9), ("9:16", 9d / 16), ("1:1", 1), ("4:3", 4d / 3)];
+        var firstAsset = _assets[Edit.Clips[0].SourceId];
+        double srcRatio = (double)firstAsset.Width / Math.Max(1, firstAsset.Height);
+        for (int i = 0; i < cRatios.Length; i++)
+        {
+            var (lbl, target) = cRatios[i];
+            Put(cropPresets, ActionKey(Copy(lbl, 11, Sub, 580), "裁切比例 " + lbl, () =>
+            {
+                if (target == 0) ChangeLook(look with { CropLeft = 0, CropTop = 0, CropRight = 0, CropBottom = 0 });
+                else if (srcRatio > target)
+                {
+                    double margin = Math.Clamp((1 - target / srcRatio) * 0.5, 0, 0.45);
+                    ChangeLook(look with { CropLeft = Math.Round(margin, 4), CropRight = Math.Round(margin, 4), CropTop = 0, CropBottom = 0 });
+                }
+                else
+                {
+                    double margin = Math.Clamp((1 - srcRatio / target) * 0.5, 0, 0.45);
+                    ChangeLook(look with { CropLeft = 0, CropRight = 0, CropTop = Math.Round(margin, 4), CropBottom = Math.Round(margin, 4) });
+                }
+            }, 0, 26, null, 6), i);
+        }
+        panel.Children.Add(cropPresets);
+        int cw = Math.Max(2, (int)Math.Round(firstAsset.Width * (1 - look.CropLeft - look.CropRight)));
+        int ch = Math.Max(2, (int)Math.Round(firstAsset.Height * (1 - look.CropTop - look.CropBottom)));
+        panel.Children.Add(Copy($"裁切后尺寸：{cw} × {ch}", 11.5, Sub));
+        void CropMargin(string lbl, double current, Func<double, CanvasLook> update)
+        {
+            panel.Children.Add(Copy(lbl, 11, Sub, 520));
+            Adjust(panel, 0, 45, (int)Math.Round(current * 100), "%", v => ChangeLook(update(v / 100d)), defaultValue: 0);
+        }
+        CropMargin("左", look.CropLeft, v => look with { CropLeft = v, CropRight = Math.Min(0.90 - v, look.CropRight) });
+        CropMargin("右", look.CropRight, v => look with { CropRight = v, CropLeft = Math.Min(0.90 - v, look.CropLeft) });
+        CropMargin("上", look.CropTop, v => look with { CropTop = v, CropBottom = Math.Min(0.90 - v, look.CropBottom) });
+        CropMargin("下", look.CropBottom, v => look with { CropBottom = v, CropTop = Math.Min(0.90 - v, look.CropTop) });
+        if (look.HasCrop)
+            panel.Children.Add(Word("还原裁切", "清除裁切边距", () => ChangeLook(look with { CropLeft = 0, CropTop = 0, CropRight = 0, CropBottom = 0 }), 0, fill: Paper));
+        panel.Children.Add(Line());
+        var keys = _session!.Current.Keys;
+        var keysHead = Matrix([-1, 34]);
+        Put(keysHead, Copy("键盘快捷键提示", 12.5, Text, 610));
+        var kThumb = Tile(White, 7); kThumb.Width = kThumb.Height = 12; kThumb.Margin = new Thickness(2);
+        kThumb.HorizontalAlignment = keys.Enabled ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        var kSw = Tile(keys.Enabled ? Blue : 0xB8B9BEu, 9); kSw.Width = 29; kSw.Height = 16; kSw.Child = kThumb;
+        Put(keysHead, ActionKey(kSw, "切换键盘快捷键提示", () =>
+        {
+            var next = keys.Scale == 0 ? new KeyboardHintLook(Enabled: !keys.Enabled) : keys with { Enabled = !keys.Enabled };
+            if (_session.SetKeys(next)) Changed(_position);
+        }, 32, 22), 1);
+        panel.Children.Add(keysHead);
+        if (keys.Enabled)
+        {
+            int curScale = keys.Scale == 0 ? 100 : keys.Scale;
+            int curOp = keys.Opacity == 0 ? 100 : keys.Opacity;
+            int curBg = keys.BackgroundOpacity == 0 ? 81 : keys.BackgroundOpacity;
+            panel.Children.Add(Copy("提示大小", 11.5, Sub, 540));
+            Adjust(panel, 50, 160, curScale, "%", v => { if (_session.SetKeys(new(true, v, curOp, curBg))) Changed(_position); }, defaultValue: 100);
+            panel.Children.Add(Copy("不透明度", 11.5, Sub, 540));
+            Adjust(panel, 10, 100, curOp, "%", v => { if (_session.SetKeys(new(true, curScale, v, curBg))) Changed(_position); }, defaultValue: 100);
+            bool hasKeyData = Edit.Clips.Any(c => _assets.TryGetValue(c.SourceId, out var a) && a.Keys.Count > 0);
+            if (!hasKeyData) panel.Children.Add(Tip("录制时在「鼠标跟随」弹窗打开「键盘提示」即可显示 Ctrl 组合键（不记录任何输入文本）。"));
+        }
         panel.Children.Add(Line());
         panel.Children.Add(Word("恢复原始画布", "清除背景边距并还原比例", () => ChangeLook(default), 0, fill: Paper));
     }

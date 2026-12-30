@@ -81,6 +81,26 @@ internal static class Native
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     internal static bool RightButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 2 : 1) < 0;
     internal static bool PrimaryButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0;
+
+    internal static bool TryReadSafeShortcut(out BaiCut.Core.KeyboardActivity activity)
+    {
+        activity = 0;
+        nint fg = GetForegroundWindow();
+        if (fg == 0 || GetWindowThreadProcessId(fg, out uint pid) == 0 || pid == Environment.ProcessId) return false;
+        bool ctrl = GetAsyncKeyState(0x11) < 0;
+        if (!ctrl || GetAsyncKeyState(0x12) < 0) return false; // Exclude Ctrl+Alt combos
+        bool shift = GetAsyncKeyState(0x10) < 0;
+        if (GetAsyncKeyState('Z') < 0) { activity = shift ? BaiCut.Core.KeyboardActivity.Redo : BaiCut.Core.KeyboardActivity.Undo; return true; }
+        if (shift) return false;
+        if (GetAsyncKeyState('C') < 0) { activity = BaiCut.Core.KeyboardActivity.Copy; return true; }
+        if (GetAsyncKeyState('X') < 0) { activity = BaiCut.Core.KeyboardActivity.Cut; return true; }
+        if (GetAsyncKeyState('V') < 0) { activity = BaiCut.Core.KeyboardActivity.Paste; return true; }
+        if (GetAsyncKeyState('Y') < 0) { activity = BaiCut.Core.KeyboardActivity.Redo; return true; }
+        if (GetAsyncKeyState('A') < 0) { activity = BaiCut.Core.KeyboardActivity.SelectAll; return true; }
+        if (GetAsyncKeyState('F') < 0) { activity = BaiCut.Core.KeyboardActivity.Find; return true; }
+        if (GetAsyncKeyState('S') < 0) { activity = BaiCut.Core.KeyboardActivity.Save; return true; }
+        return false;
+    }
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);

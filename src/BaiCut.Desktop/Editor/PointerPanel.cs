@@ -60,7 +60,7 @@ internal sealed partial class EditorWindow
         }
         panel.Children.Add(segmented);
 
-        void SliderField(string field, int min, int max, int current, int step, Func<int, string> label, Func<int, PointerLook> update)
+        void SliderField(string field, int min, int max, int current, int step, int defaultVal, Func<int, string> label, Func<int, PointerLook> update)
         {
             var row = Matrix([55, -1, 50]); Put(row, Copy(field, 11.5, Sub, 560));
             var slider = Slim(min, max, current); slider.StepFrequency = step;
@@ -70,6 +70,7 @@ internal sealed partial class EditorWindow
             var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(180); timer.IsRepeating = false;
             timer.Tick += (_, _) => { if (slider.IsLoaded) Apply(update((int)Math.Round(slider.Value))); };
             slider.ValueChanged += (_, e) => { value.Text = label((int)Math.Round(e.NewValue)); timer.Stop(); timer.Start(); };
+            slider.DoubleTapped += (_, _) => { timer.Stop(); slider.Value = defaultVal; value.Text = label(defaultVal); Apply(update(defaultVal)); };
             panel.Children.Add(row);
         }
         void Selector(string title, int current, string[] choices, Func<int, PointerLook> change)
@@ -95,11 +96,13 @@ internal sealed partial class EditorWindow
         var hits = trace.Clicks.Where(c => c.Tick >= clip.Start && c.Tick < clip.Start + clip.Length).ToArray();
         if (look.Mode != LensMode.CursorOnly)
         {
-            SliderField("倍率", 105, 400, look.Percent, 5, x => $"{x / 100d:0.##}×", v => look with { Percent = v });
-            SliderField("过渡", 0, 3000, look.TransitionMs, 50, x => $"{x / 1000d:0.##} 秒", v => look with { TransitionMs = v });
+            Selector("运镜风格", (int)look.Feel, ["适中", "灵动", "快速", "柔和"], v => look with { Feel = (LensFeel)v });
+            Selector("缓动曲线", (int)look.Easing, ["弹簧", "三次方", "五次平滑", "线性"], v => look with { Easing = (LensEasing)v });
+            SliderField("倍率", 105, 400, look.Percent, 5, 160, x => $"{x / 100d:0.##}×", v => look with { Percent = v });
+            SliderField("过渡", 0, 3000, look.TransitionMs, 50, 700, x => $"{x / 1000d:0.##} 秒", v => look with { TransitionMs = v });
             if (look.Mode == LensMode.Clicks)
             {
-                SliderField("停留", 100, 8000, look.HoldMs, 100, x => $"{x / 1000d:0.##} 秒", v => look with { HoldMs = v });
+                SliderField("停留", 100, 8000, look.HoldMs, 100, 900, x => $"{x / 1000d:0.##} 秒", v => look with { HoldMs = v });
                 if (hits.Length == 0) panel.Children.Add(Tip(path ? "此段没有点击。可选「始终跟随」，无需点击就能追踪移动。" : "此段没有点击。"));
             }
         }
@@ -113,11 +116,11 @@ internal sealed partial class EditorWindow
             {
                 Selector("指针形状", (int)look.Shape, ["系统箭头", "指向手势", "文本光标", "十字准星", "禁止操作", "触摸圆点", "自动识别", "左右缩放", "上下缩放", "对角缩放 ↘", "对角缩放 ↗", "移动"], v => look with { Shape = (CursorShape)v });
                 Selector("指针颜色", look.Ink, ["经典黑色", "白色描边", "亮蓝色"], v => look with { Ink = v });
-                SliderField("大小", 50, 350, look.Size, 5, v => v + "%", v => look with { Size = v });
+                SliderField("大小", 50, 350, look.Size, 5, 130, v => v + "%", v => look with { Size = v });
                 Flag("平滑移动", look.Smooth, look with { Smooth = !look.Smooth });
-                if (look.Smooth) SliderField("倾斜", 0, 4, look.Tilt, 1, n => n == 0 ? "关闭" : n.ToString(), n => look with { Tilt = n });
+                if (look.Smooth) SliderField("倾斜", 0, 4, look.Tilt, 1, 2, n => n == 0 ? "关闭" : n.ToString(), n => look with { Tilt = n });
                 Flag("静止后隐藏", look.HideWhenIdle, look with { HideWhenIdle = !look.HideWhenIdle });
-                if (look.HideWhenIdle) SliderField("隐藏延迟", 200, 5000, Math.Min(5000, look.IdleMs), 100, x => $"{x / 1000d:0.##} 秒", v => look with { IdleMs = v });
+                if (look.HideWhenIdle) SliderField("隐藏延迟", 200, 5000, Math.Min(5000, look.IdleMs), 100, 1200, x => $"{x / 1000d:0.##} 秒", v => look with { IdleMs = v });
                 Flag("点击按压", look.Press, look with { Press = !look.Press });
             }
         }
@@ -129,8 +132,8 @@ internal sealed partial class EditorWindow
             {
                 Selector("动画", (int)look.Feedback, ["涟漪扩散", "柔和光晕", "弹性双环", "聚焦微闪"], n => look with { Feedback = (ClickFeedback)n });
                 Selector("颜色", look.RingInk, ["琥珀橙", "亮蓝", "珊瑚红", "薄荷绿", "白色"], n => look with { RingInk = n });
-                SliderField("尺寸", 40, 300, look.RingSize, 5, n => n + "%", n => look with { RingSize = n });
-                SliderField("不透明度", 5, 100, look.RingOpacity, 5, n => n + "%", n => look with { RingOpacity = n });
+                SliderField("尺寸", 40, 300, look.RingSize, 5, 100, n => n + "%", n => look with { RingSize = n });
+                SliderField("不透明度", 5, 100, look.RingOpacity, 5, 80, n => n + "%", n => look with { RingOpacity = n });
             }
         }
         Pair(panel, "从头预览", "恢复默认", () =>

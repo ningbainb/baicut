@@ -9,26 +9,27 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private const uint White = 0xFFFFFF, Paper = 0xEFEFF1, Text = 0x1B1F29, Sub = 0x626B78,
-        Faint = 0xDEDFE1, AccentBlue = 0x155FC4, Tint = 0xEAF0FA;
+    private const uint White = 0xFFFFFF, Paper = 0xEBECEF, Text = 0x181B22, Sub = 0x646C79,
+        Faint = 0xE5E7EB, AccentBlue = 0x2563EB, Tint = 0xEEF4FF;
     private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     private static readonly Dictionary<(uint Color, byte Alpha), SolidColorBrush> Brushes = [];
     private static bool _night;
     private static uint Palette(uint hex) => !_night ? hex : hex switch
     {
-        Chrome => 0x222326u,
-        Desk => 0x191A1Du,
-        Text => 0xF0F1F2u,
-        Sub => 0xBEC1CAu,
-        Faint => 0x393B41u,
-        Well or Paper => 0x34353Au,
-        Tint => 0x253D5Eu,
-        0xE9EDF4 => 0x44474Fu,
-        0xF6F7F9 => 0x292B30u,
-        0xF0F2F5 => 0x34373Du,
-        0xECEEF2 => 0x363940u,
-        0xD9EFE9 => 0x245449u,
+        Chrome => 0x1E1F23u,
+        Desk => 0x151619u,
+        Text => 0xF2F3F5u,
+        Sub => 0xA8B0BEu,
+        Faint => 0x32353Du,
+        Well or Paper => 0x2C2E35u,
+        Tint => 0x1F3557u,
+        0xE9EDF4 => 0x3B3E47u,
+        0xF6F7F9 => 0x24262Cu,
+        0xF0F2F5 => 0x2C2F36u,
+        0xECEEF2 => 0x31343Cu,
+        0xD9EFE9 => 0x1E4B40u,
         0x286A5B => 0x95FFE2u,
+        0xFBFBFC => 0x1B1C20u,
         _ => hex
     };
     private static SolidColorBrush ColorOf(uint hex, byte a = 255)

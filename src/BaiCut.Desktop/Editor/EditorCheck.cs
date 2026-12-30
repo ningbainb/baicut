@@ -213,7 +213,7 @@ internal sealed partial class EditorWindow
                 await Task.Delay(600);
                 Program.Trace("Offline translation");
                 await TranslateAll("英语");
-                if(_aiPlan?.Changes.Count!=4)throw new InvalidOperationException("Translation failed. "+_bubbles.Last().Text);
+                if(_aiPlan?.Changes.Count!=4)throw new InvalidOperationException("Translation failed. "+_chatEntries.Last().Text);
                 await ApplyAgent(false);
                 if(Edit.Dialogue.Cues.Any(c=>c.Secondary.Length==0))throw new InvalidOperationException("Missing translations.");
                 Program.Trace("Translated four cues");
@@ -222,7 +222,7 @@ internal sealed partial class EditorWindow
                 Program.Trace("Offline edit");
                 await Generate("去掉重复的讲解，保留最后一次，把画布改成竖屏。",false,null);
                 if(_aiPlan==null || !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Cut) ||
-                    !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Scene && x.Id==4))throw new InvalidOperationException("Ungrounded proposal. "+_bubbles.Last().Text);
+                    !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Scene && x.Id==4))throw new InvalidOperationException("Ungrounded proposal. "+_chatEntries.Last().Text);
                 await Task.Delay(250);
                 await Inspection.SaveAsync(_root,folder,"plan",1190);
                 await ApplyAgent(false);

@@ -49,7 +49,7 @@ internal sealed partial class EditorWindow
         yield return ("HTML 步骤卡", () => _ = ImportMotion());
         yield return ("字幕 SRT", () => _ = ImportSrt());
     }
-    private sealed record ShelfItem(string Name, string Type, ImageSource? Thumbnail, string Duration, Action Select, Action Add);
+    private sealed record ShelfItem(string Name, string Type, ImageSource? Thumbnail, string Duration, Action Select, Action Add, string? AudioPath = null, BaiCut.Media.Windows.VideoAsset? VideoAsset = null);
 
     private List<ShelfItem> ProjectItems()
     {
@@ -77,7 +77,7 @@ internal sealed partial class EditorWindow
             }
             bool recorded = _clicks.ContainsKey(asset.Id) || _paths.Contains(asset.Id) || Path.GetFileName(asset.Path).StartsWith("BaiCut-", StringComparison.OrdinalIgnoreCase);
             result.Add(new(Path.GetFileNameWithoutExtension(asset.Path), recorded ? "录制" : "视频",
-                _thumbs.TryGetValue(asset.Id, out var thumbs) ? thumbs[0] : null, Stamp(asset.Duration), Jump, Append));
+                _thumbs.TryGetValue(asset.Id, out var thumbs) ? thumbs[0] : null, Stamp(asset.Duration), Jump, Append, VideoAsset: asset));
         }
         foreach (var layer in Edit.Layers.DistinctBy(x => x.MediaId))
         {
@@ -104,7 +104,7 @@ internal sealed partial class EditorWindow
                 var next = layer with { Id = Guid.NewGuid(), SharedSource = layer.MediaId, Start = start, Length = Math.Min(layer.Length, Edit.Duration - start) };
                 if (!_session!.SetLayer(next)) return;
                 _chosenLayer = next.Id; _tab = Inspector.Layers; Changed(start);
-            }));
+            }, AudioPath: layer.AudioOnly ? track.Source : null));
         }
         return result;
     }
@@ -184,16 +184,57 @@ internal sealed partial class EditorWindow
                     stamp.Padding = new Thickness(3, 1, 3, 1); stamp.Margin = new Thickness(2); stamp.Child = Copy(entry.Duration, 9, White, 630);
                 }
                 Put(tile, ActionKey(visual, entry.Name, entry.Select, width, visual.Height));
+                if (entry.VideoAsset is { } videoAsset)
+                {
+                    tile.RightTapped += (_, e) =>
+                    {
+                        var flyout = new MenuFlyout();
+                        void AddMenu(string text, Action run)
+                        {
+                            var mi = new MenuFlyoutItem { Text = text };
+                            mi.Click += (_, _) => { flyout.Hide(); run(); };
+                            flyout.Items.Add(mi);
+                        }
+                        AddMenu("定位到首个片段", entry.Select);
+                        AddMenu("追加整段到末尾", entry.Add);
+                        AddMenu("选段追加…", () => _ = AppendRangeDialogAsync(videoAsset));
+                        flyout.ShowAt(tile, e.GetPosition(tile));
+                        e.Handled = true;
+                    };
+                }
                 if (_listAssets)
                 {
                     Put(tile, Copy(entry.Name, 11.5, Text, 560), 1);
-                    Put(tile, Glyph("plus", "添加 " + entry.Name, entry.Add, 13, 18, Sub), 2);
+                    if (entry.AudioPath is { } ap)
+                    {
+                        bool playing = string.Equals(BaiCut.Media.Windows.InteractionAudio.AuditioningPath, ap, StringComparison.OrdinalIgnoreCase);
+                        var btns = Rail(2);
+                        btns.Children.Add(Glyph(playing ? "\uE71A" : "play", playing ? "停止试听" : "试听 " + entry.Name, () =>
+                        {
+                            BaiCut.Media.Windows.InteractionAudio.AuditionFile(ap, () => DispatcherQueue.TryEnqueue(RefreshShelf));
+                            Populate();
+                        }, 11, 18, playing ? Blue : Sub));
+                        btns.Children.Add(Glyph("plus", "添加 " + entry.Name, entry.Add, 13, 18, Sub));
+                        tile.ColumnDefinitions[2].Width = new GridLength(40);
+                        Put(tile, btns, 2);
+                    }
+                    else Put(tile, Glyph("plus", "添加 " + entry.Name, entry.Add, 13, 18, Sub), 2);
                 }
                 else
                 {
-                    var under = Put(tile, Matrix([-1, 16]), 0, 1);
+                    var under = Put(tile, Matrix(entry.AudioPath != null ? [-1, 16, 16] : [-1, 16]), 0, 1);
                     Put(under, Copy(entry.Name, 10.7, Text, 570));
-                    Put(under, Glyph("plus", "添加 " + entry.Name, entry.Add, 14, 16, Sub), 1);
+                    if (entry.AudioPath is { } ap)
+                    {
+                        bool playing = string.Equals(BaiCut.Media.Windows.InteractionAudio.AuditioningPath, ap, StringComparison.OrdinalIgnoreCase);
+                        Put(under, Glyph(playing ? "\uE71A" : "play", playing ? "停止试听" : "试听 " + entry.Name, () =>
+                        {
+                            BaiCut.Media.Windows.InteractionAudio.AuditionFile(ap, () => DispatcherQueue.TryEnqueue(RefreshShelf));
+                            Populate();
+                        }, 10, 16, playing ? Blue : Sub), 1);
+                        Put(under, Glyph("plus", "添加 " + entry.Name, entry.Add, 14, 16, Sub), 2);
+                    }
+                    else Put(under, Glyph("plus", "添加 " + entry.Name, entry.Add, 14, 16, Sub), 1);
                 }
                 row!.Children.Add(tile);
             }
@@ -219,5 +260,52 @@ internal sealed partial class EditorWindow
         Button more = null!;
         more = Put(tools, Glyph("\uE712", "添加素材", () => Menu(more, ImportOptions()), 13, 21, Sub), 5);
         Populate();
+    }
+
+    private async Task AppendRangeDialogAsync(BaiCut.Media.Windows.VideoAsset asset)
+    {
+        if (!Ready || _dialog || _clipLocked) return;
+        _dialog = true;
+        try
+        {
+            double maxSec = Math.Max(0.2, asset.Duration / 90_000d);
+            var startSlider = new Slider { Header = "入点（秒）", Minimum = 0, Maximum = maxSec - 0.1, StepFrequency = 0.1, Value = 0 };
+            var endSlider = new Slider { Header = "出点（秒）", Minimum = 0.1, Maximum = maxSec, StepFrequency = 0.1, Value = maxSec };
+            var summary = Copy("", 12, AccentBlue, 580);
+            void Refresh()
+            {
+                if (endSlider.Value <= startSlider.Value + 0.05) endSlider.Value = Math.Min(maxSec, startSlider.Value + 0.1);
+                long s = (long)Math.Round(startSlider.Value * 90_000);
+                long e = (long)Math.Round(endSlider.Value * 90_000);
+                summary.Text = $"{Stamp(s, true)} – {Stamp(e, true)}  （共 {(e - s) / 90_000d:0.0} 秒）";
+            }
+            startSlider.ValueChanged += (_, _) => Refresh();
+            endSlider.ValueChanged += (_, _) => Refresh();
+            Refresh();
+
+            var panel = Rail(10, true);
+            panel.Width = 330;
+            panel.Children.Add(Copy(Path.GetFileName(asset.Path), 12.5, Text, 600));
+            panel.Children.Add(startSlider);
+            panel.Children.Add(endSlider);
+            panel.Children.Add(summary);
+            var dlg = new ContentDialog
+            {
+                XamlRoot = _root.XamlRoot,
+                Title = "选段追加到时间线",
+                Content = panel,
+                PrimaryButtonText = "追加",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+            long startTicks = Math.Clamp((long)Math.Round(startSlider.Value * 90_000), 0, asset.Duration - 3000);
+            long endTicks = Math.Clamp((long)Math.Round(endSlider.Value * 90_000), startTicks + 3000, asset.Duration);
+            long prevEnd = Edit.Duration;
+            _session!.AppendRange(asset.Id, asset.Duration, startTicks, endTicks - startTicks, asset.Pointer?.Default);
+            Changed(prevEnd);
+            Notify($"已追加选段（{(endTicks - startTicks) / 90_000d:0.0} 秒）。");
+        }
+        finally { _dialog = false; }
     }
 }

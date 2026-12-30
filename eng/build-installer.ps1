@@ -1,0 +1,58 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([Parameter(Mandatory)][string] $Archive, [Parameter(Mandatory)][string] $Output)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$zipPath = (Resolve-Path -LiteralPath $Archive).Path
+$outPath = [IO.Path]::GetFullPath($Output)
+New-Item -Path (Split-Path -Parent $outPath) -ItemType Directory -Force | Out-Null
+
+$root = Split-Path -Parent $PSScriptRoot
+$rcSrc = Join-Path $root 'src/BaiCut.Desktop/Native/BaiCutSetup.rc'
+$cSrc = Join-Path $root 'src/BaiCut.Desktop/Native/BaiCutSetup.c'
+$zig = (Get-Command zig.exe -ErrorAction SilentlyContinue)?.Source
+if (!$zig) { $zig = Join-Path (Split-Path -Parent $root) '.local-tools/zig-windows-x86_64-0.13.0/zig.exe' }
+if (!(Test-Path -LiteralPath $zig)) { throw 'Zig 0.13.0 not found.' }
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('baicut-setup-' + [guid]::NewGuid().ToString('N'))
+New-Item -Path $tmp -ItemType Directory -Force | Out-Null
+try {
+    $resObj = Join-Path $tmp 'BaiCutSetup.res'
+    $stubExe = Join-Path $tmp 'BaiCutSetupStub.exe'
+
+    & $zig rc /nologo "/fo$resObj" $rcSrc
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $resObj)) { throw 'Resource compile failed.' }
+
+    & $zig cc -target x86_64-windows-gnu -O2 -municode '-Wl,--subsystem,windows' -o $stubExe $cSrc $resObj -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ladvapi32 -lkernel32
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $stubExe)) { throw 'Installer stub compile failed.' }
+
+    $stubBytes = [IO.File]::ReadAllBytes($stubExe)
+    $zipLen = (Get-Item -LiteralPath $zipPath).Length
+    if ($stubBytes.Length -gt 512 * 1024) { throw "Unexpected stub size: $($stubBytes.Length)" }
+
+    $fsOut = [IO.File]::Open($outPath, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $fsOut.Write($stubBytes, 0, $stubBytes.Length)
+        $fsZip = [IO.File]::OpenRead($zipPath)
+        try { $fsZip.CopyTo($fsOut) } finally { $fsZip.Dispose() }
+        $magic = [Text.Encoding]::ASCII.GetBytes('BAICUTSETUP1')
+        $fsOut.Write($magic, 0, $magic.Length)
+        $offBytes = [BitConverter]::GetBytes([uint64]$stubBytes.Length)
+        $lenBytes = [BitConverter]::GetBytes([uint64]$zipLen)
+        $fsOut.Write($offBytes, 0, 8)
+        $fsOut.Write($lenBytes, 0, 8)
+    } finally { $fsOut.Dispose() }
+
+    $hash = (Get-FileHash -LiteralPath $outPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $fileName = Split-Path -Leaf $outPath
+    [IO.File]::WriteAllText("$outPath.sha256", "$hash  $fileName`n", [Text.Encoding]::ASCII)
+    [pscustomobject]@{
+        Installer = $outPath
+        StubKiB   = [Math]::Round($stubBytes.Length / 1KB, 1)
+        SizeMiB   = [Math]::Round((Get-Item -LiteralPath $outPath).Length / 1MB, 2)
+        SHA256    = $hash
+    } | Format-List
+} finally {
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}

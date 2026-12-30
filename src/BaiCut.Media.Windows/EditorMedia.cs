@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BaiCut.Core;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
@@ -20,6 +21,7 @@ public sealed class VideoAsset
     public long Duration { get; }
     public bool HasAudio => Source.EmbeddedAudioTracks.Count > 0;
     public PointerSource? Pointer { get; private init; }
+    public IReadOnlyList<KeyboardEvent> Keys { get; private init; } = [];
 
     private VideoAsset(Guid id, string path, MediaClip source)
     {
@@ -39,10 +41,25 @@ public sealed class VideoAsset
         var input = await StorageFile.GetFileFromPathAsync(System.IO.Path.GetFullPath(path));
         var source = await MediaClip.CreateFromFileAsync(input);
         var track = await PointerSource.Load(input.Path);
-        return new(id ?? Guid.NewGuid(), input.Path, source) { Pointer = track };
+        var keys = await LoadKeysAsync(input.Path);
+        return new(id ?? Guid.NewGuid(), input.Path, source) { Pointer = track, Keys = keys };
     }
 
-    internal MediaClip Extract(EditClip edit, bool video = true, long timelineStart = 0)
+    private static async Task<IReadOnlyList<KeyboardEvent>> LoadKeysAsync(string path)
+    {
+        string file = System.IO.Path.ChangeExtension(path, ".keys.json");
+        try
+        {
+            if (!File.Exists(file)) return [];
+            var info = new FileInfo(file);
+            if (info.Length == 0 || info.Length > 1024 * 1024 || info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)) return [];
+            var items = JsonSerializer.Deserialize<KeyboardEvent[]>(await File.ReadAllTextAsync(file).ConfigureAwait(false), JsonSerializerOptions.Web);
+            return items is { Length: > 0 } ? items.Where(k => k.Tick >= 0 && Enum.IsDefined(k.Activity)).OrderBy(k => k.Tick).ToArray() : [];
+        }
+        catch (Exception) { return []; }
+    }
+
+    internal MediaClip Extract(EditClip edit, bool video = true, long timelineStart = 0, CanvasLook look = default)
     {
         var result = Source.Clone();
         var begin = EditSession.Time(edit.Start);
@@ -50,20 +67,30 @@ public sealed class VideoAsset
         result.TrimTimeFromStart = begin;
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
-        if (video && edit.Pointer is { } settings)
+        if (video && (edit.Pointer != null || look.GpuFx))
         {
-            if (Pointer == null && settings.Mode != LensMode.Fixed)
-                throw new InvalidDataException("找不到与该素材匹配的 .cursor.json 或 .focus.json，请还原指针数据。");
-            var plan = Pointer?.For(edit) ?? new FollowTrack([], edit.Start, edit.Length, settings);
-            result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart));
+            FollowTrack plan;
+            if (edit.Pointer is { } settings)
+            {
+                if (Pointer == null && settings.Mode != LensMode.Fixed)
+                    throw new InvalidDataException("找不到与该素材匹配的 .cursor.json 或 .focus.json，请还原指针数据。");
+                plan = Pointer?.For(edit) ?? new FollowTrack([], edit.Start, edit.Length, settings);
+            }
+            else
+            {
+                plan = new FollowTrack([], edit.Start, edit.Length, new PointerLook(LensMode.CursorOnly, Visible: false, Rings: false));
+            }
+            result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart,
+                look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom));
         }
         return result;
     }
 
-    public MediaComposition Original(EditClip? cut = null)
+    public MediaComposition Original(EditClip? cut = null, CanvasLook look = default)
     {
         var view = new MediaComposition();
-        view.Clips.Add(cut == null ? Source.Clone() : Extract(cut));
+        view.Clips.Add(cut == null ? (look.GpuFx ? Extract(new(Guid.NewGuid(), Id, 0, Duration), true, 0, look) : Source.Clone()) : Extract(cut, true, 0, look));
         return view;
     }
 }
@@ -133,7 +160,7 @@ public static class EditorMedia
         TimeSpan delay = TimeSpan.Zero;
         foreach (var cut in Consecutive(edit))
         {
-            var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay));
+            var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay), edit.Look);
             sequence.Clips.Add(clip);
             delay += clip.TrimmedDuration;
         }
@@ -156,7 +183,7 @@ public static class EditorMedia
         foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
-            var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay));
+            var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay), look: edit.Look);
             var rect = edit.Look.Frame(size, source.Width, source.Height);
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)
             {
@@ -246,7 +273,8 @@ public static class EditorMedia
         if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
         var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size);
         await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);
-        bool audio = edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
+        bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files);
+        bool audio = hasSfx || edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
             edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);
         var profile = codec == ExportCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
         profile.Video.Width = (uint)size.Width;
@@ -276,6 +304,7 @@ public static class EditorMedia
                 await CaptionRenderer.Attach(sequence, edit, size, cueAssets, token);
                 await CaptionRenderer.AttachCards(sequence, edit, size, cueAssets, token);
                 await CaptionRenderer.AttachDialogue(sequence, edit, size, cueAssets, token);
+                await KeyboardHintRenderer.Attach(sequence, edit, files, size, cueAssets, token);
             }
             using (File.Open(tmp, FileMode.CreateNew)) { }
             var target = await StorageFile.GetFileFromPathAsync(tmp);
