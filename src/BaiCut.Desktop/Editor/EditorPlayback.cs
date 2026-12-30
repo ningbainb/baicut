@@ -412,7 +412,7 @@ internal sealed partial class EditorWindow
             }
             var mainRect = state.Look.Frame(size, source.Width, source.Height);
             var lens = EditorMedia.RunAt(state, at);
-            if (lens.Pointer != null || state.Look.GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
+            if (lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
             else await AddFrame(source.Original(), point.Ticks, mainRect);
             if (state.Look.Decorated)
             {
@@ -575,6 +575,7 @@ internal sealed partial class EditorWindow
         DialogueUI();
         PaintCards();
         UpdateKeyHintUI();
+        if (_finishVisible) ScheduleGallery();
     }
 
     private void UpdateKeyHintUI()

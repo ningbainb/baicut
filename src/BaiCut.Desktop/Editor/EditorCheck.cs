@@ -19,6 +19,38 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if (File.Exists(Path.Combine(folder,"optics.bench")))
+            {
+                await Task.Delay(300);
+                await ImportMany([Path.Combine(folder, "sample.mp4")], false);
+                await WaitUntil(() => !_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds > 3, "Optics source");
+                var source = _session!.Selection;
+                var clips = Enum.GetValues<LensMaterial>().Select((style, i) => source with
+                {
+                    Id = Guid.NewGuid(), Start = i * 45000L, Length = 45000,
+                    Finish = new LensFinish(style, 85, 70)
+                }).ToArray();
+                _session = new EditSession(new Dictionary<Guid,long>{{source.SourceId,source.Length}}, clips, default);
+                _session.Select(1);
+                _localFinish = true;
+                _tab = Inspector.Design;
+                Changed(67500);
+                await WaitUntil(() => !_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds > 3, "Optics preview");
+                await Task.Delay(450);
+                if (_inspector.Children[0] is Microsoft.UI.Xaml.Controls.ScrollViewer scroll && _finishGrid != null)
+                {
+                    var point = _finishGrid.TransformToVisual(scroll).TransformPoint(default);
+                    scroll.ChangeView(null, point.Y + scroll.VerticalOffset - 65, null, true);
+                    await WaitUntil(() => _finishGallery is { Length: 15 }, "Texture gallery");
+                    await Task.Delay(180);
+                }
+                else throw new InvalidOperationException("Missing gallery.");
+                await Inspection.SaveAsync(_root,folder,"optics");
+                await Persist(Path.Combine(folder, "optics.baicut.json"));
+                await EditorMedia.Export(Edit, _assets, 720, 30, folder, "lens", null, CancellationToken.None, _tracks);
+                Program.Trace("All six optics rendered with one clean control.");
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"workspace.bench")))
             {
                 await Task.Delay(300);

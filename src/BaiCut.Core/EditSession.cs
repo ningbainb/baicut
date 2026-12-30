@@ -47,10 +47,24 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     }
 }
 
+// DogSC RecordingLens.swift uses nil for inheritance and an explicit none to
+// suppress a scene texture in selected shots. Keep the distinction in JSON.
+public enum LensMaterial { None, Crt, Vhs, Fisheye, Film, Macro, Prism }
+public readonly record struct LensFinish(LensMaterial Style, int Strength = 55, int Scanlines = 50)
+{
+    public void Validate()
+    {
+        if (!Enum.IsDefined(Style) || Strength is < 0 or > 100 || Scanlines is < 0 or > 100)
+            throw new InvalidDataException("镜头质感参数无效。");
+    }
+}
+
 public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0);
 public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null)
 {
     public PointerLook? Pointer { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LensFinish? Finish { get; init; }
 }
 public enum FrameStyle { None = 0, WindowLight = 1, WindowDark = 2, BrowserLight = 3, BrowserDark = 4, Phone = 5, Tablet = 6 }
 
@@ -60,7 +74,10 @@ public readonly record struct CanvasLook(int Aspect, int Padding, int Background
     public bool Decorated => Radius != 0 || Shadow != 0 || Chrome || FrameKind != 0 || Vignette != 0;
     public bool ColorGraded => Exposure != 0 || Contrast != 0 || Saturation != 0;
     public bool HasCrop => CropLeft > 0 || CropTop > 0 || CropRight > 0 || CropBottom > 0;
-    public bool GpuFx => ColorGraded || Depth > 0 || HasCrop;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LensFinish? Finish { get; init; }
+    public bool GpuFx => ColorGraded || Depth > 0 || HasCrop || Finish is { Style: not LensMaterial.None, Strength: > 0 };
+    public CanvasLook ForClip(EditClip clip) => clip.Finish == null ? this : this with { Finish = clip.Finish };
     public CaptureSize Output(int width, int height, int limit)
     {
         if (limit is not (720 or 1080 or 1440 or 2160)) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -114,6 +131,8 @@ public sealed class EditSnapshot
             look.CropLeft is < 0 or > 0.85 || look.CropTop is < 0 or > 0.85 || look.CropRight is < 0 or > 0.85 || look.CropBottom is < 0 or > 0.85 ||
             look.CropLeft + look.CropRight > 0.90 || look.CropTop + look.CropBottom > 0.90)
             throw new ArgumentOutOfRangeException(nameof(look));
+        look.Finish?.Validate();
+        foreach (var clip in array) clip.Finish?.Validate();
         sounds.Validate();
         Sounds = sounds;
         if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled || keys.Edits != null) keys.Validate();
@@ -169,7 +188,7 @@ public sealed class EditSnapshot
         {
             var a = Clips[i];
             var b = other.Clips[j];
-            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && !PointerLook.Same(a.Pointer, b.Pointer) ||
+            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
                 a.Start - At(i) != b.Start - other.At(j)) return false;
             long endA = At(i) + a.Length, endB = other.At(j) + b.Length;
             position = Math.Min(endA, endB);
@@ -501,6 +520,17 @@ public sealed partial class EditSession
 
     public bool SetText(ClipText? text) => Replace(Selection with { Caption = text });
     public bool SetVolume(double volume) => Replace(Selection with { Volume = Math.Clamp(volume, 0, 1) });
+    public bool SetFinish(int first, int last, LensFinish? finish)
+    {
+        finish?.Validate();
+        if (first < 0 || last < first || last >= Current.Clips.Count) return false;
+        var clips = Current.Clips.ToArray();
+        bool changed = false;
+        for (int i = first; i <= last; i++)
+            if (clips[i].Finish != finish) { clips[i] = clips[i] with { Finish = finish }; changed = true; }
+        return changed && Apply(clips, Selected);
+    }
+
     public bool SetCanvas(CanvasLook look) => look != Current.Look && Apply(Current.Clips, Selected, look);
     public bool SetSounds(InteractionSoundLook sounds) { sounds.Validate(); return sounds != Current.Sounds && Apply(Current.Clips, Selected, sounds: sounds); }
     public bool SetKeys(KeyboardHintLook keys) { keys.Validate(); return keys != Current.Keys && Apply(Current.Clips, Selected, keys: keys); }

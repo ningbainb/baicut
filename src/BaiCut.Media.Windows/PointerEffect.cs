@@ -47,7 +47,7 @@ internal static class EffectBridge
         public nint ActivateInstance() => MarshalInspectable<object>.FromManaged(new PointerEffect());
     }
     public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
-        int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0)
+        int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null)
     {
         _ = Initialized.Value;
         var properties = new PropertySet
@@ -62,6 +62,8 @@ internal static class EffectBridge
             ["cropLeft"] = cropLeft,
             ["cropTop"] = cropTop,
             ["cropRight"] = cropRight,
+            ["optics"] = (int)(finish?.Style ?? LensMaterial.None),
+            ["strength"] = finish?.Strength ?? 0, ["scanlines"] = finish?.Scanlines ?? 0,
             ["cropBottom"] = cropBottom
         };
         return new VideoEffectDefinition(ClassName, properties);
@@ -84,6 +86,8 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     private ID2D1Layer? _depthLayer;
     private float _depthW, _depthH;
     private FollowTrack? _camera;
+    private ScreenOptics? _optics;
+    private LensFinish _finish;
     private long _timelineStart;
     private int _exposure, _contrast, _saturation, _depth, _focusAngle;
     private double _cropLeft, _cropTop, _cropRight, _cropBottom;
@@ -97,6 +101,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
+        _finish = new((LensMaterial)(int)properties["optics"], (int)properties["strength"], (int)properties["scanlines"]);
         _exposure = properties.TryGetValue("exposure", out var ev) ? (int)ev : 0;
         _contrast = properties.TryGetValue("contrast", out var cv) ? (int)cv : 0;
         _saturation = properties.TryGetValue("saturation", out var sv) ? (int)sv : 0;
@@ -173,9 +178,11 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         using var source = CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var output = CaptureInterop.GetTexture(context.OutputFrame.Direct3DSurface);
         using var input = source.QueryInterface<IDXGISurface>();
-        using var target = output.QueryInterface<IDXGISurface>();
+        bool stylize = _finish is { Style: not LensMaterial.None, Strength: > 0 };
+        if (stylize) _optics ??= new ScreenOptics(output);
+        using var target = stylize ? null : output.QueryInterface<IDXGISurface>();
         using var picture = dc.CreateBitmapFromDxgiSurface(input, new BitmapProperties1(FormatBgra));
-        using var surface = dc.CreateBitmapFromDxgiSurface(target, new BitmapProperties1(FormatBgra, 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
+        using var surface = dc.CreateBitmapFromDxgiSurface(target ?? _optics!.Surface, new BitmapProperties1(FormatBgra, 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
         var w = surface.Size.Width; var h = surface.Size.Height;
         var sw = picture.Size.Width; var sh = picture.Size.Height;
         double cW = Math.Max(0.1, 1.0 - _cropLeft - _cropRight);
@@ -237,6 +244,12 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
             dc.EndDraw().CheckError();
         }
         finally { dc.Target = null; }
+        if (stylize)
+        {
+            var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
+            var origin = new Vector2((float)(-pose.Left * pose.Scale), (float)(-pose.Top * pose.Scale));
+            _optics!.Apply(output, _finish, t, (float)pose.Scale, focus, origin);
+        }
     }
 
     private void EnsureDepthBrush(ID2D1DeviceContext dc, float w, float h)
@@ -265,6 +278,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     public void Close(MediaEffectClosedReason reason) => Release();
     private void Release()
     {
+        _optics?.Dispose(); _optics = null;
         _depthBrush?.Dispose(); _depthBrush = null; _depthW = _depthH = 0;
         _depthLayer?.Dispose(); _depthLayer = null;
         _blur?.Dispose(); _blur = null;

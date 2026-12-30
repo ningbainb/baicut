@@ -79,7 +79,7 @@ internal sealed partial class EditorWindow
         var prev = Edit.Look;
         if (!_session!.SetCanvas(look)) return;
         bool gpuChanged = prev.Exposure != look.Exposure || prev.Contrast != look.Contrast || prev.Saturation != look.Saturation ||
-            prev.Depth != look.Depth || prev.FocusAngle != look.FocusAngle ||
+            prev.Finish != look.Finish || prev.Depth != look.Depth || prev.FocusAngle != look.FocusAngle ||
             prev.CropLeft != look.CropLeft || prev.CropTop != look.CropTop || prev.CropRight != look.CropRight || prev.CropBottom != look.CropBottom;
         if (_bakedCanvas || look.Decorated || gpuChanged) { Changed(_position); return; }
         FitStage();
@@ -150,6 +150,11 @@ internal sealed partial class EditorWindow
     private void DrawInspector()
     {
         _showTrackedFocus = null;
+        _finishGrid = null;
+        _finishThumbs = null;
+        _finishVisible = false;
+        _galleryDelay?.Stop();
+        _galleryStop?.Cancel();
         if (_closed) return;
         double previous = _renderedTab == _tab && _inspector.Children.Count > 0 && _inspector.Children[0] is ScrollViewer old
             ? old.VerticalOffset : 0;
@@ -510,6 +515,8 @@ internal sealed partial class EditorWindow
             panel.Children.Add(Copy("焦点角度", 11.5, Sub, 540));
             Adjust(panel, -90, 90, look.FocusAngle, "°", v => ChangeLook(look with { FocusAngle = v }), defaultValue: 0);
         }
+        panel.Children.Add(Line());
+        FinishControls(panel, look);
         panel.Children.Add(Line());
         var cropHead = Matrix([-1, 0]);
         Put(cropHead, Copy("画面裁切", 12.5, Text, 610));

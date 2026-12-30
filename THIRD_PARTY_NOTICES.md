@@ -4,7 +4,7 @@
 
 ## 设计参考
 
-BaiCut 参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的录制交互、布局尺寸、时间线、镜头规划、光标弹簧和点击动画规则。DogSC 的版权为 Copyright (c) 2026 神烦老狗。保留[上游 MIT 许可原文](third_party/dogsc/LICENSE)。测试版未打包其字体、图标、音效或应用。Windows 图标和控件由 BaiCut 独立绘制。
+BaiCut 参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的录制交互、布局尺寸、时间线、镜头规划、光标弹簧、点击动画和六种镜头质感算法。`ScreenOptics.hlsl` 由 DogSC 的 `ScreenOpticsRenderer.swift` 改写，使用 Direct3D 11。DogSC 的版权为 Copyright (c) 2026 神烦老狗。保留[上游 MIT 许可原文](third_party/dogsc/LICENSE)。测试版未打包其字体、图标、音效或应用。Windows 图标和控件由 BaiCut 独立绘制。
 
 ## Windows 互操作和声音
 

@@ -298,7 +298,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     subtitlesLocked = LockCaptions,
                     canvas = look
                 };
-            case "settings_get": return new { revision, canvas = look, frame = look.EffectiveFrame.ToString().ToLowerInvariant(), frameText = look.FrameText, vignette = look.Vignette, exposure = look.Exposure, contrast = look.Contrast, saturation = look.Saturation, depth = look.Depth, focusAngle = look.FocusAngle, cropLeft = look.CropLeft, cropTop = look.CropTop, cropRight = look.CropRight, cropBottom = look.CropBottom, sounds = state.Sounds, keys = state.Keys, subtitles = style };
+            case "settings_get": return new { revision, canvas = look, frame = look.EffectiveFrame.ToString().ToLowerInvariant(), frameText = look.FrameText, vignette = look.Vignette, exposure = look.Exposure, contrast = look.Contrast, saturation = look.Saturation, depth = look.Depth, focusAngle = look.FocusAngle, texture = (look.Finish?.Style ?? LensMaterial.None).ToString().ToLowerInvariant(), textureStrength = look.Finish?.Strength ?? 55, scanlines = look.Finish?.Scanlines ?? 50, cropLeft = look.CropLeft, cropTop = look.CropTop, cropRight = look.CropRight, cropBottom = look.CropBottom, sounds = state.Sounds, keys = new { state.Keys.Enabled, state.Keys.Scale, state.Keys.Opacity, state.Keys.BackgroundOpacity }, subtitles = style };
             case "marker_list":
                 {
                     var items = Marks(state).OrderBy(x => x).Select((t, i) => new { n = i + 1, time = Sec(t) }).ToArray();
@@ -825,8 +825,20 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     {
                         nextFrame = nextChrome ? (int)FrameStyle.WindowLight : (int)FrameStyle.None;
                     }
+                    var finish = look.Finish ?? new LensFinish(LensMaterial.None);
+                    if (p.TryGetProperty("texture", out _))
+                    {
+                        var textureName = Str("texture");
+                        if (!Enum.TryParse<LensMaterial>(textureName, true, out var material) || !Enum.IsDefined(material) ||
+                            !string.Equals(textureName, material.ToString(), StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("未知的镜头质感。");
+                        finish = finish with { Style = material };
+                    }
+                    finish = finish with { Strength = Int("textureStrength", finish.Strength), Scanlines = Int("scanlines", finish.Scanlines) };
+                    finish.Validate();
                     var curLook = look with
                     {
+                        Finish = finish.Style == LensMaterial.None ? null : finish,
                         Aspect = Int("aspect", look.Aspect),
                         Padding = Int("padding", look.Padding),
                         Background = Int("background", look.Background),

@@ -1,6 +1,6 @@
 # 迭代计划
 
-已完成 Windows x64 便携测试包 0.1.0-alpha.7，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+已交付 Windows x64 轻量便携、安装和完整离线测试包 0.1.0-alpha.11，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
 
 ## v0.1.0　先保证能录、能停、能找回
 

@@ -304,13 +304,16 @@ public class ToolTests
         Assert.Equal(60, tools.Draft.State.Sounds.MotionVolume);
         Assert.Equal(35, tools.Draft.State.Sounds.ClickVolume);
 
-        await Run(tools, "settings_set", new { revision = tools.Draft.Revision, frameText = "docs.baicut.app", exposure = 12, contrast = 15, saturation = -20, depth = 35, focusAngle = -20, cropLeft = 0.05, cropRight = 0.05, keysEnabled = true, keysScale = 115, keysOpacity = 90 });
+        await Run(tools, "settings_set", new { revision = tools.Draft.Revision, frameText = "docs.baicut.app", exposure = 12, contrast = 15, saturation = -20, depth = 35, focusAngle = -20, texture = "crt", textureStrength = 63, scanlines = 34, cropLeft = 0.05, cropRight = 0.05, keysEnabled = true, keysScale = 115, keysOpacity = 90 });
         var graded = JsonSerializer.SerializeToElement(await Run(tools, "settings_get", new { }));
         Assert.Equal("docs.baicut.app", graded.GetProperty("frameText").GetString());
         Assert.Equal(12, graded.GetProperty("exposure").GetInt32());
         Assert.Equal(15, graded.GetProperty("contrast").GetInt32());
         Assert.Equal(-20, graded.GetProperty("saturation").GetInt32());
         Assert.Equal(35, graded.GetProperty("depth").GetInt32());
+        Assert.Equal("crt", graded.GetProperty("texture").GetString());
+        Assert.Equal(63, graded.GetProperty("textureStrength").GetInt32());
+        Assert.Equal(34, graded.GetProperty("scanlines").GetInt32());
         Assert.Equal(-20, graded.GetProperty("focusAngle").GetInt32());
         Assert.Equal(0.05, graded.GetProperty("cropLeft").GetDouble(), 3);
         Assert.True(tools.Draft.State.Keys.Enabled);

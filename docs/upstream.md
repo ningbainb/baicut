@@ -1,5 +1,13 @@
 # DogSC 迁移评估
 
+## Alpha 11 镜头质感
+
+[RecordingLens.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/RecorderCore/RecordingLens.swift) 定义材质与继承规则。[ScreenOpticsRenderer.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/MediaEngine/ScreenOpticsRenderer.swift) 中的曲面、色差、噪点、折射和子像素发光算法移至 [HLSL](../src/BaiCut.Media.Windows/Native/ScreenOptics.hlsl)，适配 D3D 左上原点。Mac 侧会同时处理窗口轮廓及动态 3D 取景，Windows 先处理屏幕和指针，窗口装饰位于这一步之后。显式原画覆盖全片设置，未指定则继承。
+
+面板参考 [EditorLensTexturePicker.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCApp/Editor/Inspector/EditorLensTexturePicker.swift)。三列六种效果，圆角 8、间距 8 和 10、16 像素选中标识，暂停定位后等待 90 毫秒取一帧。仅面板可见时生成预览。悬停循环使用四帧，系统关闭动画时静止。上游许可随包保留。
+
+## 参考版本
+
 评估基线为 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc)，提交 `f57b46968b81fbf4bed287fe6e5ee68eb65639bc`。本地完整克隆与 BaiCut 并列。BaiCut 单独维护版本号、工程格式、构建和发布流程。
 
 ## 为什么独立建仓

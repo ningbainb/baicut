@@ -18,7 +18,8 @@ internal sealed partial class EditorWindow
             Path.GetRelativePath(folder,_tracks[l.MediaId].Source) : "",l)).ToArray();
         var bin = _importedMedia.Where(_tracks.ContainsKey).Select(id =>
             new LibraryItem(id,Path.GetRelativePath(folder,_tracks[id].Source),_tracks[id].Kind)).ToArray();
-        int schema = edit.Keys.Edits != null || edit.Layers.Any(l=>l.Framing!=null) ? 8 : bin.Length>0 ? 7 : tracked.Count != 0 ? 6 : edit.Layers.Any(l => l.Card != null) ? 5 :
+        int schema = edit.Look.Finish != null || edit.Clips.Any(c => c.Finish != null) ? 9 :
+            edit.Keys.Edits != null || edit.Layers.Any(l=>l.Framing!=null) ? 8 : bin.Length>0 ? 7 : tracked.Count != 0 ? 6 : edit.Layers.Any(l => l.Card != null) ? 5 :
             edit.Dialogue.Cues.Count > 0 || edit.Dialogue.Style != new SubtitleLook() || !edit.Dialogue.Visible ? 4 :
             layers.Length > 0 || edit.Look.Decorated ? 3 : edit.Clips.Any(c => c.Caption != null) ? 2 : 1;
         return new(Math.Max(schema,floor),_name,assets,edit.Clips.ToArray(),edit.Look,_marks.ToArray(),_position,

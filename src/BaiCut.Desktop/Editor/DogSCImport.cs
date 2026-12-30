@@ -118,6 +118,16 @@ internal sealed partial class EditorWindow
         return new(sorted,LensMode.Clicks);
     }
 
+    private static LensFinish? MacFinish(JsonElement scene)
+    {
+        var lens = Field(Field(scene, "motion"), "lens");
+        if (lens.ValueKind != JsonValueKind.Object ||
+            !Enum.TryParse<LensMaterial>(Value(lens, "texture", "none"), true, out var material) ||
+            !Enum.IsDefined(material)) return null;
+        int Percent(string key, double fallback) => (int)Math.Round(Math.Clamp(Number(lens,key,fallback),0,1)*100);
+        return new(material, Percent("textureStrength",.55), Percent("scanlineStrength",.5));
+    }
+
     private static CanvasLook MacCanvas(JsonElement canvas)
     {
         int aspect=Value(canvas,"aspectRatio") switch { "16:9"=>1,"9:16"=>2,"1:1"=>3,"4:3"=>4,_=>0 };
@@ -200,9 +210,9 @@ internal sealed partial class EditorWindow
                 HideWhenIdle:Field(style,"hideWhenIdle").ValueKind==JsonValueKind.True,
                 Rings:Field(style,"showsClickEffect").ValueKind!=JsonValueKind.False,
                 Press:Field(style,"pressesOnClick").ValueKind!=JsonValueKind.False) : null;
-            clips.Add(new EditClip(Guid.NewGuid(),id,begin,length){Pointer=pointer});
+            clips.Add(new EditClip(Guid.NewGuid(),id,begin,length){Pointer=pointer,Finish=MacFinish(Field(segment,"sceneStyle"))});
             if(Field(segment,"sceneStyle").ValueKind==JsonValueKind.Object || Field(segment,"crop").ValueKind==JsonValueKind.Object)
-                notes.Add("片段独立样式或裁切未迁移，保留全局画布。");
+                notes.Add("片段镜头质感按可识别参数导入。其余独立样式或裁切未迁移，保留全局画布。");
             foreach(var (slot,type) in new[]{("microphone",LayerType.Mic),("camera",LayerType.Video)})
             {
                 var input=Field(media,slot);
@@ -261,12 +271,12 @@ internal sealed partial class EditorWindow
         }
         if(Items(timeline,"mosaicClips").Any())
             throw new InvalidDataException("工程含隐私遮挡，为避免导出泄露，请先在 Mac 将遮挡合入原片。");
-        var canvas=MacCanvas(Field(project,"canvas"));
+        var canvas=MacCanvas(Field(project,"canvas")) with { Finish = MacFinish(project) };
         var captions=new CaptionTrack(cues.OrderBy(c=>c.Start));
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 

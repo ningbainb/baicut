@@ -67,6 +67,7 @@ public sealed class VideoAsset
         result.TrimTimeFromStart = begin;
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
+        look = look.ForClip(edit);
         if (video && (edit.Pointer != null || look.GpuFx))
         {
             FollowTrack plan;
@@ -82,7 +83,7 @@ public sealed class VideoAsset
             }
             result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart,
                 look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
-                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom));
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish));
         }
         return result;
     }
@@ -97,6 +98,8 @@ public sealed class VideoAsset
 
 public static partial class EditorMedia
 {
+    public static Task<byte[]> LensGallery(byte[] source, uint width, uint height, long ticks, CancellationToken token) =>
+        Task.Run(() => ScreenOptics.Gallery(source, width, height, ticks, token), token);
     public static readonly (uint Start, uint End)[] Swatches =
     [
         (0x141720, 0x141720), (0x395CE0, 0x64DDE2), (0x5645AD, 0xF0A9CE), (0xFFB267, 0xF16D83),
@@ -117,13 +120,13 @@ public static partial class EditorMedia
         for (int i = index - 1; i >= 0; i--)
         {
             var prior = state.Clips[i];
-            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
+            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
             part = prior with { Length = prior.Length + part.Length };
         }
         for (int i = index + 1; i < state.Clips.Count; i++)
         {
             var next = state.Clips[i];
-            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
+            if (part.SourceId != next.SourceId || part.Volume != next.Volume || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
             part = part with { Length = part.Length + next.Length };
         }
         return part;
@@ -169,7 +172,7 @@ public static partial class EditorMedia
         var prior = edit.Clips[0];
         foreach (var cut in edit.Clips.Skip(1))
         {
-            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
                 prior = prior with { Length = prior.Length + cut.Length };
             else { yield return prior; prior = cut; }
         }

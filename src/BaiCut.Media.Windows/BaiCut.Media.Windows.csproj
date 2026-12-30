@@ -20,6 +20,18 @@
   <ItemGroup>
     <Content Include="$(HostOutput)" Link="BaiCut.Effects.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <PropertyGroup>
+    <OpticsOutput>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\optics</OpticsOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(OpticsOutput)\screen.vs.cso" WithCulture="false" LogicalName="BaiCut.Optics.Vertex" />
+    <EmbeddedResource Include="$(OpticsOutput)\screen.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Pixel" />
+  </ItemGroup>
+  <Target Name="CompileScreenOptics" BeforeTargets="PrepareForBuild"
+          Inputs="Native\ScreenOptics.hlsl;..\..\eng\build-optics.ps1"
+          Outputs="$(OpticsOutput)\screen.vs.cso;$(OpticsOutput)\screen.ps.cso">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-optics.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\ScreenOptics.hlsl&quot; -Output &quot;$(OpticsOutput)&quot;" />
+  </Target>
   <Target Name="CompileBaiCutEffectHost" BeforeTargets="PrepareForBuild"
           Inputs="Native\EffectHost.c;..\..\eng\build-effect.ps1" Outputs="$(HostOutput)">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-effect.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\EffectHost.c&quot; -Output &quot;$(HostOutput)&quot;" />

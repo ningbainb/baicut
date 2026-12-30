@@ -3,6 +3,28 @@ namespace BaiCut.Core.Tests;
 public sealed class WorkspaceTests
 {
     [Fact]
+    public void AShotCanOptOutOfGlobalTextureAndKeepIndependentAudioHistory()
+    {
+        var session = new EditSession(Guid.NewGuid(), 270000);
+        var film = new LensFinish(LensMaterial.Film);
+        session.SetCanvas(session.Current.Look with { Finish = film });
+        Assert.True(session.Current.Look.GpuFx);
+        Assert.True(session.Split(90000));
+        Assert.True(session.Split(180000));
+        var before = session.Current;
+        Assert.True(session.SetFinish(1, 2, new LensFinish(LensMaterial.None)));
+        Assert.True(session.Current.SameAudioAs(before));
+        Assert.False(session.Current.SameDecoderInputAs(before));
+        Assert.True(session.Current.Look.ForClip(session.Current.Clips[0]).GpuFx);
+        Assert.False(session.Current.Look.ForClip(session.Current.Clips[1]).GpuFx);
+        Assert.True(session.Undo());
+        Assert.Same(before, session.Current);
+        Assert.Throws<InvalidDataException>(() => session.SetFinish(0, 2, new LensFinish((LensMaterial)9)));
+        Assert.Throws<InvalidDataException>(() => session.SetCanvas(session.Current.Look with { Finish = new(LensMaterial.Crt, 101) }));
+        Assert.False((session.Current.Look with { Finish = film with { Strength = 0 } }).GpuFx);
+    }
+
+    [Fact]
     public void OverlappingLayersGetSeparateRowsAndHalfOpenEdgesCanReuseARow()
     {
         static LayerClip Clip(LayerType kind,long at,long length)=>new(Guid.NewGuid(),kind,at,length);
