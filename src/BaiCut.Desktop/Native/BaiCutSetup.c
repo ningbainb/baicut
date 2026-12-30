@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 #define APP_DISPLAY_NAME    L"BaiCut"
-#define APP_VERSION         L"0.1.0-alpha.18"
+#define APP_VERSION         L"0.1.0-alpha.19"
 #define APP_PUBLISHER       L"BaiCut"
 #define UNINSTALL_REG_KEY   L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BaiCut"
 #define FOOTER_MAGIC        "BAICUTSETUP1"
@@ -219,6 +219,7 @@ static BOOL CreateShortcutW(const WCHAR *lnkPath, const WCHAR *targetExe, const 
         ppf->lpVtbl->Release(ppf);
     }
     psl->lpVtbl->Release(psl);
+    if (SUCCEEDED(hr)) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, lnkPath, NULL);
     return SUCCEEDED(hr);
 }
 
@@ -388,6 +389,7 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
     PathJoinW(edExe, MAX_PATH, installDir, L"BaiCut.Editor.exe");
     PathJoinW(iconPath, MAX_PATH, installDir, L"App\\Assets\\BaiCut.ico");
 
+    if (!g_isolated) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, iconPath, NULL);
     if (mkDesktop) {
         WCHAR desk[MAX_PATH];
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk))) {
@@ -681,6 +683,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nSho
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInst;
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                   GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
     wc.lpszClassName = L"BaiCutSetupClass";

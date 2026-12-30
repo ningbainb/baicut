@@ -145,6 +145,8 @@ internal sealed partial class RecorderWindow
     {
         var card = Row(312, 492);
         TitleRow(card, "录制设置", Dismiss);
+        Place(card, Key(Label(AppUpdates.Available ? "新版本" : "更新", 12, TextInk, 590), 59, 26, "检查 BaiCut 更新",
+            () => { Dismiss(); UpdateWindow.Open(this, Dark, UpdateBlock); }, Well), 96, 15);
         Place(card, Key(Label("使用帮助  F1", 12, Accent, 580), 92, 26, "使用帮助  F1", OpenRecorderHelp, Wash), 164, 15);
         var path = Row(288, 41);
         Place(path, Icon("folder", Secondary, 16), 8, 12);
@@ -365,6 +367,7 @@ internal sealed partial class RecorderWindow
         try
         {
             var args = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            args.Environment[AppUpdates.ParentVariable] = Environment.ProcessId.ToString();
             args.ArgumentList.Add("--editor");
             if (studio > 0) args.ArgumentList.Add(studio == 1 ? "--camera-studio" : "--camera-device");
             else if (path != null) args.ArgumentList.Add(path);
@@ -374,6 +377,11 @@ internal sealed partial class RecorderWindow
             _shadow.Hide();
             AppWindow.Hide();
             await editor.WaitForExitAsync();
+            if (!_closing && editor.ExitCode == AppUpdates.UpdatingExitCode && !AppWindow.IsVisible && UpdateBlock() == null)
+            {
+                Quit();
+                return;
+            }
             if (!_closing && _session == null)
             {
                 AppWindow.Show();

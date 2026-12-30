@@ -64,8 +64,8 @@ internal sealed partial class EditorWindow
                 {
                     await WaitUntil(()=>proof.IsLive || recording.IsCompleted,"Proof");
                     await Task.Delay(220);
-                    Seek(40000);
-                    await Task.Delay(340);
+                    Seek(184500); // Show the overlapping 3D, title and sticker tracks after the opening.
+                    await Task.Delay(500);
                 }
                 finally { proof.Stop(); }
                 var recorded=await recording;
@@ -365,6 +365,8 @@ internal sealed partial class EditorWindow
                 _framingClip=_session!.Selection.Id;
                 DrawInspector();
                 await Task.Delay(190);
+                await StackPoster(Edit,new(_assets),new(_tracks),_previewPixels,_revision,_seekSerial);
+                await Task.Delay(130);
                 await Inspection.SaveAsync(_root,folder,"framing",1170);
                 var normalLens=_session.Selection.Pointer!;
                 var shot=EditorMedia.RunAt(Edit,_position);
@@ -374,6 +376,8 @@ internal sealed partial class EditorWindow
                 Changed(_position);
                 await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Manual frame");
                 await Task.Delay(190);
+                await StackPoster(Edit,new(_assets),new(_tracks),_previewPixels,_revision,_seekSerial);
+                await Task.Delay(130);
                 await Inspection.SaveAsync(_root,folder,"manual",1170);
                 History(false);
                 await WaitUntil(()=>!_opening && (_directPreview || _still.Source!=null),"Undo manual");
@@ -416,6 +420,11 @@ internal sealed partial class EditorWindow
                 AddCard(new("01","查看趋势","点击图表中的数据点"));
                 if(_player!=engine || CurrentCard==null || !original.SamePlaybackAs(Edit))
                     throw new InvalidOperationException("Motion title restarted decoder.");
+                // The GPU may have presented the paused scene without a XAML poster.
+                // For RenderTargetBitmap use the same still-frame path as the other fixtures.
+                await WaitUntil(()=>_completedSeek==_seekSerial || _layerPoster.Child!=null,"Motion seek");
+                if (_layerPoster.Child==null)
+                    await StackPoster(Edit,new(_assets),new(_tracks),_previewPixels,_revision,_seekSerial);
                 await WaitUntil(()=>_layerPoster.Child!=null,"Paused motion poster");
                 await Task.Delay(300);
                 await Inspection.SaveAsync(_root,folder,"motion",1170);
@@ -460,6 +469,8 @@ internal sealed partial class EditorWindow
                 if(_aiPlan==null || !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Cut) ||
                     !_aiPlan.Changes.Any(x=>x.Action==EditIntent.Scene && x.Id==4))throw new InvalidOperationException("Ungrounded proposal. "+_chatEntries.Last().Text);
                 await Task.Delay(250);
+                await StackPoster(Edit,new(_assets),new(_tracks),_previewPixels,_revision,_seekSerial);
+                await Task.Delay(150);
                 await Inspection.SaveAsync(_root,folder,"plan",1190);
                 await ApplyAgent(false);
                 if(Edit.Dialogue.Cues.Count!=3 || Edit.Look.Aspect!=2 || Edit.Duration>=translated.Duration)throw new InvalidOperationException("Apply failed.");

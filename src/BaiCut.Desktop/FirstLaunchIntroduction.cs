@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 using Windows.Graphics;
 using VirtualKey = Windows.System.VirtualKey;
@@ -27,13 +26,6 @@ internal sealed partial class FirstLaunchIntroduction : Window
 #if BAICUT_DIAGNOSTICS
     private bool _completed;
 #endif
-
-    internal static Image Logo(double size) => new()
-    {
-        Width = size, Height = size, IsHitTestVisible = false,
-        Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.png")))
-        { DecodePixelWidth = (int)(size * 4) }
-    };
 
     internal static void Offer(Window owner, FrameworkElement? anchor, bool dark, bool replay = false)
     {
@@ -98,6 +90,7 @@ internal sealed partial class FirstLaunchIntroduction : Window
         _anchor = anchor;
         _scene = scene;
         Title = "baicut";
+        BaiCutBrand.Apply(this);
         var display = OverlappedPresenter.Create();
         display.SetBorderAndTitleBar(false, false);
         display.IsResizable = display.IsMinimizable = display.IsMaximizable = false;

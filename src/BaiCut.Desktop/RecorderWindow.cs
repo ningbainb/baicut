@@ -53,8 +53,7 @@ internal sealed partial class RecorderWindow : Window
     internal RecorderWindow()
     {
         Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.ico");
-        if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+        BaiCutBrand.Apply(this);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = false;
@@ -120,6 +119,8 @@ internal sealed partial class RecorderWindow : Window
         _outline = null;
         ShapeWindow(_to);
         FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark);
+        _ = AppUpdates.OnIdle(() => AppWindow.IsVisible && UpdateBlock() == null && _sheet == Sheet.None,
+            () => Toast("发现新版本，打开录制设置查看"), () => _closing);
         if (Program.Inspect != null && !Program.SurfaceCheck)
         {
             _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
@@ -377,6 +378,11 @@ internal sealed partial class RecorderWindow : Window
         _markers.Clear();
         Render();
     }
+
+    private string? UpdateBlock() =>
+        _closing || _session != null || _recovering != null || _folderOpen ||
+        Phase is not (RecorderPhase.Idle or RecorderPhase.Review)
+            ? "录制、保存或恢复正在进行。请等任务结束后再安装。" : null;
 
     private void Quit()
     {

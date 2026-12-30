@@ -1,6 +1,6 @@
 1 VERSIONINFO
-FILEVERSION 0,1,0,18
-PRODUCTVERSION 0,1,0,18
+FILEVERSION 0,1,0,19
+PRODUCTVERSION 0,1,0,19
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -10,8 +10,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "BaiCut\0"
             VALUE "ProductName", "BaiCut\0"
-            VALUE "FileVersion", "0.1.0.18\0"
-            VALUE "ProductVersion", "0.1.0-alpha.18\0"
+            VALUE "FileVersion", "0.1.0.19\0"
+            VALUE "ProductVersion", "0.1.0-alpha.19\0"
         END
     END
     BLOCK "VarFileInfo"
