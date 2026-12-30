@@ -1,4 +1,14 @@
-# BaiCut Alpha 12 桌面界面复核
+# BaiCut Alpha 13 桌面界面复核
+
+![Windows 项目库与三个彩色分组](docs/images/library.png)
+
+打开五份合成工程，验证检索、收藏和[轨迹视图](docs/images/traces.png)。打开双素材工程后悬停到第二段，移开后原播放头和草稿保持不变。工程列表不扫描用户目录。
+
+![标题侧栏、聚光选区和时间线](docs/images/regions.png)
+
+核对了双列标题卡、[按时间排列的片段清单](docs/images/shelf.png)、蓝框与导出位置。1280×720 网格一秒黑色遮挡、一秒柔化、一秒聚光，然后恢复，最后 0.3 秒叠加透明标题。白色标题周边保留了原网格。图像来自自有诊断窗口。字体、系统菜单和部分圆角仍与 macOS 有差别。拖放、不同 DPI 和真实 Mac 工程没有全量手测。
+
+## BaiCut Alpha 12 桌面界面复核
 
 ![3D 运镜、三轴参数与时间区间](docs/images/spatial.png)
 

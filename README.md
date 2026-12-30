@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.12 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+**BaiCut 0.1.0-alpha.13 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -12,19 +12,28 @@
 
 ## 选择 Windows 11 x64 测试包
 
-| Alpha 12 | 下载大小 | 离线模型 | 设置和录屏 |
+| Alpha 13 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 36.97 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.20 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.36 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 37.03 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.26 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.41 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 
 ### 新版剪辑操作
 
+<img src="docs/images/library.png" width="1040" alt="BaiCut 项目库的彩色文件夹、最近打开和项目封面">
+
+- **项目库**　打开 `BaiCut.Editor.exe`，可按名称找工程、收藏、分组，切换网格和剪辑轨迹。剪辑中按 `Ctrl+Shift+O` 返回。项目库移除只影响索引。
+- **暂停预览**　悬停可临时查看其他片段，移开后回到原位置。1080p60 单源 500 段合成样片的 24 次窗口换帧 P95 为 72.80 ms，全部命中目标色。测试进程峰值 432.94 MiB。适用条件及测量误差见[实机记录](docs/performance.md)。
+- **局部效果**　从「标题 → 柔化或突出」或「运镜与效果」进入。在蓝框内添加聚光、柔化或纯黑遮挡，再调整时间。隐藏敏感信息请用纯黑遮挡并核对导出文件。工程副本仍含原片。
+- **标题与清单**　四种字样可拖到时间线，支持透明背景。左栏按出现顺序列出标题、局部效果、3D 镜头和叠加素材，可直接跳转。
+
+<img src="docs/images/regions.png" width="1040" alt="透明标题卡、聚光范围和时间线">
+
 <img src="docs/images/spatial.png" width="1040" alt="可编辑的屏幕 3D 运镜">
 
-- **屏幕 3D**　在「运镜与效果」点「添加」，拖动时间线运镜条的中间或两端调整位置和时长。「位置」页控制三轴与跟随，「过渡」页设置入场与运动模糊，「画面效果」页设置局部景深、暗角和聚光。
+- **屏幕 3D**　在「运镜与效果」点「添加」，拖动时间线运镜条的中间或两端调整位置和时长。「位置」页控制三轴与跟随，「过渡」页设置入场、缓缓推进、贝塞尔曲线与运动模糊，「画面效果」页设置局部景深、暗角和聚光。
 
 <img src="docs/images/optics.png" width="1040" alt="BaiCut 画布检查器的六种质感预览，CRT 曲面和扫描线">
 
@@ -127,7 +136,9 @@ pwsh -File ./eng/test-desktop.ps1 -Seconds 60
 pwsh -File ./eng/test-editor.ps1
 pwsh -File ./eng/test-studio.ps1
 pwsh -File ./eng/test-follow.ps1
-pwsh -File ./eng/test-preview.ps1 -CheckPixels
+pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
+pwsh -File ./eng/test-editing.ps1 -Scenario Regions
+pwsh -File ./eng/test-editing.ps1 -Scenario Library -NoBuild
 pwsh -File ./eng/test-ai.ps1 -UnicodePath
 pwsh -File ./eng/release-local.ps1 -Offline
 $dir = Get-ChildItem artifacts/packages -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
