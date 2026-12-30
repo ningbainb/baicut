@@ -1,5 +1,4 @@
-// Tiny native Windows GUI launcher for BaiCut.Editor.exe.
-// Replaces copying the full BaiCut.exe + BaiCut.pri (~2.3 MB uncompressed).
+// Two native, relocatable shortcuts to the same WinUI runtime. No extraction at startup.
 // Compiled with /nodefaultlib /entry:wWinMainCRTStartup /subsystem:windows.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -26,34 +25,34 @@ static const WCHAR *SkipFirstArg(const WCHAR *cmd)
     return cmd;
 }
 
-static WCHAR g_self[1024];
-static WCHAR g_cmd[2048];
+#define CAP 32768
+static WCHAR g_self[CAP];
+static WCHAR g_cmd[CAP];
 
 void __stdcall wWinMainCRTStartup(void)
 {
-    DWORD len = GetModuleFileNameW(NULL, g_self, 1024);
-    if (len == 0 || len >= 1024) {
-        ExitProcess(1);
-    }
-
-    // Trim filename to keep directory with trailing backslash.
-    DWORD slash = 0;
-    for (DWORD i = 0; i < len; i++) {
-        if (g_self[i] == L'\\' || g_self[i] == L'/') slash = i + 1;
-    }
+    DWORD len = GetModuleFileNameW(NULL, g_self, CAP);
+    if (!len || len >= CAP) ExitProcess(ERROR_BAD_PATHNAME);
+    DWORD slash = len;
+    while (slash && g_self[slash - 1] != L'\\' && g_self[slash - 1] != L'/') --slash;
+    // A period before "Editor" distinguishes the second entry point.
+    const WCHAR *name = L"BaiCut.Editor.exe";
+    DWORD i = slash;
+    while (i < len && *name && (g_self[i] | 32) == (*name | 32)) { ++i; ++name; }
+    BOOL editor = i == len && !*name;
     g_self[slash] = 0;
-
+    size_t pathLen = slash;
+    AppendStr(g_self, CAP, &pathLen, L"App\\BaiCut.exe");
     size_t pos = 0;
-    g_cmd[0] = 0;
-    AppendStr(g_cmd, 2048, &pos, L"\"");
-    AppendStr(g_cmd, 2048, &pos, g_self);
-    AppendStr(g_cmd, 2048, &pos, L"BaiCut.exe\" --editor");
-
+    AppendStr(g_cmd, CAP, &pos, L"\"");
+    AppendStr(g_cmd, CAP, &pos, g_self);
+    AppendStr(g_cmd, CAP, &pos, editor ? L"\" --editor" : L"\"");
     const WCHAR *rest = SkipFirstArg(GetCommandLineW());
     if (rest && *rest) {
-        AppendStr(g_cmd, 2048, &pos, L" ");
-        AppendStr(g_cmd, 2048, &pos, rest);
+        AppendStr(g_cmd, CAP, &pos, L" ");
+        AppendStr(g_cmd, CAP, &pos, rest);
     }
+    if (pos >= CAP-1) ExitProcess(ERROR_FILENAME_EXCED_RANGE);
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
@@ -61,7 +60,7 @@ void __stdcall wWinMainCRTStartup(void)
     for (size_t i = 0; i < sizeof(pi); i++) ((unsigned char *)&pi)[i] = 0;
     si.cb = sizeof(si);
 
-    if (!CreateProcessW(NULL, g_cmd, NULL, NULL, FALSE, 0, NULL, g_self[0] ? g_self : NULL, &si, &pi)) {
+    if (!CreateProcessW(g_self, g_cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
         ExitProcess(GetLastError());
     }
     CloseHandle(pi.hThread);

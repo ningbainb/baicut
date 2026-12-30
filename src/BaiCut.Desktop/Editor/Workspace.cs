@@ -93,7 +93,7 @@ internal sealed partial class EditorWindow
         var reset = Glyph("trash", "关闭当前工程并回到素材页，不删除文件", () => _ = CloseEdit(), 15, 27, Sub);
         right.Children.Add(reset); _needsMedia.Add(reset); _compactHide.Add(reset);
         right.Children.Add(Glyph("sliders", "剪辑设置", () => _ = EditorPreferences(), 16, 28));
-        _showInspector = Glyph("sideRight", "展开检查器", () => { _hideRight = false; if (_root.ActualWidth < 940) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
+        _showInspector = Glyph("sideRight", "展开检查器", () => { _hideRight = false; if (_root.ActualWidth < WorkspaceLayout.MinimumBoth) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
         _showInspector.Visibility = Visibility.Collapsed; right.Children.Add(_showInspector);
         right.Children.Add(Line(true));
         _prefsButton = Labeled("\uE945", "导出偏好", "选择导出格式与质量", () => _ = ExportPreferences(), 82, 30, Text, null, 14);
@@ -107,11 +107,15 @@ internal sealed partial class EditorWindow
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
         yield return ("打开视频或工程     Ctrl+O", () => _ = ChooseFiles(false));
+        yield return ("导入 Mac 工程文件夹…", () => _ = PickDogProject());
         yield return ("追加视频     Ctrl+I", () => _ = ChooseFiles(true));
+        foreach (var copy in InterruptedEdits())
+            yield return ("恢复未保存的剪辑    " + copy.LastWriteTime.ToString("MM/dd HH:mm"), () => _ = ImportMany([copy.FullName]));
         if (Ready)
         {
             yield return ("保存     Ctrl+S", () => _ = SaveProject());
             yield return ("另存工程     Ctrl+Shift+S", () => _ = SaveProject(true));
+            yield return ("整理工程与素材到文件夹…", () => _ = CollectProjectDialog());
             yield return ("导出选中范围     Alt+X", () => _ = ExportDialog(true));
             yield return ("打开所在目录", () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });
         }
@@ -124,7 +128,7 @@ internal sealed partial class EditorWindow
         PausePlayback();
         ++_revision; ReleasePlayer(); ResetThumbnails(); ClearPoster();
         _session = null; _savedState = null; _project = null; _position = 0; _name = "新建剪辑";
-        _assets.Clear(); _tracks.Clear(); _clicks.Clear(); _paths.Clear(); _marks.Clear(); _clipboardClip = null;
+        _assets.Clear(); _tracks.Clear(); _importedMedia.Clear(); _clicks.Clear(); _paths.Clear(); _marks.Clear(); _clipboardClip = null;
         _compareOriginal = false;
         if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
         _compareBadge.Visibility = Visibility.Collapsed;
@@ -234,6 +238,7 @@ internal sealed partial class EditorWindow
     private void SwitchTab(Inspector tab)
     {
         _hideRight = false;
+        if (_root.ActualWidth < WorkspaceLayout.MinimumBoth && !Pages.Any(v => v.Page == tab)) _shelf = null;
         _framingClip = null;
         if (tab is Inspector.Captions or Inspector.Library or Inspector.Assistant or Inspector.Soundtrack or Inspector.Titles) _shelf = tab;
         if (Ready && tab is Inspector.Effects or Inspector.Captions or Inspector.Titles)
@@ -260,7 +265,16 @@ internal sealed partial class EditorWindow
         if (_closed || _root.ActualWidth < 1) return;
         double w = _root.ActualWidth, h = _root.ActualHeight;
         bool hasBin = _shelf != null && !_focusMode;
-        bool right = !_hideRight && !_focusMode && (w >= 940 || !hasBin);
+        double? requested = _libraryWidth ?? (_shelf switch
+        {
+            Inspector.Assistant => Math.Clamp(w * .247,276,372),
+            Inspector.Captions => Math.Clamp(w * .188,220,316),
+            _ => (double?)null
+        });
+        var layout = WorkspaceLayout.Fit(w,h,hasBin,!_hideRight && !_focusMode,requested,_inspectorWidth,_customTimeline);
+        _root.RowDefinitions[0].Height = new GridLength(WorkspaceLayout.TitleHeight(w));
+        _stage.Margin = new Thickness(17, Math.Clamp(h * .034,15,28), 17, 12);
+        bool right = layout.Inspector > 0;
         _title.MaxWidth = Math.Clamp(w - 760, 92, 235);
         _status.Visibility = w >= 1090 && Dirty ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in _compactHide) item.Visibility = w < 970 ? Visibility.Collapsed : Visibility.Visible;
@@ -268,16 +282,14 @@ internal sealed partial class EditorWindow
         _bin.Visibility = hasBin ? Visibility.Visible : Visibility.Collapsed;
         _inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
         _showInspector.Visibility = right || _focusMode ? Visibility.Collapsed : Visibility.Visible;
-        double leftWidth = Math.Clamp(w * .188, 218, 300);
-        if (_shelf == Inspector.Assistant) leftWidth = Math.Clamp(w * .247, 270, 363);
-        double rightWidth = Math.Clamp(w * .205, 240, 316);
-        if (w < 1120 && hasBin) { leftWidth = Math.Min(228, leftWidth); rightWidth = 238; }
-        _body.ColumnDefinitions[0].Width = new GridLength(_focusMode ? 0 : 52);
-        _body.ColumnDefinitions[1].Width = new GridLength(hasBin ? leftWidth : 0);
-        _body.ColumnDefinitions[3].Width = new GridLength(right ? rightWidth : 0);
-        double timeline = _customTimeline ?? Math.Clamp(h * .32, 232, 336);
-        _root.RowDefinitions[3].Height = new GridLength(_focusMode ? 0 : Math.Clamp(timeline, 210, Math.Max(212, h * .55)));
+        _body.ColumnDefinitions[0].Width = new GridLength(_focusMode ? 0 : WorkspaceLayout.Rail);
+        _body.ColumnDefinitions[1].Width = new GridLength(layout.Library);
+        _body.ColumnDefinitions[3].Width = new GridLength(layout.Inspector);
+        _root.RowDefinitions[3].Height = new GridLength(_focusMode ? 0 : layout.Timeline);
         _root.RowDefinitions[2].Height = new GridLength(_focusMode ? 0 : 2);
+        _leftHandle.Visibility = _bin.Visibility;
+        _rightHandle.Visibility = _inspector.Visibility;
+        _rowHandle.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         FitTransport();
     }
 }

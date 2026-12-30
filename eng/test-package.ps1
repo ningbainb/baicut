@@ -1,4 +1,4 @@
-﻿#requires -Version 7.2
+#requires -Version 7.2
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Archive, [string]$ModelCache)
 # Run against an extracted copy in a Chinese + space path. Verifies unified portable layout,
@@ -17,9 +17,12 @@ foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
 }
 $base=Split-Path -Parent $PSScriptRoot
 $unpack=(New-Item -ItemType Directory -Path (Join-Path $base ("artifacts/unpacked/测试 目录 "+[guid]::NewGuid().ToString('N'))) -Force).FullName
-[IO.Compression.ZipFile]::ExtractToDirectory($zip.FullName,$unpack)
 $prod=Join-Path $unpack $zip.BaseName
-$binary=Join-Path $prod 'BaiCut.exe'
+[IO.Compression.ZipFile]::ExtractToDirectory($zip.FullName,$prod)
+$unexpected=Get-ChildItem -LiteralPath $prod -Force | Where-Object Name -NotIn 'BaiCut.exe','BaiCut.Editor.exe','App','快速上手.txt'
+if($unexpected){throw "Unexpected files or double-wrapped ZIP: $($unexpected.Name -join ', ')"}
+$runtime=Join-Path $prod 'App'
+$binary=Join-Path $runtime 'BaiCut.exe'
 $source=Join-Path $zip.DirectoryName $zip.BaseName
 if (Test-Path -LiteralPath $source -PathType Container) {
     $files=Get-ChildItem -LiteralPath $source -Recurse -File
@@ -41,16 +44,16 @@ try {
     $env:Path=[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')
 
     # Verify unified portable layout.
-    if(!(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.portable')) -or
+    if(!(Test-Path -LiteralPath (Join-Path $runtime 'BaiCut.portable')) -or
        !(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe'))){throw 'Invalid unified portable layout.'}
     if(Test-Path -LiteralPath (Join-Path $prod 'BaiCut.Editor.pri')){throw 'Unexpected duplicate BaiCut.Editor.pri.'}
-    if(!(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/whisper.dll')) -or
-       !(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx2/llama.dll')) -or
-       !(Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/noavx/llama.dll'))){throw 'Missing on-demand inference runtimes.'}
-    if((Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx')) -or
-       (Test-Path -LiteralPath (Join-Path $prod 'runtimes/win-x64/native/avx512')) -or
-       (Get-ChildItem -LiteralPath (Join-Path $prod 'runtimes/win-x64/native') -Recurse -Filter 'mtmd.dll')){throw 'Unexpected redundant CPU backends in unified package.'}
-    $bundledWeights=@(Get-ChildItem -LiteralPath (Join-Path $prod 'Models') -File -ErrorAction SilentlyContinue)
+    if(!(Test-Path -LiteralPath (Join-Path $runtime 'runtimes/win-x64/whisper.dll')) -or
+       !(Test-Path -LiteralPath (Join-Path $runtime 'runtimes/win-x64/native/avx2/llama.dll')) -or
+       !(Test-Path -LiteralPath (Join-Path $runtime 'runtimes/win-x64/native/noavx/llama.dll'))){throw 'Missing on-demand inference runtimes.'}
+    if((Test-Path -LiteralPath (Join-Path $runtime 'runtimes/win-x64/native/avx')) -or
+       (Test-Path -LiteralPath (Join-Path $runtime 'runtimes/win-x64/native/avx512')) -or
+       (Get-ChildItem -LiteralPath (Join-Path $runtime 'runtimes/win-x64/native') -Recurse -Filter 'mtmd.dll')){throw 'Unexpected redundant CPU backends in unified package.'}
+    $bundledWeights=@(Get-ChildItem -LiteralPath (Join-Path $runtime 'Models') -File -ErrorAction SilentlyContinue)
     Write-Host "Unified layout verified ($($bundledWeights.Count) bundled weights, tiny editor launcher: $((Get-Item -LiteralPath (Join-Path $prod 'BaiCut.Editor.exe')).Length) bytes)."
 
     # Test Qwen3 worker execution directly against pre-bundled Models\ (full offline) or staged Data\Models\ (portable) under a Chinese + space path.
@@ -58,8 +61,8 @@ try {
     $dataModels=$null
     $expectWorker=$false
     if ($bundledWeights.Count -eq 2) {
-        if (!(Test-Path -LiteralPath (Join-Path $prod 'Models/ggml-small-q5_1.bin')) -or
-            !(Test-Path -LiteralPath (Join-Path $prod 'Models/Qwen3-1.7B-Q4_K_M.gguf'))) {
+        if (!(Test-Path -LiteralPath (Join-Path $runtime 'Models/ggml-small-q5_1.bin')) -or
+            !(Test-Path -LiteralPath (Join-Path $runtime 'Models/Qwen3-1.7B-Q4_K_M.gguf'))) {
             throw 'Full offline package is missing expected bundled model files.'
         }
         $expectWorker=$true
@@ -113,7 +116,7 @@ try {
         }
     }
 
-    $app=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
+    $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'
     $second=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden

@@ -118,17 +118,7 @@ public static partial class CaptionRenderer
             cancel.ThrowIfCancellationRequested();
             if (!paths.TryGetValue(cue, out var cached))
             {
-                var frame = await Task.Run(() => Draw(cue, size), cancel);
-                string path = Path.Combine(Path.GetTempPath(), $"BaiCut-{Guid.NewGuid():N}.png");
-                using (var stream = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
-                using (var random = stream.AsRandomAccessStream())
-                {
-                    temps.Add(path);
-                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, random);
-                    encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)frame.Box.Width, (uint)frame.Box.Height, 96, 96, frame.Bgra);
-                    await encoder.FlushAsync();
-                }
-                cached = (await StorageFile.GetFileFromPathAsync(path), frame.Box);
+                cached = await RenderTile(new(size,cue,null,"",""), () => Draw(cue,size), BitmapAlphaMode.Ignore, temps,cancel);
                 paths.Add(cue, cached);
             }
             var r = cached.Box;

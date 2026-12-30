@@ -72,6 +72,7 @@ internal sealed partial class EditorWindow : Window
         BuildStage();
         Put(_body, _inspector, 3);
         BuildTimeline();
+        BuildWorkspaceHandles();
         SetupTakeControls();
         _inspector.Background = ColorOf(Chrome);
         _inspector.BorderBrush = ColorOf(Faint);
@@ -105,6 +106,11 @@ internal sealed partial class EditorWindow : Window
             try
             {
                 var items = await e.DataView.GetStorageItemsAsync();
+                if (items.Count == 1 && items[0] is StorageFolder mac && mac.Name.EndsWith(".dogscproject",StringComparison.OrdinalIgnoreCase))
+                {
+                    await ImportMany([Path.Combine(mac.Path,"project.json")]);
+                    return;
+                }
                 string[] paths = items.OfType<StorageFile>().Select(f => f.Path).ToArray();
                 if (Ready && !_dialog && paths.Length == 1)
                 {
@@ -152,6 +158,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            ClearRecovery();
             _clock.Stop();
             _activityTimer?.Stop();
             _exportCancel?.Cancel();
@@ -198,6 +205,7 @@ internal sealed partial class EditorWindow : Window
     private void UpdateEditor()
     {
         if (_closed) return;
+        if (!_loading) QueueRecovery();
         _title.Text = _name;
         Title = $"{_name} · BaiCut 剪辑";
         _status.Text = _loading ? "正在读取…" : _session == null ? "" : Dirty ? "有未保存的更改" : _project == null ? "原片" : "已保存";

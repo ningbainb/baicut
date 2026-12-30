@@ -4,6 +4,19 @@ namespace BaiCut.Core.Tests;
 
 public sealed class InteractionSoundTests
 {
+    [Fact]
+    public void StreamedClicksAndMotionKeepExactStereoSamplesAcrossBlocks()
+    {
+        var cues=new InteractionCue[] { new(44300,InteractionCueKind.MotionPush),new(44999,InteractionCueKind.Click,.7),
+            new(90000,InteractionCueKind.MotionRelease),new(174000,InteractionCueKind.Click) };
+        var mix = new InteractionSoundLook(true,true);
+        var reference = InteractionSoundSynth.RenderWav(180000,cues,mix);
+        using var result = new MemoryStream();
+        InteractionSoundSynth.WriteWave(result,180000,cues,mix);
+        Assert.Equal(reference,result.ToArray());
+        Assert.Equal(44 + 24000*2*4,result.Length);
+    }
+
     private static bool HasNonZeroSamples(byte[] wav)
     {
         for (int i = 44; i + 1 < wav.Length; i += 2)

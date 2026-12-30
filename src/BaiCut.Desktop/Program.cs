@@ -23,6 +23,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is [var dropped] && dropped.EndsWith(".dogscproject", StringComparison.OrdinalIgnoreCase) && Directory.Exists(dropped))
+            args = ["--editor", Path.Combine(Path.GetFullPath(dropped), "project.json")];
+        if (args is ["--editor",var folder] && folder.EndsWith(".dogscproject", StringComparison.OrdinalIgnoreCase) && Directory.Exists(folder))
+            args = ["--editor", Path.Combine(Path.GetFullPath(folder), "project.json")];
         if (args is ["--baicut-mcp", var channel]) return Intelligence.EditorBridge.Stdio(channel).GetAwaiter().GetResult();
         if (args is ["--baicut-inference"]) return Intelligence.LocalLanguageModel.Worker().GetAwaiter().GetResult();
         if (args.Length == 0 && BaiCut.Media.Windows.AppStorage.Portable &&

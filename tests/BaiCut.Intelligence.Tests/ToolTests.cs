@@ -6,6 +6,42 @@ namespace BaiCut.Intelligence.Tests;
 
 public class ToolTests
 {
+    [Fact]
+    public async Task ImportedMediaCanBePlacedAndSplitByBlackWithoutChangingTheOriginal()
+    {
+        var source = new EditSession(Guid.NewGuid(), 900000);
+        source.SetDialogue(new([new(Guid.NewGuid(), 90000,270000,"演示")]));
+        var original = source.Current;
+        var layers = new List<StudioLayerAsset>();
+        var tools = new StudioTools(new(source),0,new())
+        {
+            Analyze = (_,_,_) => throw new NotSupportedException(), Sources = _ => [], Clicks = _ => [], Marks = _ => [],
+            Render = (_,_,_,_,_,_) => throw new NotSupportedException(),
+            LayerMedia = () => layers,
+            AcquireMedia = (name,data,ct) =>
+            {
+                var item = new StudioLayerAsset(Guid.NewGuid(),LayerType.Photo,long.MaxValue);
+                layers.Add(item); return Task.FromResult(item);
+            },
+            Black = (ticks,ct) => Task.FromResult(new RenderedSource(Guid.NewGuid(),ticks))
+        };
+        await Run(tools,"media_import",new { kind = "image" });
+        await Run(tools,"timeline_add_sticker",new {revision=tools.Draft.Revision,mediaIndex=1,start=1,end=3,x=.5,y=.5,width=.4});
+        await Run(tools,"timeline_insert_black",new {revision=tools.Draft.Revision,start=2,duration=1});
+        var state=tools.Draft.State;
+        Assert.Same(original,source.Current);
+        Assert.Equal(990000,state.Duration);
+        Assert.Equal(3,state.Clips.Count);
+        Assert.Equal(2,state.Layers.Count);
+        Assert.Equal(270000,state.Layers[1].Start);
+        Assert.Equal(40,state.Layers[0].Scale);
+        Assert.All(state.Layers,x => Assert.Equal(layers[0].MediaId,x.MediaId));
+        Assert.Null(state.Dialogue.At(220000));
+        Assert.True(tools.Draft.Commit(source));
+        source.Undo();
+        Assert.Same(original,source.Current);
+    }
+
     public static StudioTools Sample()
     {
         var initial = new EditSession(Guid.NewGuid(), 900000);
@@ -474,6 +510,6 @@ public class ToolTests
             pauses = new[] { new { id = 2, keep = 0.08 } }
         }));
         Assert.True(cutRes.GetProperty("changed").GetBoolean());
-        Assert.Equal(37, StudioTools.Catalog.Count);
+        Assert.Equal(46, StudioTools.Catalog.Count);
     }
 }

@@ -16,6 +16,25 @@ public sealed class PointerSource
     public IReadOnlyList<MotionPoint> Clicks { get; }
     public PointerLook? Default { get; }
     public bool HasPath => Default != null;
+    // Source was validated when loaded. Slice to this retained interval, plus the
+    // preceding sample as an anchor. Avoid rescanning the whole recording per cut.
+    private ArraySegment<PointerSample> SamplesFor(EditClip clip)
+    {
+        var all = (PointerSample[])Samples;
+        int Lower(long tick)
+        {
+            int lo = 0, hi = all.Length;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (all[mid].Tick < tick) lo = mid + 1; else hi = mid;
+            }
+            return lo;
+        }
+        int start = Math.Max(0, Lower(clip.Start) - 1);
+        return new(all,start,Lower(checked(clip.Start + clip.Length)) - start);
+    }
+
     public FollowTrack For(EditClip clip)
     {
         var config = clip.Pointer ?? Default ?? new PointerLook(Visible: false, Rings: false);
@@ -32,7 +51,7 @@ public sealed class PointerSource
                     prior = entry.Value.Value;
                     if (prior.Style.Mode == config.Mode && prior.Style.Percent == config.Percent) break;
                 }
-                hit = new(() => prior?.Reframe(config) ?? new FollowTrack(Samples, clip.Start, clip.Length, config));
+                hit = new(() => prior?.Reframe(config) ?? new FollowTrack(SamplesFor(clip), clip.Start, clip.Length, config));
                 if (_cache.Count >= 6) _cache.Remove(_cache.Keys.First());
                 _cache.Add(key, hit);
             }

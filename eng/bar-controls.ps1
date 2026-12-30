@@ -1,5 +1,18 @@
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $buttonCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+function Start-BaiCutEntry([string]$entry,[string]$runtime) {
+    $existing=@(Get-Process -Name BaiCut -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $stub=Start-Process -FilePath $entry -PassThru -WindowStyle Hidden
+    if (!$stub.WaitForExit(5000) -or $stub.ExitCode) {throw "Launcher failure $entry"}
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $child=Get-Process -Name BaiCut -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $existing -and $_.Path -eq $runtime } | Select-Object -First 1
+        if($child){return $child}
+        [Threading.Thread]::Sleep(60)
+    } while ($timer.ElapsedMilliseconds -lt 8000)
+    throw "Launcher did not open $runtime"
+}
+
 function Get-BarControls {
     $app.Refresh()
     if ($app.HasExited) {throw "Application quit: $($app.ExitCode)"}

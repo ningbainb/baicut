@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 #define APP_DISPLAY_NAME    L"BaiCut"
-#define APP_VERSION         L"0.1.0-alpha.8"
+#define APP_VERSION         L"0.1.0-alpha.9"
 #define APP_PUBLISHER       L"BaiCut"
 #define UNINSTALL_REG_KEY   L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BaiCut"
 #define FOOTER_MAGIC        "BAICUTSETUP1"
@@ -53,6 +53,10 @@ static BOOL g_noDesktop = FALSE;
 static BOOL g_noStart = FALSE;
 static BOOL g_noStartMenu = FALSE;
 static BOOL g_uninstall = FALSE;
+static BOOL g_isolated = FALSE;
+static const WCHAR *const payload[] = {
+#include "payload.inc"
+};
 static WCHAR g_installDir[MAX_PATH] = {0};
 
 static int S(int px) {
@@ -89,6 +93,8 @@ static void EnsureDirTreeW(const WCHAR *dir) {
 }
 
 static void DeleteTreeW(const WCHAR *dir) {
+    DWORD attr = GetFileAttributesW(dir);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return;
     WCHAR pattern[MAX_PATH];
     if (!PathJoinW(pattern, MAX_PATH, dir, L"*")) return;
     WIN32_FIND_DATAW fd;
@@ -142,48 +148,36 @@ static BOOL MoveTreeMergeW(const WCHAR *src, const WCHAR *dst) {
     return ok;
 }
 
-static BOOL CloseTargetProcessesW(const WCHAR *installDir) {
-    DWORD pids[64];
-    int count = 0;
-    size_t dirLen = wcslen(installDir);
+// Never force-close an editor, an export or a running recording to replace files.
+static BOOL InUseW(const WCHAR *dir) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return TRUE;
-    PROCESSENTRY32W pe;
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            if (pe.th32ProcessID == GetCurrentProcessId()) continue;
-            if (_wcsicmp(pe.szExeFile, L"BaiCut.exe") != 0 && _wcsicmp(pe.szExeFile, L"BaiCut.Editor.exe") != 0) continue;
-            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pe.th32ProcessID);
-            if (!proc) continue;
-            WCHAR path[MAX_PATH];
-            DWORD sz = MAX_PATH;
-            if (QueryFullProcessImageNameW(proc, 0, path, &sz) && sz > dirLen && _wcsnicmp(path, installDir, dirLen) == 0) {
-                if (count < 64) pids[count++] = pe.th32ProcessID;
-            }
-            CloseHandle(proc);
-        } while (Process32NextW(snap, &pe));
-    }
+    PROCESSENTRY32W pe = {0}; pe.dwSize = sizeof(pe);
+    BOOL busy = FALSE;
+    if (Process32FirstW(snap, &pe)) do {
+        if (_wcsicmp(pe.szExeFile, L"BaiCut.exe") && _wcsicmp(pe.szExeFile, L"BaiCut.Editor.exe")) continue;
+        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+        if (!proc) continue;
+        WCHAR path[MAX_PATH]; DWORD n = MAX_PATH;
+        size_t len = wcslen(dir);
+        if (QueryFullProcessImageNameW(proc, 0, path, &n) && n > len && path[len] == L'\\' &&
+            !_wcsnicmp(dir, path, len)) busy = TRUE;
+        CloseHandle(proc);
+    } while (!busy && Process32NextW(snap, &pe));
     CloseHandle(snap);
+    return busy;
+}
 
-    if (count == 0) return TRUE;
-
-    for (HWND h = GetTopWindow(NULL); h; h = GetWindow(h, GW_HWNDNEXT)) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(h, &pid);
-        for (int i = 0; i < count; i++) {
-            if (pid == pids[i]) { PostMessageW(h, WM_CLOSE, 0, 0); break; }
-        }
+static BOOL SafeTargetW(const WCHAR *base, const WCHAR *file, WCHAR *dest) {
+    if (!PathJoinW(dest, MAX_PATH, base, file)) return FALSE;
+    for (WCHAR *p = dest + wcslen(base); ; ++p) {
+        if (*p && *p != L'\\') continue;
+        WCHAR c = *p; *p = 0;
+        DWORD a = GetFileAttributesW(dest);
+        *p = c;
+        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT)) return FALSE;
+        if (!c) return TRUE;
     }
-    for (int i = 0; i < count; i++) {
-        HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pids[i]);
-        if (proc) {
-            if (WaitForSingleObject(proc, 4000) == WAIT_TIMEOUT) TerminateProcess(proc, 0);
-            CloseHandle(proc);
-        }
-    }
-    Sleep(250);
-    return TRUE;
 }
 
 static BOOL CreateShortcutW(const WCHAR *lnkPath, const WCHAR *targetExe, const WCHAR *args, const WCHAR *workDir, const WCHAR *iconPath, const WCHAR *desc) {
@@ -295,15 +289,35 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
         return FALSE;
     }
 
-    SetStatusAsync(L"正在关闭运行中的 BaiCut…", 10);
-    CloseTargetProcessesW(installDir);
+    SetStatusAsync(L"正在检查安装目录…", 10);
+    WCHAR target[MAX_PATH], uninstaller[MAX_PATH];
+    BOOL update = SafeTargetW(installDir, L"Uninstall.exe", uninstaller) &&
+        GetFileAttributesW(uninstaller) != INVALID_FILE_ATTRIBUTES &&
+        SafeTargetW(installDir, L"BaiCut.exe", target) && GetFileAttributesW(target) != INVALID_FILE_ATTRIBUTES;
+    BOOL ok = wcslen(installDir) > 3 && !InUseW(installDir) &&
+        SafeTargetW(installDir, L"Uninstall.exe", uninstaller) &&
+        (update || GetFileAttributesW(uninstaller) == INVALID_FILE_ATTRIBUTES);
+    for (size_t i = 0; ok && i < ARRAYSIZE(payload); i++) {
+        ok = SafeTargetW(installDir, payload[i], target) &&
+            (update || GetFileAttributesW(target) == INVALID_FILE_ATTRIBUTES);
+    }
+    if (!ok) {
+        CloseHandle(hSelf);
+        wcsncpy(errOut, L"请先退出 BaiCut，再选择空目录或原安装目录。便携版请另行解压。", errCap - 1);
+        CoUninitialize();
+        return FALSE;
+    }
 
     WCHAR tempDir[MAX_PATH], tempZip[MAX_PATH], stageDir[MAX_PATH];
     GetTempPathW(MAX_PATH, tempDir);
     swprintf(tempZip, MAX_PATH, L"%lsbaicut-setup-%lu.zip", tempDir, GetCurrentProcessId());
     swprintf(stageDir, MAX_PATH, L"%lsbaicut-stage-%lu", tempDir, GetCurrentProcessId());
-    DeleteTreeW(stageDir);
-    EnsureDirTreeW(stageDir);
+    if (!CreateDirectoryW(stageDir,NULL) || GetFileAttributesW(tempZip) != INVALID_FILE_ATTRIBUTES) {
+        CloseHandle(hSelf);
+        wcsncpy(errOut, L"无法创建独立的安装暂存目录，请重新启动安装程序。", errCap - 1);
+        CoUninitialize();
+        return FALSE;
+    }
 
     SetStatusAsync(L"正在准备安装文件…", 28);
     if (!CopyRangeToFile(hSelf, footer.offset, footer.length, tempZip)) {
@@ -326,24 +340,8 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
     }
     DeleteFileW(tempZip);
 
-    // Find top-level extracted folder inside stageDir
-    WCHAR srcRoot[MAX_PATH];
-    wcsncpy(srcRoot, stageDir, MAX_PATH - 1);
-    srcRoot[MAX_PATH - 1] = 0;
-    WCHAR findPat[MAX_PATH];
-    PathJoinW(findPat, MAX_PATH, stageDir, L"*");
-    WIN32_FIND_DATAW fd;
-    HANDLE hf = FindFirstFileW(findPat, &fd);
-    if (hf != INVALID_HANDLE_VALUE) {
-        do {
-            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                PathJoinW(srcRoot, MAX_PATH, stageDir, fd.cFileName);
-                break;
-            }
-        } while (FindNextFileW(hf, &fd));
-        FindClose(hf);
-    }
+    // No wrapper directory: the archive already contains the two launchers and App.
+    const WCHAR *srcRoot = stageDir;
 
     SetStatusAsync(L"正在安装到目标目录…", 76);
     EnsureDirTreeW(installDir);
@@ -358,7 +356,7 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
 
     // Installed mode uses %LocalAppData%\BaiCut and Videos\BaiCut
     WCHAR portableFlag[MAX_PATH];
-    PathJoinW(portableFlag, MAX_PATH, installDir, L"BaiCut.portable");
+    PathJoinW(portableFlag, MAX_PATH, installDir, L"App\\BaiCut.portable");
     DeleteFileW(portableFlag);
 
     // Write tiny stub-only Uninstall.exe
@@ -371,7 +369,7 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
     WCHAR recExe[MAX_PATH], edExe[MAX_PATH], iconPath[MAX_PATH];
     PathJoinW(recExe, MAX_PATH, installDir, L"BaiCut.exe");
     PathJoinW(edExe, MAX_PATH, installDir, L"BaiCut.Editor.exe");
-    PathJoinW(iconPath, MAX_PATH, installDir, L"Assets\\BaiCut.ico");
+    PathJoinW(iconPath, MAX_PATH, installDir, L"App\\Assets\\BaiCut.ico");
 
     if (mkDesktop) {
         WCHAR desk[MAX_PATH];
@@ -398,7 +396,7 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
         }
     }
 
-    RegisterUninstaller(installDir, uninstallExe, iconPath);
+    if (!g_isolated) RegisterUninstaller(installDir, uninstallExe, iconPath);
     SetStatusAsync(L"安装完成！", 100);
 
     if (launchAfter) {
@@ -423,32 +421,47 @@ static int PerformUninstall(void) {
         if (r != IDYES) return 0;
     }
 
-    CloseTargetProcessesW(installDir);
-
-    WCHAR desk[MAX_PATH], programs[MAX_PATH];
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk))) {
-        WCHAR lnk[MAX_PATH];
-        PathJoinW(lnk, MAX_PATH, desk, L"BaiCut 录屏.lnk"); DeleteFileW(lnk);
-        PathJoinW(lnk, MAX_PATH, desk, L"BaiCut 剪辑台.lnk"); DeleteFileW(lnk);
+    if (!slash || _wcsicmp(slash + 1, L"Uninstall.exe") || InUseW(installDir)) {
+        if (!g_silent) MessageBoxW(NULL,L"请先保存工程并退出 BaiCut，再从原安装目录卸载。",L"BaiCut",MB_ICONINFORMATION);
+        return 1;
     }
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, programs))) {
-        WCHAR group[MAX_PATH];
-        PathJoinW(group, MAX_PATH, programs, L"BaiCut");
-        DeleteTreeW(group);
+    WCHAR file[MAX_PATH], registered[MAX_PATH];
+    DWORD size=sizeof(registered);
+    if (!g_isolated && (RegGetValueW(HKEY_CURRENT_USER, UNINSTALL_REG_KEY, L"InstallLocation",
+            RRF_RT_REG_SZ, NULL, registered, &size) != ERROR_SUCCESS || _wcsicmp(registered,installDir))) return 1;
+    if (!SafeTargetW(installDir,L"App\\BaiCut.exe",file) || GetFileAttributesW(file)==INVALID_FILE_ATTRIBUTES) return 1;
+    for (size_t i = 0; i < ARRAYSIZE(payload); ++i)
+        if (!SafeTargetW(installDir, payload[i], file)) return 1;
+    for (size_t i = 0; i < ARRAYSIZE(payload); ++i) {
+        if (!SafeTargetW(installDir, payload[i], file)) continue;
+        DeleteFileW(file);
+        WCHAR *cut;
+        while ((cut = wcsrchr(file, L'\\')) && cut > file+wcslen(installDir)) {
+            *cut=0;
+            if (!RemoveDirectoryW(file)) break;
+        }
     }
-    RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_REG_KEY);
-
-    // Self-delete the install folder cleanly after this process exits
-    WCHAR cmd[MAX_PATH + 96];
-    swprintf(cmd, MAX_PATH + 96, L"cmd.exe /c ping -n 2 127.0.0.1 >nul & rmdir /s /q \"%ls\"", installDir);
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof(si));
-    ZeroMemory(&pi, sizeof(pi));
-    si.cb = sizeof(si);
-    CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
-    if (pi.hThread) CloseHandle(pi.hThread);
-    if (pi.hProcess) CloseHandle(pi.hProcess);
+    if (!g_isolated) {
+        WCHAR desk[MAX_PATH], programs[MAX_PATH];
+        if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk))) {
+            if (SafeTargetW(desk,L"BaiCut 录屏.lnk",file)) DeleteFileW(file);
+            if (SafeTargetW(desk,L"BaiCut 剪辑台.lnk",file)) DeleteFileW(file);
+        }
+        if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, programs))) {
+            const WCHAR *links[]={L"BaiCut\\BaiCut 录屏.lnk",L"BaiCut\\BaiCut 剪辑台.lnk",L"BaiCut\\卸载 BaiCut.lnk"};
+            for (size_t i=0;i<ARRAYSIZE(links);++i)
+                if(SafeTargetW(programs,links[i],file)) DeleteFileW(file);
+            if (SafeTargetW(programs,L"BaiCut",file)) RemoveDirectoryW(file);
+        }
+        RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_REG_KEY);
+    }
+    // Never recursively remove the target directory. Unrelated projects may live here.
+    WCHAR tmp[MAX_PATH], retired[MAX_PATH];
+    if (GetTempPathW(MAX_PATH, tmp) && GetTempFileNameW(tmp, L"BCT", 0, retired)) {
+        MoveFileExW(selfPath, retired, MOVEFILE_REPLACE_EXISTING);
+        DeleteFileW(retired);
+    }
+    RemoveDirectoryW(installDir);
     return 0;
 }
 
@@ -476,7 +489,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_fontSub   = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
         g_fontUI    = CreateFontW(-S(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
 
-        HWND hTitle = CreateWindowW(L"STATIC", L"安装 BaiCut  0.1.0-alpha.8", WS_CHILD | WS_VISIBLE, S(26), S(20), S(468), S(32), hwnd, NULL, NULL, NULL);
+        HWND hTitle = CreateWindowW(L"STATIC", L"安装 BaiCut  0.1.0-alpha.9", WS_CHILD | WS_VISIBLE, S(26), S(20), S(468), S(32), hwnd, NULL, NULL, NULL);
         SendMessageW(hTitle, WM_SETFONT, (WPARAM)g_fontTitle, TRUE);
         HWND hSub = CreateWindowW(L"STATIC", L"轻量化 Windows 录屏与剪辑台（无需管理员权限，自动保留已有数据）", WS_CHILD | WS_VISIBLE, S(26), S(56), S(468), S(22), hwnd, NULL, NULL, NULL);
         SendMessageW(hSub, WM_SETFONT, (WPARAM)g_fontSub, TRUE);
@@ -611,6 +624,7 @@ static void ParseArgs(LPWSTR cmdLine) {
         else if (_wcsicmp(argv[i], L"/UNINSTALL") == 0) g_uninstall = TRUE;
         else if (_wcsicmp(argv[i], L"/NODESKTOP") == 0) g_noDesktop = TRUE;
         else if (_wcsicmp(argv[i], L"/NOSTART") == 0) g_noStart = TRUE;
+        else if (_wcsicmp(argv[i], L"/ISOLATED") == 0) g_isolated = TRUE;
         else if (_wcsicmp(argv[i], L"/NOSTARTMENU") == 0) g_noStartMenu = TRUE;
         else if (_wcsnicmp(argv[i], L"/DIR=", 5) == 0) {
             wcsncpy(g_installDir, argv[i] + 5, MAX_PATH - 1);
@@ -623,6 +637,7 @@ static void ParseArgs(LPWSTR cmdLine) {
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nShow) {
     (void)hPrev; (void)nShow;
     ParseArgs(lpCmdLine);
+    if (g_isolated) g_noDesktop = g_noStart = g_noStartMenu = TRUE;
     if (g_uninstall) return PerformUninstall();
 
     if (g_installDir[0] == 0) {

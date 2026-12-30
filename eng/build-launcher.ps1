@@ -17,14 +17,21 @@ if(!$clang -or !$linker) {
     $linker=Get-Command (Join-Path $bin 'lld-link.exe') -ErrorAction SilentlyContinue
 }
 $zig=Get-Command zig.exe -ErrorAction SilentlyContinue
+$rcFile=Join-Path (Split-Path -Parent $Source) 'BaiCutLauncher.rc'
+$res=Join-Path $dir 'BaiCutLauncher.res'
+$zigPath=if($zig){$zig.Source}else{Join-Path (Split-Path (Split-Path $PSScriptRoot)) '.local-tools/zig-windows-x86_64-0.13.0/zig.exe'}
+if(Test-Path -LiteralPath $zigPath) { & $zigPath rc /nologo "/fo$res" $rcFile }
+elseif(Get-Command rc.exe -ErrorAction SilentlyContinue){ & rc.exe /nologo "/fo$res" $rcFile }
+else { & llvm-rc.exe /FO $res $rcFile }
+if ($LASTEXITCODE -or !(Test-Path -LiteralPath $res)) { throw 'Launcher icon compilation failed.' }
 if($clang -and $linker) {
     & $clang.Source /nologo /c /O2 /GS- /Zl "/Fo$obj" $Source
     if ($LASTEXITCODE) {throw 'Launcher compilation failed.'}
-    & $linker.Source /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj kernel32.lib
+    & $linker.Source /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj $res kernel32.lib
 } elseif ((Get-Command cl.exe -ErrorAction SilentlyContinue) -and (Get-Command link.exe -ErrorAction SilentlyContinue)) {
     cl.exe /nologo /c /O2 /GS- /Zl "/Fo$obj" $Source
     if ($LASTEXITCODE) {throw 'Launcher compilation failed.'}
-    link.exe /nologo /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj kernel32.lib
+    link.exe /nologo /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj $res kernel32.lib
 } else {
     $tool=if($zig){$zig.Source}else{Join-Path (Split-Path (Split-Path $PSScriptRoot)) '.local-tools/zig-windows-x86_64-0.13.0/zig.exe'}
     if (!(Test-Path -LiteralPath $tool)) {throw 'Install LLVM (clang-cl, lld-link), launch from a Visual Studio x64 developer shell, or add Zig 0.13.0 to PATH.'}
@@ -44,7 +51,7 @@ ExitProcess
     if ($LASTEXITCODE) {throw 'Launcher import lib failed.'}
     & $tool cc -target x86_64-windows-gnu -O2 -fno-stack-protector -ffreestanding -c $Source -o $obj
     if ($LASTEXITCODE) {throw 'Launcher compilation failed.'}
-    & $tool lld-link /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj $lib
+    & $tool lld-link /subsystem:windows /nodefaultlib /entry:wWinMainCRTStartup /machine:x64 /timestamp:0 "/out:$destination" $obj $res $lib
 }
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $destination)) { throw 'Launcher link failed.' }
 } finally {

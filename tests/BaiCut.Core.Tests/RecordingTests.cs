@@ -92,6 +92,19 @@ public class RecordingTests
     }
 
     [Fact]
+    public void PacerKeepsNewImagesWhenUnderfedSourceDriftsAcrossSlots()
+    {
+        var rate=new FramePacer(60);
+        int[] jitter=[0,2,0,2,-3,1];
+        int count=0;
+        for(long i=0;i<550;i++)
+            if(rate.Accept(i*TimeSpan.TicksPerSecond/55+jitter[i%6]*TimeSpan.TicksPerMillisecond)) count++;
+        Assert.Equal(550,count);
+        Assert.True(rate.Accept(long.MaxValue-1));
+        Assert.False(rate.Accept(long.MaxValue));
+    }
+
+    [Fact]
     public void PacerHonorsStaticGapsAndNeverEmitsBackwards()
     {
         var rate = new FramePacer(60);

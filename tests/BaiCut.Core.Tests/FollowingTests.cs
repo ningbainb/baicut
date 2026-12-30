@@ -7,6 +7,36 @@ public class FollowingTests
         new(points, 0, 900000, new PointerLook(mode, mag));
 
     [Fact]
+    public void PointerBridgesRemovedTimeWithoutMovingTheViewportOrTheClick()
+    {
+        var style = new PointerLook(LensMode.CursorOnly, Smooth:false);
+        PointerSample[] keys = [P(0,.1,.3), P(1,.2,.3), P(2,.9,.8), P(2.125,.9,.8,true)];
+        var first = new FollowTrack(keys,0,90000,style);
+        var next = new FollowTrack(keys,180000,90000,style);
+        var pair = FollowTrack.Join(first,next,true);
+        Assert.InRange(pair.Before.At(89999).CursorX,.15,.9);
+        Assert.Equal(pair.Before.At(89999).CursorX,pair.After.At(0).CursorX,3);
+        Assert.Equal(.9,pair.After.At(11250).CursorX,6);
+        Assert.Equal(0,pair.After.At(11250).Ring,6);
+        Assert.Equal(1,pair.After.At(0).Scale);
+        Assert.Equal(.9,next.At(0).CursorX,6);
+        var earlier = pair.After.At(500);
+        Assert.InRange(earlier.CursorX,pair.After.At(0).CursorX,.9);
+        Assert.Equal(earlier,pair.After.At(500));
+    }
+
+    [Fact]
+    public void NoBridgeOnAnUncutPathOrInvisiblePointer()
+    {
+        var look = new PointerLook(LensMode.CursorOnly);
+        var a = new FollowTrack([P(0,.1,.3)],0,90000,look);
+        var b = new FollowTrack([P(1,.6,.6)],90000,90000,look);
+        Assert.Same(b,FollowTrack.Join(a,b,false).After);
+        var hidden = new FollowTrack([P(2,.7,.6)],180000,90000,look with { Visible = false });
+        Assert.Same(hidden,FollowTrack.Join(a,hidden,true).After);
+    }
+
+    [Fact]
     public void StartsBeforeClickAndWaitsForContinuousMotionBeforeEasingOut()
     {
         var plan = Plan([P(.3, .25, .4), P(1, .25, .4, true), P(1.75, .35, .4), P(2.4, .7, .4), P(3.32, .73, .4), P(4.3, .9, .5)]);

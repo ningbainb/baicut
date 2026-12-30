@@ -1,6 +1,6 @@
-﻿#requires -Version 7.2
+#requires -Version 7.2
 [CmdletBinding()]
-param([switch] $NoRestore, [switch] $Offline, [string] $ModelCache, [switch] $Portable, [switch] $BundleModels, [switch] $SkipTrim)
+param([switch] $NoRestore, [switch] $Offline, [string] $ModelCache, [switch] $Portable, [switch] $BundleModels, [switch] $SkipTrim, [switch] $PassThru)
 # Unified self-contained portable Windows x64 package.
 # -Portable ships zero weights (~36.6 MiB) with in-app on-demand download & offline import for Whisper (181 MiB) and Qwen3 (1.06 GiB).
 # -BundleModels ships the EXACT same portable program files with both models pre-bundled in Models\.
@@ -14,7 +14,8 @@ try {
     if ($version -notmatch '^[a-z0-9.-]+$') { throw 'Unexpected version.' }
     $name = if ($Portable) { "BaiCut-$version-portable-win-x64" } else { "BaiCut-$version-win-x64" }
     $root=(New-Item -ItemType Directory -Path ("artifacts/packages/"+[guid]::NewGuid().ToString('N')) -Force).FullName
-    $folder=Join-Path $root $name
+    $package=Join-Path $root $name
+    $folder=Join-Path $package 'App'
     if (!$NoRestore) {
         dotnet restore BaiCut.slnx --locked-mode
         if ($LASTEXITCODE) { throw 'Locked restore failed.' }
@@ -66,7 +67,8 @@ try {
 
     # Unified portable layout: portable settings/recordings/on-demand models + tiny native Editor launcher.
     [IO.File]::WriteAllText((Join-Path $folder 'BaiCut.portable'),"portable-v1",[Text.Encoding]::ASCII)
-    & "$PSScriptRoot/build-launcher.ps1" -Source 'src/BaiCut.Desktop/Native/EditorLauncher.c' -Output (Join-Path $folder 'BaiCut.Editor.exe')
+    & "$PSScriptRoot/build-launcher.ps1" -Source 'src/BaiCut.Desktop/Native/EditorLauncher.c' -Output (Join-Path $package 'BaiCut.exe')
+    Copy-Item -LiteralPath (Join-Path $package 'BaiCut.exe') -Destination (Join-Path $package 'BaiCut.Editor.exe')
     $weights=(New-Item -Path (Join-Path $folder 'Models') -ItemType Directory -Force).FullName
     if ($BundleModels) {
         $settings=@{Offline=$Offline;SpeechOnly=$false}
@@ -78,7 +80,7 @@ try {
     }
     $tips=Get-Content -LiteralPath 'docs/portable.txt' -Encoding utf8 -Raw
     $guide=Get-Content -LiteralPath 'docs/quickstart.txt' -Encoding utf8 -Raw
-    [IO.File]::WriteAllText((Join-Path $folder '快速上手.txt'),$tips+[Environment]::NewLine+$guide,[Text.UTF8Encoding]::new($true))
+    [IO.File]::WriteAllText((Join-Path $package '快速上手.txt'),$tips+[Environment]::NewLine+$guide,[Text.UTF8Encoding]::new($true))
 
     Copy-Item -LiteralPath 'THIRD_PARTY_NOTICES.md' -Destination $folder
     $licenses=(New-Item -Path (Join-Path $folder 'third_party') -ItemType Directory -Force).FullName
@@ -108,11 +110,12 @@ try {
     foreach ($lib in 'Microsoft.WindowsAppSDK.Foundation','Microsoft.WindowsAppSDK.InteractiveExperiences') {
         Copy-Item -LiteralPath (Join-Path ($assets.packageFolders.Keys | ForEach-Object { Join-Path $_ ($lib.ToLowerInvariant()+'/'+((@($assets.libraries.Keys)+@($deps.libraries.Keys)) | Where-Object { $_ -like "$lib/*" } | Select-Object -First 1).Split('/')[-1]) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) 'license.txt') -Destination (New-Item -ItemType Directory -Path (Join-Path $licenses $lib))
     }
+    $folder=$package
     $zip=Join-Path $root "$name.zip"
     $archive=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entry in (Get-ChildItem -LiteralPath $folder -Recurse -File -Force)) {
-            $relative=[IO.Path]::GetRelativePath($root,$entry.FullName).Replace('\','/')
+            $relative=[IO.Path]::GetRelativePath($package,$entry.FullName).Replace('\','/')
             $level=if ($entry.DirectoryName -eq $weights) { [IO.Compression.CompressionLevel]::NoCompression } else { [IO.Compression.CompressionLevel]::SmallestSize }
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$entry.FullName,$relative,$level) | Out-Null
         }
@@ -120,7 +123,7 @@ try {
     $rawBytes=(Get-ChildItem -LiteralPath $folder -Recurse -File -Force | Measure-Object Length -Sum).Sum
     $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$zip.sha256","$hash  $name.zip`n",[Text.Encoding]::ASCII)
-    [pscustomobject]@{
+    $result=[pscustomobject]@{
         Folder=$folder
         Archive=$zip
         SHA256=$hash
@@ -129,5 +132,6 @@ try {
         ZipMiB=[Math]::Round((Get-Item $zip).Length/1MB,2)
         OnDemandWhisperMiB=if ($BundleModels) { 0 } else { 181.28 }
         OnDemandQwenMiB=if ($BundleModels) { 0 } else { 1056.11 }
-    } | Format-List
+    }
+    if($PassThru) { $result } else { $result | Format-List }
 } finally {Pop-Location}

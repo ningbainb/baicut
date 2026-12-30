@@ -23,7 +23,7 @@ internal sealed class RecorderSettings
 
     public static string DefaultFolder()
     {
-        if (AppStorage.Portable) return Path.Combine(AppContext.BaseDirectory, "Recordings");
+        if (AppStorage.Portable) return Path.Combine(AppStorage.Root, "Recordings");
         string root = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         if (string.IsNullOrWhiteSpace(root)) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
         return Path.Combine(root, "BaiCut");

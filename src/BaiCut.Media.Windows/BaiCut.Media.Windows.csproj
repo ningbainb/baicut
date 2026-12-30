@@ -24,4 +24,7 @@
           Inputs="Native\EffectHost.c;..\..\eng\build-effect.ps1" Outputs="$(HostOutput)">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-effect.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\EffectHost.c&quot; -Output &quot;$(HostOutput)&quot;" />
   </Target>
+  <ItemGroup>
+    <Compile Include="../PackageStorage.cs" Link="PackageStorage.cs" />
+  </ItemGroup>
 </Project>

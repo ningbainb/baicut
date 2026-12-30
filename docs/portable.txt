@@ -1,9 +1,18 @@
-BaiCut 便携版说明（0.1.0-alpha.8 · 双版本同构）
+BaiCut  ·  Windows 11 x64  ·  0.1.0-alpha.9
 
-把整个文件夹解压到可写位置。BaiCut.exe 打开录制条，BaiCut.Editor.exe 直接打开剪辑台。
-两个便携包包含完全一致的 212 个程序文件、UI 和功能（均已通过 ILLink 精简，无需预装 .NET 运行时，自带 3.5 KB 原生启动器与最小 Whisper/Qwen3 CPU 推理引擎），唯一区别是 Models\ 是否预装模型：
-- 轻量便携版（BaiCut-0.1.0-alpha.8-portable-win-x64.zip，约 36.63 MiB）：Models\ 为空。首次点「自动识别字幕」或进入「剪辑设置」「AI 设置」可选择国内镜像 hf-mirror.com / HuggingFace 按需下载，或导入本地 ggml-small-q5_1.bin（181 MB）/ Qwen3-1.7B-Q4_K_M.gguf（1.06 GB）到 Data\Models（自动校验 SHA-256）。
-- 完整离线版（BaiCut-0.1.0-alpha.8-win-x64.zip，约 1.27 GiB）：Models\ 已预装上述两份模型，解压即可完全离线使用字幕和本机 AI 剪辑。
-不下载/不使用本机模型时，也可直接用 Codex CLI（GPT-6-Luna）、Claude Code 或兼容 API。
-本程序的偏好、场景、画布缓存、音效缓存和按需模型默认保存在 Data，录屏默认保存在 Recordings。请保留 BaiCut.portable 文件。
-移动文件夹前先退出程序。选择了文件夹以外的保存位置时，请在换电脑后重新选择。Windows 临时文件和其他客户端的登录仍由所在机器管理。
+双击 BaiCut.exe 打开录制条，双击 BaiCut.Editor.exe 打开剪辑台。
+如使用 ZIP，请完整解压到独立、可写的文件夹。App 存放程序、运行库、图标和许可，请勿拆开或单独移动。
+便携版用 App\BaiCut.portable 标记。首次使用后，偏好和按需模型保存在 Data，录屏默认保存在 Recordings。
+移动时请退出后复制整个文件夹。升级旧版时保留 Data 和 Recordings，避免叠加解压两版程序。
+安装版的偏好和按需模型保存在 %LOCALAPPDATA%\BaiCut，录屏默认保存在系统视频库下的 BaiCut。
+
+轻量便携版和安装版
+录制、跟随和常规剪辑不需要模型。首次使用本地字幕时可下载或导入 ggml-small-q5_1.bin。
+如需本地理解剪辑指令和翻译，可另行导入 Qwen3-1.7B-Q4_K_M.gguf。程序会检查文件的 SHA-256。
+完整离线版
+App\Models 已预装两份模型。所有版本均可调用已有的 Codex CLI 登录，外部推理取决于本机配置和账号额度。
+
+在项目名称旁的菜单里选「整理工程与素材到文件夹…」，可把工程、素材、字幕和鼠标轨迹打包到新目录。
+打开文件夹内的「打开工程.baicut.json」继续编辑。素材可能包含原声、原始轨迹和未剪掉的片段，分享前请确认。
+支持把 Mac 的 .dogscproject 文件夹拖到剪辑器中导入。选择副本的保存位置后，请核对新目录里的迁移说明。
+侧栏边缘和时间线分隔线可拖动，双击恢复默认。时间线上拖动叠加素材可平移，拖动两端可调整时长。

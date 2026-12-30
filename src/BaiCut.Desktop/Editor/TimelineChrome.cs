@@ -15,6 +15,7 @@ internal sealed partial class EditorWindow
     private readonly Dictionary<Guid, Border> _cueFaces = [];
     private readonly StackPanel _toolsMode = Rail(1);
     private readonly StackPanel _stripMode = Rail(1);
+    private readonly TranslateTransform _labelShift = new();
     private readonly Canvas _laneLabels = new();
     private readonly Grid _mapBar = new();
     private readonly Border _mapViewport = new()
@@ -121,7 +122,10 @@ internal sealed partial class EditorWindow
     private void BuildTrackNames(Grid panel)
     {
         _laneLabels.Background = ColorOf(Chrome);
-        Put(panel, _laneLabels, 0, 2);
+        var mask=Put(panel,new Grid(),0,2);
+        mask.SizeChanged+=(_,_)=>mask.Clip=new RectangleGeometry{ Rect=new Windows.Foundation.Rect(0,0,mask.ActualWidth,mask.ActualHeight) };
+        _laneLabels.RenderTransform=_labelShift;
+        Put(mask,_laneLabels);
         _laneLabels.SizeChanged += (_, _) => Labels();
         Labels();
     }
@@ -156,8 +160,24 @@ internal sealed partial class EditorWindow
         });
         Add(132, _soundView ? "wave" : "\uE71E", _soundView ? "声音" : "运镜", () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
             false, null, !_hideMotion, () => { _hideMotion = !_hideMotion; Labels(); DrawTimeline(); });
-        if (_laneLabels.ActualHeight > 170)
-            Add(158, "projects", "叠加", () => SwitchTab(Inspector.Layers), false, null, !_hideOverlay, () => { _hideOverlay = !_hideOverlay; Labels(); DrawTimeline(); });
+        if (_hideOverlay || !_attachLanes || _overlayRows.Count==0)
+        {
+            if (_laneLabels.ActualHeight>171) Add(158,"projects","叠加",()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
+                { _attachLanes=true; _hideOverlay=!_hideOverlay; DrawTimeline(); Labels(); Modes(); });
+            return;
+        }
+        for (int i=FirstRow;i<LastRow;i++)
+        {
+            var lane=_overlayRows[i];
+            string name=LaneName(lane.Kind)+(lane.Number==1 ? "" : lane.Number.ToString());
+            Add(LaneTop+LaneStep*i,lane.Items[0].AudioOnly ? "wave" : "projects",name,()=>
+            {
+                var item=lane.Hit(_position) ?? lane.Items[0];
+                _chosenLayer=item.Id;
+                SwitchTab(item.Card==null ? Inspector.Layers : Inspector.Motion);
+                Seek(item.Start); FollowCursor(true);
+            },false,null,true, i==0 ? ()=>{ _hideOverlay=true; DrawTimeline(); Labels(); } : null);
+        }
     }
 
     private void BuildOverview(Grid panel)

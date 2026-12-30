@@ -54,9 +54,16 @@ public static class InteractionSoundSynth
             long clipEnd = clip.Start + clip.Length;
             if (sounds.ClickEnabled && pointerLookup(clip.SourceId) is { Count: > 0 } samples)
             {
-                foreach (var s in samples)
+                int lo = 0, hi = samples.Count;
+                while (lo < hi)
                 {
-                    if (!s.Visible || !s.Click || s.Tick < clip.Start || s.Tick >= clipEnd) continue;
+                    int mid = lo + (hi - lo) / 2;
+                    if (samples[mid].Tick < clip.Start) lo = mid + 1; else hi = mid;
+                }
+                for (int n = lo; n < samples.Count && samples[n].Tick < clipEnd; n++)
+                {
+                    var s = samples[n];
+                    if (!s.Visible || !s.Click) continue;
                     long outTick = start + (s.Tick - clip.Start);
                     double gain = (outTick - lastClickTick) < DoubleClickTicks ? 0.72 : 1.0;
                     lastClickTick = outTick;
@@ -151,7 +158,7 @@ public static class InteractionSoundSynth
         return 0.96 + frac * 0.08;
     }
 
-    private static void MixClick(float[] mixL, float[] mixR, int offset, ClickSoundVoice voice, float volume, double pitch)
+    private static void MixClick(float[] mixL, float[] mixR, int offset, ClickSoundVoice voice, float volume, double pitch, int origin = 0)
     {
         int frames = voice switch
         {
@@ -160,7 +167,7 @@ public static class InteractionSoundSynth
             _ => (int)(SampleRate * 0.045)
         };
         int end = Math.Min(mixL.Length, offset + frames);
-        uint seed = (uint)(offset * 2654435761u ^ 0x9E3779B9u);
+        uint seed = (uint)((offset + origin) * 2654435761u ^ 0x9E3779B9u);
         for (int i = offset; i < end; i++)
         {
             int idx = i - offset;
@@ -194,7 +201,7 @@ public static class InteractionSoundSynth
         }
     }
 
-    private static void MixMotion(float[] mixL, float[] mixR, int offset, MotionSoundVoice voice, bool push, float volume)
+    private static void MixMotion(float[] mixL, float[] mixR, int offset, MotionSoundVoice voice, bool push, float volume, int origin = 0)
     {
         double duration = (voice, push) switch
         {
@@ -206,7 +213,7 @@ public static class InteractionSoundSynth
         int frames = (int)(SampleRate * duration);
         int end = Math.Min(mixL.Length, offset + frames);
         double lp1 = 0, lp2 = 0, phase = 0;
-        uint seed = (uint)((offset + (push ? 17 : 73)) * 2246822519u);
+        uint seed = (uint)((origin + offset + (push ? 17 : 73)) * 2246822519u);
 
         for (int i = offset; i < end; i++)
         {
@@ -250,12 +257,68 @@ public static class InteractionSoundSynth
         }
     }
 
+    // Sorted cues only. A 500 ms history covers the longest release (420 ms).
+    // Keep one half-second of stereo and its tail in RAM even on multi-hour takes.
+    public static void WriteWave(Stream sink, long duration, IReadOnlyList<InteractionCue> cues,
+        InteractionSoundLook look, CancellationToken token = default)
+    {
+        look.Validate();
+        if (duration <= 0 || duration > 90000L * 5 * 3600) throw new InvalidDataException("操作音轨时长超出 WAV 范围。");
+        int total = checked((int)((duration * SampleRate + 89999) / 90000));
+        Span<byte> header = stackalloc byte[44];
+        Header(header,checked(total*4));
+        sink.Write(header);
+        const int block = SampleRate / 2;
+        var left = new float[block*2];
+        var right = new float[block*2];
+        var bytes = new byte[block*4];
+        int next = 0;
+        bool tail = false;
+        for (int at = 0; at < total; at += block)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = Math.Min(total-at,block);
+            bool touched = false;
+            while (next < cues.Count)
+            {
+                var cue = cues[next];
+                if (cue.Tick >= duration) break;
+                if (cue.Tick < 0 || cue.Gain <= 0) { next++; continue; }
+                int local = (int)(cue.Tick*SampleRate/90000)-at;
+                if (local >= count) break;
+                if (local < 0) throw new InvalidDataException("音效事件需按时间排列。");
+                next++;
+                if (cue.Kind == InteractionCueKind.Click && look.ClickEnabled)
+                    MixClick(left,right,local,look.ClickVoice,(float)(look.ClickVolume/100d*cue.Gain),PitchJitter(cue.Tick),at);
+                else if (cue.Kind != InteractionCueKind.Click && look.MotionEnabled)
+                    MixMotion(left,right,local,look.MotionVoice,cue.Kind == InteractionCueKind.MotionPush,(float)(look.MotionVolume/100d*cue.Gain),at);
+                touched = true;
+            }
+            if (touched || tail)
+            {
+                EncodeSamples(bytes,left,right,count);
+                sink.Write(bytes,0,count*4);
+                Array.Copy(left,block,left,0,block); Array.Clear(left,block,block);
+                Array.Copy(right,block,right,0,block); Array.Clear(right,block,block);
+            }
+            else if (sink.CanSeek && at+count < total) sink.Seek(count*4,SeekOrigin.Current);
+            else { Array.Clear(bytes); sink.Write(bytes,0,count*4); }
+            tail = touched;
+        }
+    }
+
     private static byte[] EncodeWav(float[] left, float[] right)
     {
         int frames = left.Length;
         int dataBytes = frames * Channels * 2;
         var wav = new byte[44 + dataBytes];
-        var span = wav.AsSpan();
+        Header(wav,dataBytes);
+        EncodeSamples(wav.AsSpan(44),left,right,frames);
+        return wav;
+    }
+
+    private static void Header(Span<byte> span,int dataBytes)
+    {
         "RIFF"u8.CopyTo(span[..4]);
         BinaryPrimitives.WriteInt32LittleEndian(span[4..8], 36 + dataBytes);
         "WAVE"u8.CopyTo(span[8..12]);
@@ -270,7 +333,11 @@ public static class InteractionSoundSynth
         "data"u8.CopyTo(span[36..40]);
         BinaryPrimitives.WriteInt32LittleEndian(span[40..44], dataBytes);
 
-        int pos = 44;
+    }
+
+    private static void EncodeSamples(Span<byte> span,float[] left,float[] right,int frames)
+    {
+        int pos = 0;
         for (int i = 0; i < frames; i++)
         {
             short l = (short)Math.Clamp(Math.Round(Math.Tanh(left[i]) * 32767.0), short.MinValue, short.MaxValue);
@@ -279,6 +346,5 @@ public static class InteractionSoundSynth
             BinaryPrimitives.WriteInt16LittleEndian(span[(pos + 2)..(pos + 4)], r);
             pos += 4;
         }
-        return wav;
     }
 }

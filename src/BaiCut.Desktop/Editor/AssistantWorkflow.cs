@@ -64,7 +64,7 @@ internal sealed partial class EditorWindow
         if (options.Engine == Engine.Offline || _approvedModel == options) return true;
         if (Program.Inspect != null) return false;
         var name = options.Engine == Engine.Compatible ? ModelClient.Endpoint(options.Endpoint).Host : CodexCatalog.Label(options);
-        var text = $"允许 {name} 读取本工程的对话、时间线、字幕（现有 {lines} 句）、本地语音转写、标记与点击坐标，并编辑本轮副本。不会附上原始视频、音频、截图或素材路径（主动添加的参考附件除外）。服务可能联网并计费。";
+        var text = $"允许 {name} 读取本工程的对话、时间线、字幕（现有 {lines} 句）、本地语音转写、标记与点击坐标，并编辑本轮副本。不会附上原始视频、音频和原片路径。你主动附加的参考图会随本轮发送。服务可能联网并计费。";
         if (options.Engine != Engine.Compatible) text += " CLI 沿用本机登录，在单独的工作目录运行。";
         if (!options.ReviewFirst) text += " 完成后自动应用，可一次撤销。";
         _dialog = true;
@@ -72,6 +72,8 @@ internal sealed partial class EditorWindow
         {
             var form = Rail(12, true); form.Width = 385;
             form.Children.Add(Tip(text));
+            var snapshots = new CheckBox { Content = "允许读取预览画面和临时图片路径" };
+            if (options.Engine != Engine.Compatible) form.Children.Add(snapshots);
             var trust = new CheckBox { Content = "本次打开这个工程期间记住选择" }; form.Children.Add(trust);
             var response = await new ContentDialog
             {
@@ -82,6 +84,7 @@ internal sealed partial class EditorWindow
                 CloseButtonText = "取消"
             }.ShowAsync();
             if (response != ContentDialogResult.Primary) return false;
+            _allowFrameRead = options.Engine != Engine.Compatible && snapshots.IsChecked == true;
             if (trust.IsChecked == true) _approvedModel = options;
             return true;
         }

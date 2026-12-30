@@ -164,6 +164,13 @@ internal sealed partial class EditorWindow
         actions.Children.Add(Word("打开文件", "打开视频或工程", () => _ = ChooseFiles(false), 115, "\uE8B7", true, 36));
         actions.Children.Add(Word("录制屏幕", "打开录制条", StartRecorder, 110, "\uE7C8", false, 36, White));
         call.Children.Add(actions);
+        call.Children.Add(Word("导入 Mac 工程", "导入 .dogscproject 文件夹并保留原件", () => _ = PickDogProject(), 190, "\uE8B5", false, 31, Tint));
+        if (InterruptedEdits().FirstOrDefault() is { } draft)
+        {
+            var recover = Word("恢复未保存的剪辑    " + draft.LastWriteTime.ToString("MM/dd HH:mm"),
+                "恢复本机草稿并另存", () => _ = ImportMany([draft.FullName]), 264, "\uE777", false, 35, Tint);
+            call.Children.Add(recover);
+        }
         empty.Children.Add(call);
         return empty;
     }
@@ -258,7 +265,7 @@ internal sealed partial class EditorWindow
             var state = Edit;
             var sources = new Dictionary<Guid, VideoAsset>(_assets);
             var first = sources[state.Clips[0].SourceId];
-            await EditorMedia.WarmLens(state, sources, _thumbCancel.Token);
+            if (!_compareOriginal) await EditorMedia.WarmLens(state, sources, _thumbCancel.Token);
             if (_closed || generation != _revision) return;
             _bakedCanvas = !_compareOriginal && (state.Look.Decorated || state.Layers.Any(layer => layer.Card == null && !layer.AudioOnly) || state.Clips.Any(c =>
             {
@@ -275,7 +282,7 @@ internal sealed partial class EditorWindow
             if (!_compareOriginal)
             {
                 await StudioTrack.Attach(sequence, state, size, extra);
-                await InteractionAudio.AttachAsync(sequence, state, sources);
+                await InteractionAudio.AttachAsync(sequence, state, sources, _thumbCancel.Token);
             }
             if (_closed || generation != _revision) return;
             _sequence = sequence;
@@ -389,7 +396,7 @@ internal sealed partial class EditorWindow
             }
             var mainRect = state.Look.Frame(size, source.Width, source.Height);
             var lens = EditorMedia.RunAt(state, at);
-            if (lens.Pointer != null || state.Look.GpuFx) await AddFrame(source.Original(lens, state.Look), point.Ticks - lens.Start, mainRect);
+            if (lens.Pointer != null || state.Look.GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
             else await AddFrame(source.Original(), point.Ticks, mainRect);
             if (state.Look.Decorated)
             {

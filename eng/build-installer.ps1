@@ -18,13 +18,27 @@ if (!(Test-Path -LiteralPath $zig)) { throw 'Zig 0.13.0 not found.' }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('baicut-setup-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $tmp -ItemType Directory -Force | Out-Null
 try {
+    # Embed only the shipped file names. Uninstall must leave unknown content intact.
+    $payload=[IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $paths=@($payload.Entries | ForEach-Object FullName)
+        foreach($required in 'App/BaiCut.exe','App/BaiCut.portable','BaiCut.exe','BaiCut.Editor.exe'){
+            if($required -notin $paths){throw "Missing $required in archive."}
+        }
+        $lines=foreach($path in $paths){
+            if(($path -notin 'BaiCut.exe','BaiCut.Editor.exe','快速上手.txt' -and !$path.StartsWith('App/')) -or
+              $path -match '(^|/)\.{1,2}(/|$)|//|[\\:"\x00-\x1f]'){throw "Unexpected path in archive $path"}
+            'L"'+$path.Replace('/','\\')+'",'
+        }
+        $lines|Set-Content -LiteralPath (Join-Path $tmp 'payload.inc') -Encoding utf8NoBOM
+    } finally { $payload.Dispose() }
     $resObj = Join-Path $tmp 'BaiCutSetup.res'
     $stubExe = Join-Path $tmp 'BaiCutSetupStub.exe'
 
     & $zig rc /nologo "/fo$resObj" $rcSrc
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $resObj)) { throw 'Resource compile failed.' }
 
-    & $zig cc -target x86_64-windows-gnu -O2 -municode '-Wl,--subsystem,windows' -o $stubExe $cSrc $resObj -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ladvapi32 -lkernel32
+    & $zig cc -target x86_64-windows-gnu -O2 -municode '-Wl,--subsystem,windows' -I $tmp -o $stubExe $cSrc $resObj -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ladvapi32 -lkernel32
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $stubExe)) { throw 'Installer stub compile failed.' }
 
     $stubBytes = [IO.File]::ReadAllBytes($stubExe)

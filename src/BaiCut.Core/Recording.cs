@@ -131,15 +131,25 @@ public sealed class CaptureClock
 public sealed class FramePacer
 {
     private readonly int _fps;
-    private long _lastSlot = -1;
+    private long _lastAccepted = -1, _phase;
     public FramePacer(int fps) => _fps = fps is 30 or 60 ? fps : throw new ArgumentOutOfRangeException(nameof(fps));
 
     public bool Accept(long ticks)
     {
-        if (ticks < 0) return false;
-        long slot = (ticks * _fps + TimeSpan.TicksPerSecond * 6 / 25) / TimeSpan.TicksPerSecond;
-        if (slot <= _lastSlot) return false;
-        _lastSlot = slot;
+        // Measure actual source cadence. A late image may recover phase at the next
+        // boundary, but a static gap cannot bank an unlimited burst of frames.
+        const long period = TimeSpan.TicksPerSecond;
+        if (ticks < 0 || ticks <= _lastAccepted) return false;
+        if (_lastAccepted < 0 || ticks - _lastAccepted >= 2 * period / _fps)
+            _phase = 0;
+        else
+        {
+            long elapsed = (ticks - _lastAccepted) * _fps;
+            long phase = _phase + elapsed - period;
+            if (elapsed < period * 38 / 100 || phase < -period * 24 / 100) return false;
+            _phase = Math.Min(period * 72 / 100,phase);
+        }
+        _lastAccepted = ticks;
         return true;
     }
 }

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Buffers.Binary;
 using BaiCut.Core;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -18,7 +19,7 @@ public static class InteractionAudio
     private static MemoryStream? _stream;
     public static string? AuditioningPath { get; private set; }
 
-    public static async Task<bool> AttachAsync(MediaComposition sequence, EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files)
+    public static async Task<bool> AttachAsync(MediaComposition sequence, EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CancellationToken token = default)
     {
         if (!edit.Sounds.Enabled) return false;
         var cues = await Task.Run(() => InteractionSoundSynth.CollectCues(
@@ -31,31 +32,52 @@ public static class InteractionAudio
             })).ConfigureAwait(false);
         if (cues.Count == 0) return false;
 
-        byte[]? wav = await Task.Run(() => InteractionSoundSynth.RenderWav(edit.Duration, cues, edit.Sounds)).ConfigureAwait(false);
-        if (wav is not { Length: > 44 }) return false;
-
-        string hash = Convert.ToHexString(SHA256.HashData(wav))[..16].ToLowerInvariant();
-        string folder = Path.Combine(AppStorage.Home, "SoundCache");
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"sfx-{hash}.wav");
-        if (!File.Exists(path))
-        {
-            string tmp = Path.Combine(folder, $".sfx-{Guid.NewGuid():N}.tmp");
-            try
-            {
-                await File.WriteAllBytesAsync(tmp, wav).ConfigureAwait(false);
-                try { File.Move(tmp, path, false); }
-                catch (IOException) when (File.Exists(path)) { }
-                PruneCache(folder, 16);
-            }
-            finally { if (File.Exists(tmp)) try { File.Delete(tmp); } catch (IOException) { } }
-        }
-
+        string path = await Task.Run(() => PrepareMix(edit,cues,token),token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         var file = await StorageFile.GetFileFromPathAsync(path);
         var track = await BackgroundAudioTrack.CreateFromFileAsync(file);
         track.Volume = 1.0;
         sequence.BackgroundAudioTracks.Add(track);
         return true;
+    }
+
+    // Cache by the render inputs. Revisiting an edit no longer synthesizes and hashes
+    // a full recording before the code can discover the exact same sound in the cache.
+    private static string PrepareMix(EditSnapshot edit,IReadOnlyList<InteractionCue> cues,CancellationToken token)
+    {
+        using var key = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var mix = edit.Sounds;
+        Span<byte> stamp = stackalloc byte[24];
+        stamp.Clear();
+        BinaryPrimitives.WriteInt64LittleEndian(stamp,edit.Duration);
+        stamp[8]=2;
+        stamp[9]=(byte)mix.ClickVoice; stamp[10]=(byte)mix.MotionVoice;
+        stamp[11]=(byte)mix.ClickVolume; stamp[12]=(byte)mix.MotionVolume;
+        stamp[13]=(byte)(mix.ClickEnabled ? 1 : 0); stamp[14]=(byte)(mix.MotionEnabled ? 1 : 0);
+        key.AppendData(stamp);
+        foreach (var cue in cues)
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(stamp,cue.Tick);
+            BinaryPrimitives.WriteDoubleLittleEndian(stamp[8..],cue.Gain);
+            stamp[16]=(byte)cue.Kind;
+            key.AppendData(stamp[..17]);
+        }
+        token.ThrowIfCancellationRequested();
+        string hash = Convert.ToHexString(key.GetHashAndReset())[..32].ToLowerInvariant();
+        string folder = Path.Combine(AppStorage.Home, "SoundCache");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder,$"sfx-{hash}.wav");
+        if (File.Exists(path)) return path;
+        string tmp = Path.Combine(folder,$".sfx-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var output = new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536))
+                InteractionSoundSynth.WriteWave(output,edit.Duration,cues,mix,token);
+            try { File.Move(tmp,path,false); } catch (IOException) when (File.Exists(path)) { }
+            PruneCache(folder,16);
+            return path;
+        }
+        finally { try { File.Delete(tmp); } catch(IOException) { } }
     }
 
     public static void Audition(bool isMotion, int voice, int volume)
@@ -188,10 +210,13 @@ public static class InteractionAudio
         {
             var files = new DirectoryInfo(folder).GetFiles("sfx-*.wav")
                 .OrderByDescending(f => f.LastWriteTimeUtc)
-                .Skip(keep)
                 .ToArray();
-            foreach (var f in files)
+            long total = 0;
+            for (int i = 0; i < files.Length; ++i)
             {
+                var f = files[i];
+                total += f.Length;
+                if (i == 0 || (i < keep && total <= 512L * 1024 * 1024)) continue;
                 try { f.Delete(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }

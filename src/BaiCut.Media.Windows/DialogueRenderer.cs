@@ -151,18 +151,8 @@ public static partial class CaptionRenderer
                 var key = (text.Text, text.Secondary);
                 if (!cache.TryGetValue(key, out var cached))
                 {
-                    var frame = await Task.Run(() => DrawDialogue(text, style, size), token);
-                    string path = Path.Combine(Path.GetTempPath(), "BaiCut-" + Guid.NewGuid().ToString("N") + ".png");
-                    using (var stream = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
-                    using (var random = stream.AsRandomAccessStream())
-                    {
-                        temps.Add(path);
-                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, random);
-                        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)frame.Box.Width,
-                            (uint)frame.Box.Height, 96, 96, frame.Bgra);
-                        await encoder.FlushAsync();
-                    }
-                    cached = (await StorageFile.GetFileFromPathAsync(path), frame.Box);
+                    cached = await RenderTile(new(size,null,style,text.Text,text.Secondary), () => DrawDialogue(text,style,size),
+                        BitmapAlphaMode.Premultiplied,temps,token);
                     cache[key] = cached;
                 }
                 var pose = Pose(cached.Box, style, p);

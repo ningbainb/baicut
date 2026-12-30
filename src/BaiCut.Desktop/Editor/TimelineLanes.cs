@@ -149,40 +149,120 @@ internal sealed partial class EditorWindow
         }
     }
 
+    private const double LaneTop=158, LaneStep=27;
+    private IReadOnlyList<LayerLanes> _overlayRows=[];
+    private IReadOnlyList<LayerClip>? _laneSource;
+    private readonly Dictionary<Guid,Border> _overlayItems=[];
+    private LayerClip? _dragLayer,_dragPreview;
+    private long _dragAnchor;
+    private int _dragPart;
+    private double _verticalOrigin;
+    private int FirstRow => Math.Max(0,(int)((_scroll.VerticalOffset-LaneTop)/LaneStep)-4);
+    private int LastRow => Math.Min(_overlayRows.Count,(int)((_scroll.VerticalOffset+_scroll.ActualHeight-LaneTop)/LaneStep)+6);
+    private static string LaneName(LayerType kind) => kind switch
+    {
+        LayerType.Audio=>"配乐", LayerType.Mic=>"话筒", LayerType.Narration=>"旁白",
+        LayerType.SystemSound=>"系统", LayerType.Photo=>"贴图", LayerType.Motion=>"动效", _=>"叠加"
+    };
+
+    private void ArrangeLanes()
+    {
+        var source = _attachLanes && Ready ? Edit.Layers : null;
+        bool changed = !ReferenceEquals(source,_laneSource) || ShowMotionLane!=_laneWasMotion;
+        if(changed)
+        {
+            _laneSource=source;
+            _laneWasMotion=ShowMotionLane;
+            _overlayRows=source==null ? [] : LayerLanes.Pack(source,_laneWasMotion);
+        }
+        double height=Math.Max(157,_scroll.ActualHeight-1);
+        if (_attachLanes && !_hideOverlay && _overlayRows.Count>0) height=Math.Max(height,LaneTop+LaneStep*_overlayRows.Count+7);
+        _timeline.Height=height;
+        if(changed || Math.Abs(_scroll.VerticalOffset-_verticalOrigin)>42) Labels();
+        _verticalOrigin=_scroll.VerticalOffset;
+        _overlayItems.Clear();
+    }
+
     private void DrawLayerLanes(EditSnapshot edit, double low, double high)
     {
         if (!_attachLanes || _hideOverlay) return;
-        foreach (var track in edit.Layers)
+        for(int row=FirstRow; row<LastRow; row++)
         {
-            if (track.Card != null && ShowMotionLane) continue;
-            if (track.Start >= edit.Duration || X(track.Start) > high || X(track.Start + track.Length) < low) continue;
-            var segment = Tile(track.AudioOnly ? 0x288879u : 0x8548CFu, 2);
-            segment.IsHitTestVisible = false;
-            segment.Width = Math.Max(2, X(Math.Min(track.Start + track.Length, edit.Duration)) - X(track.Start));
-            bool hasSpace = _scroll.ActualHeight >= 180;
-            segment.Height = hasSpace ? 15 : 4;
-            if (hasSpace && segment.Width > 52)
+            double y=LaneTop+row*LaneStep+2;
+            foreach(var track in _overlayRows[row].Items)
             {
-                var name = Copy(track.Card != null ? "  动效" : track.AudioOnly ? "  声音" : "  画中画", 9.5, White, 560);
-                segment.Child = name;
+                if (track.Start>=edit.Duration || X(track.Start)>high) break;
+                if(X(track.Start+track.Length)<low)continue;
+                bool selected=track.Id==_chosenLayer;
+                uint fill=track.Kind switch { LayerType.Video=>0x415AACu, LayerType.Photo=>0x885CC7u,LayerType.Motion=>0x8750C3u,
+                    LayerType.Narration or LayerType.Mic=>0x15776Fu,_=>0x348275u };
+                var segment = Tile(fill,5);
+                segment.IsHitTestVisible=false;
+                segment.Width=Math.Max(2,X(Math.Min(track.Start+track.Length,edit.Duration))-X(track.Start)-1);
+                segment.Height=22;
+                segment.BorderBrush=ColorOf(selected ? Blue : 0x101318u, selected ? (byte)255 : (byte)45);
+                segment.BorderThickness=new Thickness(selected ? 2 : .5);
+                if(segment.Width>38)
+                {
+                    string name=track.Card?.Title ?? (_tracks.TryGetValue(track.MediaId,out var asset) ?
+                        System.IO.Path.GetFileNameWithoutExtension(asset.Source) : LaneName(track.Kind));
+                    var text=Copy(name,10.8,White,560);
+                    text.Margin=new Thickness(7,0,6,0);
+                    segment.Child=text;
+                }
+                _overlayItems[track.Id]=Pin(_timeline,segment,X(track.Start),y);
             }
-            double y = hasSpace ? 160 : (track.AudioOnly ? 157 : 128);
-            Pin(_timeline, segment, X(track.Start), y);
         }
     }
 
-    private LayerClip? PickLayer(double y, long at)
+    private LayerClip? PickLayer(double y,long at)
     {
-        if (_hideOverlay || !_attachLanes) return null;
-        bool more = _scroll.ActualHeight >= 180;
-        if (more)
+        if (_hideOverlay || !_attachLanes || y<LaneTop) return null;
+        int row=(int)((y-LaneTop)/LaneStep);
+        return row<_overlayRows.Count ? _overlayRows[row].Hit(at) : null;
+    }
+
+    private void BeginLayerMove(LayerClip layer,double x,long tick)
+    {
+        _chosenLayer=layer.Id;
+        _tab=layer.Card==null ? Inspector.Layers : Inspector.Motion;
+        _dragLayer=_dragPreview=layer;
+        _dragAnchor=tick;
+        double start=X(layer.Start), end=X(layer.Start+layer.Length);
+        _dragPart=end-start<22 ? 0 : x-start<7 ? -1 : end-x<7 ? 1 : 0;
+        _edge=5;
+        Seek(tick); DrawInspector();
+        if(_overlayItems.TryGetValue(layer.Id,out var face)) face.Opacity=.75;
+    }
+
+    private void MoveLayer(long tick)
+    {
+        if (_dragLayer is not { } item) return;
+        long min=Math.Min(1500,item.Length), end=item.Start+item.Length;
+        var change=item;
+        if (_dragPart<0)
         {
-            if (y is < 159 or > 179) return null;
-            return Edit.Layers.LastOrDefault(l => l.Start <= at && l.Start + l.Length > at);
+            long earliest=item.Card!=null || item.Kind==LayerType.Photo ? 0 : Math.Max(0,item.Start-item.Offset);
+            long start=Math.Clamp(Snap(tick),earliest,end-min);
+            change=item with { Start=start,Length=end-start,Offset=item.Card!=null || item.Kind==LayerType.Photo ? 0 : item.Offset+start-item.Start };
         }
-        bool audio = y >= 155;
-        if (!audio && y is < 126 or >= 133) return null;
-        return Edit.Layers.LastOrDefault(l => l.AudioOnly == audio && l.Start <= at && l.Start + l.Length > at);
+        else if (_dragPart>0)
+        {
+            long limit=Edit.Duration-item.Start;
+            if(_tracks.TryGetValue(item.MediaId,out var media)) limit=Math.Min(limit,media.Duration-item.Offset);
+            change=item with { Length=Math.Clamp(Snap(tick)-item.Start,min,Math.Max(min,limit)) };
+        }
+        else
+        {
+            long start=Math.Clamp(Snap(Math.Max(0,item.Start+tick-_dragAnchor)),0,Math.Max(0,Edit.Duration-item.Length));
+            change=item with { Start=start };
+        }
+        _dragPreview=change;
+        if(_overlayItems.TryGetValue(item.Id,out var face))
+        {
+            Canvas.SetLeft(face,X(change.Start));
+            face.Width=Math.Max(2,X(change.Start+change.Length)-X(change.Start)-1);
+        }
     }
 
     private readonly Dictionary<Guid, float[]> _peaks = [];

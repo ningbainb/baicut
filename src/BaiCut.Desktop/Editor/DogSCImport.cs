@@ -1,0 +1,294 @@
+using System.Text.Json;
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private static bool IsDogProject(string path) =>
+        string.Equals(Path.GetFileName(path),"project.json",StringComparison.OrdinalIgnoreCase) &&
+        Path.GetDirectoryName(path)?.EndsWith(".dogscproject",StringComparison.OrdinalIgnoreCase) == true;
+
+    private async Task PickDogProject()
+    {
+        if (_loading || _dialog || Working) return;
+        _dialog = true;
+        string? file=null;
+        try
+        {
+            var picker=new FolderPicker { SuggestedStartLocation=PickerLocationId.VideosLibrary };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
+            var package=await picker.PickSingleFolderAsync();
+            if(package==null) return;
+            file=Path.Combine(package.Path,"project.json");
+            if(!IsDogProject(file) || !File.Exists(file)) { Notify("请选择包含 project.json 的 .dogscproject 文件夹。"); return; }
+        }
+        catch(Exception ex) { Notify("无法选择 Mac 工程。" + ex.Message); return; }
+        finally { _dialog=false; }
+        if(file!=null) await ImportMany([file]);
+    }
+
+    private async Task<string?> ChooseDestinationForDog(string file)
+    {
+        var confirm = new ContentDialog { XamlRoot=_root.XamlRoot, Title="导入 Mac 工程副本",
+            Content="选一个新位置保存媒体和可编辑的 BaiCut 工程，原文件保持不变。可迁移常速切点、标记、字幕、指针及部分叠加轨。复杂动效和调色可能不同，详情会写入迁移说明。",
+            PrimaryButtonText="选择保存位置", CloseButtonText="取消" };
+        if(await confirm.ShowAsync()!=ContentDialogResult.Primary) return null;
+        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
+        var destination = await picker.PickSingleFolderAsync();
+        if(destination==null) return null;
+        string relative=Path.GetRelativePath(Path.GetDirectoryName(file)!,destination.Path);
+        if (!Path.IsPathRooted(relative) && relative!=".." && !relative.StartsWith(@"..\",StringComparison.Ordinal))
+            throw new InvalidDataException("请选择 Mac 工程包以外的目录。");
+        return destination.Path;
+    }
+
+    // DogSC ProjectMediaModel, ProjectTimeline and PostProductionModel, upstream f57b469.
+    private static JsonElement Field(JsonElement obj,string key) =>
+        obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(key,out var value) ? value : default;
+    private static string Value(JsonElement obj,string key,string fallback="") =>
+        Field(obj,key) is { ValueKind:JsonValueKind.String } s ? s.GetString() ?? fallback : fallback;
+    private static double Number(JsonElement obj,string key,double fallback=0) =>
+        Field(obj,key) is { ValueKind:JsonValueKind.Number } n && n.TryGetDouble(out var d) && double.IsFinite(d) ? d : fallback;
+    private static IEnumerable<JsonElement> Items(JsonElement obj,string key)
+    {
+        var v=Field(obj,key);
+        if (v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) yield break;
+        if (v.ValueKind!=JsonValueKind.Array || v.GetArrayLength()>20000) throw new InvalidDataException("Mac 工程轨道数据无效。");
+        foreach (var i in v.EnumerateArray()) yield return i;
+    }
+    private static long MacTicks(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < -.00001 || seconds>86400) throw new InvalidDataException("Mac 工程时间范围无效。");
+        return (long)Math.Round(Math.Max(0,seconds)*90000);
+    }
+
+    // Every imported file must lie inside this package, including intermediate directories.
+    private static string PackageFile(string folder,string relative,params string[] extensions)
+    {
+        if(string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(':') ||
+            !extensions.Contains(Path.GetExtension(relative),StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("工程包含不支持的素材类型或外部路径。请在 Mac 上先收集素材。");
+        var path=folder;
+        foreach(string component in relative.Split('/','\\'))
+        {
+            if(component is "" or "." or ".." || component.EndsWith('.') || component.EndsWith(' '))
+                throw new InvalidDataException("工程引用不在包内。");
+            path=Path.Combine(path,component);
+            if((File.GetAttributes(path) & FileAttributes.ReparsePoint)!=0)
+                throw new InvalidDataException("请将链接的文件替换为实际素材。");
+        }
+        return path;
+    }
+
+    private static PointerRecording? ReadMacPointers(string path,CancellationToken token)
+    {
+        if(new FileInfo(path).Length>96*1024*1024) throw new InvalidDataException("Mac 指针文件过大。");
+        var samples=new List<PointerSample>();
+        foreach(string line in File.ReadLines(path))
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if(line.Length>16384 || samples.Count>=PointerPath.Maximum) throw new InvalidDataException("指针记录超出范围。");
+            using var doc=JsonDocument.Parse(line);
+            var record=doc.RootElement;
+            var point=Field(record,"location");
+            if (point.ValueKind!=JsonValueKind.Object) continue;
+            long tick=MacTicks(Number(record,"time"));
+            bool pressed=Value(record,"kind") is "leftClick" or "rightClick";
+            double x=Number(point,"x",-1), y=Number(point,"y",-1);
+            bool inside=x is >=0 and <=1 && y is >=0 and <=1 && Field(record,"outsideCaptureClick").ValueKind!=JsonValueKind.True;
+            var shape=Value(record,"cursorAssetID").ToLowerInvariant() switch
+            {
+                "hand" or "pointinghand" => CursorShape.Hand, "ibeam" or "text" => CursorShape.Text,
+                "crosshair" => CursorShape.Cross, "resizeleftright" => CursorShape.Horizontal,
+                "resizeupdown" => CursorShape.Vertical, _=>CursorShape.Arrow
+            };
+            samples.Add(inside ? new(tick,x,y,true,pressed,shape) : new(tick,0,0,false));
+        }
+        if(!samples.Any(s=>s.Visible))return null;
+        var sorted=samples.OrderBy(s=>s.Tick).ThenByDescending(s=>s.Click).DistinctBy(s=>s.Tick).ToArray();
+        PointerPath.Validate(sorted);
+        return new(sorted,LensMode.Clicks);
+    }
+
+    private static CanvasLook MacCanvas(JsonElement canvas)
+    {
+        int aspect=Value(canvas,"aspectRatio") switch { "16:9"=>1,"9:16"=>2,"1:1"=>3,"4:3"=>4,_=>0 };
+        int frame=Value(canvas,"screenFrame") switch
+        {
+            "windowLight"=>1,"windowDark"=>2,"browserLight"=>3,"browserDark"=>4,
+            "devicePhone" or "devicePhonePortrait" or "devicePhoneLandscape"=>5,
+            "deviceTablet" or "deviceTabletPortrait" or "deviceTabletLandscape"=>6,_=>0
+        };
+        var title=Value(canvas,frame is 3 or 4 ? "screenFrameBrowserAddress" : "screenFrameTitle");
+        return new(aspect,(int)Math.Clamp(Math.Round(Number(canvas,"padding")/10.8),0,30),0,
+            (int)Math.Clamp(Math.Round(Number(canvas,"cornerRadius")/10.8),0,12),
+            (int)Math.Clamp(Math.Round(Number(canvas,"shadowStrength")*100),0,100),
+            FrameKind:frame,FrameText:title[..Math.Min(title.Length,120)]);
+    }
+
+    private async Task<string> ConvertDogProject(string path,string destination,CancellationToken token)
+    {
+        var info = new FileInfo(path);
+        if(!IsDogProject(path) || !info.Exists || info.Length > 16 * 1024 * 1024 || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("Mac 工程清单不存在或过大。");
+        await using var stream=info.OpenRead();
+        using var doc=await JsonDocument.ParseAsync(stream,cancellationToken:token);
+        var project=doc.RootElement;
+        int version=Field(project,"version").GetInt32();
+        if(version is <23 or >28)throw new InvalidDataException("当前只支持 DogSC 23 至 28 版工程。");
+        var timeline=Field(project,"timeline");
+        var sequence=Field(timeline,"sourceSequence");
+        string kind=Value(sequence,"kind","fullRecording");
+        if(kind is not ("fullRecording" or "edited")) throw new InvalidDataException("不认识这类主轨。");
+        string folder=info.DirectoryName!;
+        var notes=new HashSet<string> { $"DogSC v{version} · 已新建可编辑副本，原包未写入。",
+            "画布边距、圆角、字幕样式、轨迹和自动运镜使用 Windows 渲染方式，分享前请预览核对。" };
+        Guid primary=Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var manifests=new Dictionary<Guid,JsonElement>{{primary,Field(project,"media")}};
+        foreach(var source in Items(project,"additionalSources"))
+            manifests.Add(source.GetProperty("id").GetGuid(),Field(source,"media"));
+        var files=new Dictionary<Guid,FileRef>();
+        var tracks=new Dictionary<Guid,PointerRecording>();
+        var clips=new List<EditClip>();
+        var extras=new List<LayerReference>();
+        var paths=new Dictionary<string,Guid>(StringComparer.OrdinalIgnoreCase);
+        var style=Field(project,"cursorStyle");
+        var layerCache=new Dictionary<(string,LayerType),(Guid Id,long Duration)>();
+        long duration=0;
+        var segments=kind=="edited" ? Items(sequence,"segments").ToArray() : new JsonElement[1];
+        if(segments.Length is <1 or >10000)throw new InvalidDataException("Mac 工程没有有效主轨。");
+        foreach(var segment in segments)
+        {
+            token.ThrowIfCancellationRequested();
+            if(Math.Abs(Number(segment,"playbackRate",1)-1)>.00001)
+                throw new InvalidDataException("此工程含变速主轨，请在 Mac 先渲染变速段，以免字幕与画面错位。");
+            var inserted=Field(segment,"media");
+            bool extra=inserted.ValueKind==JsonValueKind.Object;
+            var id=Field(segment,"sourceID") is { ValueKind:JsonValueKind.String } sourceId ? sourceId.GetGuid() : primary;
+            if(!extra && !manifests.ContainsKey(id)) throw new InvalidDataException("找不到片段的录制源。");
+            var media=extra ? default : manifests[id];
+            var screen=Field(media,"screen");
+            string file=PackageFile(folder,extra ? Value(inserted,"path") : Value(screen,"relativePath","media/device-0001.mov"),Formats);
+            if(extra) id=paths.TryGetValue(file,out var found) ? found : Guid.NewGuid();
+            if(!files.ContainsKey(id))
+            {
+                if(files.Count>=512) throw new InvalidDataException("素材数量过多。");
+                var video=await VideoAsset.Load(file,id);
+                string events=Value(Field(media,"pointerEvents"),"relativePath");
+                if(events!="")
+                {
+                    var eventPath=PackageFile(folder,events,".jsonl");
+                    var recording=await Task.Run(()=>ReadMacPointers(eventPath,token),token);
+                    if(recording!=null)tracks[id]=recording;
+                }
+                paths[file]=id;
+                files[id]=new(id,file,video.Duration,tracks.ContainsKey(id));
+            }
+            long begin=MacTicks(Number(segment,"sourceStart")+Number(screen,"sourceStartTime")-Number(screen,"startOffset"));
+            long length=kind=="edited" ? MacTicks(Number(segment,"sourceDuration")) : files[id].Length-begin;
+            if(length<=0 || begin+length>files[id].Length+3000)throw new InvalidDataException("剪辑点超出原片时长，请核对录屏素材。");
+            length=Math.Min(length,files[id].Length-begin);
+            PointerLook? pointer=tracks.ContainsKey(id) ? new PointerLook(Visible:Field(style,"isVisible").ValueKind!=JsonValueKind.False,
+                HideWhenIdle:Field(style,"hideWhenIdle").ValueKind==JsonValueKind.True,
+                Rings:Field(style,"showsClickEffect").ValueKind!=JsonValueKind.False,
+                Press:Field(style,"pressesOnClick").ValueKind!=JsonValueKind.False) : null;
+            clips.Add(new EditClip(Guid.NewGuid(),id,begin,length){Pointer=pointer});
+            if(Field(segment,"sceneStyle").ValueKind==JsonValueKind.Object || Field(segment,"crop").ValueKind==JsonValueKind.Object)
+                notes.Add("片段独立样式或裁切未迁移，保留全局画布。");
+            foreach(var (slot,type) in new[]{("microphone",LayerType.Mic),("camera",LayerType.Video)})
+            {
+                var input=Field(media,slot);
+                var relative=Value(input,"relativePath");
+                if(relative=="")continue;
+                var linked=PackageFile(folder,relative,type==LayerType.Video ? Formats : Sounds);
+                double shift=Number(input,"sourceStartTime")-Number(input,"startOffset");
+                if(Math.Abs(Number(input,"sourceTimeScale",1)-1)>.000001 || Items(input,"syncAnchors").Any())
+                    notes.Add("副轨的分段时钟校准需手动复核，已使用起始偏移。");
+                long pos=begin+(long)Math.Round(shift*90000);
+                long trim=Math.Max(0,-pos);
+                if(trim>=length) continue;
+                await AddLayerSource(linked,type,duration+trim,length-trim,Math.Max(0,pos),default);
+            }
+            duration+=length;
+        }
+
+        var cues=new List<CaptionCue>();
+        foreach(var cue in Items(timeline,"subtitleCues"))
+        {
+            var timing=Field(cue,"timing");
+            long start=MacTicks(Number(timing,"startTime"));
+            long end=Math.Min(duration,start+MacTicks(Number(timing,"duration")));
+            string text=Value(cue,"text"), secondary=Value(cue,"secondaryText");
+            if(end<=start || string.IsNullOrWhiteSpace(text)) { notes.Add("空白或超出主轨范围的字幕已略过。");continue; }
+            cues.Add(new(Guid.NewGuid(),start,end,text,secondary));
+        }
+        var marks=new List<EditorMark>();
+        foreach(var m in Items(project,"recordingMarkers"))
+        {
+            var id=Field(m,"sourceID") is { ValueKind:JsonValueKind.String } s ? s.GetGuid() : primary;
+            if(files.ContainsKey(id)) marks.Add(new(id,MacTicks(Number(m,"sourceTime"))));
+        }
+        foreach(var (list,type) in new[]{("videoClips",LayerType.Video),("audioClips",LayerType.Audio),("stickerClips",LayerType.Photo)})
+        {
+            foreach(var overlay in Items(timeline,list))
+            {
+                string relative=Value(overlay,type==LayerType.Photo ? "relativePath" : "sourcePath");
+                if(relative=="" && type==LayerType.Photo) { notes.Add("Mac 原生标题贴纸需手动重建。");continue; }
+                if(Math.Abs(Number(overlay,"playbackRate",1)-1)>.00001)
+                { notes.Add("变速叠加素材未迁移。");continue; }
+                string file=PackageFile(folder,relative,type==LayerType.Photo ? Photos : type==LayerType.Audio ? Sounds : Formats);
+                var timing=Field(overlay,"timing");
+                long start=MacTicks(Number(timing,"startTime"));
+                long length=Math.Min(duration-start,MacTicks(Number(timing,"duration")));
+                if(length>0) await AddLayerSource(file,type,start,length,MacTicks(Number(overlay,"sourceStart")),overlay);
+            }
+        }
+        foreach(var (key,label) in new[]{("zoomClips","自定义运镜"),("screenMotionClips","屏幕运动"),
+            ("cameraMotionClips","镜头动效"),("screenEffectClips","屏幕滤镜"),("mosaicClips","隐私遮挡"),
+            ("animationClips","HTML 动效"),("primarySegmentAudioOverrides","分段音量"),("keyboardEdits","键盘事件")})
+        {
+            var v=Field(timeline,key);
+            if(v.ValueKind==JsonValueKind.Array && v.GetArrayLength()>0 || v.ValueKind==JsonValueKind.Object && v.EnumerateObject().Any())
+                notes.Add("未迁移 "+label+"。");
+        }
+        if(Items(timeline,"mosaicClips").Any())
+            throw new InvalidDataException("工程含隐私遮挡，为避免导出泄露，请先在 Mac 将遮挡合入原片。");
+        var canvas=MacCanvas(Field(project,"canvas"));
+        var captions=new CaptionTrack(cues.OrderBy(c=>c.Start));
+        _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
+        var title=Value(project,"title");
+        if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
+        var output=new ProjectFile(6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+            extras.ToArray(),captions.Cues.ToArray());
+        return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
+
+        async Task AddLayerSource(string file,LayerType type,long start,long length,long offset,JsonElement details)
+        {
+            if(!layerCache.TryGetValue((file,type),out var source))
+            {
+                if (layerCache.Count>=120) throw new InvalidDataException("叠加素材过多。");
+                var track=await StudioTrack.Load(file,type);
+                source=(Guid.NewGuid(),track.Duration);
+                layerCache.Add((file,type),source);
+            }
+            length=Math.Min(length,source.Duration-offset);
+            if(length<=0) { notes.Add("部分副轨超出可用素材范围。");return; }
+            var position=Field(details,"position");
+            int size=(int)Math.Clamp(Math.Round(Number(details,"width",.28)*100),5,100);
+            int Place(string key) => position.ValueKind!=JsonValueKind.Object ? 92 :
+                (int)Math.Clamp(Math.Round((Number(position,key,.5)*100-size*.5)*100/Math.Max(1,100-size)),0,100);
+            double volume=Field(details,"isMuted").ValueKind==JsonValueKind.True ? 0 : Math.Clamp(Number(details,"volume",1),0,1);
+            var layer=new LayerClip(Guid.NewGuid(),type,start,length,offset,volume,size,Place("x"),Place("y"),
+                (int)Math.Clamp(Math.Round(Number(details,"opacity",1)*100),0,100)){SharedSource=source.Id};
+            extras.Add(new(file,layer));
+        }
+    }
+}

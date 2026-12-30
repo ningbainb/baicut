@@ -5,14 +5,14 @@ namespace BaiCut.Media.Windows;
 public static class AppStorage
 {
     private const string Inside = "@app/";
-    public static bool Portable { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "BaiCut.portable"));
-    public static string Home { get; } = Portable ? Path.Combine(AppContext.BaseDirectory, "Data") :
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut");
+    public static bool Portable => PackageStorage.Portable;
+    public static string Root => PackageStorage.Root;
+    public static string Home => PackageStorage.Data;
 
     public static string StorePath(string path)
     {
         if (!Portable || string.IsNullOrWhiteSpace(path)) return path;
-        var relative = Path.GetRelativePath(AppContext.BaseDirectory, path);
+        var relative = Path.GetRelativePath(Root, path);
         if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(@"..\", StringComparison.Ordinal))
             return path;
         return Inside + relative.Replace('\\', '/');
@@ -23,6 +23,6 @@ public static class AppStorage
         if (!Portable || string.IsNullOrWhiteSpace(path) || !path.StartsWith(Inside, StringComparison.Ordinal)) return path;
         var relative = path[Inside.Length..];
         if (Path.IsPathRooted(relative) || relative.Split('/', '\\').Contains("..")) return "";
-        return Path.GetFullPath(relative, AppContext.BaseDirectory);
+        return Path.GetFullPath(relative, Root);
     }
 }

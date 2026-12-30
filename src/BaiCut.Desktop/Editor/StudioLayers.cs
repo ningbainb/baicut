@@ -20,7 +20,7 @@ internal sealed partial class EditorWindow
     private double _takeSpeed;
     private readonly Border _takeStatus = Tile(0xB5353C, 10);
     private readonly TextBlock _takeTimer = Copy("", 12, White, 620);
-    private static readonly string[] Photos = [".png", ".jpg", ".jpeg", ".bmp"];
+    private static readonly string[] Photos = [".png", ".jpg", ".jpeg", ".bmp", ".webp"];
     private static readonly string[] Sounds = [".wav", ".mp3", ".aac", ".m4a", ".wma", ".flac"];
 
     private void SetupTakeControls()

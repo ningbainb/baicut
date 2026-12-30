@@ -13,10 +13,7 @@ public static class LocalLanguageModel
     public static string? ResolveModelPath() =>
         ResolveFrom(
             Path.Combine(AppContext.BaseDirectory, "Models", ModelName),
-            File.Exists(Path.Combine(AppContext.BaseDirectory, "BaiCut.portable"))
-                ? Path.Combine(AppContext.BaseDirectory, "Data", "Models", ModelName)
-                : "",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaiCut", "Models", ModelName));
+            Path.Combine(PackageStorage.Data, "Models", ModelName));
 
     public static string? ResolveFrom(params string[] candidates)
     {

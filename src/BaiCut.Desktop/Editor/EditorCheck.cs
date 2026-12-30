@@ -27,6 +27,20 @@ internal sealed partial class EditorWindow
             if(!Ready)throw new InvalidOperationException("Sample not loaded.");
             await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Playback");
             Program.Trace("Loaded");
+            if (File.Exists(Path.Combine(folder,"check-tools.bench")))
+            {
+                var turn = StartTools();
+                var tools = turn.Tools;
+                await tools.Call("timeline_insert_black", System.Text.Json.JsonSerializer.SerializeToElement(
+                    new {revision=tools.Draft.Revision, start=1.0, duration=.5}), CancellationToken.None);
+                await tools.Call("sound_create", System.Text.Json.JsonSerializer.SerializeToElement(
+                    new {revision=tools.Draft.Revision,start=1.0,events=new[]{new {type="click",at=0d},new {type="release",at=.1}}}), CancellationToken.None);
+                var draft=tools.Draft.State;
+                if (draft.Clips.Count != 3 || draft.Layers.Count!=1 || Edit.Clips.Count!=1 || Edit.Layers.Count!=0)
+                    throw new InvalidOperationException("Media tools did not isolate the draft.");
+                await EditorMedia.Export(draft,turn.Files,720,30,folder,"black-sound",null,CancellationToken.None,turn.Tracks);
+                Program.Trace("Generated black insert and sound on private draft.");
+            }
             Play();
             await WaitUntil(()=>_position>9000,"Playing");
             PausePlayback();
@@ -73,12 +87,57 @@ internal sealed partial class EditorWindow
                 throw new InvalidOperationException("Missing migration backup.");
             var layered=Path.Combine(folder,"studio.baicut.json");
             await Persist(layered);
-            await ImportMany([layered]);
+            var standalone = await CollectProjectAsync(folder,null,CancellationToken.None);
+            var manifest = System.Text.Json.JsonSerializer.Deserialize<ProjectFile>(
+                await File.ReadAllTextAsync(standalone), System.Text.Json.JsonSerializerOptions.Web)!;
+            if (manifest.Assets.Any(a=>Path.IsPathRooted(a.Path) || a.Path.StartsWith("..")) ||
+                manifest.Layers!.Any(l=>Path.IsPathRooted(l.Path) || l.Path.StartsWith("..")))
+                throw new InvalidOperationException("Collected project still has outside references.");
+            await ImportMany([standalone]);
             if(!Ready || Edit.Layers.Count!=1 || Edit.Layers[0].Start!=12000 || Edit.Clips[0].Caption==null)
                 throw new InvalidOperationException("Reopen lost layers or titles.");
             await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Project preview");
             Program.Trace("Reopened with layers");
-            await EditorMedia.Export(Edit,_assets,720,30,folder,"result",null,CancellationToken.None,_tracks);
+            if (File.Exists(Path.Combine(folder,"check-tools.bench")))
+            {
+                var mac = Directory.CreateDirectory(Path.Combine(folder,"迁移.dogscproject")).FullName;
+                File.Copy(Path.Combine(folder,"sample.mp4"),Path.Combine(mac,"screen.mp4"));
+                await File.WriteAllTextAsync(Path.Combine(mac,"pointer.jsonl"),
+                    "{\"time\":0,\"kind\":\"move\",\"location\":{\"x\":0.2,\"y\":0.7}}\n"+
+                    "{\"time\":1,\"kind\":\"leftClick\",\"location\":{\"x\":0.8,\"y\":0.3}}\n");
+                string reference=System.Text.Json.JsonSerializer.Serialize(new {
+                    version=28,title="迁移验证",media=new {screen=new {relativePath="screen.mp4"},pointerEvents=new {relativePath="pointer.jsonl"}},
+                    timeline=new {sourceSequence=new {kind="edited",segments=new[] {
+                        new {sourceStart=0,sourceDuration=2},new {sourceStart=4,sourceDuration=1}}},
+                        subtitleCues=new[]{new {text="测试",secondaryText="Test",timing=new {startTime=.25,duration=.75}}}},
+                    recordingMarkers=new[]{new {sourceTime=1.2}} });
+                var origin=Path.Combine(mac,"project.json");
+                await File.WriteAllTextAsync(origin,reference);
+                var migrated=await ConvertDogProject(origin,folder,CancellationToken.None);
+                var converted=System.Text.Json.JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(migrated),
+                    System.Text.Json.JsonSerializerOptions.Web)!;
+                if (converted.Clips.Length!=2 || converted.Clips[1].Start!=360000 || converted.Dialogue?.Single().Secondary!="Test" ||
+                    !converted.Assets.Single().WithCursor || converted.Marks.Length!=1 || await File.ReadAllTextAsync(origin)!=reference)
+                    throw new InvalidDataException("DogSC conversion lost edits or changed the input manifest.");
+                await LoadProject(migrated);
+                if(Edit.Duration != 270000 || _assets.Values.First().Pointer?.Clicks.Count!=1) throw new InvalidDataException("Mac project load failure.");
+                await LoadProject(standalone);
+                Program.Trace("Read-only DogSC v28 conversion, collected package and independent cursor verified.");
+            }
+            var renderWatch=System.Diagnostics.Stopwatch.StartNew();
+            var completed=await EditorMedia.Export(Edit,_assets,720,30,folder,"result",null,CancellationToken.None,_tracks);
+            if(File.Exists(Path.Combine(folder,"check-tools.bench")))
+            {
+                double firstExport=renderWatch.Elapsed.TotalMilliseconds;
+                renderWatch.Restart();
+                var reused=await EditorMedia.Export(Edit,_assets,720,30,folder,"reused",null,CancellationToken.None,_tracks);
+                double copyTime=renderWatch.Elapsed.TotalMilliseconds;
+                using var a=File.OpenRead(completed);
+                using var b=File.OpenRead(reused);
+                if(!System.Security.Cryptography.SHA256.HashData(a).SequenceEqual(System.Security.Cryptography.SHA256.HashData(b)))
+                    throw new InvalidOperationException("Repeated export changed the media.");
+                Program.Trace($"Verified independent exports, original {firstExport:F2} ms, repeat {copyTime:F2} ms");
+            }
             Program.Trace($"Editor OK. Duration={EditSession.Time(Edit.Duration).TotalSeconds:F4}");
             var prior = _player;
             var captions = Enumerable.Range(0,250).Select(i=>new Subtitle(i*1800,i*1800+900,"片段 "+(i+1))).ToArray();

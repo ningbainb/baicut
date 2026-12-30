@@ -14,10 +14,11 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private sealed record ToolTurn(StudioTools Tools, Dictionary<Guid, VideoAsset> Files, EditSession Source);
+    private sealed record ToolTurn(StudioTools Tools, Dictionary<Guid, VideoAsset> Files, EditSession Source, Dictionary<Guid,StudioTrack> Tracks);
     private readonly List<string> _runs = [];
     private ToolTurn? _turnPreview;
     private ModelOptions? _approvedModel;
+    private bool _allowFrameRead;
     private string? _snapshotDir;
     private DispatcherQueueTimer? _activityTimer;
     private readonly Stopwatch _turnClock = new();
@@ -108,6 +109,7 @@ internal sealed partial class EditorWindow
         }
         bool useCompose = state.Look.Decorated || state.Look.Padding > 0 || state.Clips.Any(c => c.Pointer != null) ||
             state.Clips.Any(c => Math.Abs((double)files[c.SourceId].Width / files[c.SourceId].Height - (double)src.Width / src.Height) > .002);
+        await EditorMedia.WarmLens(state,files,token);
         var sequence = useCompose ? await EditorMedia.Compose(state, files, size) : EditorMedia.Plain(state, files);
         using var thumb = await sequence.GetThumbnailAsync(
             EditSession.Time(Math.Clamp(time, 0, Math.Max(0, state.Duration - 1))),
@@ -131,12 +133,13 @@ internal sealed partial class EditorWindow
         return new CanvasSnapshotResult(pngPath, (int)decoder.PixelWidth, (int)decoder.PixelHeight);
     }
 
-    private ToolTurn StartTools()
+    private ToolTurn StartTools(bool allowFrameRead = false)
     {
         var source = _session!;
         var files = new Dictionary<Guid, VideoAsset>(_assets);
         var events = new Dictionary<Guid, MotionPoint[]>(_clicks);
         var marks = _marks.ToArray();
+        var layers = new Dictionary<Guid,StudioTrack>(_tracks);
         var folder = _folder;
         var tools = new StudioTools(new(source), _position, new(_gapMs, Math.Min(260, _gapMs - 80)))
         {
@@ -146,11 +149,31 @@ internal sealed partial class EditorWindow
             PointerAvailable = id => files.TryGetValue(id, out var asset) && asset.Pointer?.HasPath == true,
             Sources = s => s.Clips.Select(c => c.SourceId).Distinct().Select(id => files[id])
                 .Select(a => new StudioSource(a.Id, a.Width, a.Height, a.Fps, a.HasAudio) { Duration = a.Duration }).ToArray(),
-            LayerMedia = () => _tracks.Select(kv => new StudioLayerAsset(kv.Key, kv.Value.Kind, kv.Value.Duration)).ToArray(),
+            Black = async (length,ct) =>
+            {
+                var asset = await BlackClipAsync(folder,length,files.Values.First(),ct);
+                files[asset.Id] = asset;
+                return new(asset.Id,asset.Duration);
+            },
+            AcquireMedia = async (method,p,ct) =>
+            {
+                if (layers.Count >= 120) throw new InvalidOperationException("工程已达到素材数量上限。");
+                var track = await AcquireTrackAsync(method,p,folder,ct);
+                var key = Guid.NewGuid();
+                layers[key] = track;
+                return new(key,track.Kind,track.Duration);
+            },
+            ExportAudio = async (state,ct) =>
+            {
+                await ConfirmMediaAsync("导出工程音频", $"把当前方案的混音保存到本机？不会将音频发送给助手。\n{folder}",ct);
+                var result = await EditorMedia.Export(state,files,720,30,folder,_name+" 混音",null,ct,layers,ExportCodec.Audio);
+                Notify("已导出 " + Path.GetFileName(result));
+            },
+            LayerMedia = () => layers.Select(kv => new StudioLayerAsset(kv.Key, kv.Value.Kind, kv.Value.Duration)).ToArray(),
             Clicks = s => s.Clips.SelectMany((c, i) => (events.GetValueOrDefault(c.SourceId) ?? [])
                 .Where(p => p.Tick >= c.Start && p.Tick < c.Start + c.Length).Select(p => p with { Tick = s.At(i) + p.Tick - c.Start })),
             Marks = s => marks.SelectMany(m => s.Map.Occurrences(m.SourceId, m.Ticks).Select(point => point.Ticks)),
-            Snapshot = (state, t, maxDim, ct) => RenderSnapshotAsync(state, files, t, maxDim, ct),
+            Snapshot = allowFrameRead ? (state, t, maxDim, ct) => RenderSnapshotAsync(state, files, t, maxDim, ct) : null,
             AddMark = (at, _) =>
             {
                 if (!Ready) return;
@@ -190,7 +213,7 @@ internal sealed partial class EditorWindow
                 }
             }
         };
-        return new(tools, files, source);
+        return new(tools, files, source, layers);
     }
 
     private Task<object> DispatchTool(ToolTurn turn, string name, JsonElement args, CancellationToken token)
@@ -212,10 +235,22 @@ internal sealed partial class EditorWindow
         return queue.Task.WaitAsync(token);
     }
 
+    private void AcceptLibrary(ToolTurn turn)
+    {
+        bool modified=false;
+        foreach(var item in turn.Tracks)
+        {
+            if(!_tracks.TryAdd(item.Key,item.Value)) continue;
+            _importedMedia.Add(item.Key); modified=true;
+        }
+        if(modified) { _metadataChange=true; UpdateEditor(); }
+    }
+
     private bool CommitTurn(ToolTurn turn)
     {
         if (!Ready || _session != turn.Source || turn.Tools.LockCaptions != _cueLocked || turn.Tools.LockVideo != _clipLocked ||
             !turn.Tools.Draft.Commit(turn.Source)) return false;
+        AcceptLibrary(turn);
         foreach (var file in turn.Files.Values)
             if (_assets.TryAdd(file.Id, file)) StartThumbnails(file);
         var changes = turn.Tools.Draft.Activity.Take(20).ToArray();
@@ -237,7 +272,7 @@ internal sealed partial class EditorWindow
         try
         {
             PausePlayback();
-            if (preview && !await WatchDraft(turn.Tools.Draft.State, turn.Files, new Dictionary<Guid, StudioTrack>(_tracks), stop.Token)) return;
+            if (preview && !await WatchDraft(turn.Tools.Draft.State, turn.Files, turn.Tracks, stop.Token)) return;
             if (!CommitTurn(turn)) Notify("时间线已更新，未应用旧方案。");
         }
         catch (Exception e) { Notify(e.Message); }
@@ -246,8 +281,8 @@ internal sealed partial class EditorWindow
 
     private async Task RunModelTools(ModelOptions options, string input, IReadOnlyList<ChatAttachment> attachments, CancellationToken token)
     {
-        var turn = StartTools();
         if (!await MaySend(options, Edit.Dialogue.Cues.Count)) throw new OperationCanceledException();
+        var turn = StartTools(_allowFrameRead && options.Engine != Engine.Compatible);
         token.ThrowIfCancellationRequested();
         SetLiveActivity(new(AgentActivityKind.Thinking, "连接 " + ModelClient.Name(options.Engine) + "…"));
         var history = _chatEntries
@@ -283,6 +318,7 @@ internal sealed partial class EditorWindow
             _chatEntries.Add(new("assistant", "本轮没有修改时间线。", Meta: metaFinal));
         if (!turn.Tools.Draft.Changed)
         {
+            AcceptLibrary(turn);
             if (streamedBlock) _chatEntries.Add(new("activity", "本轮未改动时间线。"));
             SaveConversation();
             return;

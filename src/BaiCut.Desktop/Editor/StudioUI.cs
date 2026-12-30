@@ -9,8 +9,8 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private const uint White = 0xFFFFFF, Paper = 0xEBECEF, Text = 0x181B22, Sub = 0x646C79,
-        Faint = 0xE5E7EB, AccentBlue = 0x2563EB, Tint = 0xEEF4FF;
+    private const uint White = 0xFFFFFF, Paper = 0xEDEDEE, Text = 0x191B22, Sub = 0x646B79,
+        Faint = 0xE6E6E8, AccentBlue = 0x2D5EBE, Tint = 0xEBF1FC;
     private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     private static readonly Dictionary<(uint Color, byte Alpha), SolidColorBrush> Brushes = [];
     private static bool _night;
@@ -39,13 +39,14 @@ internal sealed partial class EditorWindow
         return brush;
     }
 
+    private static readonly FontFamily StudioFont = new("Segoe UI Variable Text, Microsoft YaHei UI");
     private static TextBlock Copy(string text, double size = 13, uint color = Text, ushort weight = 450) => new()
     {
         Text = text,
         FontSize = size,
         Foreground = ColorOf(color),
         FontWeight = new FontWeight { Weight = weight },
-        FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+        FontFamily = StudioFont,
         VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis,
         TextWrapping = TextWrapping.NoWrap,
@@ -103,7 +104,7 @@ internal sealed partial class EditorWindow
         uint? fill = null, double radius = 8)
     {
         var rest = fill.HasValue ? ColorOf(fill.Value) : ColorOf(Chrome, 0);
-        var over = ColorOf(fill == AccentBlue ? 0x1C4EA9u : fill == Text ? 0x343B49u : 0xE9EDF4u);
+        var over = ColorOf(fill == AccentBlue ? 0x244E9Eu : fill == Text ? 0x343B49u : 0xE9EDF4u);
         var key = new Button
         {
             Style = (Style)Application.Current.Resources["BarButton"],

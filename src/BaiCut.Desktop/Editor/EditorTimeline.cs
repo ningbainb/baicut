@@ -19,8 +19,8 @@ internal sealed partial class EditorWindow
     {
         HorizontalScrollMode = ScrollMode.Enabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        VerticalScrollMode = ScrollMode.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollMode = ScrollMode.Enabled,
         ZoomMode = ZoomMode.Disabled
     };
     private readonly Dictionary<Guid, ImageSource[]> _thumbs = [];
@@ -63,24 +63,8 @@ internal sealed partial class EditorWindow
 
     private void BuildTimeline()
     {
-        var divider = Put(_root, new Grid { Background = ColorOf(0xF1F2F4) }, 0, 2);
-        divider.Children.Add(new Border { Background = ColorOf(0xC5CBD3), Width = 46, Height = 2, CornerRadius = new CornerRadius(1) });
-        double startHeight = 0, anchorY = 0;
-        divider.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(_root).Properties.IsLeftButtonPressed || !divider.CapturePointer(e.Pointer)) return;
-            startHeight = _root.RowDefinitions[3].ActualHeight;
-            anchorY = e.GetCurrentPoint(_root).Position.Y;
-        };
-        divider.PointerMoved += (_, e) =>
-        {
-            if (startHeight <= 0) return;
-            double dy = anchorY - e.GetCurrentPoint(_root).Position.Y;
-            _customTimeline = Math.Clamp(startHeight + dy, 204, Math.Max(206, _root.ActualHeight * .55));
-            _root.RowDefinitions[3].Height = new GridLength(_customTimeline.Value);
-        };
-        divider.PointerReleased += (_, e) => { startHeight = 0; divider.ReleasePointerCapture(e.Pointer); };
-        divider.PointerCaptureLost += (_, _) => startHeight = 0;
+        var line = Put(_root, new Border { Background = ColorOf(Faint), Height = 1 }, 0, 2);
+        line.VerticalAlignment = VerticalAlignment.Bottom;
         var panel = Put(_root, Matrix([84, -1], [37, 1, -1, 22]), 0, 3);
         panel.Background = ColorOf(Chrome);
         BuildEditTools(panel);
@@ -92,8 +76,9 @@ internal sealed partial class EditorWindow
         _scroll.ViewChanged += (_, _) =>
         {
             MapPosition();
+            _labelShift.Y = -_scroll.VerticalOffset;
             if (_closed || _scrollPending || _scrubPointer != null || _session == null ||
-                Math.Abs(_scroll.HorizontalOffset - _lastViewport) < 230) return;
+                Math.Abs(_scroll.HorizontalOffset - _lastViewport) < 230 && Math.Abs(_scroll.VerticalOffset - _verticalOrigin)<54) return;
             _scrollPending = true;
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
@@ -105,8 +90,15 @@ internal sealed partial class EditorWindow
         _timeline.PointerMoved += TimelineMove;
         _timeline.PointerReleased += TimelineUp;
         _timeline.PointerExited += (_, _) => HideHover();
-        _timeline.PointerCaptureLost += (_, _) => { _scrubPointer = null; _edge = 0; if (_trimMask != null) _trimMask.Visibility = Visibility.Collapsed; };
-        _timeline.PointerCanceled += (_, _) => { _edge = 0; _scrubPointer = null; };
+        void CancelDrag()
+        {
+            bool restore = _scrubPointer != null && _edge == 5;
+            _edge = 0; _scrubPointer = null;
+            if (_trimMask != null) _trimMask.Visibility = Visibility.Collapsed;
+            if (restore) { _dragLayer=_dragPreview=null; DrawTimeline(); }
+        }
+        _timeline.PointerCaptureLost += (_, _) => CancelDrag();
+        _timeline.PointerCanceled += (_, _) => CancelDrag();
         _timeline.DoubleTapped += TimelineDoubleTapped;
         _timeline.RightTapped += TimelineRightTapped;
         _scroll.PointerWheelChanged += (_, e) =>
@@ -120,7 +112,7 @@ internal sealed partial class EditorWindow
                 _zoom.Value = Math.Clamp(_zoom.Value + (delta > 0 ? 0.6 : -0.6), _zoom.Minimum, _zoom.Maximum);
                 e.Handled = true;
             }
-            else if (_scroll.ScrollableWidth > 0)
+            else if (_scroll.ScrollableWidth > 0 && (_scroll.ScrollableHeight < 1 || KeyIsDown(Windows.System.VirtualKey.Shift)))
             {
                 _scroll.ChangeView(Math.Clamp(_scroll.HorizontalOffset - delta * 0.85, 0, _scroll.ScrollableWidth), null, null, true);
                 e.Handled = true;
@@ -236,8 +228,7 @@ internal sealed partial class EditorWindow
     private void DrawTimeline()
     {
         if (_closed) return;
-        if (_laneWasMotion != ShowMotionLane) { _laneWasMotion = ShowMotionLane; Labels(); }
-        _timeline.Height = Math.Max(184, _scroll.ActualHeight - 1);
+        ArrangeLanes();
         _stripFaces.Clear();
         _smallSelection = null;
         _packed = 0;
@@ -441,6 +432,10 @@ internal sealed partial class EditorWindow
             _handX = e.GetCurrentPoint(_scroll).Position.X;
             _edge = 4; e.Handled = true; return;
         }
+        if (PickLayer(p.Y,at) is { } overlay)
+        {
+            BeginLayerMove(overlay,p.X,at); e.Handled = true; return;
+        }
         if (p.Y is >= 62 and < 128 && (_pointerMode == 1 || KeyIsDown(Windows.System.VirtualKey.Menu)))
         {
             _scrubPointer = null;
@@ -544,6 +539,7 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if (_edge == 5) { MoveLayer(T(pos.X)); return; }
         if (_edge == 0) { Seek(Snap(T(pos.X))); return; }
         int n = _session!.Selected;
         long start = Edit.At(n), end = start + _session.Selection.Length;
@@ -582,6 +578,16 @@ internal sealed partial class EditorWindow
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
         if (_seeking && edge == 0) { _seekSerial++; SendSeek(); }
+        if (edge == 5)
+        {
+            var next=_dragPreview;
+            if (Ready && _dragLayer is { } initial && next!=null && initial!=next && Edit.Layers.Contains(initial) && _session!.SetLayer(next))
+                Changed(Math.Min(next.Start,Edit.Duration));
+            else DrawTimeline();
+            _dragLayer=_dragPreview=null;
+            if(_continue) Play();
+            return;
+        }
         if (edge == 4) { DrawTimeline(); return; }
         if (Math.Abs(edge) == 3 && Ready && _movingCue is { } moving)
         {

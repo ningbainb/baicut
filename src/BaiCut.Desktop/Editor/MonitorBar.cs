@@ -23,7 +23,7 @@ internal sealed partial class EditorWindow
     private static string PreferenceFile => Path.Combine(ProjectHome, "editor.json");
     private sealed record Preferences(bool Dark, int Quality, int ExportKind, int ExportSize, int ExportRate,
         bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "", bool PreferMic = true,
-        Dictionary<string, int>? Shortcuts = null);
+        Dictionary<string, int>? Shortcuts = null, double? LibraryWidth = null, double? InspectorWidth = null, double? TimelineHeight = null);
     private readonly Dictionary<string, Windows.System.VirtualKey> _customKeys = [];
 
     private void ReadPreferences()
@@ -50,6 +50,9 @@ internal sealed partial class EditorWindow
                 }
             }
             _dark = p.Dark;
+            _libraryWidth = p.LibraryWidth is >= 220 and <= 480 ? p.LibraryWidth : null;
+            _inspectorWidth = p.InspectorWidth is >= 240 and <= 480 ? p.InspectorWidth : null;
+            _customTimeline = p.TimelineHeight is >= 150 and <= 4096 ? p.TimelineHeight : null;
         }
         catch (Exception) { }
     }
@@ -62,7 +65,7 @@ internal sealed partial class EditorWindow
             Directory.CreateDirectory(ProjectHome);
             string file = Path.Combine(ProjectHome, "." + Guid.NewGuid().ToString("N") + ".tmp");
             var map = _customKeys.Count == 0 ? null : _customKeys.ToDictionary(kv => kv.Key, kv => (int)kv.Value);
-            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic, map);
+            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic, map, _libraryWidth, _inspectorWidth, _customTimeline);
             File.WriteAllText(file, JsonSerializer.Serialize(p, JsonSerializerOptions.Web)); File.Move(file, PreferenceFile, true);
         }
         catch (Exception) { Notify("当前设置生效，但无法写入本机。"); }

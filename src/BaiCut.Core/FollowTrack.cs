@@ -35,7 +35,7 @@ public readonly record struct CameraFrame(double Scale, double Left, double Top,
 
 // A source-local, seekable port of DogSC AutoZoomPlanner, ProjectPointerTrack and ZoomAnimation
 // (f57b469, MIT). One fixed 120 Hz camera solution is shared by the GPU player, still frame and encoder.
-public sealed class FollowTrack
+public sealed partial class FollowTrack
 {
     private const long Step = 750;                    // 90 kHz / 120
     private const long Idle = 126000, Settle = 49500;    // 1.4 s and 550 ms
@@ -383,6 +383,11 @@ public sealed class FollowTrack
             angle = spring.Angle(time, last, tip.X, tip.Y, _look.Tilt);
         }
         bool visible = cursor.Visible && _look.Visible && (!_look.HideWhenIdle || time - last <= _look.IdleMs * 90L);
+        if (visible && (_arrival?.Evaluate(time) ?? _departure?.Evaluate(time - _length)) is { } bridge)
+        {
+            cursor = cursor with { X = bridge.X, Y = bridge.Y };
+            angle = 0;
+        }
         double cx = (cursor.X - left) * scale, cy = (cursor.Y - top) * scale;
         int recent = Floor(_clicks, time, static p => p.Tick);
         var click = recent >= 0 ? _clicks[recent] : default;

@@ -10,7 +10,7 @@ namespace BaiCut.Desktop;
 // The original coordinates are in a 20/22 point grid. MIT, see third_party/dogsc.
 internal sealed partial class EditorWindow
 {
-    private const uint Chrome = 0xFFFFFF, Desk = 0xF5F6F8, Well = 0xF1F2F5, Blue = 0x2563EB;
+    private const uint Chrome = 0xFCFCFC, Desk = 0xF2F2F2, Well = 0xEFEFEF, Blue = 0x2D5EBE;
     private static readonly Dictionary<string, string> LineIcons = new()
     {
         ["media"] = "M5,6 H15 Q18,6 18,9 V15 Q18,18 15,18 H5 Q2,18 2,15 V9 Q2,6 5,6 Z M6,3.5 H17.5 Q20.5,3.5 20.5,6.5 V14 M8.5,10 L12,12 L8.5,14 Z",

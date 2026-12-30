@@ -59,7 +59,7 @@ public sealed class VideoAsset
         catch (Exception) { return []; }
     }
 
-    internal MediaClip Extract(EditClip edit, bool video = true, long timelineStart = 0, CanvasLook look = default)
+    internal MediaClip Extract(EditClip edit, bool video = true, long timelineStart = 0, CanvasLook look = default, FollowTrack? prepared = null)
     {
         var result = Source.Clone();
         var begin = EditSession.Time(edit.Start);
@@ -74,7 +74,7 @@ public sealed class VideoAsset
             {
                 if (Pointer == null && settings.Mode != LensMode.Fixed)
                     throw new InvalidDataException("找不到与该素材匹配的 .cursor.json 或 .focus.json，请还原指针数据。");
-                plan = Pointer?.For(edit) ?? new FollowTrack([], edit.Start, edit.Length, settings);
+                plan = prepared ?? Pointer?.For(edit) ?? new FollowTrack([], edit.Start, edit.Length, settings);
             }
             else
             {
@@ -87,15 +87,15 @@ public sealed class VideoAsset
         return result;
     }
 
-    public MediaComposition Original(EditClip? cut = null, CanvasLook look = default)
+    public MediaComposition Original(EditClip? cut = null, CanvasLook look = default, FollowTrack? prepared = null)
     {
         var view = new MediaComposition();
-        view.Clips.Add(cut == null ? (look.GpuFx ? Extract(new(Guid.NewGuid(), Id, 0, Duration), true, 0, look) : Source.Clone()) : Extract(cut, true, 0, look));
+        view.Clips.Add(cut == null ? (look.GpuFx ? Extract(new(Guid.NewGuid(), Id, 0, Duration), true, 0, look) : Source.Clone()) : Extract(cut, true, 0, look, prepared));
         return view;
     }
 }
 
-public static class EditorMedia
+public static partial class EditorMedia
 {
     public static readonly (uint Start, uint End)[] Swatches =
     [
@@ -129,18 +129,40 @@ public static class EditorMedia
         return part;
     }
 
-    public static Task WarmLens(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset> files, CancellationToken token)
+    private sealed record LensPlan(EditSnapshot State, Dictionary<Guid,FollowTrack> Tracks);
+    private sealed class LensSlot { public volatile LensPlan? Current; }
+    // Source maps have the lifetime of one composition. Retain one plan per map,
+    // never the editor's undo stack. A seek does not rebuild any cursor springs.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<Guid,VideoAsset>,LensSlot> Plans = new();
+    private static LensPlan PreparePlan(EditSnapshot state, IReadOnlyDictionary<Guid,VideoAsset> files, CancellationToken token)
     {
-        if (!state.Clips.Any(c => c.Pointer != null)) return Task.CompletedTask;
-        return Task.Run(() =>
+        var slot = Plans.GetValue(files,static _ => new LensSlot());
+        if (slot.Current is { } hit && ReferenceEquals(hit.State,state)) return hit;
+        var tracks = new Dictionary<Guid,FollowTrack>();
+        var clips = Consecutive(state).ToArray();
+        for (int i = 0; i < clips.Length; i++)
         {
-            foreach (var part in Consecutive(state))
-            {
-                token.ThrowIfCancellationRequested();
-                if (part.Pointer != null) files[part.SourceId].Pointer?.For(part).Prepare();
-            }
-        }, token);
+            token.ThrowIfCancellationRequested();
+            var part = clips[i];
+            if (part.Pointer == null || files[part.SourceId].Pointer is not { } source) continue;
+            var current = source.For(part);
+            current.Prepare();
+            if (i > 0 && clips[i-1] is { } prior && prior.SourceId == part.SourceId &&
+                tracks.TryGetValue(prior.Id,out var previous))
+                (tracks[prior.Id],current) = FollowTrack.Join(previous,current,i == clips.Length-1);
+            tracks[part.Id] = current;
+        }
+        var result = new LensPlan(state,tracks);
+        slot.Current = result;
+        return result;
     }
+
+    public static FollowTrack? LensFor(EditSnapshot state, IReadOnlyDictionary<Guid,VideoAsset> files, EditClip part)
+        => part.Pointer == null ? null : PreparePlan(state,files,default).Tracks.GetValueOrDefault(part.Id);
+
+    public static Task WarmLens(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset> files, CancellationToken token)
+        => !state.Clips.Any(c => c.Pointer != null) ? Task.CompletedTask :
+            Task.Run(() => PreparePlan(state, files, token), token);
 
     private static IEnumerable<EditClip> Consecutive(EditSnapshot edit)
     {
@@ -160,7 +182,7 @@ public static class EditorMedia
         TimeSpan delay = TimeSpan.Zero;
         foreach (var cut in Consecutive(edit))
         {
-            var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay), edit.Look);
+            var clip = files[cut.SourceId].Extract(cut, video, EditSession.Ticks(delay), edit.Look, video ? LensFor(edit,files,cut) : null);
             sequence.Clips.Add(clip);
             delay += clip.TrimmedDuration;
         }
@@ -183,7 +205,7 @@ public static class EditorMedia
         foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
-            var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay), look: edit.Look);
+            var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay), look: edit.Look, prepared: LensFor(edit,files,cut));
             var rect = edit.Look.Frame(size, source.Width, source.Height);
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)
             {
@@ -269,11 +291,33 @@ public static class EditorMedia
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
         token.ThrowIfCancellationRequested();
+        string extension = codec == ExportCodec.Audio ? ".m4a" : ".mp4";
+        Directory.CreateDirectory(directory);
+        string tmp = Path.Combine(directory, $".baicut-{Guid.NewGuid():N}.partial{extension}");
+        title = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
+        if (title.Length > 100) title = title[..100];
+        if (title.Length == 0) title = "BaiCut";
+        var receipt = ExportReceipts.GetValue(edit,static _ => new ExportReceipt());
+        var request = new ExportSettings(resolution,fps,codec);
+        var previous = Volatile.Read(ref receipt.Last);
+        if (previous != null && previous.Matches(request,files,tracks) &&
+            await previous.CopyToAsync(tmp,progress,token))
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var copy = Publish(tmp,directory,title,extension);
+                Volatile.Write(ref receipt.Last,previous.WithOutput(copy));
+                return copy;
+            }
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
+        }
+        var inputs = CaptureInputs(edit,files,tracks);
         var size = Size(edit, files, resolution);
         if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
         var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size);
         await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);
-        bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files);
+        bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files, token);
         bool audio = hasSfx || edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
             edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);
         var profile = codec == ExportCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
@@ -290,12 +334,6 @@ public static class EditorMedia
             if (!audio) throw new InvalidOperationException("当前范围没有音轨。");
             profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
         }
-        string extension = codec == ExportCodec.Audio ? ".m4a" : ".mp4";
-        Directory.CreateDirectory(directory);
-        string tmp = Path.Combine(directory, $".baicut-{Guid.NewGuid():N}.partial{extension}");
-        title = string.Concat(title.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
-        if (title.Length > 100) title = title[..100];
-        if (title.Length == 0) title = "BaiCut";
         var cueAssets = new List<string>();
         try
         {
@@ -313,13 +351,10 @@ public static class EditorMedia
             if (outcome != TranscodeFailureReason.None) throw new InvalidOperationException($"无法完成视频编码，原因 {outcome}。");
             if (new FileInfo(tmp).Length < 256) throw new IOException("导出文件内容无效。");
             token.ThrowIfCancellationRequested();
-            for (int n = 1; n <= 999; n++)
-            {
-                var output = Path.Combine(directory, title + (n == 1 ? "" : $" ({n})") + extension);
-                try { File.Move(tmp, output, false); return output; }
-                catch (IOException) when (File.Exists(output)) { }
-            }
-            throw new IOException("目录下已有过多同名文件，请换一个名称。");
+            var output = Publish(tmp,directory,title,extension);
+            if (inputs != null && FileVersion.Read(output) is { } version)
+                Volatile.Write(ref receipt.Last,new CompletedExport(request,inputs,version));
+            return output;
         }
         finally
         {

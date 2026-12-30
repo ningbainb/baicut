@@ -194,6 +194,25 @@ public sealed partial class EditSession
         Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count);
     }
 
+    // Insert extra time in output coordinates; split all intersecting tracks at the same boundary.
+    public bool InsertSource(long at, Guid source, long duration)
+    {
+        if (at < 0 || at > Current.Duration || source == Guid.Empty || duration <= 0 ||
+            (_lengths.TryGetValue(source, out long length) && duration != length)) return false;
+        var clips = Current.Clips.ToList();
+        int index = at == Current.Duration ? clips.Count : Current.Find(at);
+        if (index < clips.Count && at > Current.At(index))
+        {
+            var original = clips[index];
+            long split = at - Current.At(index);
+            clips[index] = original with { Length = split };
+            clips.Insert(++index,original with { Id=Guid.NewGuid(), Start=original.Start+split, Length=original.Length-split });
+        }
+        _lengths[source] = duration;
+        clips.Insert(index,new EditClip(Guid.NewGuid(),source,0,duration,0));
+        return Rearrange(clips,index,(0,at),(-1,duration),(at,Current.Duration));
+    }
+
     public bool Split(long pts)
     {
         int index = Current.Find(pts);
@@ -419,6 +438,7 @@ public sealed partial class EditSession
     public EditSnapshot Range(int first, int last)
     {
         if (first < 0 || first > last || last >= Current.Clips.Count) throw new ArgumentOutOfRangeException(nameof(last));
+        if (first == 0 && last == Current.Clips.Count - 1) return Current;
         long begin = Current.At(first), end = Current.At(last) + Current.Clips[last].Length;
         var layers = Current.Layers.Select(x => x.Intersect(begin, end)).OfType<LayerClip>();
         return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys);

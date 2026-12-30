@@ -29,6 +29,9 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
     public required Func<EditSnapshot, IEnumerable<long>> Marks { get; init; }
     public Func<EditSnapshot, long, int, CancellationToken, Task<CanvasSnapshotResult>>? Snapshot { get; init; }
     public Func<IEnumerable<StudioLayerAsset>> LayerMedia { get; init; } = () => [];
+    public Func<string,JsonElement,CancellationToken,Task<StudioLayerAsset>>? AcquireMedia { get; init; }
+    public Func<long,CancellationToken,Task<RenderedSource>>? Black { get; init; }
+    public Func<EditSnapshot,CancellationToken,Task>? ExportAudio { get; init; }
     public Action<long, string>? AddMark { get; init; }
     public Func<Guid, bool> PointerAvailable { get; init; } = _ => false;
     public Action<string>? Progress { get; init; }
@@ -73,6 +76,14 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         "settings_set" => "调整画布",
         "pointer_events" => "读取点击位置",
         "pointer_update" => "调整鼠标和运镜",
+        "audio_export" => "导出工程声音",
+        "timeline_add_video" => "放置画中画",
+        "timeline_add_audio" => "铺设音频轨",
+        "timeline_add_sticker" => "放置贴图",
+        "timeline_insert_black" => "插入黑场",
+        "media_import" => "等待选择素材",
+        "sound_create" => "合成操作音效",
+        "image_download" or "sound_download" => "等待授权导入素材",
         "marker_add" => "添加时间线标记",
         "marker_list" => "读取时间线标记",
         "media_append_range" => "选段追加视频",
@@ -100,9 +111,9 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         if (writing)
         {
             draft.Check(p.GetProperty("revision").GetString() ?? "");
-            if (LockVideo && name is not ("subtitles_align_to_speech" or "subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
+            if (LockVideo && name is not ("timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "subtitles_align_to_speech" or "subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
                 throw new InvalidOperationException("画面轨已锁定。");
-            if (LockCaptions && name is not ("pointer_update" or "settings_set" or "layer_update" or "zoom_add" or "motion3d_add" or "highlight_add"))
+            if (LockCaptions && name is not ("timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "pointer_update" or "settings_set" or "layer_update" or "zoom_add" or "motion3d_add" or "highlight_add"))
                 throw new InvalidOperationException("字幕轨已锁定。");
         }
         Progress?.Invoke(Activity(name));
@@ -138,6 +149,70 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         var style = state.Dialogue.Style;
         switch (name)
         {
+            case "audio_export":
+                if (ExportAudio == null) throw new InvalidOperationException("当前没有可用的导出窗口。");
+                await ExportAudio(state,token);
+                return new { revision, duration = Sec(state.Duration), savedLocally = true };
+            case "timeline_insert_black":
+            {
+                if (Black == null) throw new InvalidOperationException("无法创建空白片段。");
+                long at = At(Num("start",0));
+                double duration = Num("duration",2);
+                if (!double.IsFinite(duration) || duration is < .1 or > 60) throw new InvalidDataException("黑场时长应为 0.1 到 60 秒。");
+                var asset = await Black((long)Math.Round(duration*90000),token);
+                token.ThrowIfCancellationRequested();
+                draft.Update(revision,"插入黑场",s => s.InsertSource(at,asset.Id,asset.Duration));
+                break;
+            }
+            case "media_import":
+            case "image_download":
+            case "sound_download":
+            case "sound_create":
+            case "timeline_add_video":
+            case "timeline_add_sticker":
+            case "timeline_add_audio":
+            {
+                StudioLayerAsset asset;
+                if (name is "media_import" or "image_download" or "sound_download" or "sound_create")
+                {
+                    if (AcquireMedia == null) throw new InvalidOperationException("当前没有本机素材服务。");
+                    if (name == "sound_create" && p.TryGetProperty("start",out _)) At(Num("start",0));
+                    asset = await AcquireMedia(name,p,token);
+                    token.ThrowIfCancellationRequested();
+                    if (name != "sound_create" || !p.TryGetProperty("start",out _))
+                        return new { revision, assetId=asset.MediaId, kind=asset.Kind.ToString(), duration=asset.Kind == LayerType.Photo ? (double?)null : Sec(asset.Duration) };
+                }
+                else
+                {
+                    var kind = name == "timeline_add_audio" ? LayerType.Audio : name == "timeline_add_video" ? LayerType.Video : LayerType.Photo;
+                    var candidates = LayerMedia().Where(a => a.Kind == kind || kind == LayerType.Audio &&
+                        a.Kind is LayerType.Narration or LayerType.Mic or LayerType.SystemSound).ToArray();
+                    int index = Int("mediaIndex",1)-1;
+                    if (p.TryGetProperty("assetId",out _))
+                    {
+                        if (!Guid.TryParse(Str("assetId"),out var id)) throw new InvalidDataException("请提供 media_list 返回的 assetId。");
+                        index = Array.FindIndex(candidates,a=>a.MediaId == id);
+                    }
+                    if (index < 0 || index >= candidates.Length) throw new InvalidDataException("请先用 media_import 导入对应类型的素材。");
+                    asset = candidates[index];
+                }
+                long start = At(Num("start",0));
+                double offsetSec = Num("offset",0);
+                if (!double.IsFinite(offsetSec) || offsetSec is < 0 or > 86400) throw new InvalidDataException("无效的素材入点。");
+                long sourceStart = (long)Math.Round(offsetSec * 90000);
+                long available = asset.Kind == LayerType.Photo ? state.Duration-start : Math.Min(state.Duration-start,asset.Duration-sourceStart);
+                double seconds = Num("duration",asset.Kind == LayerType.Photo ? 3 : Sec(available));
+                if (!double.IsFinite(seconds) || seconds is < 0 or > 86400) throw new InvalidDataException("无效的素材时长。");
+                long length = Math.Min(available,p.TryGetProperty("end",out _) ? At(Num("end",0))-start : (long)Math.Round(seconds*90000));
+                if (length < 1500) throw new InvalidDataException("素材时长不足或放置时间超出工程。");
+                int width = (int)Math.Round(100*Math.Clamp(Num("width",name == "timeline_add_video" ? .55 : .3),.05,1));
+                int Pos(string key) => width == 100 ? 50 : (int)Math.Round(Math.Clamp((Num(key,.5)*100-width*.5)*100/(100-width),0,100));
+                var layer = new LayerClip(Guid.NewGuid(),asset.Kind,start,length,sourceStart,
+                    asset.Kind == LayerType.Photo ? 0 : Math.Clamp(Num("volume",1),0,1),width,Pos("x"),Pos("y"),
+                    (int)Math.Round(100*Math.Clamp(Num("opacity",1),0,1))) { SharedSource = asset.MediaId };
+                draft.Update(revision,Activity(name),s=>s.SetLayer(layer));
+                break;
+            }
             case "app_help":
                 {
                     string topic = Str("topic");
@@ -379,7 +454,9 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         .Take(100).Select(l => new { kind = l.Kind.ToString(), l.Left, l.Top, l.Scale, l.Opacity })
                     };
                 }
-            case "media_list": return new { revision, sources = Sources(state).Skip(offset).Take(count) };
+            case "media_list": return new { revision, sources = Sources(state).Skip(offset).Take(count),
+                assets = LayerMedia().Skip(offset).Take(count).Select(a => new { assetId = a.MediaId, kind = a.Kind.ToString(),
+                    duration = a.Kind == LayerType.Photo ? (double?)null : Sec(a.Duration) }) };
             case "pointer_events": return new { revision, clicks = Clicks(state).Skip(offset).Take(count).Select(c => new { time = Sec(c.Tick), c.X, c.Y }) };
             case "subtitles_get": return new { revision, total = lines.Count, cues = Texts(lines, offset, count) };
             case "audio_transcribe":

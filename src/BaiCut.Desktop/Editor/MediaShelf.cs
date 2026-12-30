@@ -106,6 +106,24 @@ internal sealed partial class EditorWindow
                 _chosenLayer = next.Id; _tab = Inspector.Layers; Changed(start);
             }, AudioPath: layer.AudioOnly ? track.Source : null));
         }
+        var placed=Edit.Layers.Select(l=>l.MediaId).ToHashSet();
+        foreach (var id in _importedMedia)
+        {
+            if(placed.Contains(id) || !_tracks.TryGetValue(id,out var asset)) continue;
+            string label=asset.Kind switch { LayerType.Photo=>"图片", LayerType.Video=>"视频", _=>"音频" };
+            ImageSource? image=asset.Kind==LayerType.Photo ? new BitmapImage(new Uri(asset.Source)){DecodePixelWidth=200} : null;
+            void Place()
+            {
+                if (!Ready || !_tracks.ContainsKey(id) || Edit.Layers.Count>=2048) return;
+                long start=Math.Min(_position,Edit.Duration-1);
+                long length=Math.Min(Edit.Duration-start,asset.Kind==LayerType.Photo ? 270000 : asset.Duration);
+                var layer=new LayerClip(Guid.NewGuid(),asset.Kind,start,length){SharedSource=id};
+                if(!_session!.SetLayer(layer)) return;
+                _chosenLayer=layer.Id; _tab=Inspector.Layers; Changed(start);
+            }
+            result.Add(new(Path.GetFileNameWithoutExtension(asset.Source),label,image,
+                asset.Kind==LayerType.Photo ? "" : Stamp(asset.Duration),Place,Place,asset.Kind==LayerType.Audio ? asset.Source : null));
+        }
         return result;
     }
 

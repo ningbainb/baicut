@@ -27,7 +27,18 @@ public sealed partial class StudioTools
         var card = new Dictionary<string, object>{{"title",str},{"badge",str},{"detail",str},{"font",str},
             {"bold",Type("boolean")},{"color",str},{"fill",str},{"accent",str},{"intro",str},{"html",str},
             {"start",seconds},{"end",seconds},{"left",n},{"top",n},{"scale",n},{"opacity",n}};
+        var placement = new Dictionary<string,object>{{"mediaIndex",n},{"assetId",str},{"start",seconds},{"end",seconds},{"duration",seconds},{"offset",seconds},{"volume",Range(0,1)}};
+        var visual = new Dictionary<string,object>(placement){{"width",Range(.05,1)},{"x",Range(0,1)},{"y",Range(0,1)},{"opacity",Range(0,1)}};
         return [
+            Read("media_import","请用户选择本机视频、图片或音频，复制到项目素材目录并返回 assetId。kind 选 video、image 或 audio。用 timeline_add_* 放到时间线。",new(){{"kind",str}}),
+            Read("image_download","用户确认后导入直链 PNG、JPEG 或 WebP，需提供 HTTPS url 和来源页 sourceURL。",new(){{"url",str},{"sourceURL",str}}),
+            Read("sound_download","用户确认后导入 CC0 短音效，需提供 HTTPS url、来源页 sourceURL 和 licenseURL。",new(){{"url",str},{"sourceURL",str},{"licenseURL",str}}),
+            Write("sound_create","在本机合成操作音效。events 数组每项 type 为 click、push 或 release，at 是相对秒，可选 volume 0–1.5。提供 start 时同时放到音频轨。",new(){{"events",list},{"start",seconds},{"volume",Range(0,1)}},"events"),
+            Write("timeline_insert_black","在输出时间 start 插入额外黑场，时长 duration 为 0.1–60 秒，默认 2 秒。同步拆分并后移图层和字幕。",new(){{"start",seconds},{"duration",seconds}},"start"),
+            Write("timeline_add_audio","用 assetId 或 mediaIndex 加入音频。时间为秒，音量 0–1。",new(placement),"start"),
+            Write("timeline_add_video","用 assetId 或 mediaIndex 叠加视频，x、y、width 为归一化中心及尺寸，可选 end 或 duration。",new(visual),"start"),
+            Write("timeline_add_sticker","用 assetId 或 mediaIndex 加入可编辑贴纸，x、y、width 为归一化中心及尺寸。",new(visual),"start"),
+            Read("audio_export","用户确认后导出当前剪辑副本的 M4A 音频到本机。只返回时长，不提供原声或路径。"),
             Read("template_read","读取可编辑标题步骤卡的示例 HTML 与属性。"),
             Read("html_preview","检查文字动效图层 n 的内容、位置和时长。",new(){{"n",n}}),
             Write("html_create","添加独立 HTML 步骤卡，提供 title、detail、badge 文本或安全的 section 格式 html。颜色 #RRGGBB，left、top、scale、opacity 均为百分比，intro 可选 Rise、Pop、Fade、None。",new(card),"start","end"),

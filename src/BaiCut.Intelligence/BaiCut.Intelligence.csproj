@@ -8,4 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../BaiCut.Core/BaiCut.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../PackageStorage.cs" Link="PackageStorage.cs" />
+  </ItemGroup>
 </Project>

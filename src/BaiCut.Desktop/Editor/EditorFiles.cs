@@ -14,9 +14,11 @@ namespace BaiCut.Desktop;
 internal sealed partial class EditorWindow
 {
     private sealed record FileRef(Guid Id, string Path, long Length, bool WithCursor = false);
+    private sealed record LibraryItem(Guid Id,string Path,LayerType Kind);
+    private readonly HashSet<Guid> _importedMedia = [];
     private sealed record ProjectFile(int Schema, string Name, FileRef[] Assets, EditClip[] Clips, CanvasLook Canvas,
         EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null, CaptionCue[]? Dialogue = null,
-        SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null);
+        SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null, LibraryItem[]? Library = null);
     private CancellationTokenSource? _exportCancel;
     private bool _metadataChange;
     private int _schema;
@@ -58,7 +60,17 @@ internal sealed partial class EditorWindow
         UpdateEditor();
         try
         {
-            if (project) await LoadProject(files[0]);
+            if (project)
+            {
+                string chosen = files[0];
+                if (IsDogProject(chosen))
+                {
+                    string? target = await ChooseDestinationForDog(chosen);
+                    if (target == null) return;
+                    chosen = await ConvertDogProject(chosen,target,CancellationToken.None);
+                }
+                await LoadProject(chosen);
+            }
             else
             {
                 var incoming = new List<VideoAsset>();
@@ -72,7 +84,7 @@ internal sealed partial class EditorWindow
                 if (!append || _session == null)
                 {
                     ResetConversation();
-                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
+                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
                     _compareOriginal = false;
                     if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
                     _compareBadge.Visibility = Visibility.Collapsed;
@@ -188,6 +200,7 @@ internal sealed partial class EditorWindow
                 var file = await picker.PickSaveFileAsync();
                 if (file == null) return false;
                 path = file.Path;
+                if (IsDogProject(path)) throw new InvalidDataException("请另选目录保存，保留原始 Mac 工程。");
                 if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("请选择 JSON 工程文件。");
             }
             _dialog = true;
@@ -205,19 +218,12 @@ internal sealed partial class EditorWindow
         string folder = Path.GetDirectoryName(path)!;
         string tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
         var snapshot = Edit;
-        var usingCursors = snapshot.Clips.Where(c => c.Pointer != null).Select(c => c.SourceId).ToHashSet();
-        var assets = _assets.Values.Select(a => new FileRef(a.Id, Path.GetRelativePath(folder, a.Path), a.Duration, usingCursors.Contains(a.Id) && a.Pointer?.HasPath == true)).ToArray();
-        var referenced = snapshot.Layers.Select(x => new LayerReference(x.Card == null ? Path.GetRelativePath(folder, _tracks[x.MediaId].Source) : "", x)).ToArray();
-        int schema = snapshot.Clips.Any(c => c.Pointer != null) ? 6 : snapshot.Layers.Any(l => l.Card != null) ? 5 : snapshot.Dialogue.Cues.Count > 0 || snapshot.Dialogue.Style != new SubtitleLook() || !snapshot.Dialogue.Visible ? 4 : referenced.Length > 0 || snapshot.Look.Decorated ? 3 : snapshot.Clips.Any(c => c.Caption != null) ? 2 : 1;
         bool same = string.Equals(path, _project, StringComparison.OrdinalIgnoreCase);
-        if (same) schema = Math.Max(_schema, schema);
-        var file = new ProjectFile(schema, _name, assets, snapshot.Clips.ToArray(), snapshot.Look, _marks.ToArray(), _position, _session.Selected, referenced, snapshot.Dialogue.Cues.ToArray(), snapshot.Dialogue.Style, snapshot.Dialogue.Visible, snapshot.Sounds, snapshot.Keys);
+        var file = DescribeProject(folder, same ? _schema : 1);
+        int schema = file.Schema;
         try
         {
-            if (assets.Length > 512 || file.Clips.Length > 10000 || file.Marks.Length > 20000)
-                throw new InvalidDataException("该工程超过可重开规模，请分成多个工程。");
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(file, JsonSerializerOptions.Web);
-            if (bytes.Length > 8 * 1024 * 1024) throw new InvalidDataException("该工程清单超过 8 MB。");
+            var bytes = EncodeProject(file);
             await File.WriteAllBytesAsync(tmp, bytes);
             if (same && File.Exists(path))
             {
@@ -235,6 +241,7 @@ internal sealed partial class EditorWindow
             _lastWrite = File.GetLastWriteTimeUtc(path);
             _savedState = snapshot;
             _metadataChange = false;
+            ClearRecovery();
             SaveRecent(path);
             UpdateEditor();
         }
@@ -257,7 +264,7 @@ internal sealed partial class EditorWindow
         var info = new FileInfo(path);
         if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
         var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException("工程版本不兼容或内容无效。");
         var assets = new Dictionary<Guid, VideoAsset>();
         foreach (var file in p.Assets)
@@ -296,7 +303,24 @@ internal sealed partial class EditorWindow
             }
             else extra.Add(item.Layer.MediaId, await StudioTrack.Load(local, item.Layer.Kind));
         }
-        _tracks.Clear();
+        var bin = p.Library ?? [];
+        if (bin.Length>120 || bin.Any(a=>a.Id==Guid.Empty) || bin.Select(a=>a.Id).Distinct().Count()!=bin.Length)
+            throw new InvalidDataException("工程素材库无效。");
+        foreach (var item in bin)
+        {
+            string local=Path.GetFullPath(item.Path,info.DirectoryName!);
+            var extensions=item.Kind switch { LayerType.Photo=>Photos, LayerType.Audio=>Sounds, LayerType.Video=>Formats, _=>[] };
+            if (local.StartsWith(@"\\",StringComparison.Ordinal) || !extensions.Contains(Path.GetExtension(local),StringComparer.OrdinalIgnoreCase)
+                || !File.Exists(local)) throw new InvalidDataException("请还原素材 " + Path.GetFileName(local));
+            if (extra.TryGetValue(item.Id,out var loaded))
+            {
+                if (loaded.Kind!=item.Kind || !StringComparer.OrdinalIgnoreCase.Equals(local,loaded.Source))
+                    throw new InvalidDataException("素材库与时间线引用不一致。");
+            }
+            else extra.Add(item.Id,await StudioTrack.Load(local,item.Kind));
+        }
+        _tracks.Clear(); _importedMedia.Clear();
+        foreach(var item in bin) _importedMedia.Add(item.Id);
         foreach (var pair in extra) _tracks.Add(pair.Key, pair.Value);
         session.Select(p.Selected);
         ResetThumbnails();
@@ -322,7 +346,14 @@ internal sealed partial class EditorWindow
         _cueId = session.Current.Dialogue.At(_position)?.Id ?? session.Current.Dialogue.Cues.FirstOrDefault()?.Id;
         _folder = info.DirectoryName!;
         _zoom.Value = 1;
-        SaveRecent(_project);
+        if (IsRecovery(info.FullName))
+        {
+            _restoreSource = info.FullName;
+            _project = null; _savedState = null;
+            _folder = Path.GetDirectoryName(assets.Values.First().Path)!;
+            Notify("已恢复未保存的剪辑，请另存工程。");
+        }
+        else SaveRecent(_project);
     }
 
     private async Task<bool> CanLeave()
