@@ -12,7 +12,7 @@
 
 ## 为什么独立建仓
 
-[GitHub 的 fork 规则](https://docs.github.com/en/pull-requests/reference/forks#visibility-of-forks)使公共仓库的直接 fork 保持公开。独立私有仓可以保留 Windows 自己的提交历史，同时通过固定的上游提交和行为测试追踪迁移。上游作者也在 [#38](https://github.com/laogou717/dogsc/issues/38) 表示当时没有发行 Windows 版的计划。
+[GitHub 的 fork 规则](https://docs.github.com/en/pull-requests/reference/forks#visibility-of-forks)使公共仓库的直接 fork 保持公开。BaiCut 的独立仓库保留了 Windows 自己的提交历史，同时通过固定的上游提交和行为测试追踪迁移。上游作者也在 [#38](https://github.com/laogou717/dogsc/issues/38) 表示当时没有发行 Windows 版的计划。
 
 [Package.swift](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Package.swift) 的最低平台是 macOS 14。应用依赖 Apple 的采集、渲染、音视频和桌面框架。换编译目标无法得到 Windows 应用。公开包在本地存在 Tests 目录时才加载回归目标，本次检出的上游没有这些测试。
 

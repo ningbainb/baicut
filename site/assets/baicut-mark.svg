@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="128 128 768 768"><g id="mark" fill="none" stroke="#000" stroke-width="86" stroke-linejoin="round" stroke-linecap="butt">
+    <path id="upper" d="M166 212H669Q707 212 727 245L794 352Q809 377 776 396L557 513.006"/>
+    <path id="fold" d="M561 510.869L280 661Q224 691 224 630V394Q224 333 280 363L561 513.131"/>
+    <path id="lower" d="M557 510.994L776 628Q809 647 794 672L727 779Q707 812 669 812H166"/>
+  </g></svg>

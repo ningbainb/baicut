@@ -1,0 +1,432 @@
+{
+  "version": "0.1.0-alpha.18",
+  "appRevision": "c56486d",
+  "date": "2026-12-31",
+  "platform": "Windows 11 x64 / Radeon integrated / 120 Hz",
+  "method": "Synthetic media. Only a correct pair of composed window colours counts. Visible latency includes sampling. Values in ms, process working sets in MiB.",
+  "preview": {
+    "previousLongGop": {
+      "player": {
+        "sourceWidth": 3840,
+        "sourceHeight": 2160,
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "hardwareFrames": true,
+        "proxies": 0,
+        "overlays": 1,
+        "clips": 500,
+        "pointerSamples": 2880,
+        "playbackCpu": 3.89,
+        "mediaClockRate": 1,
+        "peakMiB": 1670.45,
+        "shortGop": null,
+        "indexedAtPause": null,
+        "indexed": null,
+        "hits": null,
+        "indexBytes": null,
+        "indexMs": null,
+        "seekMedianMs": 210.23,
+        "seekP95Ms": 213.24,
+        "acknowledged": 24,
+        "offeredFrames": 24,
+        "fastFrames": 24,
+        "fallback": 0,
+        "phases": [
+          {
+            "phase": "idle",
+            "workingMiB": 180.13,
+            "privateMiB": 116.16,
+            "managedMiB": 2.27,
+            "handles": 2065
+          },
+          {
+            "phase": "source-ready",
+            "workingMiB": 1048.22,
+            "privateMiB": 1134.45,
+            "managedMiB": 2.58,
+            "handles": 4456
+          },
+          {
+            "phase": "500-clips",
+            "workingMiB": 1358.54,
+            "privateMiB": 1362.06,
+            "managedMiB": 4.65,
+            "handles": 4537
+          },
+          {
+            "phase": "playback",
+            "workingMiB": 1393.06,
+            "privateMiB": 1383.33,
+            "managedMiB": 3.55,
+            "handles": 5041
+          },
+          {
+            "phase": "seek-8",
+            "workingMiB": 1456.21,
+            "privateMiB": 1476.04,
+            "managedMiB": 3.45,
+            "handles": 6017
+          },
+          {
+            "phase": "seek-16",
+            "workingMiB": 1452.65,
+            "privateMiB": 1475.37,
+            "managedMiB": 2.46,
+            "handles": 6009
+          },
+          {
+            "phase": "seek-24",
+            "workingMiB": 1455.43,
+            "privateMiB": 1478.89,
+            "managedMiB": 2.42,
+            "handles": 6015
+          },
+          {
+            "phase": "idle-after",
+            "workingMiB": 1437.37,
+            "privateMiB": 1452.74,
+            "managedMiB": 2.45,
+            "handles": 5126
+          }
+        ]
+      },
+      "visible": {
+        "expected": 24,
+        "matches": 24,
+        "median": 148.9,
+        "p95": 157.04,
+        "maximum": 158.98,
+        "milliseconds": [
+          154.1,
+          158.98,
+          157.04,
+          150.05,
+          145.43,
+          151.64,
+          149.45,
+          151.18,
+          151.15,
+          147.34,
+          144.7,
+          146.57,
+          149.18,
+          147.72,
+          149.75,
+          145.18,
+          142.91,
+          153.74,
+          149.47,
+          146.19,
+          142.65,
+          145.03,
+          148.9,
+          146.19
+        ]
+      }
+    },
+    "originalLongGop": {
+      "player": {
+        "sourceWidth": 3840,
+        "sourceHeight": 2160,
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "hardwareFrames": false,
+        "proxies": 0,
+        "overlays": 1,
+        "clips": 500,
+        "pointerSamples": 2880,
+        "playbackCpu": 4.04,
+        "mediaClockRate": 1.0001,
+        "peakMiB": 1668.48,
+        "shortGop": false,
+        "indexedAtPause": 1440,
+        "indexed": 1440,
+        "hits": 24,
+        "indexBytes": 1239209,
+        "indexMs": 10597,
+        "seekMedianMs": 99.56,
+        "seekP95Ms": 103.9,
+        "acknowledged": 24,
+        "offeredFrames": 24,
+        "fastFrames": 24,
+        "fallback": 0,
+        "phases": [
+          {
+            "phase": "idle",
+            "workingMiB": 177.76,
+            "privateMiB": 114.93,
+            "managedMiB": 2.27,
+            "handles": 2061
+          },
+          {
+            "phase": "source-ready",
+            "workingMiB": 1385.24,
+            "privateMiB": 1305.52,
+            "managedMiB": 26.91,
+            "handles": 5028
+          },
+          {
+            "phase": "500-clips",
+            "workingMiB": 1224.75,
+            "privateMiB": 1412.07,
+            "managedMiB": 29.08,
+            "handles": 5101
+          },
+          {
+            "phase": "playback",
+            "workingMiB": 1106.57,
+            "privateMiB": 1064.47,
+            "managedMiB": 3.84,
+            "handles": 4080
+          },
+          {
+            "phase": "seek-8",
+            "workingMiB": 1272.58,
+            "privateMiB": 1244.29,
+            "managedMiB": 15.88,
+            "handles": 5939
+          },
+          {
+            "phase": "seek-16",
+            "workingMiB": 1270.21,
+            "privateMiB": 1243.96,
+            "managedMiB": 15.91,
+            "handles": 5933
+          },
+          {
+            "phase": "seek-24",
+            "workingMiB": 1255.82,
+            "privateMiB": 1228.99,
+            "managedMiB": 14.9,
+            "handles": 5937
+          },
+          {
+            "phase": "idle-after",
+            "workingMiB": 1248.05,
+            "privateMiB": 1219.85,
+            "managedMiB": 14.92,
+            "handles": 5047
+          }
+        ]
+      },
+      "visible": {
+        "expected": 24,
+        "matches": 24,
+        "median": 38.88,
+        "p95": 43.26,
+        "maximum": 54.63,
+        "milliseconds": [
+          54.63,
+          43.26,
+          40.94,
+          32.56,
+          40.67,
+          36.63,
+          32.88,
+          37.86,
+          40.04,
+          34.05,
+          41.95,
+          40.05,
+          34.23,
+          32.67,
+          39.45,
+          38.5,
+          42.22,
+          38.88,
+          38.7,
+          42.9,
+          40.35,
+          41.37,
+          37.98,
+          33.29
+        ]
+      }
+    },
+    "originalShortGop": {
+      "player": {
+        "sourceWidth": 3840,
+        "sourceHeight": 2160,
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "hardwareFrames": true,
+        "proxies": 0,
+        "overlays": 1,
+        "clips": 500,
+        "pointerSamples": 2880,
+        "playbackCpu": 5.01,
+        "mediaClockRate": 1.0001,
+        "peakMiB": 1690.31,
+        "shortGop": true,
+        "indexedAtPause": 0,
+        "indexed": 0,
+        "hits": 0,
+        "indexBytes": 0,
+        "indexMs": 26,
+        "seekMedianMs": 40.16,
+        "seekP95Ms": 49.2,
+        "acknowledged": 24,
+        "offeredFrames": 24,
+        "fastFrames": 24,
+        "fallback": 0,
+        "phases": [
+          {
+            "phase": "idle",
+            "workingMiB": 178.93,
+            "privateMiB": 115.28,
+            "managedMiB": 2.21,
+            "handles": 2063
+          },
+          {
+            "phase": "source-ready",
+            "workingMiB": 1144.31,
+            "privateMiB": 1236.92,
+            "managedMiB": 2.56,
+            "handles": 4461
+          },
+          {
+            "phase": "500-clips",
+            "workingMiB": 1174.04,
+            "privateMiB": 1090.54,
+            "managedMiB": 4.67,
+            "handles": 4559
+          },
+          {
+            "phase": "playback",
+            "workingMiB": 1407.35,
+            "privateMiB": 1350.95,
+            "managedMiB": 3.53,
+            "handles": 5044
+          },
+          {
+            "phase": "seek-8",
+            "workingMiB": 1484.42,
+            "privateMiB": 1426.24,
+            "managedMiB": 3.45,
+            "handles": 6024
+          },
+          {
+            "phase": "seek-16",
+            "workingMiB": 1485.1,
+            "privateMiB": 1426.43,
+            "managedMiB": 2.44,
+            "handles": 6022
+          },
+          {
+            "phase": "seek-24",
+            "workingMiB": 1483.61,
+            "privateMiB": 1424.95,
+            "managedMiB": 2.44,
+            "handles": 6015
+          },
+          {
+            "phase": "idle-after",
+            "workingMiB": 1488.32,
+            "privateMiB": 1428.96,
+            "managedMiB": 2.46,
+            "handles": 5951
+          }
+        ]
+      },
+      "visible": {
+        "expected": 24,
+        "matches": 24,
+        "median": 45.16,
+        "p95": 64.4,
+        "maximum": 71.03,
+        "milliseconds": [
+          71.03,
+          45.16,
+          64.4,
+          44.39,
+          63.34,
+          41.02,
+          57.99,
+          34.44,
+          63.77,
+          38.83,
+          59.35,
+          40.44,
+          56.75,
+          40.34,
+          56.45,
+          33.52,
+          63.74,
+          38.41,
+          59.99,
+          35.69,
+          55.79,
+          32.08,
+          62.01,
+          31.97
+        ]
+      }
+    }
+  },
+  "capture1080p60": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1797,
+        "samplesSubmitted": 1797,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.697,
+        "intervalP99Ms": 16.699,
+        "longestIntervalMs": 25.037
+      },
+      "displayHz": 120,
+      "sourcePresents": 1838,
+      "wallSeconds": 31.016,
+      "processCpuPercent": 1.03,
+      "peakWorkingSetMiB": 185.7
+    },
+    "decodedFrames": 1797,
+    "targetFps": 60,
+    "bitrateMbps": 23.96,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30.0,
+    "decodedFps": 59.9,
+    "fileBytes": 89878871
+  },
+  "capture2160p60": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 3840,
+        "height": 2160,
+        "framesReceived": 240,
+        "samplesSubmitted": 240,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.694,
+        "intervalP99Ms": 16.699,
+        "longestIntervalMs": 16.702
+      },
+      "displayHz": 120,
+      "sourcePresents": 285,
+      "wallSeconds": 5.899,
+      "processCpuPercent": 2.28,
+      "peakWorkingSetMiB": 263.6
+    },
+    "decodedFrames": 240,
+    "targetFps": 60,
+    "bitrateMbps": 96.0,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 4.0,
+    "decodedFps": 60.0,
+    "fileBytes": 48004653
+  }
+}

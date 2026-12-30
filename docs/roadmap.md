@@ -1,6 +1,18 @@
 # 迭代计划
 
-已交付 Windows x64 轻量便携、安装和完整离线测试包 0.1.0-alpha.17，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+Windows 11 x64 当前处于 0.1.0-alpha.18 源码预览阶段，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+
+## 近期重点
+
+[首个公开测试包](https://github.com/ningbainb/baicut/milestone/4)追踪二进制发布准备。源码、官网与样片可以独立更新。发布安装包前仍需维护者确认。
+
+| 优先级 | 场景 | 下一步验收 |
+| --- | --- | --- |
+| P0 | [高刷长录与静止切换 #13](https://github.com/ningbainb/baicut/issues/13) | 核对视频最后一次更新、并行导出、声音同步和每个长间隔的来源 |
+| P0 | [打包与升级 #14](https://github.com/ningbainb/baicut/issues/14) | 干净系统复现、第三方许可、异常回滚及原工程保护 |
+| P1 | [4K 冷跳转 #12](https://github.com/ningbainb/baicut/issues/12) | 记录未建索引、未命中、高运动和跨设备数据，分开报告峰值和稳定工作集 |
+
+独立发展优先考虑 Windows 原生硬件能力、本地字幕、可复核的 AI 编辑和可调整的运镜。原有迭代主题继续保留。有了对应界面仍需对照 Issue 的全部验收条件，硬件和真实工程覆盖尚未完成的任务保持开放。
 
 ## v0.1.0　先保证能录、能停、能找回
 
@@ -21,11 +33,11 @@ Alpha 3 和 4 提前交付了 #6 与 #8 的可试用部分，包括多素材、�
 - [#7 点击和自动运镜](https://github.com/ningbainb/baicut/issues/7) 依赖指针与视频时钟对齐。移动焦点、调倍率、删除镜头均不改原片。快捷键结束时保留最后一次内容点击。
 - [#8 成片导出](https://github.com/ningbainb/baicut/issues/8) 复用预览求值。以一个有切口、两条音轨和自动缩放的工程验证 MP4、切点、取消和覆盖保护。
 
-Alpha 9 的当前基线见[性能记录](performance.md)。按优先顺序继续缩短暂停跳转的可见延迟，复测高刷及长录稳定性，再处理局部重编码、真实工程兼容性和多设备覆盖。
+Alpha 18 和历次基线见[性能记录](performance.md)。按优先顺序继续缩短暂停跳转的可见延迟，复测高刷及长录稳定性，再处理局部重编码、真实工程兼容性和多设备覆盖。
 
 ## v0.3.0　兼容性与内测
 
 - [#10 硬件、安装和升级](https://github.com/ningbainb/baicut/issues/10) 为交付必需项。覆盖 Intel、AMD、NVIDIA、混合显卡、无硬编、DPI、驱动异常及升级回滚。按设备能力开放高分辨率档位。
 - [#9 DogSC 只读导入](https://github.com/ningbainb/baicut/issues/9) 已用合成 schema 28 验证基本导入，仍需复核真实多录制源、同步锚点、变速和遮挡工程。
 
-区域录制、摄像头画中画、SRT 字幕已进入 Alpha 5 试用。本机语音识别和可选的 AI 编辑已进入 Alpha 6。后续候选含分段导出缓存、工程迁移和长录恢复。需要单独的使用场景、可测量收益和隐私说明后再进入版本。
+后续按实际工作流评估工程迁移、长录恢复和分段渲染。每项改动需要清楚的适用范围、可测收益和隐私说明。

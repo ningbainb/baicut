@@ -2,7 +2,7 @@
 
 ## 从任务到合并
 
-1. 从[当前里程碑](https://github.com/ningbainb/baicut/milestone/1)选一个可单独验证的任务。`priority:P0` 表示阻塞该版本，`priority:P1` 可以调序。`area:*` 标识负责的模块。Bug 和功能均有中文模板。
+1. 从[当前里程碑](https://github.com/ningbainb/baicut/milestone/4)选一个可单独验证的任务。`priority:P0` 表示阻塞该版本，`priority:P1` 可以调序。`area:*` 标识负责的模块。Bug 和功能均有中文模板。
 2. 从最新 `main` 开短分支，如 `feat/1-source-picker` 或 `fix/4-recovery`。一个 PR 完成一个可检验结果。先写会失败的用例，再实现。涉及硬件时附合成源或脱敏步骤。
 3. 在仓库根目录运行 `pwsh -File ./eng/check.ps1`。媒体路径变更还需按 [性能说明](docs/performance.md) 复测。脚本只调用已安装的工具，不上传素材。更新依赖时提交锁文件差异并注明原因。
 4. PR 说明关联任务、关键取舍、验证证据、对已有工程的影响和回退方法。全部验收完成才写 `Closes #编号`，部分交付写 `Refs #编号`。优先 squash 合并，远端已合并的工作分支会自动清理。主分支检查属于协作约定，未配置强制分支保护。
@@ -18,9 +18,16 @@
 | 工程写入变化 | 保存中断、磁盘满、缺失素材、旧版本迁移、未来版本拒写，验证源工程不受影响 |
 | 版本候选 | 跑当前里程碑的全部验收。实机录音与录屏需用户选择测试素材及范围。完成安装、升级、回退、卸载和第三方声明核对 |
 
+## 官网和文档
+
+- 官网是 `site/` 内的静态页面。先运行 `node eng/check-site.mjs`，再从仓库根目录运行 `python -m http.server 8080 --bind 127.0.0.1 -d site` 预览。网站不要求安装 npm 依赖。
+- 在窄屏和桌面核对导航、截图、视频、滑块、键盘焦点和减少动画模式。链接使用相对路径，兼容 Pages 项目路径 `/baicut/`。
+- 网站素材只使用有权公开的演示数据。当前样片由 BaiCut 的导出管线处理合成页面和鼠标轨迹。只允许跟踪 `site/assets/flight.mp4` 这一个经过确认的演示视频。任何新增媒体请在评审中写明来源和授权，并更新部署检查。
+- 提交前检查 `README.md`、`docs/guide.md` 和 `site/index.html` 中的版本、实测范围与发布状态。安全问题参阅 [SECURITY.md](SECURITY.md)。
+
 ## 版本和发布
 
-- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.17`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
+- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.18`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
 - 用 GitHub Milestone 追踪版本和未关闭的 P0。发布前更新 [CHANGELOG.md](CHANGELOG.md)，记录用户可见变化、兼容范围、升级步骤和已知限制。标签应指向通过验收的提交。
-- 基础 CI 只做构建与测试。没有自动发布、签名、上传或更新服务。签名凭据、用户工程、屏幕帧、音频、外部助手令牌和私有路径不得进入提交、日志或附件。公开分发另行确认。
+- Windows CI 只做构建与测试。官网由独立 Pages 工作流部署，范围仅为 `site/`。没有自动发布 Windows 程序包、签名或应用更新服务。签名凭据、用户工程、屏幕帧、音频、外部助手令牌和私有路径不得进入提交、日志或附件。公开分发另行确认。
 - 如果升级失败，保留旧安装包和迁移前备份，优先回退应用，再从备份另存恢复。不要让旧程序覆盖新版清单。

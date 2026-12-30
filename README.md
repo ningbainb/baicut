@@ -1,190 +1,91 @@
-# BaiCut
+<a href="https://ningbainb.github.io/baicut/">
+  <img src="site/assets/cover.jpg" alt="BaiCut · 录下操作，剪出重点。雪山和橙色滑翔伞前的 Windows 录制条" width="100%">
+</a>
 
-<img src="src/BaiCut.Desktop/Assets/BaiCut.png" width="96" alt="baicut 黑白折带标志">
+# BaiCut · Windows 录屏与剪辑
 
-[图标 SVG](src/BaiCut.Desktop/Assets/BaiCut.svg) · [开场 SVG](src/BaiCut.Desktop/Assets/BaiCutIntro.svg) · [资源生成说明](eng/brand/README.md)
+把一次屏幕操作剪成一段清楚的讲解。录下窗口、全屏或选区，保留鼠标轨迹。录完再决定哪里放大、哪里停留、哪句话重说了一遍。
 
-第一次打开录制条或项目库时，`ningbainb` 的末尾字母会展开为黑白折带，随后出现 `baicut`。点按或按 Esc 跳过，F1 → 重播开场动画可回看。当前显示器按原生合成器时钟播放，不加载 4K 视频。
+**[官网与 6 秒样片](https://ningbainb.github.io/baicut/) · [使用指南](docs/guide.md) · [实机性能](docs/performance.md) · [路线图](docs/roadmap.md) · [反馈问题](https://github.com/ningbainb/baicut/issues)**
 
-**BaiCut 0.1.0-alpha.17 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+Windows 11 x64　/　0.1.0-alpha.18　/　[MIT](LICENSE)
 
-<img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
+> 当前提供源码构建。正式安装包尚未发布。想先看看效果，可以打开[交互对比](https://ningbainb.github.io/baicut/#compare)或[播放无声样片](https://ningbainb.github.io/baicut/assets/flight.mp4)。
 
-<img src="docs/images/window.png" width="398" alt="BaiCut 初始录制条，麦克风和系统声音均关闭"><br>
-<img src="docs/images/live.png" width="340" alt="录制中的完整工具条">
-<img src="docs/images/mini.png" width="202" alt="收起后的紧凑工具条">
+## 鼠标点到哪，镜头跟到哪
 
-[使用说明](docs/quickstart.txt) · [架构与技术取舍](docs/architecture.md) · [实机性能](docs/performance.md) · [Mac 版功能对照](docs/mac-parity.md) · [上游迁移](docs/upstream.md) · [迭代计划](docs/roadmap.md) · [里程碑](https://github.com/ningbainb/baicut/milestones) · [变更记录](CHANGELOG.md)
+<table>
+  <tr>
+    <td width="50%"><img src="site/assets/before.webp" alt="原始演示页面，右下角是飞行高度"></td>
+    <td width="50%"><img src="site/assets/after.webp" alt="同一时刻开启跟随，飞行高度和鼠标被放大"></td>
+  </tr>
+  <tr>
+    <td align="center">原始全景</td>
+    <td align="center">开启鼠标跟随</td>
+  </tr>
+</table>
 
-## 选择 Windows 11 x64 测试包
+《雪线之上》用了一个合成演示页面和 221 个鼠标采样点。点击标题后，镜头随光标移到右下角的飞行高度，再回到全景。视频由 BaiCut 导出，网页播放版经过压缩。
 
-| Alpha 17 | 下载大小 | 离线模型 | 设置和录屏 |
-| --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.06 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.28 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.45 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+点击自动跟随，也可以手动改焦点、倍率和停留时间。某次点击不重要，单独关掉那段运镜就好。
 
-便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
+## 录制时留出屏幕，剪辑时看全时间线
 
-### 第一次使用
+<p align="center">
+  <img src="docs/images/window.png" width="48%" alt="选择窗口、声音和鼠标选项">
+  <img src="docs/images/live.png" width="42%" alt="录制中的计时、标记、暂停和停止按钮">
+</p>
 
-- **录一段窗口视频**　打开 `BaiCut.exe`，左侧选「窗口」，按蓝色圆键选对象。点停止键保存，录后点「开始剪辑」。
-- **从已有视频开始**　打开 `BaiCut.Editor.exe`，选「打开项目」或拖进视频。第一次成功打开素材会显示 7 步演示。Ctrl+S 保存工程，Ctrl+E 导出成片。
-- **重看引导**　空闲录制条、项目库、剪辑台都可以按 F1。录制条的「…」和剪辑台的项目名菜单也能进入使用帮助。左右键切换，Esc 退出。点击演示可以重播。字幕和 AI 剪辑另有一段演示，观看不调用模型。
-- **升级**　退出应用，便携版解压到新目录，保留原有 `Data` 和 `Recordings`。安装版若提示回退失败，请保留 `.baicut-recovery` 和原始素材。
+1. **选好范围。** 录制窗口、整屏或指定区域。系统声音和麦克风可以分别设置。第一次使用建议先录 10 秒，确认画面和声音。
+2. **剪掉多余的部分。** 在时间线上按 `S` 分割，拖动画中画或调整旁白。用遮挡保护敏感内容，给关键步骤加特写、标注和 3D 运镜。
+3. **按讲解整理字幕。** 用本地语音模型生成字幕，逐句回听、改字，也可以导入 SRT。需要助手时，可以让它「保留最后一次完整讲解，删掉前面的重录」，再预览与撤销。
+4. **保留原片。** 用 `Ctrl+S` 保存工程，`Ctrl+E` 从源素材导出。工程清单引用原片，跨电脑移动时请一起整理素材。
 
-[试录与升级](docs/portable.txt) · [完整说明](docs/quickstart.txt) · [发布检查](docs/release-check.md)
+<img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台，左侧是素材，中央是合成画面，右侧是字幕，下方是多轨时间线">
 
-<img src="docs/images/recorder-guide.png" width="386" alt="录制条第一步高亮窗口选择器">
-<img src="docs/images/editor-help.png" width="530" alt="项目库的使用帮助和演示入口">
-
-### 新版剪辑操作
-
-- **开场运镜**　侧栏「开场」增加六种主画面入场、投影预览、时长与三种缓动节奏。原有的开场标题可以单独编辑。
-- **录制恢复**　设置底部可尝试找回最近一次能正常读取的中断主视频，保存副本并保留原件。不能重建损坏的视频索引。
-- **4K 原画**　直接解码源片并保留 3840×2160 暂停画面。双视频本机空闲复测定位 P95 157.04 ms，原画尚未达到 100 ms。以下流畅模式指标使用 720p 临时副本。
-
-<img src="docs/images/camera-tracks.png" width="1040" alt="跨轨缩放、倾斜镜头、步骤卡和贴图">
-
-- **浮窗恢复**　录制期间意外隐藏或掉出置顶后会自动恢复。Windows 不能排除控制条时，录制前会询问是否允许它出现在成片中。
-- **多轨与 4K**　在本机 4K60 主片和 540p 画中画的 500 段工程中，720p 流畅预览副本就绪后，24 次暂停跳转同时命中两路画面。窗口显示 P95 为 72.49 ms，最慢 84.73 ms。副本依赖本机 FFmpeg，含音频的临时文件会在关闭时尝试清理。原画模式和导出仍读原片。详细条件见[实测记录](docs/performance.md)。
-- **手动镜头与动效**　选「运镜与效果 → 镜头缩放」添加定格聚焦、缓缓推进或拉远。首尾相接的缩放和屏幕 3D 可直接过渡。贴图和步骤卡可选择进出方向、节奏及独立时长。
-
-<img src="docs/images/library.png" width="1040" alt="BaiCut 项目库的彩色文件夹、最近打开和项目封面">
-
-- **项目库**　打开 `BaiCut.Editor.exe`，可按名称找工程、收藏、分组，切换网格和剪辑轨迹。剪辑中按 `Ctrl+Shift+O` 返回。项目库移除只影响索引。
-- **暂停预览**　悬停可临时查看其他片段，移开后回到原位置。1080p60 单源 500 段合成样片的空闲复测中，24 次窗口换帧 P95 为 82.24 ms，峰值 433.58 MiB。长录并行时 P95 为 113.70 ms。适用条件及测量误差见[实机记录](docs/performance.md)。
-- **局部效果**　从「标题 → 柔化或突出」或「运镜与效果」进入。在蓝框内添加聚光、柔化或纯黑遮挡，再调整时间。隐藏敏感信息请用纯黑遮挡并核对导出文件。工程副本仍含原片。
-- **标题与清单**　四种字样可拖到时间线，支持透明背景。左栏按出现顺序列出标题、局部效果、3D 镜头和叠加素材，可直接跳转。
-
-<img src="docs/images/regions.png" width="1040" alt="透明标题卡、聚光范围和时间线">
-
-<img src="docs/images/spatial.png" width="1040" alt="可编辑的屏幕 3D 运镜">
-
-- **屏幕 3D**　在「运镜与效果」点「添加」，拖动时间线运镜条的中间或两端调整位置和时长。「位置」页控制三轴与跟随，「过渡」页设置入场、缓缓推进、贝塞尔曲线与运动模糊，「画面效果」页设置局部景深、暗角和聚光。
-
-<img src="docs/images/optics.png" width="1040" alt="BaiCut 画布检查器的六种质感预览，CRT 曲面和扫描线">
-
-- **镜头质感**　在「布局与外观」里选择全片或选段。单击 CRT、VHS、鱼眼、胶片、RGB 微距或棱镜，再点一次恢复原画。选段可以重新跟随全片。
-
-- **追加工程**　打开第一份工程后，按 `Ctrl+I` 或把另一份工程拖到时间线，追加到片尾。按 `Ctrl+Z` 可撤销整次合并。保留第一份的画布和字幕样式。
-- **调整取景与声音**　双击画中画，拖动或缩放框内的内容。右键音频素材可打开波形，试听后将选段放入时间线。
-- **编辑快捷键提示**　在画布设置中打开键盘提示，点击预览上的提示，或直接拖动按键轨和两端。支持分割、删除和恢复。录制时这项功能默认关闭，只识别预设的八类 Ctrl 指令。
-- **查看助手进度**　时间线蓝色 AI 区间显示助手正在检查的范围，播放头留在原处。
-
-### 整理与迁移工程
-
-- 点工程名旁的下拉箭头，选择「整理工程与素材到文件夹…」。新目录含 `打开工程.baicut.json` 和按用途分类的素材。原片、关联轨迹与分轨录音可能包含未剪掉的内容，请勿直接把工程当成成片分享。
-- 选择「导入 Mac 工程文件夹…」或拖入 `.dogscproject`。读取 23 至 28 版清单，生成独立副本和迁移说明。切点、字幕、标记和独立指针已用合成 v28 样本验证。对变速主轨和隐私遮挡会明确提示。详见[对照表](docs/mac-parity.md)。
-- 未保存的编辑在停止操作约 1.8 秒后替换本机草稿。异常退出后从欢迎页或工程菜单恢复并另存。该机制依赖原片，录制中断不在恢复范围。
-
-## 开始试录
-
-1. 按住右端竖线移动录制条，松开立即停止。单击后移动鼠标不会带走工具栏。
-2. 点击左端或滚动切换「窗口」「屏幕」「区域」「口播」「设备」。中间依次为麦克风、摄像头和系统声音。初次启动仅录画面和指针。在「…」可改保存位置、主题、帧率、倒计时、分辨率和鼠标跟随。
-3. 点蓝色圆形录制键，选择具体目标。区域模式先选屏幕，再拖动划定范围，按 Esc 取消。倒计时默认 3 秒，点击蓝色数字立即开始，点左侧关闭键或按 Esc 取消。窗口请保持还原。整屏录制会包含通知。
-4. 点击时间可切换紧凑模式。`Ctrl+Alt+M` 添加标记，`Ctrl+Alt+F9` 暂停或继续，`Ctrl+Alt+F10` 停止。被占用时尝试 Ctrl+Shift 组合，录制中点「…」查看生效按键。随时可用蓝色方块停止。
-5. 保存后点缩略图查看。独立光标会随剪辑台打开。可在设置中开启「录完直接进入剪辑台」。默认保存位置见上表。旗帜标记保存在视频旁的 `.markers.txt`。
-
-<img src="docs/images/dark.png" width="398" alt="深色录制条"><br>
-<img src="docs/images/countdown.png" width="264" alt="可跳过的倒计时"><br>
-<img src="docs/images/review.png" width="344" alt="自生成测试片的回看面板">
-
-## 鼠标跟随
-
-从「… → 鼠标跟随」选择模式。录制时先点一个按钮，向另一侧持续移动，停留两秒后结束录制。
-
-- **点击后跟随** 默认在点击前约 0.35 秒开始推近到 1.6×。在中央小范围移动时画面不动，越过边界再跟随，停止操作后平滑拉回。连续点击可合并为一个镜头。
-- **始终跟随** 适合没有点击的移动演示。**可编辑光标** 保留轨迹，默认不放大。三种模式都将移动、形状和点击另存为 `.cursor.json`，点击另存为 `.focus.json`。原始视频不含指针。请留在原片旁，打开剪辑台导出包含指针和运镜的成片。
-- **系统光标** 将指针直接录入 MP4。**隐藏光标** 不录指针。两种模式均不另存轨迹。旧的点击文件可生成点击镜头，无法还原未记录的连续移动。
-- 点击运镜曲线选择一段，在取景小图中拖动焦点切到手动定位。可调整放大倍率、过渡、停留或停用单个镜头。右侧提供系统形状识别、按压、静止隐藏、平滑、倾斜和四种点击动画。
-
-<img src="docs/images/follow.png" width="1000" alt="鼠标跟随中的自动镜头、局部取景小图与时间线曲线">
-
-## 自动字幕与 AI 剪辑
-
-1. 导入带人声的视频，按 `Ctrl+J`，点「自动识别字幕」。Whisper 在本机转写。可按词定位、按语音校准静音边缘、校正专有名词、逐句修改原文与译文、拖动字幕边缘、换字体和动画、导入导出 SRT。
-2. `Ctrl+K` 打开助手，点「+」选择「去停顿与重复」或「生成中英双语字幕」。完整版可在「AI 设置」中选择「本机 Qwen3」离线运行。可以尝试输入“去掉重复的讲解，保留最后一次，把画布改成竖屏”。本地小模型会给出待审阅方案，复杂指令与翻译可能需要校对。
-3. 检测到 Codex CLI 且本机模型目录列出 `gpt-6-luna` 时，新用户优先显示 Codex · GPT-6-Luna。已保存的偏好优先。助手标题栏可改模型，不会改动 Codex 全局设置。选择已安装的 Codex CLI、Claude Code、Antigravity CLI 或兼容 API 后，可由模型查询工程、分析音频、操作时间线、修改字幕、调整鼠标跟随、编辑动效，再读取修改后的结果。可选择应用前预览，整轮可以一次撤销。详情见[模型和工具边界](docs/architecture.md#助手与语音)。
-4. **外部助手可能联网并消耗额度**。首次发送前显示确认。可提供指令、字幕、本机转写、片段信息、标记与点击坐标。应用不附原始音视频或原片路径。主动添加的图片附件会随指令发送。CLI 读取画布预览和临时图片路径需勾选授权。API 密钥仅在当前进程使用。
-
-<img src="docs/images/assistant.png" width="1000" alt="助手与逐条审阅的口播精剪方案">
-
-## 剪辑台
-
-从「… → 剪辑台」打开，录完也可以直接点「开始剪辑」。如果单独运行，请使用 `BaiCut.exe --editor` 或将视频拖到程序图标上。打开项目后，可继续向时间线追加视频。
-
-| 操作 | 方法 |
+| 想做什么 | 从这里开始 |
 | --- | --- |
-| 预览 | 空格播放或暂停，左右方向键逐帧定位，拖动时间线或播放进度条。右下方调整预览速度和监听音量 |
-| 剪切 | 播放头放在片段内按 S 或 Ctrl+B 分割。选中一段按 Delete 删除并自动合拢。拖动选中片段两端裁剪，或按左右方括号裁掉播放头一侧 |
-| 排序与撤销 | Ctrl+D 复制，左右移动按钮调整顺序，Ctrl+Z 撤销、Ctrl+Y 重做 |
-| 字幕与标题 | Ctrl+T 编辑标题，Ctrl+J 校对独立字幕。录音时间与字幕共用时间线，调整字幕边缘不会切分原片 |
-| 画布与声音 | 选择原始、16∶9、9∶16、方形或 4∶3，设置背景与边距。「声音」面板可调节单个片段音量 |
-| 运镜与处理 | 点击运镜轨，调整跟随或手动定位。也可拖动取景框，设置放大、推进、模糊、遮挡或聚光。片段支持变速、插入定格、镜像、旋转、透视、黑白和画面淡入淡出 |
-| 画中画与声音 | 在「叠加」里添加图片、视频、配音或本地音频。可调位置、大小、透明度、时段和音量。录屏时同时开系统声和麦克风，在「声音」面板拆分所选片段的录音。独立口播入口在「素材」里 |
-| 场景与校对 | 画布可添加圆角、窗框、阴影和保存预设。步骤卡支持文字、样式、位置、入场动画和受限 HTML 模板导入导出 |
-| 窗格与轨道 | 拖动左右侧栏、时间线上边缘，双击恢复尺寸。重叠素材自动分行，拖动中间平移，拖动两端修剪 |
-| 工程 | Ctrl+S 保存 .baicut.json，Ctrl+Shift+S 另存，Ctrl+O 重开。工程用相对路径引用媒体，请保留原始文件、侧边文件和衍生素材 |
-| 导出 | Ctrl+E 导出整段，Alt+X 导出选定范围。提供 H.264 / HEVC MP4 和纯音频 M4A，允许选择 720p 至 4K 上限和 30 / 60 fps。同名自动编号 |
+| 录制第一段教程、查看快捷键 | [快速上手](docs/quickstart.txt) · [录制条引导](docs/images/recorder-guide.png) |
+| 调整点击后的构图 | [鼠标跟随](docs/guide.md#鼠标跟随) · [手动定位](docs/images/focus.png) |
+| 做分轨字幕和智能剪辑 | [字幕与 AI](docs/guide.md#自动字幕与-ai-剪辑) · [助手界面](docs/images/assistant.png) |
+| 了解真实限制和工程兼容性 | [当前边界](docs/guide.md#当前边界) · [Mac 版对照](docs/mac-parity.md) |
 
-## 当前边界
+## 在 Windows 上构建
 
-- 使用原生 WinUI 3。录制条有 358 × 56、300 × 48、162 × 40 三种逻辑尺寸，提供浅色和深色。摄像头作为独立视频保存，导出剪辑时合成。按屏幕缩放调整物理像素。
-- 默认等比限制在 1080p、目标 60 fps，不放大小窗口。支持 30 fps、720p、1440p 和原始尺寸（最大 4K 边界）。图像静止时减少编码帧数。输出为本地 SDR H.264 MP4。硬件编码优先，应用允许系统回退，独立探针可强制硬件编码。
-- 系统声音为默认输出设备的全局声音，即使只录窗口也包含其他应用。麦克风使用默认输入，每次重启后关闭。两路同时开启时保留混音，并用相同采样时钟另存两条 M4A。真实设备需先试录确认。
-- 「效果」面板通过本机 PATH 中的 FFmpeg 离线处理所选片段。两种包都未附带 FFmpeg。录制、普通剪切、图层、字幕及导出使用系统接口。变速只改变主轨和原声，独立音轨和视频不会跟着变速。
-- 摄像头、麦克风初始关闭。独立轨迹只保留有效录制范围内的鼠标事件，排除本进程，不保存键入文字。点击位置和字幕可能含敏感内容。
-- 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。三种包均未签名，仅用于内部测试。
-
-## 代码与验证
-
-| 位置 | 用途 |
-| --- | --- |
-| [BaiCut.Desktop](src/BaiCut.Desktop) | WinUI 3 自绘控件、窗口与显示器选择、快捷键、回看、设置和本地文件操作 |
-| [BaiCut.Core](src/BaiCut.Core) | 采集时钟、限帧、画布适配、音频环形缓冲、录制状态与原速时间线 |
-| [BaiCut.Media.Windows](src/BaiCut.Media.Windows) | Windows Graphics Capture、D3D11 转色与缩放、WASAPI、Media Foundation 封装 |
-| [BaiCut.Intelligence](src/BaiCut.Intelligence) | 进程内工具、MCP、模型适配、本机推理子进程和翻译 |
-| [BaiCut.Probe](tools/BaiCut.Probe) 和 [测试脚本](eng) | 本进程合成源、独立窗口夹具、画面标记、音频脉冲、UI 自动化与解压测试 |
-
-使用 Windows 11 x64、PowerShell 7.2+ 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。版本见 [global.json](global.json)。首次还原需要 NuGet 网络连接。编译本地 WinRT 适配器还需安装 LLVM（clang-cl 与 lld-link）、从 Visual Studio x64 开发者终端构建，或将 Zig 0.13.0 加入 PATH。完整包内置两份模型，轻量包可以选择模型。发布三个版本需另备 Zig 0.13.0。开发运行时可用 `eng/test-ai.ps1` 准备模型。首次下载合计约 1.30 GB，`-Offline` 只用已有缓存。以下命令在项目根目录执行。
+准备 Git、PowerShell 7.2+、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和一种 C++ 工具链。可用 LLVM 的 `clang-cl` 和 `lld-link`、Visual Studio x64 开发者终端或 PATH 中的 Zig 0.13.0。SDK 版本见 [global.json](global.json)。首次还原需要访问 NuGet。
 
 ```powershell
+git clone https://github.com/ningbainb/baicut.git
+cd baicut
 pwsh -File ./eng/check.ps1
 dotnet run -c Release --project src/BaiCut.Desktop
 ```
 
-先退出桌面应用，再在本机图形会话中运行以下测试。需要 D3D11、系统 H.264 编码器和 PATH 内的 FFmpeg、ffprobe。强制硬件探针 `test-capture.ps1` 需要 Windows 11 25H2 或更新版本。
+录屏和基础剪辑不依赖 AI 账号。部分离线特效与 720p 预览副本需要自行安装 FFmpeg。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
 
-```powershell
-pwsh -File ./eng/test-capture.ps1 -Size 1080p -Fps 60 -Seconds 30 -RequireRealtime
-pwsh -File ./eng/test-live.ps1
-pwsh -File ./eng/test-endurance.ps1 -Seconds 1800 -RemoveTestVideo
-pwsh -File ./eng/check-ui.ps1
-pwsh -File ./eng/test-desktop.ps1 -Seconds 60
-pwsh -File ./eng/test-editor.ps1
-pwsh -File ./eng/test-studio.ps1
-pwsh -File ./eng/test-follow.ps1
-pwsh -File ./eng/test-optics.ps1
-pwsh -File ./eng/test-editing.ps1 -Scenario Spatial
-pwsh -File ./eng/test-editing.ps1 -Scenario Guide
-pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
-pwsh -File ./eng/test-preview.ps1 -Multi4K -MaxVisibleMs 100
-pwsh -File ./eng/test-preview.ps1 -Original4K
-pwsh -File ./eng/test-editing.ps1 -Scenario Camera
-pwsh -File ./eng/test-editing.ps1 -Scenario Regions
-pwsh -File ./eng/test-editing.ps1 -Scenario Library -NoBuild
-pwsh -File ./eng/test-ai.ps1 -UnicodePath
-pwsh -File ./eng/release-local.ps1 -Offline
-$dir = Get-ChildItem artifacts/packages -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$portable = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-portable-win-x64.zip'
-$setup = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-Setup-win-x64.exe'
-pwsh -File ./eng/test-package.ps1 -Archive $portable.FullName
-$offline = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-win-x64.zip' | Where-Object Name -NotLike '*-portable-*'
-pwsh -File ./eng/test-package.ps1 -Archive $offline.FullName
-pwsh -File ./eng/test-installer.ps1 -Installer $setup.FullName
-```
+**隐私提醒**　系统声音可能录入其他窗口的声音。原片、字幕、鼠标位置和临时预览文件可能包含敏感内容。使用外部助手前，请确认可以把相应提示词、字幕和时间线信息发送到所选服务。提交问题时只用合成素材或脱敏数据。
 
-可选的 `pwsh -File ./eng/test-surface.ps1` 在交互桌面短暂显示自建纯色底板，比较录制条外侧像素和窗口命中结果，不移动鼠标或保存桌面图像。常规自动检查只使用自建素材和指定的测试进程，不会录制真实桌面或访问音频设备。录制条自动化使用受限的诊断构建，与发布版本共用录制逻辑。便携包拒绝诊断参数。构建、测试成片与 ZIP 均位于 `artifacts/`，不进 Git。
+## 原画预览有多快
 
-开发前阅读[协作约定](CONTRIBUTING.md)。项目独立维护，参考 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc)，保留[上游 MIT 许可](third_party/dogsc/LICENSE)和[第三方说明](THIRD_PARTY_NOTICES.md)。
+在一台 AMD Radeon 核显、120 Hz 的 Windows 11 电脑上，使用 4K60 主片、540p 画中画、500 段时间线和 2,880 个鼠标采样，观察暂停定位后窗口内两路画面同时正确更新的时间。
+
+| 4K 原画定位 | 命中 | 中位数 | P95 | 最慢 |
+| --- | ---: | ---: | ---: | ---: |
+| 短关键帧间隔，直接硬解 | 24/24 | 45.16 ms | 64.40 ms | 71.03 ms |
+| 长关键帧间隔，无损索引已就绪 | 24/24 | 38.88 ms | 43.26 ms | 54.63 ms |
+
+暂停帧为 3840 × 2160。播放时按视口合成。长关键帧样片的索引在后台花了约 10.6 秒。以上是指定设备和合成场景的结果。冷启动、未命中索引、高运动素材或不同显卡可能超过 100 ms。[查看测量方法、内存和长录记录 →](docs/performance.md)
+
+## 来自 Mac 的灵感，面向 Windows 的下一步
+
+BaiCut 的名字取自 Bai + Cut，意为「Bai 剪辑」。录制条、自动运镜、首次引导和剪辑工作流的灵感来自 **[神烦老狗的 DogSC](https://github.com/laogou717/dogsc)**。感谢原作者开放源码。参考、移植与改写的内容保留[上游 MIT 许可](third_party/dogsc/LICENSE)，具体对应关系见[迁移记录](docs/upstream.md)。
+
+BaiCut 是独立维护的 Windows 项目。后续会沿着三个方向发展。
+
+- **Windows 原生性能**　优化高刷桌面长录、多显卡调度、4K 跳转和内存占用。
+- **可编辑的演示镜头**　让鼠标、焦点和跨轨运镜在剪辑后仍可逐段调整。
+- **本地工作流**　继续完善离线字幕、可撤销的 AI 编辑和工程迁移。
+
+欢迎带着最小复现或改进提案参与。[贡献指南](CONTRIBUTING.md) · [技术架构](docs/architecture.md) · [更新记录](CHANGELOG.md) · [安全反馈](SECURITY.md)
+
+BaiCut 自有源码使用 [MIT](LICENSE) 许可。上游贡献、依赖、模型与外部工具遵循各自的[许可及声明](THIRD_PARTY_NOTICES.md)。

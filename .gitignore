@@ -19,6 +19,7 @@ artifacts/
 *.baicut/
 *.dogscproject/
 *.mp4
+!site/assets/flight.mp4
 *.mkv
 *.mov
 *.wav
