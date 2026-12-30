@@ -4,7 +4,7 @@
 
 [安装与校验](#安装与校验) · [开始试录](#开始试录) · [剪掉口误](#剪掉一句口误) · [鼠标跟随](#鼠标跟随) · [双语字幕与 AI](#自动字幕与-ai-剪辑) · [剪辑台](#剪辑台) · [源码构建](#代码与验证)
 
-[播放《雪线之上》](https://ningbainb.github.io/baicut/assets/flight.mp4)，看镜头怎样从标题跟到右下角的飞行高度。已经有视频？可以[直接打开素材](#第一次使用)。
+[播放《雪线之上》](https://baicut.1521003.xyz/assets/flight.mp4)，看镜头怎样从标题跟到右下角的飞行高度。已经有视频？可以[直接打开素材](#第一次使用)。
 
 <p align="center">
   <img src="images/window.png" width="46%" alt="录制条左端选择窗口，中间设置声音和鼠标，右边是录制键">
@@ -13,15 +13,15 @@
 
 ## 安装与校验
 
-**[下载 Windows 11 x64 安装程序](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe)** · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.18/BaiCut-0.1.0-alpha.18-Setup-win-x64.exe.sha256)
+**[下载 Windows 11 x64 安装程序](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe)** · [GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe.sha256)
 
 公开测试版未签名。先保存工程并退出旧版，再在下载目录用 PowerShell 核对文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.18-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.19-Setup-win-x64.exe'
 ```
 
-期望值为 `af67d7a33a6cba73f426fc98c2e69b535d2170837cc8af979764bbba6eecbd59`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
+期望值为 `a73a91e9ade5fcd54f97f56b0fb984829500954bb32c90dbf86a09cb4f1e8894`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
 
 <details>
 <summary>安装版、便携版和离线版怎么选？</summary>
@@ -30,13 +30,25 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.18-Setup-win-x
 
 | 构建产物 | 本地包大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.07 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.28 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.46 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 37.09 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.31 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.48 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 
 </details>
+
+### 软件内更新
+
+在录制条点「… → 更新」。剪辑时，在项目库左侧或「剪辑设置」点「检查更新」。安装版每天在空闲时向 GitHub 查询一次公开版本。取消勾选「每天空闲时自动检查更新」即可只在需要时手动检查。更新检查不发送录屏、字幕、工程或文件路径。
+
+<img src="images/updates.png" width="445" alt="BaiCut 更新窗口，含当前版本、每日检查开关、发行说明和重新检查按钮">
+
+1. 发现新版本时，先看「发行说明」，再点「下载安装包」。加速线路出错时自动改用 GitHub。关闭更新窗口会取消下载。
+2. BaiCut 用 GitHub 给出的大小和 SHA-256 校验文件。检查失败时不会启动安装。保存工程并关闭其他窗口，再点「退出并安装」，确认安装目录。
+3. 便携版与完整离线版默认手动检查，点「另行安装」会打开独立的 Windows 安装程序。继续便携使用时，请把新 ZIP 解压到另一个目录，保留旧目录和模型。
+
+Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不可用，可到[官网下载](https://baicut.1521003.xyz/#start)或打开 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。公开测试版没有代码签名，请核对下载来源。
 
 ### 第一次使用
 
@@ -85,7 +97,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.18-Setup-win-x
 
 ### 让点击位置成为画面重点
 
-在录制条打开「… → 鼠标跟随」，选「点击后跟随」。像[样片](https://ningbainb.github.io/baicut/#compare)那样，先点左边的标题，再把鼠标移到右边的数字上，停两秒。录完按空格回看，镜头会跟着这次移动从标题转向数字。
+在录制条打开「… → 鼠标跟随」，选「点击后跟随」。像[样片](https://baicut.1521003.xyz/#compare)那样，先点左边的标题，再把鼠标移到右边的数字上，停两秒。录完按空格回看，镜头会跟着这次移动从标题转向数字。
 
 - **点击后跟随** 默认在点击前约 0.35 秒开始推近到 1.6×。在中央小范围移动时画面不动，越过边界再跟随，停止操作后平滑拉回。连续点击可合并为一个镜头。
 - **始终跟随** 适合没有点击的移动演示。**可编辑光标** 保留轨迹，默认不放大。三种模式都将移动、形状和点击另存为 `.cursor.json`，点击另存为 `.focus.json`。原始视频不含指针。请留在原片旁，打开剪辑台导出包含指针和运镜的成片。

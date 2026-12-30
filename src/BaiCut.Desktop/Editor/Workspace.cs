@@ -70,7 +70,7 @@ internal sealed partial class EditorWindow
         var left = Put(_header, Rail(4));
         left.Margin = new Thickness(9, 0, 0, 0);
         left.Children.Add(WindowLamps());
-        left.Children.Add(_brandIcon = FirstLaunchIntroduction.Logo(18));
+        left.Children.Add(_brandIcon = BaiCutBrand.Logo(18));
         _title.MaxWidth = 192;
         _title.Margin = new Thickness(6, 0, 2, 0);
         left.Children.Add(_title);

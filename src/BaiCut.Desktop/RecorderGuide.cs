@@ -87,7 +87,7 @@ internal sealed partial class RecorderWindow
         void Item(int y, string icon, string label, Action click)
         {
             var row = Row(270, 36);
-            if (icon == "logo") _brandAnchor = Place(row, FirstLaunchIntroduction.Logo(22), 9, 7);
+            if (icon == "logo") _brandAnchor = Place(row, BaiCutBrand.Logo(22), 9, 7);
             else Place(row, Icon(icon, Accent, 17), 11, 9);
             Place(row, TextSlot(label, 200, 36), 39, 0);
             Place(row, Icon("arrow", Muted, 14), 244, 11);
@@ -146,7 +146,7 @@ internal sealed partial class RecorderWindow
         var card = Row(302, 164);
         AutomationProperties.SetName(card, $"首次使用引导，第 {tour.Index + 1} 步，共 {tour.Count} 步");
         if (tour.Target == "permission.screen")
-            _brandAnchor = Place(card, FirstLaunchIntroduction.Logo(28), 16, 14);
+            _brandAnchor = Place(card, BaiCutBrand.Logo(28), 16, 14);
         else
         {
             Place(card, Box(28, 28, 9, Wash), 16, 14);

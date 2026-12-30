@@ -57,8 +57,7 @@ internal sealed partial class EditorWindow : Window
     {
         Title = "BaiCut · 剪辑";
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.ico");
-        if (File.Exists(icon)) AppWindow.SetIcon(icon);
+        BaiCutBrand.Apply(this);
         _root.Background = ColorOf(Chrome);
         _root.RequestedTheme = ElementTheme.Light;
         Content = _root;
@@ -217,6 +216,12 @@ internal sealed partial class EditorWindow : Window
 #if BAICUT_DIAGNOSTICS
         if (Program.EditorCheck is { } test) { _ = CheckEditorAsync(test); return; }
 #endif
+        _ = AppUpdates.OnIdle(() => !_closed && !_loading && !Working && !_dialog && _take == null &&
+            !_takeBusy && !_clock.IsRunning && _exportCancel == null, () =>
+            {
+                RefreshCatalog();
+                Notify("发现新版本，可在项目库或剪辑设置中更新。");
+            }, () => _closed);
         if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2));
         else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
         else
@@ -225,6 +230,14 @@ internal sealed partial class EditorWindow : Window
             ShowIntroduction();
         }
     }
+
+    private void OpenUpdates() => UpdateWindow.Open(this, _dark, () =>
+    {
+        if (_closed || _loading || _dialog || _take != null || _takeBusy || _exportCancel != null || Working || _talking != null)
+            return "请先完成录制、导出或后台任务，并关闭其他对话框。";
+        if (Dirty) return "工程有未保存的更改。请先按 Ctrl+S 保存，再回来安装。";
+        return null;
+    });
 
     private void StartRecorder()
     {

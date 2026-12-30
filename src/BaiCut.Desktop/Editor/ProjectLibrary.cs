@@ -50,7 +50,7 @@ internal sealed partial class EditorWindow
         bar.Padding=new Thickness(12,0,18,0);
         Put(bar,WindowLamps());
         var heading = Put(bar, Rail(7), 1);
-        heading.Children.Add(_catalogIcon = FirstLaunchIntroduction.Logo(23));
+        heading.Children.Add(_catalogIcon = BaiCutBrand.Logo(23));
         heading.Children.Add(Copy("项目库",16,Text,650));
         var handle=Put(bar,new Grid {Background=ColorOf(Chrome,0)},2);
         handle.PointerPressed+=(_,e)=>
@@ -154,6 +154,8 @@ internal sealed partial class EditorWindow
         foreach(var group in _catalog.Groups) _catalogRail.Children.Add(GroupButton(group,true));
         var foot=Line(); foot.Margin=new Thickness(5,12,5,8);
         _catalogRail.Children.Add(foot);
+        _catalogRail.Children.Add(Word(AppUpdates.Available ? "发现新版本" : "检查更新",
+            "检查 BaiCut 更新", OpenUpdates, 0, "\uE895", height: 34, fill: AppUpdates.Available ? Tint : null));
         _catalogRail.Children.Add(Word("使用帮助", "使用帮助  F1", ShowEditorHelp, 0, "\uE897", height: 34));
         _catalogRail.Children.Add(Word("开始录制","打开录制条",StartRecorder,0,"\uE7C8",height:34));
         _catalogRail.Children.Add(Word("导入 Mac 工程","从 DogSC 工程生成可编辑副本",()=>_=PickDogProject(),0,"\uE896",height:34));

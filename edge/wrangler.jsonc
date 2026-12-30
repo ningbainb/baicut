@@ -1,0 +1,8 @@
+{
+  "name": "baicut-site",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "baicut.1521003.xyz", "custom_domain": true }]
+}

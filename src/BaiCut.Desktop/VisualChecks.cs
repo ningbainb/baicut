@@ -35,6 +35,7 @@ internal sealed partial class RecorderWindow
             Program.Trace($"Display affinity = {_canExclude}, DPI = {_scale}");
             PrepareFirstUse();
             await FirstLaunchIntroduction.InspectAsync(this, _brandAnchor!, folder);
+            await UpdateWindow.InspectAsync(this, folder);
             await Save("privacy");
             StepGuide(true);
             StepGuide(true);

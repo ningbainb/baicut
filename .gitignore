@@ -42,3 +42,6 @@ artifacts/
 *.onnx
 *.download
 Models/
+.wrangler/
+.dev.vars
+.dev.vars.*
