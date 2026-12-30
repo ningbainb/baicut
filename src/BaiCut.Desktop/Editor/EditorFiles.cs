@@ -38,15 +38,15 @@ internal sealed partial class EditorWindow
             var picker = new EditorPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
             foreach (var ext in Formats) picker.FileTypeFilter.Add(ext);
-            if (!append) picker.FileTypeFilter.Add(".json");
+            picker.FileTypeFilter.Add(".json");
             files = await picker.PickMultipleFilesAsync();
         }
         catch (Exception ex) { Notify(ex.Message); }
         finally { _dialog = false; }
-        if (files?.Count > 0) await ImportMany(files.Select(f => f.Path).ToArray(), append);
+        if (files?.Count > 0) await ImportMany(files.Select(f => f.Path).ToArray(), append, appendProject:append);
     }
 
-    private async Task ImportMany(string[] files, bool append = true)
+    private async Task ImportMany(string[] files, bool append = true, bool appendProject = false)
     {
         if (_loading || _closed || _dialog || files.Length == 0) return;
         bool project = files.Length == 1 && files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
@@ -54,7 +54,9 @@ internal sealed partial class EditorWindow
         {
             Notify("请选择 MP4 等视频文件，或单独打开一个 BaiCut 工程。"); return;
         }
-        if ((project || !append) && !await CanLeave()) return;
+        bool merge = project && appendProject && _session != null;
+        if (merge && (_clipLocked || _cueLocked || Working)) { Notify("请先结束助手操作并解锁画面轨与字幕轨。"); return; }
+        if (!merge && (project || !append) && !await CanLeave()) return;
         PausePlayback();
         _loading = true;
         UpdateEditor();
@@ -69,7 +71,7 @@ internal sealed partial class EditorWindow
                     if (target == null) return;
                     chosen = await ConvertDogProject(chosen,target,CancellationToken.None);
                 }
-                await LoadProject(chosen);
+                await LoadProject(chosen,merge);
             }
             else
             {
@@ -113,7 +115,8 @@ internal sealed partial class EditorWindow
             }
             if (_closed) return;
             _loading = false;
-            LoadProjectConversation();
+            if(!merge) LoadProjectConversation();
+            else Notify("已追加工程，保留当前工程的画布、字幕样式和声音设置。");
             UpdateEditor();
             RefreshChat();
             FollowCursor();
@@ -259,13 +262,40 @@ internal sealed partial class EditorWindow
         catch (Exception) { }
     }
 
-    private async Task LoadProject(string path)
+    private static ProjectFile NewIdentities(ProjectFile input)
+    {
+        var ids=new Dictionary<Guid,Guid>();
+        Guid Next(Guid old)
+        {
+            if(old==Guid.Empty) throw new InvalidDataException("工程包含空的素材编号。");
+            if(!ids.TryGetValue(old,out var next)) ids[old]=next=Guid.NewGuid();
+            return next;
+        }
+        return input with
+        {
+            Assets=input.Assets.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
+            Clips=input.Clips.Select(c=>c with {Id=Next(c.Id),SourceId=Next(c.SourceId)}).ToArray(),
+            Layers=input.Layers?.Select(r=>r with {Layer=r.Layer with {
+                Id=Next(r.Layer.Id),SharedSource=r.Layer.SharedSource is { } id ? Next(id) : null }}).ToArray(),
+            Library=input.Library?.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
+            Marks=input.Marks.Select(m=>m with {SourceId=Next(m.SourceId)}).ToArray(),
+            Dialogue=input.Dialogue?.Select(c=>c with {Id=Next(c.Id)}).ToArray()
+        };
+    }
+
+    private async Task LoadProject(string path,bool append=false)
     {
         var info = new FileInfo(path);
         if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
         var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException("工程版本不兼容或内容无效。");
+        if(append)
+        {
+            if(_assets.Count+p.Assets.Length>512 || _marks.Count+p.Marks.Length>20000 ||
+                _importedMedia.Count+(p.Library?.Length??0)>120) throw new InvalidDataException("合并后的素材或标记过多。");
+            p=NewIdentities(p);
+        }
         var assets = new Dictionary<Guid, VideoAsset>();
         foreach (var file in p.Assets)
         {
@@ -318,6 +348,19 @@ internal sealed partial class EditorWindow
                     throw new InvalidDataException("素材库与时间线引用不一致。");
             }
             else extra.Add(item.Id,await StudioTrack.Load(local,item.Kind));
+        }
+        if(append && _session!=null)
+        {
+            long boundary=Edit.Duration;
+            if (Edit.Layers.Select(x=>x.MediaId).Distinct().Count()+layers.Select(x=>x.Layer.MediaId).Distinct().Count()>120)
+                throw new InvalidDataException("两份工程的叠加素材合计超过 120 份。");
+            if(!_session.AppendProject(session, id => assets.TryGetValue(id, out var fresh) ? fresh.Keys : _assets.TryGetValue(id, out var original) ? original.Keys : null)) throw new InvalidOperationException("工程已变化，追加已取消。");
+            foreach(var item in bin) _importedMedia.Add(item.Id);
+            foreach(var pair in extra) _tracks.Add(pair.Key,pair.Value);
+            foreach(var pair in assets) { _assets.Add(pair.Key,pair.Value); ReadFocus(pair.Value); }
+            _marks.AddRange(p.Marks.Where(m=>assets.ContainsKey(m.SourceId)));
+            _position=boundary; _rangeAnchor=null; _cueId=null;
+            return;
         }
         _tracks.Clear(); _importedMedia.Clear();
         foreach(var item in bin) _importedMedia.Add(item.Id);

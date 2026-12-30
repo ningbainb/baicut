@@ -153,6 +153,8 @@ internal sealed partial class EditorWindow
         _taskSummary.Visibility = Visibility.Collapsed;
         _taskProgress.Margin = new Thickness(12, 2, 12, 4);
         _taskProgress.Children.Add(_taskStatus);
+        _reviewLabel.Visibility=Visibility.Collapsed;
+        _taskProgress.Children.Add(_reviewLabel);
         _taskProgress.Children.Add(_taskSummary);
         _taskProgress.Children.Add(_taskBar);
         Put(_chatPanel, _taskProgress, 0, 2);

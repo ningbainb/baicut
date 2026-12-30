@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 #define APP_DISPLAY_NAME    L"BaiCut"
-#define APP_VERSION         L"0.1.0-alpha.9"
+#define APP_VERSION         L"0.1.0-alpha.10"
 #define APP_PUBLISHER       L"BaiCut"
 #define UNINSTALL_REG_KEY   L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BaiCut"
 #define FOOTER_MAGIC        "BAICUTSETUP1"
@@ -489,7 +489,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_fontSub   = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
         g_fontUI    = CreateFontW(-S(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
 
-        HWND hTitle = CreateWindowW(L"STATIC", L"安装 BaiCut  0.1.0-alpha.9", WS_CHILD | WS_VISIBLE, S(26), S(20), S(468), S(32), hwnd, NULL, NULL, NULL);
+        HWND hTitle = CreateWindowW(L"STATIC", L"安装 BaiCut  0.1.0-alpha.10", WS_CHILD | WS_VISIBLE, S(26), S(20), S(468), S(32), hwnd, NULL, NULL, NULL);
         SendMessageW(hTitle, WM_SETFONT, (WPARAM)g_fontTitle, TRUE);
         HWND hSub = CreateWindowW(L"STATIC", L"轻量化 Windows 录屏与剪辑台（无需管理员权限，自动保留已有数据）", WS_CHILD | WS_VISIBLE, S(26), S(56), S(468), S(22), hwnd, NULL, NULL, NULL);
         SendMessageW(hSub, WM_SETFONT, (WPARAM)g_fontSub, TRUE);

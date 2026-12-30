@@ -17,7 +17,7 @@ internal sealed partial class EditorWindow
     private readonly Border _keyHintView = Tile(0x141922, 14);
     private readonly TextBlock _keyHintText = Copy("", 12, White, 620);
     private EditSnapshot? _keyCacheEdit;
-    private List<KeyboardWindow> _keyWindows = [];
+    private IReadOnlyList<KeyboardWindow> _keyWindows = [];
     private bool _bakedCanvas, _compareOriginal;
     private readonly TextBlock _now = Copy("00:00.00", 12, Text, 600), _length = Copy("/ 00:00.00", 12, Sub);
     private readonly Slider _scrub = new() { Minimum = 0, Maximum = 1, Value = 0, Height = 30, MinHeight = 0, StepFrequency = .0001, IsThumbToolTipEnabled = false };
@@ -62,6 +62,21 @@ internal sealed partial class EditorWindow
         _canvas.Tapped += (_, e) =>
         {
             if (!Ready) return;
+            if (!_compareOriginal && !_clock.IsRunning && !_cropEditing && _canvas.ActualWidth>0 && _canvas.ActualHeight>0)
+            {
+                var point=e.GetPosition(_canvas);
+                var extent=EditorMedia.Size(Edit,_assets,1080);
+                double tx=point.X*extent.Width/_canvas.ActualWidth, ty=point.Y*extent.Height/_canvas.ActualHeight;
+                for (int n=Edit.Layers.Count-1;n>=0;--n)
+                {
+                    var overlay=Edit.Layers[n];
+                    if(overlay.AudioOnly || overlay.Card!=null || overlay.Opacity==0 || _position<overlay.Start ||
+                       _position>=overlay.Start+overlay.Length || !_tracks.TryGetValue(overlay.MediaId,out var media)) continue;
+                    var rect=media.Frame(overlay,extent);
+                    if(tx<rect.X || ty<rect.Y || tx>=rect.X+rect.Width || ty>=rect.Y+rect.Height) continue;
+                    _chosenLayer=overlay.Id; SwitchTab(Inspector.Layers); PaintCards(true); e.Handled=true; return;
+                }
+            }
             if (Edit.Look.Padding > 0)
             {
                 var pt = e.GetPosition(_canvas);
@@ -117,7 +132,8 @@ internal sealed partial class EditorWindow
         _keyHintView.HorizontalAlignment = HorizontalAlignment.Right;
         _keyHintView.VerticalAlignment = VerticalAlignment.Bottom;
         _keyHintView.Margin = new Thickness(0, 0, 18, 18);
-        _keyHintView.IsHitTestVisible = false;
+        _keyHintView.IsHitTestVisible = true;
+        _keyHintView.Tapped += (_, e) => { e.Handled = true; _ = EditHintTimesAsync(); };
         _keyHintView.Visibility = Visibility.Collapsed;
         frame.Children.Add(_keyHintView);
         _stage.Children.Add(_canvas);
@@ -411,7 +427,7 @@ internal sealed partial class EditorWindow
                 var rect = track.Frame(layer, size);
                 long tick = at - layer.Start + layer.Offset;
                 if (tick >= track.Duration) continue;
-                await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(), tick, rect, layer.Opacity / 100d, track.Source);
+                await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(layer), tick, rect, layer.Opacity / 100d, track.Source);
             }
             if (Stale()) return;
             _layerPoster.Child = canvas;
@@ -568,13 +584,7 @@ internal sealed partial class EditorWindow
             _keyHintView.Visibility = Visibility.Collapsed;
             return;
         }
-        if (!ReferenceEquals(_keyCacheEdit, Edit))
-        {
-            _keyCacheEdit = Edit;
-            var events = KeyboardHintTrack.BuildTimelineEvents(Edit, id => _assets.TryGetValue(id, out var a) ? a.Keys : null);
-            _keyWindows = KeyboardHintTrack.BuildWindows(events, Edit.Duration);
-        }
-        var active = KeyboardHintTrack.Evaluate(_keyWindows, _position);
+        var active = KeyboardHintTrack.Evaluate(KeyWindows(), _position);
         if (active is not { } hint)
         {
             _keyHintView.Visibility = Visibility.Collapsed;

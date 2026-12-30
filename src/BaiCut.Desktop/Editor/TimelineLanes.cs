@@ -149,7 +149,10 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private const double LaneTop=158, LaneStep=27;
+    private const double KeyRow = 158, LaneStep = 27;
+    private bool ShowKeyLane => Ready && Edit.Keys.Enabled;
+    private double LaneTop => ShowKeyLane ? KeyRow + LaneStep : KeyRow;
+    private bool _hadKeyLane;
     private IReadOnlyList<LayerLanes> _overlayRows=[];
     private IReadOnlyList<LayerClip>? _laneSource;
     private readonly Dictionary<Guid,Border> _overlayItems=[];
@@ -168,14 +171,15 @@ internal sealed partial class EditorWindow
     private void ArrangeLanes()
     {
         var source = _attachLanes && Ready ? Edit.Layers : null;
-        bool changed = !ReferenceEquals(source,_laneSource) || ShowMotionLane!=_laneWasMotion;
+        bool changed = !ReferenceEquals(source,_laneSource) || ShowMotionLane!=_laneWasMotion || _hadKeyLane!=ShowKeyLane;
+        _hadKeyLane=ShowKeyLane;
         if(changed)
         {
             _laneSource=source;
             _laneWasMotion=ShowMotionLane;
             _overlayRows=source==null ? [] : LayerLanes.Pack(source,_laneWasMotion);
         }
-        double height=Math.Max(157,_scroll.ActualHeight-1);
+        double height=Math.Max(ShowKeyLane ? LaneTop + 4 : 157,_scroll.ActualHeight-1);
         if (_attachLanes && !_hideOverlay && _overlayRows.Count>0) height=Math.Max(height,LaneTop+LaneStep*_overlayRows.Count+7);
         _timeline.Height=height;
         if(changed || Math.Abs(_scroll.VerticalOffset-_verticalOrigin)>42) Labels();

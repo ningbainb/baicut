@@ -61,7 +61,7 @@ public sealed partial class StudioTools
             Write("timeline_split","在指定成片秒数分割主轨，保留画面和声音。",new(){{"time",seconds}},"time"),
             Write("timeline_remove","删除指定编号 n 的单个对象。track 为 clip、layer 或 subtitle，字幕删除不剪视频。",new(){{"track",str},{"n",n}},"track","n"),
             Write("timeline_move","移动主轨片段 n 到新的序号 to，或传 duplicate=true 在原处复制一份。",new(){{"n",n},{"to",n},{"duplicate",Type("boolean")}},"n"),
-            Write("layer_update","调整叠加轨或声音轨 n。volume、left、top、scale、opacity 为百分比。",new(){{"n",n},{"volume",Range(0,100)},{"left",n},{"top",n},{"scale",n},{"opacity",n}},"n"),
+            Write("layer_update","调整叠加轨或声音轨 n。volume、left、top、scale、opacity 为百分比。视频的 contentScale 100–400、contentX 和 contentY 0–100 可在外框内重新取景。",new(){{"n",n},{"contentScale",n},{"contentX",n},{"contentY",n},{"volume",Range(0,100)},{"left",n},{"top",n},{"scale",n},{"opacity",n}},"n"),
             Write("subtitles_set_from_words","按当前转写的整句或指定词区间替换字幕轨。可选 cues 每项含 from、to，均为从 0 开始的词编号，含两端。可选 text 校对或 secondary 译文。按词写入时请传 analysisId。",new(){{"analysisId",str},{"cues",list}}),
             Write("subtitles_align_to_speech","按实际语音边界收紧现有字幕首尾的静音，保留原文、译文和切点。",[]),
             Write("subtitles_set","替换完整字幕轨。cues 为按时间排序且不重叠的 [{start,end,text,second?}]。",new(){{"cues",list}},"cues"),

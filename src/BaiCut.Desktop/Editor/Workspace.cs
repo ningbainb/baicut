@@ -108,7 +108,8 @@ internal sealed partial class EditorWindow
     {
         yield return ("打开视频或工程     Ctrl+O", () => _ = ChooseFiles(false));
         yield return ("导入 Mac 工程文件夹…", () => _ = PickDogProject());
-        yield return ("追加视频     Ctrl+I", () => _ = ChooseFiles(true));
+        yield return ("追加视频或工程     Ctrl+I", () => _ = ChooseFiles(true));
+        if(Ready) yield return ("追加 Mac 工程…", () => _ = PickDogProject(true));
         foreach (var copy in InterruptedEdits())
             yield return ("恢复未保存的剪辑    " + copy.LastWriteTime.ToString("MM/dd HH:mm"), () => _ = ImportMany([copy.FullName]));
         if (Ready)

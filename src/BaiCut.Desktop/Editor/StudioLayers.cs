@@ -221,6 +221,11 @@ internal sealed partial class EditorWindow
         });
         if (!item.AudioOnly)
         {
+            if(item.Kind==LayerType.Video)
+            {
+                panel.Children.Add(Word($"画中画取景    {item.Framing?.Zoom??100}%", "缩放与拖动框内的画面",()=>_=EditVideoFraming(item),0,fill:Tint));
+                if(item.Framing!=null) panel.Children.Add(Word("恢复完整画面","仅恢复框内画面",()=>Commit(item with {Framing=null}),0,fill:Well));
+            }
             panel.Children.Add(Copy("画面大小", 12, Text, 600));
             Adjust(panel, 5, 100, item.Scale, "%", v => Commit(item with { Scale = v }));
             panel.Children.Add(Copy("画中画位置", 12, Text, 600));

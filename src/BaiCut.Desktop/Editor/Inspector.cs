@@ -58,8 +58,8 @@ internal sealed partial class EditorWindow
     private void Changed(long position)
     {
         if (_loadedEdit is { } loaded && _player != null &&
-            ((!_bakedCanvas && !Edit.Look.Decorated && !Edit.Look.GpuFx) || loaded.Look == Edit.Look) &&
-            Edit.SamePlaybackAs(loaded))
+            ((!_bakedCanvas && !Edit.Look.Decorated && !Edit.Look.GpuFx && !loaded.Look.GpuFx) || loaded.Look == Edit.Look) &&
+            Edit.SameDecoderInputAs(loaded))
         {
             _loadedEdit = Edit;
             UpdateEditor();
@@ -575,12 +575,12 @@ internal sealed partial class EditorWindow
         {
             int curScale = keys.Scale == 0 ? 100 : keys.Scale;
             int curOp = keys.Opacity == 0 ? 100 : keys.Opacity;
-            int curBg = keys.BackgroundOpacity == 0 ? 81 : keys.BackgroundOpacity;
+            panel.Children.Add(Word("剪辑按键提示…", "添加、分割、修改时间或删除提示", () => _ = EditHintTimesAsync(), 0, fill: Paper));
             panel.Children.Add(Copy("提示大小", 11.5, Sub, 540));
-            Adjust(panel, 50, 160, curScale, "%", v => { if (_session.SetKeys(new(true, v, curOp, curBg))) Changed(_position); }, defaultValue: 100);
+            Adjust(panel, 50, 160, curScale, "%", v => { if (_session.SetKeys(keys with { Scale = v })) Changed(_position); }, defaultValue: 100);
             panel.Children.Add(Copy("不透明度", 11.5, Sub, 540));
-            Adjust(panel, 10, 100, curOp, "%", v => { if (_session.SetKeys(new(true, curScale, v, curBg))) Changed(_position); }, defaultValue: 100);
-            bool hasKeyData = Edit.Clips.Any(c => _assets.TryGetValue(c.SourceId, out var a) && a.Keys.Count > 0);
+            Adjust(panel, 10, 100, curOp, "%", v => { if (_session.SetKeys(keys with { Opacity = v })) Changed(_position); }, defaultValue: 100);
+            bool hasKeyData = keys.Edits?.Count > 0 || Edit.Clips.Any(c => _assets.TryGetValue(c.SourceId, out var a) && a.Keys.Count > 0);
             if (!hasKeyData) panel.Children.Add(Tip("录制时在「鼠标跟随」弹窗打开「键盘提示」即可显示 Ctrl 组合键（不记录任何输入文本）。"));
         }
         panel.Children.Add(Line());

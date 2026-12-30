@@ -92,7 +92,8 @@ internal sealed partial class EditorWindow
         _timeline.PointerExited += (_, _) => HideHover();
         void CancelDrag()
         {
-            bool restore = _scrubPointer != null && _edge == 5;
+            bool restore = _scrubPointer != null && _edge is 5 or 6;
+            if (restore) _hintSnapshot = null;
             _edge = 0; _scrubPointer = null;
             if (_trimMask != null) _trimMask.Visibility = Visibility.Collapsed;
             if (restore) { _dragLayer=_dragPreview=null; DrawTimeline(); }
@@ -130,6 +131,10 @@ internal sealed partial class EditorWindow
     {
         if (!Ready) return;
         var p = e.GetPosition(_timeline);
+        if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop)
+        {
+            Seek(T(p.X)); _ = EditHintTimesAsync(); e.Handled = true; return;
+        }
         if (p.Y < 29) { AddPointAt(T(p.X)); return; }
         SwitchTab(Inspector.Clip);
     }
@@ -145,6 +150,19 @@ internal sealed partial class EditorWindow
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
             item.Click += (_, _) => { flyout.Hide(); run(); };
             flyout.Items.Add(item);
+        }
+        if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop)
+        {
+            int index = FindHint(at);
+            var snapshot = Edit;
+            Add("剪辑按键提示…", () => { Seek(at); _ = EditHintTimesAsync(); });
+            if (index >= 0)
+            {
+                var hint = KeyWindows()[index];
+                Add("在此分割", () => ModifyHint(snapshot, index, at), at > hint.Start && at < hint.End);
+                Add("删除提示", () => ModifyHint(snapshot, index, null));
+            }
+            flyout.ShowAt(_timeline, p); e.Handled = true; return;
         }
         if (p.Y < 29)
         {
@@ -366,6 +384,7 @@ internal sealed partial class EditorWindow
             _smallSelection = Pin(_timeline, new Border { Height = 64, Background = ColorOf(0x65B4FF), IsHitTestVisible = false }, 0, 63);
         }
         DrawDialogueLane(edit, low, high);
+        DrawHintLane(low, high);
         DrawLayerLanes(edit, low, high);
         HighlightSelection();
         _trimMask = Pin(_timeline, new Border
@@ -386,6 +405,7 @@ internal sealed partial class EditorWindow
         _hoverText.FontFamily = new FontFamily("Consolas");
         _hoverBadge = Pin(_timeline, new Border { Background = ColorOf(0x181B22, 220), CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 1, 4, 1), Child = _hoverText, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 2);
         PlaceCursor();
+        DrawReviewSpan();
     }
 
     private void HighlightSelection()
@@ -431,6 +451,12 @@ internal sealed partial class EditorWindow
             _handOffset = _scroll.HorizontalOffset;
             _handX = e.GetCurrentPoint(_scroll).Position.X;
             _edge = 4; e.Handled = true; return;
+        }
+        if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop && FindHint(at) is int indexHint && indexHint >= 0)
+        {
+            BeginHintMove(indexHint, p.X, at);
+            e.Handled = true;
+            return;
         }
         if (PickLayer(p.Y,at) is { } overlay)
         {
@@ -539,6 +565,7 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if (_edge == 6) { MoveHint(T(pos.X)); return; }
         if (_edge == 5) { MoveLayer(T(pos.X)); return; }
         if (_edge == 0) { Seek(Snap(T(pos.X))); return; }
         int n = _session!.Selected;
@@ -578,6 +605,12 @@ internal sealed partial class EditorWindow
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
         if (_seeking && edge == 0) { _seekSerial++; SendSeek(); }
+        if (edge == 6)
+        {
+            CommitHintMove();
+            if (_continue) Play();
+            return;
+        }
         if (edge == 5)
         {
             var next=_dragPreview;

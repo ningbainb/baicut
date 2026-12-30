@@ -227,6 +227,7 @@ internal sealed partial class EditorWindow
                 if (!Ready || _session != turn.Source || turn.Tools.Draft.Basis != Edit ||
                     _cueLocked != turn.Tools.LockCaptions || _clipLocked != turn.Tools.LockVideo)
                     throw new InvalidOperationException("工程或轨道锁已变更，请重新开始一轮操作。");
+                ReviewToolPosition(turn.Tools.Draft.State,name,args);
                 queue.TrySetResult(await turn.Tools.Call(name, args, token));
             }
             catch (OperationCanceledException) { queue.TrySetCanceled(token); }
@@ -276,7 +277,7 @@ internal sealed partial class EditorWindow
             if (!CommitTurn(turn)) Notify("时间线已更新，未应用旧方案。");
         }
         catch (Exception e) { Notify(e.Message); }
-        finally { EndTurnTimer(); _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); } }
+        finally { EndTurnTimer(); _assistantStop = null; EndReviewSpan(); if (!_closed) { RefreshChat(); DrawInspector(); } }
     }
 
     private async Task RunModelTools(ModelOptions options, string input, IReadOnlyList<ChatAttachment> attachments, CancellationToken token)
@@ -363,6 +364,6 @@ internal sealed partial class EditorWindow
             else Notify("外部助手没有修改时间线。");
         }
         catch (Exception ex) { Notify(ex.Message); }
-        finally { _dialog = false; _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); } }
+        finally { _dialog = false; _assistantStop = null; EndReviewSpan(); if (!_closed) { RefreshChat(); DrawInspector(); } }
     }
 }

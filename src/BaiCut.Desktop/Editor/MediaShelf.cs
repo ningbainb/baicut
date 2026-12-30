@@ -220,6 +220,17 @@ internal sealed partial class EditorWindow
                         e.Handled = true;
                     };
                 }
+                if (entry.AudioPath is { } audioPath)
+                {
+                    tile.RightTapped+=(_,e)=>
+                    {
+                        var flyout=new MenuFlyout();
+                        var item=new MenuFlyoutItem {Text="波形选段与试听…"};
+                        item.Click+=(_,_)=>_=AudioRangeAsync(audioPath);
+                        flyout.Items.Add(item);
+                        flyout.ShowAt(tile,e.GetPosition(tile)); e.Handled=true;
+                    };
+                }
                 if (_listAssets)
                 {
                     Put(tile, Copy(entry.Name, 11.5, Text, 560), 1);

@@ -82,11 +82,24 @@ internal static class Native
     internal static bool RightButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 2 : 1) < 0;
     internal static bool PrimaryButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0;
 
-    internal static bool TryReadSafeShortcut(out BaiCut.Core.KeyboardActivity activity)
+    internal static bool TryReadSafeShortcut(SourceChoice target, BaiCut.Core.FrameRect? crop, out BaiCut.Core.KeyboardActivity activity)
     {
         activity = 0;
         nint fg = GetForegroundWindow();
         if (fg == 0 || GetWindowThreadProcessId(fg, out uint pid) == 0 || pid == Environment.ProcessId) return false;
+        if (!target.Display && (fg != target.Handle || pid != target.ProcessId)) return false;
+        if (target.Display)
+        {
+            if (MonitorFromWindow(fg, 0) != target.Handle) return false;
+            if (crop is { } rect)
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (!GetMonitorInfo(target.Handle, ref info) || !GetWindowRect(fg, out var bounds)) return false;
+                int left = info.Monitor.Left + rect.X, top = info.Monitor.Top + rect.Y;
+                if (bounds.Right <= left || bounds.Bottom <= top ||
+                    bounds.Left >= left + rect.Width || bounds.Top >= top + rect.Height) return false;
+            }
+        }
         bool ctrl = GetAsyncKeyState(0x11) < 0;
         if (!ctrl || GetAsyncKeyState(0x12) < 0) return false; // Exclude Ctrl+Alt combos
         bool shift = GetAsyncKeyState(0x10) < 0;

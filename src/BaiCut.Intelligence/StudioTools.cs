@@ -380,7 +380,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         volume = l.Volume * 100,
                         l.Left,
                         l.Top,
-                        l.Scale,
+                        l.Scale, l.Framing,
                         l.Opacity,
                         card = l.Card
                     }),
@@ -717,8 +717,16 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
             case "layer_update":
                 {
                     var l = state.Layers[Index(state.Layers.Count)];
+                    var framing=l.Framing;
+                    if(p.TryGetProperty("contentScale",out _) || p.TryGetProperty("contentX",out _) || p.TryGetProperty("contentY",out _))
+                    {
+                        if(l.Kind!=LayerType.Video) throw new InvalidOperationException("框内取景只适用于视频叠加轨。");
+                        int zoom=Int("contentScale",framing?.Zoom??100);
+                        framing=zoom==100 ? null : new VideoFraming(zoom,Int("contentX",framing?.X??50),Int("contentY",framing?.Y??50));
+                    }
                     draft.Update(revision, "修改图层", s => s.SetLayer(l with
                     {
+                        Framing = framing,
                         Scale = Int("scale", l.Scale),
                         Left = Int("left", l.Left),
                         Top = Int("top", l.Top),
@@ -865,7 +873,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         Bool("keysEnabled", curKeys.Enabled),
                         Int("keysScale", curKeys.Scale == 0 ? 100 : curKeys.Scale),
                         Int("keysOpacity", curKeys.Opacity == 0 ? 100 : curKeys.Opacity),
-                        curKeys.BackgroundOpacity == 0 ? 81 : curKeys.BackgroundOpacity);
+                        curKeys.BackgroundOpacity == 0 ? 81 : curKeys.BackgroundOpacity) { Edits = curKeys.Edits };
                     nextKeys.Validate();
                     draft.Update(revision, "调整画布、音效与键盘提示", s =>
                     {

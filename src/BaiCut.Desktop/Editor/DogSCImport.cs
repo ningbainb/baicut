@@ -12,7 +12,7 @@ internal sealed partial class EditorWindow
         string.Equals(Path.GetFileName(path),"project.json",StringComparison.OrdinalIgnoreCase) &&
         Path.GetDirectoryName(path)?.EndsWith(".dogscproject",StringComparison.OrdinalIgnoreCase) == true;
 
-    private async Task PickDogProject()
+    private async Task PickDogProject(bool append=false)
     {
         if (_loading || _dialog || Working) return;
         _dialog = true;
@@ -29,7 +29,7 @@ internal sealed partial class EditorWindow
         }
         catch(Exception ex) { Notify("无法选择 Mac 工程。" + ex.Message); return; }
         finally { _dialog=false; }
-        if(file!=null) await ImportMany([file]);
+        if(file!=null) await ImportMany([file],appendProject:append);
     }
 
     private async Task<string?> ChooseDestinationForDog(string file)
@@ -266,7 +266,7 @@ internal sealed partial class EditorWindow
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 
@@ -286,8 +286,10 @@ internal sealed partial class EditorWindow
             int Place(string key) => position.ValueKind!=JsonValueKind.Object ? 92 :
                 (int)Math.Clamp(Math.Round((Number(position,key,.5)*100-size*.5)*100/Math.Max(1,100-size)),0,100);
             double volume=Field(details,"isMuted").ValueKind==JsonValueKind.True ? 0 : Math.Clamp(Number(details,"volume",1),0,1);
+            int zoom=(int)Math.Clamp(Math.Round(Number(details,"contentScale",1)*100),100,400);
             var layer=new LayerClip(Guid.NewGuid(),type,start,length,offset,volume,size,Place("x"),Place("y"),
-                (int)Math.Clamp(Math.Round(Number(details,"opacity",1)*100),0,100)){SharedSource=source.Id};
+                (int)Math.Clamp(Math.Round(Number(details,"opacity",1)*100),0,100)){SharedSource=source.Id,
+                Framing=type==LayerType.Video && zoom>100 ? new VideoFraming(zoom,50,50) : null};
             extras.Add(new(file,layer));
         }
     }

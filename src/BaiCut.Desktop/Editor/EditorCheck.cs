@@ -19,6 +19,14 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"workspace.bench")))
+            {
+                await Task.Delay(300);
+                await ImportMany([Path.Combine(folder,"sample.mp4")]);
+                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Workspace start");
+                await CheckWorkspaceAsync(folder);
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"preview.bench"))){await CheckPreviewTiming(folder);return;}
             await Task.Delay(300);
             Program.Trace("Editor visible");

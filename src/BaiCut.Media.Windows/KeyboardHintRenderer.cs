@@ -44,8 +44,7 @@ public static class KeyboardHintRenderer
     {
         var look = edit.Keys;
         if (!look.Enabled || look.Opacity <= 0) return;
-        var events = KeyboardHintTrack.BuildTimelineEvents(edit, id => files.TryGetValue(id, out var a) ? a.Keys : null);
-        var windows = KeyboardHintTrack.BuildWindows(events, edit.Duration);
+        var windows = KeyboardHintTrack.Resolve(edit, id => files.TryGetValue(id, out var a) ? a.Keys : null);
         if (windows.Count == 0) return;
 
         var layer = new MediaOverlayLayer();

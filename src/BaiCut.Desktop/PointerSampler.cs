@@ -29,7 +29,7 @@ internal sealed class PointerSampler : IAsyncDisposable
             }
             if (shortcutSink != null)
             {
-                if (Native.TryReadSafeShortcut(out var act))
+                if (Native.TryReadSafeShortcut(source, crop, out var act))
                 {
                     if (act != lastShortcut && shortcutSink.Count < 4000)
                         shortcutSink.Add(new KeyboardEvent(now, act));

@@ -17,6 +17,46 @@ public sealed class WorkspaceTests
         Assert.Equal(4,lanes.Sum(l=>l.Items.Count));
     }
 
+    [Fact]
+    public void AppendingAProjectRetainsEditsAndOffsetsLayersAndCuesAsOneUndo()
+    {
+        var a = new EditSession(Guid.NewGuid(),90000);
+        var b = new EditSession(Guid.NewGuid(),270000);
+        b.Split(90000);
+        b.SetLayer(new LayerClip(Guid.NewGuid(),LayerType.Video,45000,180000));
+        b.SetDialogue(new([new(Guid.NewGuid(),0,60000,"字幕","Caption")]));
+        var original=a.Current;
+        Assert.True(a.AppendProject(b));
+        Assert.Equal(360000,a.Current.Duration);
+        Assert.Equal(3,a.Current.Clips.Count);
+        Assert.Equal(135000,a.Current.Layers[0].Start);
+        Assert.Equal("Caption",a.Current.Dialogue.At(90000)?.Secondary);
+        Assert.True(a.Undo());
+        Assert.Same(original,a.Current);
+        Assert.True(a.Redo());
+        Assert.Equal(3,a.Current.Clips.Count);
+    }
+
+    [Fact]
+    public void ReframeIsNonDestructiveAndDoesNotInvalidateTheAudioAnalysis()
+    {
+        var edit=new EditSession(Guid.NewGuid(),90000);
+        var layer=new LayerClip(Guid.NewGuid(),LayerType.Video,0,90000);
+        edit.SetLayer(layer);
+        var before=edit.Current;
+        var framed=layer with { Framing=new VideoFraming(200,20,80) };
+        Assert.True(edit.SetLayer(framed));
+        Assert.True(before.SameAudioAs(edit.Current));
+        Assert.False(before.SamePlaybackAs(edit.Current));
+        var bounds=framed.Framing!.Value.Bounds;
+        Assert.Equal(.1,bounds.Left,6);
+        Assert.Equal(.4,bounds.Top,6);
+        Assert.Equal(.5,1-bounds.Left-bounds.Right,6);
+        Assert.Throws<InvalidDataException>(()=>edit.SetLayer(layer with { Framing = new VideoFraming(500,0,0) }));
+        Assert.True(edit.Undo());
+        Assert.Same(before,edit.Current);
+    }
+
     [Theory]
     [InlineData(840,600)]
     [InlineData(1024,720)]

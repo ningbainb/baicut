@@ -66,7 +66,7 @@ internal sealed partial class EditorWindow
         var hint = Tile(0x141720, 5);
         hint.Background = ColorOf(0x141720, 200);
         hint.Padding = new Thickness(6, 2, 6, 2);
-        hint.Child = Copy("拖动移动 · 拖拽右下角缩放", 10, White, 560);
+        hint.Child = Copy(target.Kind==LayerType.Video ? "拖动移动 · 双击取景" : "拖动移动 · 拖拽右下角缩放", 10, White, 560);
         hint.IsHitTestVisible = false;
         void PlaceHint()
         {
@@ -98,6 +98,8 @@ internal sealed partial class EditorWindow
         double startPx = 0, startPy = 0, origL = 0, origT = 0;
         bool moved = false;
         box.Tapped += (_, e) => e.Handled = true;
+        if (target.Kind==LayerType.Video)
+            box.DoubleTapped += (_,e) => { e.Handled=true; _=EditVideoFraming(target); };
         box.PointerPressed += (_, e) =>
         {
             if (_movingLayer != null || _sizingLayer != null || !Ready || _dialog || _clock.IsRunning) return;

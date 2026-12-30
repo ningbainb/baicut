@@ -57,11 +57,22 @@ public sealed class StudioTrack
         return new(left, top, fit.Width, fit.Height);
     }
 
-    public MediaComposition VideoOnly()
+    private static void Reframe(MediaClip clip,LayerClip? layer,long delay)
+    {
+        if (layer?.Framing is not { Zoom: >100 } view) return;
+        var crop=view.Bounds;
+        var fixedView=new FollowTrack([],0,layer.Length,new PointerLook(LensMode.CursorOnly,Visible:false,Rings:false));
+        clip.VideoEffectDefinitions.Add(EffectBridge.Create(fixedView,delay,cropLeft:crop.Left,cropTop:crop.Top,
+            cropRight:crop.Right,cropBottom:crop.Bottom));
+    }
+
+    public MediaComposition VideoOnly(LayerClip? layer=null)
     {
         if (_video == null) throw new InvalidOperationException("该轨道没有视频。");
         var view = new MediaComposition();
-        view.Clips.Add(_video.Clone());
+        var clip=_video.Clone();
+        Reframe(clip,layer,0);
+        view.Clips.Add(clip);
         return view;
     }
 
@@ -99,6 +110,7 @@ public sealed class StudioTrack
                 clip.TrimTimeFromStart = offset;
                 if (clip.OriginalDuration > offset + duration) clip.TrimTimeFromEnd = clip.OriginalDuration - offset - duration;
                 clip.Volume = cut.Volume;
+                if (!audioOnly) Reframe(clip,cut,cut.Start);
             }
             var fit = asset.Frame(cut, size);
             var layer = new MediaOverlayLayer();

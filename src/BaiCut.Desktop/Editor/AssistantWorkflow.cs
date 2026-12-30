@@ -213,7 +213,7 @@ internal sealed partial class EditorWindow
         finally
         {
             EndTurnTimer();
-            _assistantStop = null;
+            _assistantStop = null; EndReviewSpan();
             if (!_closed)
             {
                 RefreshChat();
@@ -278,7 +278,7 @@ internal sealed partial class EditorWindow
         }
         catch (OperationCanceledException) { Notify("已停止。"); }
         catch (Exception ex) { Program.Trace(ex.ToString()); Notify(ex.Message); }
-        finally { EndTurnTimer(); _assistantStop = null; if (!_closed) { RefreshChat(); DrawInspector(); DrawTimeline(); } }
+        finally { EndTurnTimer(); _assistantStop = null; EndReviewSpan(); if (!_closed) { RefreshChat(); DrawInspector(); DrawTimeline(); } }
     }
 
     private async Task<bool> WatchDraft(EditSnapshot state, IReadOnlyDictionary<Guid, VideoAsset> files,

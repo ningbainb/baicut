@@ -27,4 +27,10 @@ try {
 } finally { $zip.Dispose() }
 $sha=(Get-FileHash -LiteralPath $full).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$full.sha256", "$sha  $([IO.Path]::GetFileName($full))`n", [Text.Encoding]::ASCII)
-[pscustomobject]@{Portable=$portable.Archive; Installer=$setup; Offline=$full; Files=$portable.FileCount} | Format-List
+$manifest=Join-Path (Split-Path -Parent $full) 'SHA256SUMS.txt'
+$checksums=foreach($file in @($portable.Archive,$setup,$full)){
+    $digest=if($file -eq $full){$sha}else{(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()}
+    "$digest  $([IO.Path]::GetFileName($file))"
+}
+[IO.File]::WriteAllLines($manifest,[string[]]$checksums,[Text.Encoding]::ASCII)
+[pscustomobject]@{Portable=$portable.Archive; Installer=$setup; Offline=$full; Manifest=$manifest; Files=$portable.FileCount} | Format-List

@@ -105,10 +105,12 @@ internal sealed partial class EditorWindow : Window
             if (_loading || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             try
             {
+                var location=e.GetPosition(_scroll);
+                bool merge=Ready && location.X>=0 && location.X<=_scroll.ActualWidth && location.Y>=0 && location.Y<=_scroll.ActualHeight;
                 var items = await e.DataView.GetStorageItemsAsync();
                 if (items.Count == 1 && items[0] is StorageFolder mac && mac.Name.EndsWith(".dogscproject",StringComparison.OrdinalIgnoreCase))
                 {
-                    await ImportMany([Path.Combine(mac.Path,"project.json")]);
+                    await ImportMany([Path.Combine(mac.Path,"project.json")],appendProject:merge);
                     return;
                 }
                 string[] paths = items.OfType<StorageFile>().Select(f => f.Path).ToArray();
@@ -126,7 +128,7 @@ internal sealed partial class EditorWindow : Window
                         return;
                     }
                 }
-                await ImportMany(paths);
+                await ImportMany(paths,appendProject:merge);
             }
             catch (Exception ex) { Notify(ex.Message); }
         };

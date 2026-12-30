@@ -3,17 +3,36 @@ using System.Collections.ObjectModel;
 namespace BaiCut.Core;
 
 public enum LayerType { Video, Photo, Audio, Narration, Mic, SystemSound, Motion }
+// Content coordinates remain independent of the overlay's frame on the output canvas.
+public readonly record struct VideoFraming(int Zoom,int X,int Y)
+{
+    public static VideoFraming Default => new(100,50,50);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (double Left,double Top,double Right,double Bottom) Bounds
+    {
+        get
+        {
+            double margin=1-100d/Zoom, left=margin*X/100, top=margin*Y/100;
+            return (left,top,margin-left,margin-top);
+        }
+    }
+}
+
 public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     long Offset = 0, double Volume = 1, int Scale = 28, int Left = 94, int Top = 92, int Opacity = 100)
 {
     public MotionCard? Card { get; init; }
     public Guid? SharedSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public VideoFraming? Framing { get; init; }
     public Guid MediaId => SharedSource ?? Id;
     public bool AudioOnly => Kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound;
     internal void Validate()
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
         Card?.Validate();
+        if (Framing is { } view && (Kind!=LayerType.Video || view.Zoom is <100 or >400 || view.X is <0 or >100 || view.Y is <0 or >100))
+            throw new InvalidDataException("画中画取景参数超出范围。");
         if (Id == Guid.Empty || MediaId == Guid.Empty || !Enum.IsDefined(Kind) || Start < 0 || Length <= 0 || Offset < 0 ||
             Start > long.MaxValue - Length || Offset > long.MaxValue - Length ||
             !double.IsFinite(Volume) || Volume is < 0 or > 1 || Scale is < 5 or > 100 ||
@@ -97,7 +116,7 @@ public sealed class EditSnapshot
             throw new ArgumentOutOfRangeException(nameof(look));
         sounds.Validate();
         Sounds = sounds;
-        if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled) keys.Validate();
+        if (keys.Scale != 0 || keys.Opacity != 0 || keys.BackgroundOpacity != 0 || keys.Enabled || keys.Edits != null) keys.Validate();
         Keys = keys;
         if (array.Any(c => !double.IsFinite(c.Volume) || c.Volume is < 0 or > 1))
             throw new ArgumentOutOfRangeException(nameof(clips));
@@ -106,6 +125,8 @@ public sealed class EditSnapshot
             throw new ArgumentException("Invalid caption.", nameof(clips));
         Look = look;
         Map = new TimelineMap(lengths, array.Select(c => new Cut(c.Id, c.SourceId, c.Start, c.Length)));
+        if (keys.Edits is { Count: > 0 } hints && hints[^1].End > Map.Duration)
+            throw new InvalidDataException("按键提示超出了时间线。");
         Dialogue = dialogue ?? CaptionTrack.Empty;
         if (Dialogue.Cues.Count > 0 && Dialogue.Cues[^1].End > Map.Duration) throw new InvalidDataException("字幕超出了时间线。");
         Clips = Array.AsReadOnly(array);
@@ -123,11 +144,25 @@ public sealed class EditSnapshot
 
     // Different cut boundaries can represent identical video/audio samples. Walk both
     // timelines together so a split, caption change, or its undo keeps the player alive.
-    public bool SamePlaybackAs(EditSnapshot other) => Keys == other.Keys && SameMediaAs(other, true);
+    public bool SamePlaybackAs(EditSnapshot other) => Keys == other.Keys && SameDecoderInputAs(other);
+    // XAML composites keyboard badges above the decoder surface. Keep the player
+    // alive on style and range edits without treating the exported image as equal.
+    public bool SameDecoderInputAs(EditSnapshot other) => SameMediaAs(other, true);
     public bool SameAudioAs(EditSnapshot other) => SameMediaAs(other, false);
     private bool SameMediaAs(EditSnapshot other, bool video)
     {
-        if (Duration != other.Duration || Sounds != other.Sounds || !Layers.Where(x => x.Card == null).SequenceEqual(other.Layers.Where(x => x.Card == null))) return false;
+        if (Duration != other.Duration || Sounds != other.Sounds) return false;
+        if (video)
+        {
+            if (!Layers.Where(x=>x.Card==null).SequenceEqual(other.Layers.Where(x=>x.Card==null))) return false;
+        }
+        else
+        {
+            static IEnumerable<(Guid,LayerType,long,long,long,double)> SoundParts(IReadOnlyList<LayerClip> layers) =>
+                layers.Where(x=>x.Kind!=LayerType.Photo && x.Card==null && x.Volume>0)
+                    .Select(x=>(x.MediaId,x.Kind,x.Start,x.Offset,x.Length,x.Volume));
+            if (!SoundParts(Layers).SequenceEqual(SoundParts(other.Layers))) return false;
+        }
         long position = 0;
         int i = 0, j = 0;
         while (position < Duration)
@@ -192,6 +227,40 @@ public sealed partial class EditSession
             throw new ArgumentOutOfRangeException(nameof(length));
         _lengths[source] = duration;
         Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count);
+    }
+
+    // The importer supplies fresh media IDs so even a copy of the current project
+    // can be appended. Use one checked commit and retain the receiving canvas.
+    public bool AppendProject(EditSession other, Func<Guid, IReadOnlyList<KeyboardEvent>?>? lookup = null)
+    {
+        var target=Current;
+        var incoming=other.Current;
+        if(target.Clips.Count+incoming.Clips.Count>10000 || target.Layers.Count+incoming.Layers.Count>2048 ||
+            target.Dialogue.Cues.Count+incoming.Dialogue.Cues.Count>10000)
+            throw new InvalidDataException("合并后超出工程规模。");
+        var lengths=new Dictionary<Guid,long>(_lengths);
+        foreach(var item in other._lengths)
+            if(!lengths.TryAdd(item.Key,item.Value)) throw new InvalidDataException("新项目素材编号冲突。");
+        long offset=target.Duration;
+        var layers=target.Layers.Concat(incoming.Layers.Select(l=>l with { Start=checked(offset+l.Start) }));
+        var cues=target.Dialogue.Cues.Concat(incoming.Dialogue.Cues.Select(c=>c with
+        {
+            Start=checked(offset+c.Start),End=checked(offset+c.End)
+        }));
+        var keys = target.Keys;
+        if (keys.Edits != null || incoming.Keys.Edits != null)
+        {
+            lookup ??= _ => null;
+            var merged = KeyboardHintTrack.Resolve(target, lookup).ToList();
+            merged.AddRange(KeyboardHintTrack.Resolve(incoming, lookup).Select(w =>
+                new KeyboardWindow(checked(offset + w.Start), checked(offset + w.End), w.Activity)));
+            if (keys.Scale == 0) keys = new KeyboardHintLook(Enabled: incoming.Keys.Enabled);
+            keys = keys with { Edits = merged.AsReadOnly() };
+        }
+        var result=new EditSession(lengths,target.Clips.Concat(incoming.Clips),target.Look,layers,
+            new CaptionTrack(cues,target.Dialogue.Style,target.Dialogue.Visible),target.Sounds,keys);
+        result.Select(target.Clips.Count);
+        return CommitDraft(target,result);
     }
 
     // Insert extra time in output coordinates; split all intersecting tracks at the same boundary.
@@ -344,7 +413,8 @@ public sealed partial class EditSession
     private bool Rearrange(IReadOnlyList<EditClip> clips, int selected, params (long Begin, long End)[] spans)
     {
         var track = Current.Dialogue.Slice(spans);
-        if (Current.Layers.Count == 0) return Apply(clips, selected, dialogue: track);
+        var keys = Current.Keys.Slice(spans);
+        if (Current.Layers.Count == 0) return Apply(clips, selected, dialogue: track, keys: keys);
         var result = new List<LayerClip>();
         foreach (var layer in Current.Layers)
         {
@@ -369,7 +439,7 @@ public sealed partial class EditSession
                 position += end - begin;
             }
         }
-        return result.Count <= 2048 && Apply(clips, selected, layers: result, dialogue: track);
+        return result.Count <= 2048 && Apply(clips, selected, layers: result, dialogue: track, keys: keys);
     }
 
     private bool Replace(EditClip cut)
@@ -441,7 +511,7 @@ public sealed partial class EditSession
         if (first == 0 && last == Current.Clips.Count - 1) return Current;
         long begin = Current.At(first), end = Current.At(last) + Current.Clips[last].Length;
         var layers = Current.Layers.Select(x => x.Intersect(begin, end)).OfType<LayerClip>();
-        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys);
+        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys.Slice((begin, end)));
     }
 
     public bool ApplySubtitles(IReadOnlyList<Subtitle> cues)

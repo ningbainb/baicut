@@ -4,10 +4,42 @@ public enum KeyboardActivity { Copy = 1, Cut = 2, Paste = 3, Undo = 4, Redo = 5,
 public readonly record struct KeyboardEvent(long Tick, KeyboardActivity Activity);
 public readonly record struct KeyboardHintLook(bool Enabled = false, int Scale = 100, int Opacity = 100, int BackgroundOpacity = 81)
 {
+    // Null follows the original sidecars. An empty list deliberately suppresses every hint.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<KeyboardWindow>? Edits { get; init; }
+
+    public KeyboardHintLook Slice(params (long Begin, long End)[] spans)
+    {
+        if (Edits == null) return this;
+        var output = new List<KeyboardWindow>();
+        long cursor = 0;
+        foreach (var (begin, end) in spans)
+        {
+            if (begin < 0) { cursor += end; continue; }
+            foreach (var hint in Edits)
+            {
+                if (hint.Start >= end) break;
+                long a = Math.Max(hint.Start, begin), b = Math.Min(hint.End, end);
+                if (a < b) output.Add(new(cursor + (a - begin), cursor + (b - begin), hint.Activity));
+            }
+            cursor += end - begin;
+        }
+        return this with { Edits = output.AsReadOnly() };
+    }
+
     public void Validate()
     {
         if (Scale is < 50 or > 160 || Opacity is < 0 or > 100 || BackgroundOpacity is < 0 or > 100)
             throw new InvalidDataException("键盘提示参数无效。");
+        if (Edits == null) return;
+        if (Edits.Count > 10000) throw new InvalidDataException("按键提示超过一万段。");
+        long previous = 0;
+        foreach (var hint in Edits)
+        {
+            if (hint.Start < previous || hint.Start >= hint.End || !Enum.IsDefined(hint.Activity))
+                throw new InvalidDataException("按键提示的时间或快捷键无效。");
+            previous = hint.End;
+        }
     }
 }
 public readonly record struct KeyboardWindow(long Start, long End, KeyboardActivity Activity);
@@ -35,6 +67,9 @@ public static class KeyboardHintTrack
         KeyboardActivity.Save => ("Ctrl", "S"),
         _ => ("Ctrl", "")
     };
+
+    public static IReadOnlyList<KeyboardWindow> Resolve(EditSnapshot edit, Func<Guid, IReadOnlyList<KeyboardEvent>?> lookup) =>
+        edit.Keys.Edits ?? BuildWindows(BuildTimelineEvents(edit, lookup), edit.Duration);
 
     public static List<KeyboardEvent> BuildTimelineEvents(EditSnapshot edit, Func<Guid, IReadOnlyList<KeyboardEvent>?> lookup)
     {

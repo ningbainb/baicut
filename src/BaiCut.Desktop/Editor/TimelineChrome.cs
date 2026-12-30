@@ -160,9 +160,10 @@ internal sealed partial class EditorWindow
         });
         Add(132, _soundView ? "wave" : "\uE71E", _soundView ? "声音" : "运镜", () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
             false, null, !_hideMotion, () => { _hideMotion = !_hideMotion; Labels(); DrawTimeline(); });
+        if (ShowKeyLane) Add(KeyRow, "\uE765", "按键", () => _ = EditHintTimesAsync(), false, null, true, null);
         if (_hideOverlay || !_attachLanes || _overlayRows.Count==0)
         {
-            if (_laneLabels.ActualHeight>171) Add(158,"projects","叠加",()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
+            if (_laneLabels.ActualHeight>LaneTop+13) Add(LaneTop,"projects","叠加",()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
                 { _attachLanes=true; _hideOverlay=!_hideOverlay; DrawTimeline(); Labels(); Modes(); });
             return;
         }
