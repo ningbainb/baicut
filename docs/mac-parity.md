@@ -1,6 +1,6 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.15**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.16**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
 
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
@@ -25,6 +25,17 @@ Mac 的 [SystemTranscriber](https://github.com/laogou717/dogsc/blob/f57b46968b81
 
 Windows 的 [SpeechReader](../src/BaiCut.Media.Windows/SpeechReader.cs) 使用约 190 MB 的 Whisper 语音模型。读取 UTF-8 片段，合并拆开的中文字符和英文词尾，再按识别时间及 20 毫秒能量窗口排字幕。无法可靠拆词时保留整段。解说优先会用独立麦克风音轨，未覆盖区域可保留系统声音。只识别字幕无需登录 Codex，也无需加载千问。完整包包含约 1.11 GB 语言模型，轻量包按需下载或导入权重。
 
+## Alpha 16 首次使用与帮助
+
+| Mac 参考源码 | Windows 实现和差异 |
+| --- | --- |
+| [FirstLaunchIntroduction.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/FirstLaunchIntroduction.swift) | 3.58 秒的柔光开场在录制条上方播放，沿用聚拢、停留和缩入图标的节奏。使用 BaiCut 图标。支持点按或 Esc 略过，关闭系统动画时直接进入说明。 |
+| [PermissionTourFlow.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/PermissionTourFlow.swift) | 依次解释录制范围、轨迹文件和摄像头及麦克风访问。Windows 不要求 Mac 辅助功能授权。引导不会自行启动设备，也不宣称已获得权限。 |
+| [FirstUseTour.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/FirstUseTour.swift) | 录制条 3 步与剪辑台 7 步保留原目标名和顺序。位置按实际可见控件重算。导出偏好按 Windows 可选的格式、尺寸和帧率说明，未实现 Mac 后台预渲染。 |
+| [EditorLesson.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Onboarding/EditorLesson.swift) | 284 × 68、3.3 秒的素材拖放、构图、检查器、排序、剪切、助手和导出示意。点按重播。用矢量色块代替 Mac 的图片素材。字幕与助手演示在 F1 里独立播放。 |
+
+[引导顺序和定位](../src/BaiCut.Core/FirstUseTour.cs) · [录制条](../src/BaiCut.Desktop/RecorderGuide.cs) · [剪辑台](../src/BaiCut.Desktop/Editor/EditorGuide.cs) · [演示关键帧](../src/BaiCut.Desktop/Editor/EditorLesson.cs)。只对照源码和 Windows 渲染，未做 Mac 同屏逐像素比对。
+
 ## Alpha 15 补充对照
 
 - 参照 [FrameScene](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/FrameScene.swift) 的主屏开场，新增聚拢、侧滑、轻 3D、升起、侧旋和入焦。支持不同节奏和时长。入焦使用现有 GPU 柔化近似。独立摄像头和贴图编排、三联、大字等组合开场仍有差异。
@@ -48,6 +59,8 @@ Windows 的 [SpeechReader](../src/BaiCut.Media.Windows/SpeechReader.cs) 使用�
 再次核对 [DogSC 0.4.4 的屏幕投影](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenProjection.swift) 和 [运动模糊](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/RecorderCore/ScreenExposure.swift)，这两个文件与 0.4.3 一致。Mac 工程的 `screenMotionClips` 尝试按原片坐标分配到主轨，兼容主轴角度、焦点、时间、倍率与部分镜头设置。此版本尚未加入 Alpha 13 的贝塞尔曲线及相邻过渡。没有真实 Mac 工程往返验证。
 
 ## 助手工具核对
+
+Alpha 16 对照 [AgentBridgeServer.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Agent/AgentBridgeServer.swift) 的 `specialistGuide` 和 `appHelp`。界面问题优先查随包手册，口播、字幕、动效包装与音效任务使用专项说明。手册从同一套发布文本编入程序集，仅按需读取。用户修改的本地文本不会自动传给模型。
 
 - 对照 [Mac AgentToolCatalog](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/Sources/DogSCAgentProtocol/AgentToolCatalog.swift) 和 [Windows StudioCatalog](../src/BaiCut.Intelligence/StudioCatalog.cs)。Mac 声明的 39 个工具名在 Windows 均有入口。Windows 另外提供 `timeline_split`、`timeline_move`、`layer_update`、`marker_list`、`media_append_range`、`timeline_add_overlay` 和 `pointer_update`。同名工具不代表参数、权限和行为完全一致。
 - 例如，Windows 通过系统选择器导入本机文件，图片和 CC0 短音效直链逐次确认。音效合成支持 click、push 和 release。外部助手不能直接指定导出路径；音频只在本机导出。CLI 获取画布图需额外授权，兼容 API 默认只有结构化画面信息。

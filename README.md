@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.15 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+**BaiCut 0.1.0-alpha.16 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -12,30 +12,42 @@
 
 ## 选择 Windows 11 x64 测试包
 
-| Alpha 15 | 下载大小 | 离线模型 | 设置和录屏 |
+| Alpha 16 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.06 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.29 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.44 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 37.09 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.32 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.47 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
+
+### 第一次使用
+
+- **录一段窗口视频**　打开 `BaiCut.exe`，左侧选「窗口」，按蓝色圆键选对象。点停止键保存，录后点「开始剪辑」。
+- **从已有视频开始**　打开 `BaiCut.Editor.exe`，选「打开项目」或拖进视频。第一次成功打开素材会显示 7 步演示。Ctrl+S 保存工程，Ctrl+E 导出成片。
+- **重看引导**　空闲录制条、项目库、剪辑台都可以按 F1。录制条的「…」和剪辑台的项目名菜单也能进入使用帮助。左右键切换，Esc 退出。点击演示可以重播。字幕和 AI 剪辑另有一段演示，观看不调用模型。
+- **升级**　退出应用，便携版解压到新目录，保留原有 `Data` 和 `Recordings`。安装版若提示回退失败，请保留 `.baicut-recovery` 和原始素材。
+
+[试录与升级](docs/portable.txt) · [完整说明](docs/quickstart.txt) · [发布检查](docs/release-check.md)
+
+<img src="docs/images/recorder-guide.png" width="386" alt="录制条第一步高亮窗口选择器">
+<img src="docs/images/editor-help.png" width="530" alt="项目库的使用帮助和演示入口">
 
 ### 新版剪辑操作
 
 - **开场运镜**　侧栏「开场」增加六种主画面入场、投影预览、时长与三种缓动节奏。原有的开场标题可以单独编辑。
 - **录制恢复**　设置底部可尝试找回最近一次能正常读取的中断主视频，保存副本并保留原件。不能重建损坏的视频索引。
-- **4K 原画**　直接解码源片并保留 3840×2160 暂停画面。双视频本机测试实际定位 P95 163.04 ms，原画尚未达到 100 ms。以下流畅模式指标使用 720p 临时副本。
+- **4K 原画**　直接解码源片并保留 3840×2160 暂停画面。双视频本机空闲复测定位 P95 157.04 ms，原画尚未达到 100 ms。以下流畅模式指标使用 720p 临时副本。
 
 <img src="docs/images/camera-tracks.png" width="1040" alt="跨轨缩放、倾斜镜头、步骤卡和贴图">
 
 - **浮窗恢复**　录制期间意外隐藏或掉出置顶后会自动恢复。Windows 不能排除控制条时，录制前会询问是否允许它出现在成片中。
-- **多轨与 4K**　在本机 4K60 主片和 540p 画中画的 500 段工程中，720p 流畅预览副本就绪后，24 次暂停跳转同时命中两路画面。窗口显示 P95 为 60.15 ms，最慢 60.95 ms。副本依赖本机 FFmpeg，含音频的临时文件会在关闭时尝试清理。原画模式和导出仍读原片。详细条件见[实测记录](docs/performance.md)。
+- **多轨与 4K**　在本机 4K60 主片和 540p 画中画的 500 段工程中，720p 流畅预览副本就绪后，24 次暂停跳转同时命中两路画面。窗口显示 P95 为 72.49 ms，最慢 84.73 ms。副本依赖本机 FFmpeg，含音频的临时文件会在关闭时尝试清理。原画模式和导出仍读原片。详细条件见[实测记录](docs/performance.md)。
 - **手动镜头与动效**　选「运镜与效果 → 镜头缩放」添加定格聚焦、缓缓推进或拉远。首尾相接的缩放和屏幕 3D 可直接过渡。贴图和步骤卡可选择进出方向、节奏及独立时长。
 
 <img src="docs/images/library.png" width="1040" alt="BaiCut 项目库的彩色文件夹、最近打开和项目封面">
 
 - **项目库**　打开 `BaiCut.Editor.exe`，可按名称找工程、收藏、分组，切换网格和剪辑轨迹。剪辑中按 `Ctrl+Shift+O` 返回。项目库移除只影响索引。
-- **暂停预览**　悬停可临时查看其他片段，移开后回到原位置。1080p60 单源 500 段合成样片的 24 次窗口换帧 P95 为 72.80 ms，全部命中目标色。测试进程峰值 432.94 MiB。适用条件及测量误差见[实机记录](docs/performance.md)。
+- **暂停预览**　悬停可临时查看其他片段，移开后回到原位置。1080p60 单源 500 段合成样片的空闲复测中，24 次窗口换帧 P95 为 82.24 ms，峰值 433.58 MiB。长录并行时 P95 为 113.70 ms。适用条件及测量误差见[实机记录](docs/performance.md)。
 - **局部效果**　从「标题 → 柔化或突出」或「运镜与效果」进入。在蓝框内添加聚光、柔化或纯黑遮挡，再调整时间。隐藏敏感信息请用纯黑遮挡并核对导出文件。工程副本仍含原片。
 - **标题与清单**　四种字样可拖到时间线，支持透明背景。左栏按出现顺序列出标题、局部效果、3D 镜头和叠加素材，可直接跳转。
 
@@ -141,11 +153,15 @@ dotnet run -c Release --project src/BaiCut.Desktop
 ```powershell
 pwsh -File ./eng/test-capture.ps1 -Size 1080p -Fps 60 -Seconds 30 -RequireRealtime
 pwsh -File ./eng/test-live.ps1
+pwsh -File ./eng/test-endurance.ps1 -Seconds 1800 -RemoveTestVideo
 pwsh -File ./eng/check-ui.ps1
 pwsh -File ./eng/test-desktop.ps1 -Seconds 60
 pwsh -File ./eng/test-editor.ps1
 pwsh -File ./eng/test-studio.ps1
 pwsh -File ./eng/test-follow.ps1
+pwsh -File ./eng/test-optics.ps1
+pwsh -File ./eng/test-editing.ps1 -Scenario Spatial
+pwsh -File ./eng/test-editing.ps1 -Scenario Guide
 pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -Multi4K -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -Original4K
@@ -158,6 +174,8 @@ $dir = Get-ChildItem artifacts/packages -Directory | Sort-Object LastWriteTime -
 $portable = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-portable-win-x64.zip'
 $setup = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-Setup-win-x64.exe'
 pwsh -File ./eng/test-package.ps1 -Archive $portable.FullName
+$offline = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-win-x64.zip' | Where-Object Name -NotLike '*-portable-*'
+pwsh -File ./eng/test-package.ps1 -Archive $offline.FullName
 pwsh -File ./eng/test-installer.ps1 -Installer $setup.FullName
 ```
 

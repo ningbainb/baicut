@@ -1,4 +1,13 @@
-# BaiCut Alpha 15 界面复核
+# BaiCut Alpha 16 界面复核
+
+[亮色录制条](docs/images/recorder-guide.png) · [深色录制条](docs/images/recorder-dark-guide.png) · [项目库帮助](docs/images/editor-help.png) · [分割与删除键](docs/images/editor-guide-cuts.png) · [窄窗口导出偏好](docs/images/editor-guide-narrow.png)
+
+- 以 DogSC 0.4.4 的 FirstUseTour 与 EditorLesson 为参照。开场停留在工具条上方，未开启系统动画时直接显示说明。点按或 Esc 可略过开场。录制条有 3 个目标，剪辑台有 7 个目标。
+- 录制条用两种自制纯色底板检查外侧、四角和穿透。剪辑台检查 1170 × 765 与 872 × 640 的布局，窗口变窄时第 6 步改为高亮文件菜单。助手演示独立返回项目库。回看保留播放位置和项目对象。
+- 图片由 WinUI 对合成工程渲染。显示视频的独立交换链不会进入 XAML 截图，因此截图中的监视器是深色。真实换帧另用窗口捕获和像素比对核验。没有录制个人桌面。
+- Windows 字体、系统设备访问和许可界面与 Mac 不同。未做物理多显示器及屏幕阅读器的全流程人工验证。
+
+## BaiCut Alpha 15 界面复核
 
 [开场与轨迹预览](docs/images/opening.png)取自自有 WinUI 窗口，侧旋刚从左边缘进入。右栏六种主画面开场使用投影缩略图，节奏、时长和开场标题分别编辑。合成工程重开及导出通过，未逐项比对 Mac 的同帧输出。
 
