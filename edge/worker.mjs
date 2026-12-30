@@ -78,6 +78,11 @@ export default {
       }
     }
     const result = new Response(method === 'HEAD' ? null : res.body, res);
+    // Apply on every response, including HTML cached by an earlier deployment.
+    // No automatic analytics script or extra cross-origin TLS connection.
+    if (target.url === pages + '/') {
+      result.headers.set('Cache-Control', 'public, max-age=' + target.ttl + ', no-transform');
+    }
     result.headers.set('X-BaiCut-Cache', hit ? 'HIT' : 'MISS');
     return result;
   }

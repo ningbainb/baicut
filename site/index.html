@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/BaiCut.svg">
   <link rel="preload" href="assets/alpine.webp" as="image" fetchpriority="high">
   <link rel="stylesheet" href="style.css?v=19.1">
-  <script defer src="site.js?v=19.1"></script>
+  <script defer src="site.js?v=19.2"></script>
 </head>
 <body id="top">
   <a href="#main" class="skip">跳到主要内容</a>
@@ -83,7 +83,7 @@
       </div>
       <figure class="product" id="screen">
         <button type="button" class="inspect" aria-label="放大当前界面">
-          <img src="assets/editor.webp?v=19.1" alt="在时间线上选中片段，边看画面边调字幕。" width="2314" height="1517" loading="lazy">
+          <img src="assets/editor.webp?v=19.1" alt="在时间线上选中片段，边看画面边调字幕。" width="2314" height="1517" loading="lazy" decoding="async" fetchpriority="low">
           <span><svg aria-hidden="true"><use href="#enlarge"/></svg></span>
         </button>
         <figcaption aria-live="polite">在时间线上选中片段，边看画面边调字幕。</figcaption>
@@ -101,8 +101,8 @@
           <a href="assets/flight.mp4" class="button film-link"><svg aria-hidden="true"><use href="#play"/></svg>播放成片</a>
         </div>
         <div class="split">
-          <img loading="lazy" src="assets/after.webp" width="1280" height="720" alt="镜头跟随光标推近，右下角的飞行高度放大到清晰可读">
-          <img loading="lazy" class="before" src="assets/before.webp" width="1280" height="720" alt="原片中的标题、滑翔伞和右下角的飞行高度">
+          <img loading="lazy" decoding="async" fetchpriority="low" src="assets/after.webp" width="1280" height="720" alt="镜头跟随光标推近，右下角的飞行高度放大到清晰可读">
+          <img loading="lazy" decoding="async" fetchpriority="low" class="before" src="assets/before.webp" width="1280" height="720" alt="原片中的标题、滑翔伞和右下角的飞行高度">
           <span class="left">原始画面</span><span class="right">BaiCut 成片</span>
           <div class="seam"><span><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M11 4 5 10 11 16 M21 4 27 10 21 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg></span></div>
           <input type="range" min="0" max="100" value="35" aria-label="原片所占比例" aria-valuetext="原片 35%，成片 65%">
@@ -141,7 +141,7 @@
           <summary>录窗口、区域，还是整个屏幕？</summary>
           <p>只讲一个软件，选「窗口」。只想给人看其中一块，选「区域」。演示时要在几个软件之间切换，选「屏幕」。</p>
           <p>要讲解就打开麦克风，点蓝色录制键。先录 10 秒，点停止，再选「开始剪辑」。</p>
-          <img width="790" height="538" loading="lazy" src="assets/recorder-guide.webp" alt="BaiCut 录制范围引导">
+          <img width="790" height="538" loading="lazy" decoding="async" fetchpriority="low" src="assets/recorder-guide.webp" alt="BaiCut 录制范围引导">
         </details>
         <details>
           <summary>说错了一句，怎么剪掉？</summary>
@@ -190,7 +190,7 @@ dotnet run -c Release --project src/BaiCut.Desktop</code></pre>
     <div class="dialog-top"><h2 id="film-title">雪线之上 <span>鼠标跟随 · 6 秒 · 无声</span></h2>
       <form method="dialog"><button type="submit" aria-label="关闭视频"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
     </div>
-    <video playsinline controls preload="none" poster="assets/before.webp" aria-label="鼠标点击雪线之上的标题，镜头放大并跟随指针移向右侧飞行高度，最后回到全景。">
+    <video playsinline controls preload="none" aria-label="鼠标点击雪线之上的标题，镜头放大并跟随指针移向右侧飞行高度，最后回到全景。">
       <source src="assets/flight.mp4" type="video/mp4">
       <a href="assets/flight.mp4">在新页面查看样片</a>
     </video>

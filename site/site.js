@@ -60,6 +60,7 @@ if (typeof film.showModal === 'function') {
   document.querySelectorAll('.film-link').forEach(link => link.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
+    if (!video.poster) video.poster = one('.split .before').src;
     film.showModal();
     video.play().catch(() => { /* Native controls remain available if play is blocked. */ });
   }));
