@@ -172,6 +172,7 @@ internal sealed partial class EditorWindow
         var start = Item("重看剪辑台引导", "\uE768", () => BeginEditorTour());
         Item("字幕与 AI 剪辑演示", "\uE8BD", () => BeginEditorTour(true));
         Item("键盘快捷键", "\uE765", () => { HideGuide(); _ = Help(); }, "Ctrl+/");
+        Item("重播开场动画", "\uE714", () => { HideGuide(); ShowIntroduction(true); });
         Item("打开《快速上手》", "\uE8F1", () =>
         {
             HideGuide();

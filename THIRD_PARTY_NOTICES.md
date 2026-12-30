@@ -4,6 +4,8 @@
 
 ## 设计参考
 
+Alpha 17 的播放时长、控制点曲线、分层展开和落位行为参考 DogSC 0.4.4（81b45fb3）的 FirstLaunchIntroduction.swift。黑白折带图标、字标路径和开场画面由本项目制作。开发期图标工具 @resvg/resvg-js 不随 Windows 应用分发。
+
 Alpha 16 参考 DogSC 0.4.4（81b45fb3）的 FirstUseTour.swift、FirstLaunchIntroduction.swift、PermissionTourFlow.swift 和 EditorLesson.swift。分步目标、部分中文文案、开场时间和演示关键帧按 Windows 控件及设备行为改写。许可随包保存在 third_party/dogsc/LICENSE。
 
 Alpha 15 参考同一 MIT 版本的 `FrameScene.swift` 的开场飞行轨迹、缩放和旋转参数，采用 Windows 投影实现。

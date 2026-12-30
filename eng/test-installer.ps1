@@ -75,6 +75,8 @@ try {
     }
     $isolatedMarker = Join-Path $installDir 'App/BaiCut.portable'
     $null = New-Item -ItemType File -Path $isolatedMarker
+    $flags = New-Item -ItemType Directory -Path (Join-Path $installDir 'Data/Guides') -Force
+    $null = New-Item -ItemType File -Path (Join-Path $flags.FullName 'intro.fold-b.v1.seen')
     Write-Host 'Installed launchers use a temporary portable data profile for UI checks.'
     $app = Start-BaiCutEntry $recExe $runtime
     $null = Wait-BarControl '录制设置' 12000

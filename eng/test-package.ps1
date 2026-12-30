@@ -133,6 +133,9 @@ try {
         }
     }
 
+    # The real stage is rendered offscreen by check-ui.ps1. Avoid covering a user's desktop in this smoke test.
+    $null=New-Item -ItemType Directory -Force -Path $guideRoot
+    $null=New-Item -ItemType File -Path (Join-Path $guideRoot 'intro.fold-b.v1.seen')
     $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
     $null=Wait-BarControl '录制设置' 12000
     $null=Wait-BarControl '选择*并录制'
@@ -151,6 +154,7 @@ try {
     Invoke-BarControl '录制设置'
     Invoke-BarControl '使用帮助  F1'
     $null=Wait-BarControl '打开《快速上手》'
+    $null=Wait-BarControl '重播开场动画'
     Invoke-BarControl '重看录制条引导'
     Wait-TourPage '先选录制范围'
     Invoke-BarControl '下一步'
@@ -195,6 +199,7 @@ try {
     if(!$app){throw 'Editor launcher did not start BaiCut.exe --editor.'}
     $null=Wait-BarControl 'AI 剪辑*' 15000
     Invoke-BarControl '使用帮助  F1'
+    $null=Wait-BarControl '重播开场动画'
     Invoke-BarControl '字幕与 AI 剪辑演示'
     Wait-TourPage '字幕与 AI 剪辑'
     Invoke-BarControl '重播小演示'

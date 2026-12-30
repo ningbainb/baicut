@@ -17,14 +17,12 @@ internal sealed partial class RecorderWindow
         if (GuideJournal.Seen(GuideKind.Recorder)) return;
         _firstRun = true;
         _tour = new(GuideJournal.Seen(GuideKind.Permissions) ? GuideKind.Recorder : GuideKind.Permissions);
-        _introducing = _motion && _tour.Kind == GuideKind.Permissions;
         _sheet = Sheet.Guide;
     }
 
     private void LeaveRecorderGuide()
     {
         if (_tour == null) return;
-        _introducing = false;
         GuideJournal.Complete(_tour.Kind);
         // Choosing to skip on the permissions page also skips the queued recorder tour.
         if (_firstRun && _tour.Kind == GuideKind.Permissions) GuideJournal.Complete(GuideKind.Recorder);
@@ -74,7 +72,6 @@ internal sealed partial class RecorderWindow
         if (e.Key == VirtualKey.F1 && _sheet is Sheet.None or Sheet.Guide or Sheet.Settings or Sheet.Help)
             OpenRecorderHelp();
         else if (_tour == null) return;
-        else if (_introducing && e.Key is VirtualKey.Escape or VirtualKey.Enter or VirtualKey.Space or VirtualKey.Right) FinishIntroduction();
         else if (e.Key == VirtualKey.Escape) Dismiss();
         else if (e.Key == VirtualKey.Left) StepGuide(false);
         else if (e.Key == VirtualKey.Right || (e.Key == VirtualKey.Enter &&
@@ -85,12 +82,13 @@ internal sealed partial class RecorderWindow
 
     private Canvas RecorderHelp()
     {
-        var card = Row(302, 208);
+        var card = Row(302, 248);
         TitleRow(card, "使用帮助", Dismiss);
         void Item(int y, string icon, string label, Action click)
         {
             var row = Row(270, 36);
-            Place(row, Icon(icon, Accent, 17), 11, 9);
+            if (icon == "logo") _brandAnchor = Place(row, FirstLaunchIntroduction.Logo(22), 9, 7);
+            else Place(row, Icon(icon, Accent, 17), 11, 9);
             Place(row, TextSlot(label, 200, 36), 39, 0);
             Place(row, Icon("arrow", Muted, 14), 244, 11);
             Place(card, Key(row, 270, 36, label, click, Soft), 16, y);
@@ -102,13 +100,13 @@ internal sealed partial class RecorderWindow
             if (GuideJournal.OpenManual()) Dismiss();
             else { _sheet = Sheet.None; Toast("请从完整解压的目录打开《快速上手》"); }
         });
-        Place(card, TextSlot("在剪辑台按 F1 可重看剪辑演示。", 267, 22, 12, Secondary), 19, 174);
+        Item(170, "logo", "重播开场动画", () => FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark, true));
+        Place(card, TextSlot("在剪辑台按 F1 可重看剪辑演示。", 267, 22, 12, Secondary), 19, 214);
         return card;
     }
 
     private void HighlightGuide(Canvas bar)
     {
-        if (_introducing) return;
         (int x, int w) = _tour!.Target switch
         {
             "permission.screen" or "recorder.source" => (6, 94),
@@ -126,7 +124,6 @@ internal sealed partial class RecorderWindow
 
     private Canvas RecorderLesson()
     {
-        if (_introducing) return IntroductionCard();
         var tour = _tour!;
         bool privacy = tour.Kind == GuideKind.Permissions;
         (string symbol, string title, string note) = tour.Target switch
@@ -148,8 +145,13 @@ internal sealed partial class RecorderWindow
         };
         var card = Row(302, 164);
         AutomationProperties.SetName(card, $"首次使用引导，第 {tour.Index + 1} 步，共 {tour.Count} 步");
-        Place(card, Box(28, 28, 9, Wash), 16, 14);
-        Place(card, Icon(symbol, Accent, 17), 21.5, 19.5);
+        if (tour.Target == "permission.screen")
+            _brandAnchor = Place(card, FirstLaunchIntroduction.Logo(28), 16, 14);
+        else
+        {
+            Place(card, Box(28, 28, 9, Wash), 16, 14);
+            Place(card, Icon(symbol, Accent, 17), 21.5, 19.5);
+        }
         Place(card, TextSlot(title, 202, 28, 14.5, TextInk, 650), 53, 14);
         Place(card, Key(Icon("close", Secondary, 14), 24, 24, "关闭引导", Dismiss, Well, Wash, 12), 262, 16);
         var body = Label(note, 12.5, Secondary, 450, 270);

@@ -125,7 +125,7 @@ internal sealed partial class RecorderWindow
         }
         Place(bar, Key(Icon("more", Secondary, 15), 40, 40, "录制设置", Settings,
             _sheet == Sheet.Settings ? Wash : null), 238, 8);
-        Place(bar, TakeKey(false, 38), 288, 6);
+        _brandAnchor = Place(bar, TakeKey(false, 38), 288, 6);
         Grip(bar, 334);
         return bar;
     }

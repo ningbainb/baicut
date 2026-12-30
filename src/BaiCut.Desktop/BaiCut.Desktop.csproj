@@ -50,6 +50,9 @@
   </ItemGroup>
   <ItemGroup>
     <Content Update="Assets/BaiCut.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Remove="Assets/BaiCut.svg;Assets/BaiCutIntro.svg" />
+    <Content Include="Assets/BaiCut.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets/BaiCutIntro.svg" LogicalName="BaiCut.Intro.svg" />
     <Content Update="Assets/BaiCut.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Its build-only props need the executable's RID when copying native backends. -->
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.2" GeneratePathProperty="true" />

@@ -56,6 +56,11 @@ internal sealed partial class EditorWindow
         return window;
     }
 
+    private Image _brandIcon = null!;
+    private Image? _catalogIcon;
+    private void ShowIntroduction(bool replay = false) =>
+        FirstLaunchIntroduction.Offer(this, _catalogWindow == null ? _brandIcon : _catalogIcon, _dark, replay);
+
     private void BuildHeader()
     {
         Put(_root, _header);
@@ -65,7 +70,7 @@ internal sealed partial class EditorWindow
         var left = Put(_header, Rail(4));
         left.Margin = new Thickness(9, 0, 0, 0);
         left.Children.Add(WindowLamps());
-        left.Children.Add(new Image { Width = 16, Height = 16, Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "BaiCut.png"))) });
+        left.Children.Add(_brandIcon = FirstLaunchIntroduction.Logo(18));
         _title.MaxWidth = 192;
         _title.Margin = new Thickness(6, 0, 2, 0);
         left.Children.Add(_title);

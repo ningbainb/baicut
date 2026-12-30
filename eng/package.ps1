@@ -50,7 +50,7 @@ try {
         }
     }
 
-    $required=@('BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Assets/BaiCut.png','Microsoft.UI.Xaml.dll','coreclr.dll','WinUIEdit.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll','BaiCut.Intelligence.dll','Whisper.net.dll','LLamaSharp.dll','BaiCut.Effects.dll','Vortice.Direct2D1.dll','runtimes/win-x64/whisper.dll','runtimes/win-x64/native/avx2/llama.dll','runtimes/win-x64/native/noavx/llama.dll')
+    $required=@('BaiCut.exe','BaiCut.dll','BaiCut.Core.dll','BaiCut.Media.Windows.dll','BaiCut.deps.json','BaiCut.runtimeconfig.json','BaiCut.pri','App.xbf','Assets/BaiCut.ico','Assets/BaiCut.png','Assets/BaiCut.svg','Microsoft.UI.Xaml.dll','coreclr.dll','WinUIEdit.dll','NAudio.Wasapi.dll','Vortice.MediaFoundation.dll','BaiCut.Intelligence.dll','Whisper.net.dll','LLamaSharp.dll','BaiCut.Effects.dll','Vortice.Direct2D1.dll','runtimes/win-x64/whisper.dll','runtimes/win-x64/native/avx2/llama.dll','runtimes/win-x64/native/noavx/llama.dll')
     foreach ($item in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $folder $item))) {throw "Missing $item"}
     }

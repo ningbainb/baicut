@@ -33,6 +33,7 @@ internal sealed partial class RecorderWindow : Window
     private double _scale;
     private RectInt32 _from, _to;
     private Canvas? _bar, _card;
+    private FrameworkElement? _brandAnchor;
     private TextBlock? _clockText;
     private ProgressRing? _countdownRing;
     private bool _compact, _microphone, _muted, _closing, _closeAfterSave, _folderOpen;
@@ -118,6 +119,7 @@ internal sealed partial class RecorderWindow : Window
         Activate();
         _outline = null;
         ShapeWindow(_to);
+        FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark);
         if (Program.Inspect != null && !Program.SurfaceCheck)
         {
             _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);

@@ -49,7 +49,9 @@ internal sealed partial class EditorWindow
         bar.BorderThickness=new Thickness(0,0,0,1);
         bar.Padding=new Thickness(12,0,18,0);
         Put(bar,WindowLamps());
-        Put(bar,Copy("项目库",16,Text,650),1);
+        var heading = Put(bar, Rail(7), 1);
+        heading.Children.Add(_catalogIcon = FirstLaunchIntroduction.Logo(23));
+        heading.Children.Add(Copy("项目库",16,Text,650));
         var handle=Put(bar,new Grid {Background=ColorOf(Chrome,0)},2);
         handle.PointerPressed+=(_,e)=>
         {
@@ -91,6 +93,7 @@ internal sealed partial class EditorWindow
         if(_catalogWindow==null)return;
         _catalogRevision++;
         _root.Children.Remove(_catalogWindow);
+        _catalogIcon=null;
         _catalogWindow=null; _catalogScroll=null; _catalogSearch=null;
         _catalogRail=null; _catalogPage=null;
         _posterImages.Clear(); _catalogSelection.Clear(); _dragProjects=null;

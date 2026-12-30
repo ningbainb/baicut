@@ -219,7 +219,11 @@ internal sealed partial class EditorWindow : Window
 #endif
         if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2));
         else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
-        else OpenCatalog();
+        else
+        {
+            OpenCatalog();
+            ShowIntroduction();
+        }
     }
 
     private void StartRecorder()
