@@ -121,7 +121,7 @@ internal sealed partial class FirstLaunchIntroduction : Window
         };
         Content = skip;
         _timeout = DispatcherQueue.CreateTimer();
-        _timeout.Interval = TimeSpan.FromMilliseconds(motion ? 4600 : 1500);
+        _timeout.Interval = TimeSpan.FromMilliseconds(motion ? 5300 : 1500);
         _timeout.IsRepeating = false;
         _timeout.Tick += (_, _) => Finish();
         _timeout.Start();
@@ -160,7 +160,7 @@ internal sealed partial class FirstLaunchIntroduction : Window
 #endif
                     Finish();
                 });
-                if (!motion) scene.Still(2.4);
+                if (!motion) scene.Still(2.91);
             }
             catch (Exception) { Finish(); }
         };
@@ -188,8 +188,18 @@ internal sealed partial class FirstLaunchIntroduction : Window
                     await Task.Delay(110);
                     await Inspection.SaveAsync(scene.View, folder, "intro-signature");
                 }
-                if (!dark) scene.Still(2.33);
-                else await Task.Delay(1920);
+                if (!dark) scene.Still(2.91);
+                else
+                {
+                    await Task.Delay(720);
+                    if (File.Exists(Path.Combine(folder, "cadence.bench")))
+                    {
+                        var handle = WinRT.Interop.WindowNative.GetWindowHandle(stage);
+                        Program.Trace(await WindowCadence.Measure(handle, 1280));
+                    }
+                    else await Task.Delay(1280);
+                    await Task.Delay(500);
+                }
                 await Task.Delay(110);
                 await Inspection.SaveAsync(scene.View, folder, dark ? "intro-dark" : "intro");
                 if (dark)

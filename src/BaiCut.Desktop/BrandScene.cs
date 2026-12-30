@@ -122,13 +122,13 @@ internal sealed class BrandScene
     {
         double dx = point.X - View.Width / 2, dy = point.Y - (View.Height / 2 + Y * _unit);
         _mark.RenderTransform = new CompositeTransform();
-        Track(_back, "opacity", new(0, 0), new(.24, 1, .18,.78,.19,1), new(2.59, 1), new(3.41, 0));
-        Track(_name, "opacity", new(0, 1), new(2.57, 1), new(2.90, 0));
-        Track(_name, "y", new(0, 0), new(2.57, 0), new(2.92, -12 * _unit));
-        Track(_mark, "x", new(0,0), new(2.59,0), new(3.44, dx, .63,.02,.18,1));
-        Track(_mark, "y", new(0,0), new(2.59,0), new(3.44, dy, .56,.04,.22,1));
-        Track(_mark, "scale", new(0,1), new(2.59,1), new(3.43, size / (Side * _unit), .63,.02,.18,1));
-        Track(_mark, "opacity", new(0,1), new(3.23,1), new(3.53,0));
+        Track(_back, "opacity", new(0, 0), new(.24, 1, .18,.78,.19,1), new(3.12, 1), new(4.09, 0, .34,0,.40,1));
+        Track(_name, "opacity", new(0, 1), new(3.05, 1), new(3.59, 0));
+        Track(_name, "y", new(0, 0), new(3.05, 0), new(3.59, -12 * _unit));
+        Track(_mark, "x", new(0,0), new(3.08,0), new(4.12, dx, .40,0,.38,1));
+        Track(_mark, "y", new(0,0), new(3.08,0), new(4.12, dy, .36,0,.41,1));
+        Track(_mark, "scale", new(0,1), new(3.08,1), new(4.12, size / (Side * _unit), .40,0,.38,1));
+        Track(_mark, "opacity", new(0,1), new(3.92,1), new(4.18,0));
     }
 
     public void Begin(Action done)

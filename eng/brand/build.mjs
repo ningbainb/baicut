@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { lettering } from './lettering.mjs'
 import { duration, curves, makeLayers, sample } from './film.mjs'
 
 const { Resvg }=createRequire(import.meta.url)('@resvg/resvg-js')
@@ -84,24 +85,31 @@ function writeBrand(){
 
 async function preview(folder){
   mkdirSync(folder,{recursive:true})
-  for(const t of [.5,1.06,1.24,1.5,1.75,2.5]) writeFileSync(join(folder,'still-'+t+'.png'),raster(frame(t),960).asPng())
-  writeFileSync(join(folder,'baicut.png'),raster(frame(2.5),3840).asPng())
+  for(const t of [.58,1.20,1.35,1.46,1.56,1.68,1.85,2.15,2.85]) writeFileSync(join(folder,'still-'+t+'.png'),raster(frame(t),960).asPng())
+  writeFileSync(join(folder,'baicut.png'),raster(frame(2.85),3840).asPng())
   const mark=icon.match(/<g id="mark"[\s\S]*?<\/g>/)[0]
   writeFileSync(join(folder,'baicut-mark.svg'),svg(mark,'128 128 768 768'))
   writeFileSync(join(folder,'baicut-reverse.svg'),svg(mark.replace('#000','#fff'),'128 128 768 768'))
-  const logo=layers.find(l=>l.id==='baicut')
-  writeFileSync(join(folder,'baicut-wordmark.svg'),svg(logo.art,logo.box))
+  const logo=lettering('baicut',23,3)
+  writeFileSync(join(folder,'baicut-wordmark.svg'),svg(logo.svg,'-6 -24 '+(logo.width+12)+' 132'))
   if (!process.argv.includes('--movie')) return
   const output=join(folder,'baicut-4k.mp4')
   // Only the centre contains artwork. Add the white margins in the encoder to avoid
   // allocating an 8-megapixel JS bitmap for every frame. No fonts or audio inputs.
+  const motion=join(folder,'baicut-120fps.mp4')
+  // Supersample in time at 120 Hz. The 4K path has a small shutter window,
+  // while the lightweight high-refresh preview preserves every instant.
+  const filter = '[0:v]format=yuv420p,split=2[a][b];'+
+    '[a]scale=1344:840:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:white[fast];'+
+    '[b]tmix=frames=3:weights=1 2 1,fps=60,pad=3840:2160:(ow-iw)/2:(oh-ih)/2:white[uhd]'
+  const encode = ['-an','-c:v','libx264','-threads','3','-crf','12','-preset','veryfast','-movflags','+faststart']
   const ff=spawn('ffmpeg',['-hide_banner','-loglevel','error','-nostdin','-y','-f','rawvideo','-pix_fmt','rgba',
-    '-s','2688x1680','-r','60','-i','-','-an','-vf','pad=3840:2160:(ow-iw)/2:(oh-ih)/2:white,format=yuv420p',
-    '-c:v','libx264','-threads','4','-crf','12','-preset','veryfast','-movflags','+faststart',output],
+    '-s','2688x1680','-r','120','-i','-','-filter_complex_threads','3','-filter_complex',filter,
+    '-map','[fast]',...encode,motion,'-map','[uhd]',...encode,output],
     {windowsHide:true,stdio:['pipe','ignore','inherit']})
   const done=once(ff,'close')
-  for(let i=0;i<Math.round(duration*60);i++){
-    const pixels=raster(frame(i/60,'288 120 1344 840'),2688).pixels
+  for(let i=0;i<Math.round(duration*120);i++){
+    const pixels=raster(frame(i/120,'288 120 1344 840'),2688).pixels
     if(!ff.stdin.write(pixels))await once(ff.stdin,'drain')
   }
   ff.stdin.end()

@@ -4,6 +4,7 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WindowCadence.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />

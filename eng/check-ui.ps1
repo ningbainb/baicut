@@ -1,11 +1,12 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch] $NoBuild)
+param([switch] $NoBuild, [switch] $MeasureOpening)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     $dest = New-Item -ItemType Directory -Path ("artifacts/visual/" + [guid]::NewGuid().ToString("N")) -Force
+    if ($MeasureOpening) { $null=New-Item -ItemType File -Path (Join-Path $dest.FullName 'cadence.bench') }
     if (-not $NoBuild) {
         dotnet build src/BaiCut.Desktop -c Release -p:BaiCutDiagnostics=true --no-restore -v minimal
         if ($LASTEXITCODE) { throw "UI build failed." }
@@ -31,6 +32,7 @@ try {
         $path=Join-Path $dest.FullName "$name.png"
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
     }
+    if ($MeasureOpening) {Get-Content -LiteralPath (Join-Path $dest.FullName 'trace.txt') | Select-String 'Brand WGC|No frame timestamps'}
     if ($trace -notmatch 'Brand stage OK') {throw 'Opening did not release its stage.'}
     Add-Type -AssemblyName System.Drawing
     foreach ($name in 'intro-signature','intro','intro-dark') {

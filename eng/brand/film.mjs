@@ -1,10 +1,10 @@
-// Shared, finite 3.58 s clock. In each tuple the optional curve applies to the interval ending there.
+// Shared, finite 4.20 s clock. In each tuple the optional curve applies to the interval ending there.
 // Coordinates use a 1920×1080 stage with the centre at (0,0). The native host supplies the landing.
 import { lettering } from './lettering.mjs'
 
-export const duration = 3.58
+export const duration = 4.20
 export const curves = {
-  soft: [.34,0,.30,1], ease: [.18,.78,.19,1], coast: [.63,.02,.18,1],
+  soft: [.37,0,.36,1], ease: [.18,.78,.19,1], coast: [.40,0,.38,1],
   out: [.58,0,.87,.62], linear: [0,0,1,1]
 }
 
@@ -13,57 +13,56 @@ export function makeLayers(icon) {
   const add = (id, box, width, height, art, tracks, kind='') =>
     layers.push({id, box, width, height, art, tracks, kind})
 
-  const author = lettering('ningbain',16,4), last = lettering('b',16), product = lettering('baicut',23,3)
+  const author = lettering('ningbain',16,4), last = lettering('b',16)
   const x = .88 * (author.width + 4)/2
+  // The final b and all three folds travel together. Opacity, weight and the
+  // crease angles transfer the silhouette without a jump between two origins.
+  const carryX = [[0,x],[.95,x],[2.14,0,'coast']]
+  const carryY = [[0,25],[.62,6,'soft'],[.95,6],[2.14,-50,'coast']]
   add('signature','-8 -24 '+(author.width+16)+' 156', (author.width+16)*.88, 156*.88, author.svg, {
-    opacity:[[0,0],[.045,0],[.32,1,'ease'],[.86,1],[1.12,0,'soft']],
-    x:[[0,-40.48],[.79,-40.48],[1.31,-354,'coast']],
-    y:[[0,40],[.45,6,'ease'],[.93,6],[1.25,-3,'out']]
+    opacity:[[0,0],[.45,1,'soft'],[.90,1],[1.445,0,'soft']],
+    x:[[0,-40.48],[.84,-40.48],[1.96,-327,'coast']],
+    y:carryY
   })
   add('last-b','-8 -24 104 156',104*.88,156*.88,last.svg,{
-    opacity:[[0,0],[.12,0],[.38,1,'ease'],[1.09,1],[1.34,0]],
-    x:[[0,x],[.86,x],[1.42,0,'coast']],
-    y:[[0,42],[.48,6,'ease'],[.86,6],[1.4,-50,'soft']],
-    angle:[[0,0],[.95,0],[1.39,-23]], scale:[[0,1],[.99,1],[1.4,.42]]
+    opacity:[[0,0],[.45,1,'soft'],[1.26,1],[1.72,0,'soft']],
+    x:carryX, y:carryY,
+    angle:[[0,0],[1.06,0],[1.78,-9]], scale:[[0,1],[1.1,1],[1.98,2.16,'soft']]
   })
-  const arc = '<path d="M 2 262 A 260 260 0 1 1 466 423" stroke="#000" stroke-width="1.4" fill="none" stroke-linecap="round"/>'
+  const arc = '<path d="M 2 262 A 260 260 0 1 1 466 423" stroke="#000" stroke-width="1.45" fill="none" stroke-linecap="round"/>'
   for(let i=0;i<2;i++){
-    const t=1.15+i*.095
-    add('orbit'+i,'0 0 524 524',530+i*62,530+i*62,arc,{
-      scale:[[0,.06],[t,.06],[t+1,1.1]],angle:[[0,-110],[t,-110],[t+1,76,'soft']],
-      opacity:[[0,0],[t,0],[t+.18,.23-i*.09],[t+1,0]],y:[[0,-50]]
+    const t=1.29+i*.13
+    add('orbit'+i,'0 0 524 524',472+i*73,472+i*73,arc,{
+      x:carryX, y:carryY, scale:[[0,.18],[t,.18],[t+1.17,1.09]],
+      angle:[[0,-95],[t,-95],[t+1.17,36,'soft']],
+      opacity:[[0,0],[t,0],[t+.4,.16-i*.075],[t+1.16,0]]
     })
   }
-
   const [,start,paths] = icon.match(/(<g id="mark"[^>]*>)([\s\S]*?)<\/g>/)
-  const mark = start+paths+'</g>'
-  for(let i=3;i>=1;i--){
-    const t=1.135+(3-i)*.052, startX=[0,21,42,83][i]
-    add('paper'+i,'0 0 1024 1024',400,400,mark,{
-      x:[[0,startX],[t,startX],[t+.35,-i*35,'ease'],[1.94,0]],
-      y:[[0,-39],[t,-39],[t+.35,-50+i*13,'ease'],[1.94,-50]],
-      angle:[[0,-43],[t,-43],[t+.36,-4.5*i,'ease'],[1.94,0]],
-      scale:[[0,.09],[t,.09],[t+.45,1-i*.034,'ease'],[1.94,1]],
-      opacity:[[0,0],[t,0],[t+.17,[0,.44,.22,.105][i],'ease'],[1.61,[0,.44,.22,.105][i]],[1.96,0]]
-    })
-  }
-  // Split the master SVG at the ink crossing. The three paths overlap by two units
-  // there, preventing subpixel seams when motion settles.
   for (const [i,id] of ['upper','fold','lower'].entries()){
     const piece=paths.match(new RegExp('<path id="'+id+'"[^>]+/>'))[0]
-    const t=1.17+i*.061
+    const t=[1.30,1.20,1.35][i]
     add(id,'0 0 1024 1024',400,400,start+piece+'</g>',{
-      x:[[0,30],[t,30],[1.83+i*.06,0,'ease']],
-      y:[[0,-50+(i-1)*100],[t,-50+(i-1)*100],[t+.47,-50-(i-1)*5,'ease'],[2.03,-50]],
-      angle:[[0,[-34,-14,31][i]],[t,[-34,-14,31][i]],[t+.46,[2,-1.5,-2][i],'ease'],[2.03,0]],
-      scale:[[0,.08],[t,.08],[t+.45,1.03,'ease'],[2.03,1]],
-      opacity:[[0,0],[t,0],[t+.16,1,'ease']]
+      x:carryX, y:carryY,
+      angle:[[0,[-26,-10,19][i]],[t,[-26,-10,19][i]],[2.32+i*.04,0,'soft']],
+      scale:[[0,.28],[1.24,.28],[2.23,1.012,'coast'],[2.55,1,'soft']],
+      opacity:[[0,0],[t,0],[t+.49,1,'soft']]
     },'mark')
   }
-  add('baicut','-6 -24 '+(product.width+12)+' 132',(product.width+12)*.554,132*.554,product.svg,{
-    y:[[0,178],[1.63,178],[2.18,153,'ease']],
-    opacity:[[0,0],[1.63,0],[2.07,1,'ease']]
-  },'name')
+  // Reveal the custom lettering with a small travelling delay. Same final
+  // advances as the printable wordmark, including the extra space before t.
+  const product = lettering('baicut',23,3)
+  let cursor = -product.width/2
+  for (const [i,ch] of Array.from('baicut').entries()) {
+    const glyph=lettering(ch,23,3), t=1.92+i*.038
+    if(ch==='t') cursor+=6
+    add('letter-'+ch,'-6 -24 '+(glyph.width+12)+' 132',(glyph.width+12)*.554,132*.554,glyph.svg,{
+      x:[[0,(cursor+glyph.width/2)*.554]],
+      y:[[0,169],[t,169],[t+.63,153,'soft']],
+      opacity:[[0,0],[t,0],[t+.52,1,'soft']]
+    },'name')
+    cursor+=glyph.width+3
+  }
   return layers
 }
 
