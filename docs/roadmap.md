@@ -21,9 +21,11 @@ Alpha 3 和 4 提前交付了 #6 与 #8 的可试用部分，包括多素材、�
 - [#7 点击和自动运镜](https://github.com/ningbainb/baicut/issues/7) 依赖指针与视频时钟对齐。移动焦点、调倍率、删除镜头均不改原片。快捷键结束时保留最后一次内容点击。
 - [#8 成片导出](https://github.com/ningbainb/baicut/issues/8) 复用预览求值。以一个有切口、两条音轨和自动缩放的工程验证 MP4、切点、取消和覆盖保护。
 
+Alpha 9 的当前基线见[性能记录](performance.md)。按优先顺序继续缩短暂停跳转的可见延迟，复测高刷及长录稳定性，再处理局部重编码、真实工程兼容性和多设备覆盖。
+
 ## v0.3.0　兼容性与内测
 
 - [#10 硬件、安装和升级](https://github.com/ningbainb/baicut/issues/10) 为交付必需项。覆盖 Intel、AMD、NVIDIA、混合显卡、无硬编、DPI、驱动异常及升级回滚。按设备能力开放高分辨率档位。
-- [#9 DogSC 只读导入](https://github.com/ningbainb/baicut/issues/9) 为可调整项。拿到可公开复现的工程样本后先验证 schema 28。不能完整迁移的内容必须给出清单，禁止静默丢弃。
+- [#9 DogSC 只读导入](https://github.com/ningbainb/baicut/issues/9) 已用合成 schema 28 验证基本导入，仍需复核真实多录制源、同步锚点、变速和遮挡工程。
 
 区域录制、摄像头画中画、SRT 字幕已进入 Alpha 5 试用。本机语音识别和可选的 AI 编辑已进入 Alpha 6。后续候选含分段导出缓存、工程迁移和长录恢复。需要单独的使用场景、可测量收益和隐私说明后再进入版本。

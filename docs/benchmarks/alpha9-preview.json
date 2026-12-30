@@ -1,0 +1,117 @@
+{
+  "player": {
+    "width": 1920,
+    "height": 1080,
+    "clips": 500,
+    "pointerSamples": 2880,
+    "layoutMs": 51.39,
+    "playbackCpu": 7.57,
+    "mediaClockRate": 1,
+    "totalSeeks": 24,
+    "acknowledged": 24,
+    "seekMedianMs": 43.71,
+    "seekP95Ms": 49,
+    "fallback": 0,
+    "ackUiMedianMs": 46.83,
+    "ackUiP95Ms": 51.64,
+    "peakMiB": 715.1,
+    "phases": [
+      {
+        "phase": "idle",
+        "workingMiB": 180.33,
+        "privateMiB": 116.61,
+        "managedMiB": 2.11,
+        "handles": 2065
+      },
+      {
+        "phase": "source-ready",
+        "workingMiB": 679.68,
+        "privateMiB": 643.88,
+        "managedMiB": 1.95,
+        "handles": 4537
+      },
+      {
+        "phase": "500-clips",
+        "workingMiB": 702.52,
+        "privateMiB": 677,
+        "managedMiB": 4.27,
+        "handles": 4616
+      },
+      {
+        "phase": "playback",
+        "workingMiB": 628.88,
+        "privateMiB": 555.1,
+        "managedMiB": 3.02,
+        "handles": 3965
+      },
+      {
+        "phase": "seek-8",
+        "workingMiB": 466.72,
+        "privateMiB": 397.84,
+        "managedMiB": 3.17,
+        "handles": 4915
+      },
+      {
+        "phase": "seek-16",
+        "workingMiB": 459.59,
+        "privateMiB": 390.38,
+        "managedMiB": 3.17,
+        "handles": 4915
+      },
+      {
+        "phase": "seek-24",
+        "workingMiB": 459.11,
+        "privateMiB": 389.42,
+        "managedMiB": 2.17,
+        "handles": 4907
+      },
+      {
+        "phase": "idle-after",
+        "workingMiB": 459.9,
+        "privateMiB": 389.92,
+        "managedMiB": 2.21,
+        "handles": 4846
+      }
+    ]
+  },
+  "visible": {
+    "expected": 24,
+    "matches": 24,
+    "median": 127.88,
+    "p95": 137.76,
+    "maximum": 141.21,
+    "milliseconds": [
+      78.66,
+      134.26,
+      135.57,
+      121.98,
+      122.23,
+      128.55,
+      124.26,
+      136.03,
+      130.1,
+      124.53,
+      130.69,
+      134.95,
+      137.76,
+      126.0,
+      127.11,
+      126.76,
+      125.02,
+      137.74,
+      124.12,
+      127.88,
+      128.67,
+      126.28,
+      141.21,
+      136.85
+    ]
+  },
+  "export": {
+    "duration": 5.277767,
+    "frames": 159,
+    "originalMs": 1788.76,
+    "repeatMs": 13.97,
+    "equalHashes": true
+  }
+}

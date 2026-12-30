@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.7 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+**BaiCut 0.1.0-alpha.9 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -10,16 +10,21 @@
 
 [使用说明](docs/quickstart.txt) · [架构与技术取舍](docs/architecture.md) · [实机性能](docs/performance.md) · [Mac 版功能对照](docs/mac-parity.md) · [上游迁移](docs/upstream.md) · [迭代计划](docs/roadmap.md) · [里程碑](https://github.com/ningbainb/baicut/milestones) · [变更记录](CHANGELOG.md)
 
-## 选择测试包
+## 选择 Windows 11 x64 测试包
 
-两个版本均为 Windows 11 x64 免安装 ZIP。完整解压到可写目录后双击 `BaiCut.exe`。录屏、鼠标跟随、剪辑、Whisper 字幕和导出均可离线使用。两款都支持使用本机已安装并登录的 Codex CLI。
-
-| Alpha 7 | ZIP 大小 | 包内模型 | 设置与默认录屏位置 |
+| Alpha 9 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| [轻量便携版](docs/portable.txt) | 266.25 MiB | Whisper | 程序旁的 `Data` 和 `Recordings`。双击 `BaiCut.Editor.exe` 直接进入剪辑台 |
-| 完整版 | 1,343.56 MiB | Whisper 和本机 Qwen3 | `%LOCALAPPDATA%\BaiCut` 和系统「视频」库中的 `BaiCut` |
+| 轻量便携 ZIP | 36.91 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.14 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.30 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
-需要离线理解自然语言指令或翻译时，选择完整版。移动便携版前请关闭程序，连同 `BaiCut.portable`、素材、工程及关联文件一起复制。程序以外的路径和外部模型客户端的登录信息需要在目标电脑上确认。
+便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
+
+### 整理与迁移工程
+
+- 点工程名旁的下拉箭头，选择「整理工程与素材到文件夹…」。新目录含 `打开工程.baicut.json` 和按用途分类的素材。原片、关联轨迹与分轨录音可能包含未剪掉的内容，请勿直接把工程当成成片分享。
+- 选择「导入 Mac 工程文件夹…」或拖入 `.dogscproject`。读取 23 至 28 版清单，生成独立副本和迁移说明。切点、字幕、标记和独立指针已用合成 v28 样本验证。对变速主轨和隐私遮挡会明确提示。详见[对照表](docs/mac-parity.md)。
+- 未保存的编辑在停止操作约 1.8 秒后替换本机草稿。异常退出后从欢迎页或工程菜单恢复并另存。该机制依赖原片，录制中断不在恢复范围。
 
 ## 开始试录
 
@@ -49,7 +54,7 @@
 1. 导入带人声的视频，按 `Ctrl+J`，点「自动识别字幕」。Whisper 在本机转写。可按词定位、按语音校准静音边缘、校正专有名词、逐句修改原文与译文、拖动字幕边缘、换字体和动画、导入导出 SRT。
 2. `Ctrl+K` 打开助手，点「+」选择「去停顿与重复」或「生成中英双语字幕」。完整版可在「AI 设置」中选择「本机 Qwen3」离线运行。可以尝试输入“去掉重复的讲解，保留最后一次，把画布改成竖屏”。本地小模型会给出待审阅方案，复杂指令与翻译可能需要校对。
 3. 检测到 Codex CLI 且本机模型目录列出 `gpt-6-luna` 时，新用户优先显示 Codex · GPT-6-Luna。已保存的偏好优先。助手标题栏可改模型，不会改动 Codex 全局设置。选择已安装的 Codex CLI、Claude Code、Antigravity CLI 或兼容 API 后，可由模型查询工程、分析音频、操作时间线、修改字幕、调整鼠标跟随、编辑动效，再读取修改后的结果。可选择应用前预览，整轮可以一次撤销。详情见[模型和工具边界](docs/architecture.md#助手与语音)。
-4. **外部助手可能联网并消耗额度**。首次发送前显示确认。可提供指令、字幕、本机转写、片段信息、标记与点击坐标。应用不附原始视频、音频、截图和素材路径。API 密钥仅在当前进程使用。
+4. **外部助手可能联网并消耗额度**。首次发送前显示确认。可提供指令、字幕、本机转写、片段信息、标记与点击坐标。应用不附原始音视频或原片路径。主动添加的图片附件会随指令发送。CLI 读取画布预览和临时图片路径需勾选授权。API 密钥仅在当前进程使用。
 
 <img src="docs/images/assistant.png" width="1000" alt="助手与逐条审阅的口播精剪方案">
 
@@ -67,6 +72,7 @@
 | 运镜与处理 | 点击运镜轨，调整跟随或手动定位。也可拖动取景框，设置放大、推进、模糊、遮挡或聚光。片段支持变速、插入定格、镜像、旋转、透视、黑白和画面淡入淡出 |
 | 画中画与声音 | 在「叠加」里添加图片、视频、配音或本地音频。可调位置、大小、透明度、时段和音量。录屏时同时开系统声和麦克风，在「声音」面板拆分所选片段的录音。独立口播入口在「素材」里 |
 | 场景与校对 | 画布可添加圆角、窗框、阴影和保存预设。步骤卡支持文字、样式、位置、入场动画和受限 HTML 模板导入导出 |
+| 窗格与轨道 | 拖动左右侧栏、时间线上边缘，双击恢复尺寸。重叠素材自动分行，拖动中间平移，拖动两端修剪 |
 | 工程 | Ctrl+S 保存 .baicut.json，Ctrl+Shift+S 另存，Ctrl+O 重开。工程用相对路径引用媒体，请保留原始文件、侧边文件和衍生素材 |
 | 导出 | Ctrl+E 导出整段，Alt+X 导出选定范围。提供 H.264 / HEVC MP4 和纯音频 M4A，允许选择 720p 至 4K 上限和 30 / 60 fps。同名自动编号 |
 
@@ -89,7 +95,7 @@
 | [BaiCut.Intelligence](src/BaiCut.Intelligence) | 进程内工具、MCP、模型适配、本机推理子进程和翻译 |
 | [BaiCut.Probe](tools/BaiCut.Probe) 和 [测试脚本](eng) | 本进程合成源、独立窗口夹具、画面标记、音频脉冲、UI 自动化与解压测试 |
 
-使用 Windows 11 x64、PowerShell 7.2+ 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。版本见 [global.json](global.json)。首次还原需要 NuGet 网络连接。编译本地 WinRT 适配器还需安装 LLVM（clang-cl 与 lld-link）、从 Visual Studio x64 开发者终端构建，或将 Zig 0.13.0 加入 PATH。完整包内置两份模型，轻量便携包仅保留语音模型。开发运行时可用 `eng/test-ai.ps1` 准备模型。首次下载合计约 1.30 GB，`-Offline` 只用已有缓存。以下命令在项目根目录执行。
+使用 Windows 11 x64、PowerShell 7.2+ 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。版本见 [global.json](global.json)。首次还原需要 NuGet 网络连接。编译本地 WinRT 适配器还需安装 LLVM（clang-cl 与 lld-link）、从 Visual Studio x64 开发者终端构建，或将 Zig 0.13.0 加入 PATH。完整包内置两份模型，轻量包可以选择模型。发布三个版本需另备 Zig 0.13.0。开发运行时可用 `eng/test-ai.ps1` 准备模型。首次下载合计约 1.30 GB，`-Offline` 只用已有缓存。以下命令在项目根目录执行。
 
 ```powershell
 pwsh -File ./eng/check.ps1
@@ -108,13 +114,12 @@ pwsh -File ./eng/test-studio.ps1
 pwsh -File ./eng/test-follow.ps1
 pwsh -File ./eng/test-preview.ps1 -CheckPixels
 pwsh -File ./eng/test-ai.ps1 -UnicodePath
-foreach ($portable in $false, $true) {
-    pwsh -File ./eng/package.ps1 -Offline -Portable:$portable
-    if ($LASTEXITCODE) { throw 'Build failed' }
-    $zip = Get-ChildItem artifacts/packages -Recurse -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    pwsh -File ./eng/test-package.ps1 -Archive $zip.FullName
-    if ($LASTEXITCODE) { throw 'Package check failed' }
-}
+pwsh -File ./eng/release-local.ps1 -Offline
+$dir = Get-ChildItem artifacts/packages -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$portable = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-portable-win-x64.zip'
+$setup = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-Setup-win-x64.exe'
+pwsh -File ./eng/test-package.ps1 -Archive $portable.FullName
+pwsh -File ./eng/test-installer.ps1 -Installer $setup.FullName
 ```
 
 可选的 `pwsh -File ./eng/test-surface.ps1` 在交互桌面短暂显示自建纯色底板，比较录制条外侧像素和窗口命中结果，不移动鼠标或保存桌面图像。常规自动检查只使用自建素材和指定的测试进程，不会录制真实桌面或访问音频设备。录制条自动化使用受限的诊断构建，与发布版本共用录制逻辑。便携包拒绝诊断参数。构建、测试成片与 ZIP 均位于 `artifacts/`，不进 Git。
