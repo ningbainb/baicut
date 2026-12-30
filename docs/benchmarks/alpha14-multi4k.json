@@ -1,0 +1,142 @@
+{
+  "player": {
+    "sourceWidth": 3840,
+    "sourceHeight": 2160,
+    "proxies": 1,
+    "overlays": 1,
+    "width": 1280,
+    "height": 720,
+    "clips": 500,
+    "pointerSamples": 2880,
+    "layoutMs": 45.53,
+    "playbackCpu": 3.73,
+    "mediaClockRate": 1.0001,
+    "totalSeeks": 24,
+    "acknowledged": 24,
+    "seekMedianMs": 47.46,
+    "seekP95Ms": 57.04,
+    "offeredFrames": 24,
+    "fastFrames": 24,
+    "gpuReadyMs": [
+      21.25,
+      19.99,
+      19.08,
+      18.16,
+      19.47,
+      19.43,
+      17.65,
+      19.43,
+      20.12,
+      17.98,
+      16.89,
+      19.73,
+      32.93,
+      19.74,
+      22.5,
+      19.85,
+      18.95,
+      19.96,
+      19.24,
+      18.6,
+      17.78,
+      21.91,
+      19.56,
+      18.54
+    ],
+    "fallback": 0,
+    "ackUiMedianMs": 52.12,
+    "ackUiP95Ms": 63.14,
+    "peakMiB": 519.7,
+    "phases": [
+      {
+        "phase": "idle",
+        "workingMiB": 178.46,
+        "privateMiB": 114.23,
+        "managedMiB": 2.17,
+        "handles": 2065
+      },
+      {
+        "phase": "source-ready",
+        "workingMiB": 499.41,
+        "privateMiB": 460.72,
+        "managedMiB": 2.18,
+        "handles": 5109
+      },
+      {
+        "phase": "500-clips",
+        "workingMiB": 502.15,
+        "privateMiB": 464.81,
+        "managedMiB": 3.57,
+        "handles": 5119
+      },
+      {
+        "phase": "playback",
+        "workingMiB": 457.24,
+        "privateMiB": 402.96,
+        "managedMiB": 2.4,
+        "handles": 5116
+      },
+      {
+        "phase": "seek-8",
+        "workingMiB": 517.65,
+        "privateMiB": 464.01,
+        "managedMiB": 2.44,
+        "handles": 6080
+      },
+      {
+        "phase": "seek-16",
+        "workingMiB": 514.29,
+        "privateMiB": 463.86,
+        "managedMiB": 2.44,
+        "handles": 6084
+      },
+      {
+        "phase": "seek-24",
+        "workingMiB": 516.01,
+        "privateMiB": 465.55,
+        "managedMiB": 2.48,
+        "handles": 6082
+      },
+      {
+        "phase": "idle-after",
+        "workingMiB": 503.75,
+        "privateMiB": 440.52,
+        "managedMiB": 2.43,
+        "handles": 5170
+      }
+    ]
+  },
+  "visible": {
+    "expected": 24,
+    "matches": 24,
+    "median": 42.65,
+    "p95": 60.15,
+    "maximum": 60.95,
+    "milliseconds": [
+      42.59,
+      46.52,
+      39.32,
+      42.01,
+      42.01,
+      45.79,
+      49.71,
+      39.6,
+      40.75,
+      42.41,
+      42.4,
+      43.54,
+      60.15,
+      42.65,
+      42.25,
+      42.69,
+      45.04,
+      48.53,
+      43.9,
+      36.96,
+      40.17,
+      45.96,
+      60.95,
+      46.75
+    ]
+  }
+}

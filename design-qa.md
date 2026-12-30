@@ -1,4 +1,10 @@
-# BaiCut Alpha 13 桌面界面复核
+# BaiCut Alpha 14 桌面界面复核
+
+![实机编辑器中的缩放轨、3D 主画面、动效卡与贴图](docs/images/camera-tracks.png)
+
+`eng/test-editing.ps1 -Scenario Camera` 保存、重开并导出 5.5 秒合成工程。截图来自本程序自有窗口，包含 GPU 显示面。检查了导出片头、推进、倾斜、卡片退出和回到原始取景的六个采样帧。照片与步骤卡可选择八方向、三种节奏和独立出场。未比对逐帧像素和各机型 DPI。
+
+## BaiCut Alpha 13 桌面界面复核
 
 ![Windows 项目库与三个彩色分组](docs/images/library.png)
 

@@ -1,6 +1,6 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.13 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+**BaiCut 0.1.0-alpha.14 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -12,15 +12,21 @@
 
 ## 选择 Windows 11 x64 测试包
 
-| Alpha 13 | 下载大小 | 离线模型 | 设置和录屏 |
+| Alpha 14 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.03 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.26 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.41 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 37.05 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.28 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.44 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 
 ### 新版剪辑操作
+
+<img src="docs/images/camera-tracks.png" width="1040" alt="跨轨缩放、倾斜镜头、步骤卡和贴图">
+
+- **浮窗恢复**　录制期间意外隐藏或掉出置顶后会自动恢复。Windows 不能排除控制条时，录制前会询问是否允许它出现在成片中。
+- **多轨与 4K**　在本机 4K60 主片和 540p 画中画的 500 段工程中，720p 流畅预览副本就绪后，24 次暂停跳转同时命中两路画面。窗口显示 P95 为 60.15 ms，最慢 60.95 ms。副本依赖本机 FFmpeg，含音频的临时文件会在关闭时尝试清理。原画模式和导出仍读原片。详细条件见[实测记录](docs/performance.md)。
+- **手动镜头与动效**　选「运镜与效果 → 镜头缩放」添加定格聚焦、缓缓推进或拉远。首尾相接的缩放和屏幕 3D 可直接过渡。贴图和步骤卡可选择进出方向、节奏及独立时长。
 
 <img src="docs/images/library.png" width="1040" alt="BaiCut 项目库的彩色文件夹、最近打开和项目封面">
 
@@ -137,6 +143,8 @@ pwsh -File ./eng/test-editor.ps1
 pwsh -File ./eng/test-studio.ps1
 pwsh -File ./eng/test-follow.ps1
 pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
+pwsh -File ./eng/test-preview.ps1 -Multi4K -MaxVisibleMs 100
+pwsh -File ./eng/test-editing.ps1 -Scenario Camera
 pwsh -File ./eng/test-editing.ps1 -Scenario Regions
 pwsh -File ./eng/test-editing.ps1 -Scenario Library -NoBuild
 pwsh -File ./eng/test-ai.ps1 -UnicodePath
