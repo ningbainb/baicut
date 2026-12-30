@@ -144,7 +144,7 @@ internal sealed partial class EditorWindow
             _hoverTimer.Tick+=(_,_)=>ShowHoverFrame();
         }
         if(_hoverTimer.IsRunning)return;
-        _hoverTimer.Interval=TimeSpan.FromMilliseconds(_hoverFrame==null ? 90 : 25);
+        _hoverTimer.Interval=TimeSpan.FromMilliseconds(_hoverFrame==null ? 32 : 22);
         _hoverTimer.Start();
     }
 
@@ -156,6 +156,7 @@ internal sealed partial class EditorWindow
         {
             if(!_hoverPending || !Ready || _clock.IsRunning) return;
             _hoverFrame=tick;
+            _picture.Opacity=1; _layerPoster.Visibility=Visibility.Collapsed;
             RefreshHoverLayers();
         },hover:true)) CancelHoverFrame();
     }
@@ -173,6 +174,8 @@ internal sealed partial class EditorWindow
         _hoverPending=false;
         _seekPresenter?.Clear();
         _hoverFrame=null;
+        if(_layerPoster.Child!=null && !_hideVideo)
+        { _picture.Opacity=0; _layerPoster.Visibility=Visibility.Visible; }
         if(Ready)RefreshHoverLayers();
     }
 
@@ -597,7 +600,10 @@ internal sealed partial class EditorWindow
             {
                 var selected = _session.Selection;
                 _editSpatial = !_soundView && SpatialShot.Active(selected.Spatial,selected.Start + at - Edit.At(_session.Selected)) != null;
-                _tab = _soundView ? Inspector.Audio : _editSpatial ? Inspector.Effects : Inspector.Pointer;
+                bool zoom=!_soundView && !_editSpatial && selected.Pointer?.Moves?.Any(m=>
+                    m.Start<=selected.Start+at-Edit.At(_session.Selected) && m.End>selected.Start+at-Edit.At(_session.Selected))==true;
+                if(zoom)_maskMode=false;
+                _tab = _soundView ? Inspector.Audio : _editSpatial || zoom ? Inspector.Effects : Inspector.Pointer;
                 _framingClip = _session.Selection.Pointer is { Mode: not LensMode.CursorOnly } ? _session.Selection.Id : null;
             }
             else if (p.Y >= 62 && p.Y < 129 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
@@ -725,6 +731,7 @@ internal sealed partial class EditorWindow
     {
         _rangeAnchor = null;
         _thumbGeneration++;
+        ResetProxies();
         _thumbnailSet.Cancel(); _thumbnailSet.Dispose(); _thumbnailSet = new();
         _thumbQueue.Clear();
         _thumbs.Clear();
@@ -755,7 +762,9 @@ internal sealed partial class EditorWindow
                 int limit = Math.Clamp((32*1024*1024)/(w*h*4*sources),1,16);
                 int count = Math.Min(limit,Math.Clamp((int)Math.Ceiling(asset.Duration/90000d*1.5),5,16));
                 using var cancel=CancellationTokenSource.CreateLinkedTokenSource(_thumbCancel.Token,_thumbnailSet.Token);
-                var decoded = await TimelineThumbnails.LoadAsync(asset,w,h,count,cancel.Token);
+                var job=QueueProxy(asset);
+                var input=job==null?asset:(await job.WaitAsync(cancel.Token)??asset);
+                var decoded = await TimelineThumbnails.LoadAsync(input,w,h,count,cancel.Token);
                 if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
                 if (decoded!=null)
                 {

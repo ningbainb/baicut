@@ -15,16 +15,19 @@ internal sealed class SeekPresenter : IDisposable
 {
     [ComImport, Guid("63aad0b8-7c24-40ff-85a8-640d944cc325"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IPanel { void SetSwapChain(nint chain); }
-    private enum Mode { Prepare, Exact, Scrub, Hover }
+    private enum Mode { Prepare, Exact, Scrub, Hover, Opening }
     private sealed record Request(PreviewRun Run,long Tick,long Since,Action? Ready,Mode Mode)
     {
         // Only touched on the dispatcher thread.
         public Action? Settled;
         public bool Delivered;
     }
-    private readonly SwapChainPanel _panel;
+    private readonly SwapChainPanel _panel,_alternate;
+    private IPanel? _otherHost;
+    private volatile int _front;
     private readonly IReadOnlyList<PreviewRun> _runs;
     private readonly CaptureSize _size;
+    private readonly PreviewScene? _scene;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _queue;
     private readonly object _gate = new();
     private readonly HashSet<Guid> _unsupported = [];
@@ -39,9 +42,9 @@ internal sealed class SeekPresenter : IDisposable
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Latencies = new();
 #endif
 
-    public SeekPresenter(SwapChainPanel panel,IReadOnlyList<PreviewRun> runs,CaptureSize size)
+    public SeekPresenter(SwapChainPanel panel,SwapChainPanel alternate,IReadOnlyList<PreviewRun> runs,CaptureSize size,PreviewScene? scene)
     {
-        _panel=panel; _runs=runs; _size=size;
+        _panel=panel; _alternate=alternate; _runs=runs; _size=size; _scene=scene;
         _queue=panel.DispatcherQueue;
         panel.SizeChanged+=Resize;
     }
@@ -53,9 +56,9 @@ internal sealed class SeekPresenter : IDisposable
         catch (Exception) { _failed=true; Clear(); }
     }
 
-    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false)
+    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false)
     {
-        if (_failed || _closed || (prepare && _video!=null)) return false;
+        if (_failed || _closed || (prepare && (_video!=null || _wanted!=null))) return false;
         int lo=0, hi=_runs.Count;
         while(lo+1<hi)
         {
@@ -64,8 +67,8 @@ internal sealed class SeekPresenter : IDisposable
             else hi=mid;
         }
         var run=_runs[lo];
-        if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id)) return false;
-        Mode mode=prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
+        if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id) || _scene?.Supported(tick)==false) return false;
+        Mode mode=opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
         // A click generally requests the very same frame again on button-up.
         // Promote the in-flight scrub to an exact seek instead of starting over.
         if(mode is Mode.Scrub or Mode.Exact && _wanted is {Mode:Mode.Scrub} active && active.Tick==tick)
@@ -90,7 +93,7 @@ internal sealed class SeekPresenter : IDisposable
     {
         if(keep) return;
         _wanted=null;
-        _panel.Opacity=0;
+        _panel.Opacity=_alternate.Opacity=0;
     }
 
     private bool Obsolete(Request request)
@@ -118,14 +121,14 @@ internal sealed class SeekPresenter : IDisposable
 #if BAICUT_DIAGNOSTICS
                 if(request.Mode==Mode.Exact) Interlocked.Increment(ref Offered);
 #endif
-                long offset=request.Tick-request.Run.From;
-                bool ok=_video.TryRender(request.Run.Source,request.Run.Controls,
-                    request.Run.SourceStart+offset,request.Run.EffectTime+offset,()=>Obsolete(request));
+                // Keep the settled frame visible until the next texture is complete.
+                int slot=1-_front;
+                bool ok=_video.TryRender(request.Run,request.Tick,_scene,slot,()=>Obsolete(request));
                 if(Obsolete(request)) continue;
 #if BAICUT_DIAGNOSTICS
                 if(ok && request.Mode==Mode.Exact) Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
 #endif
-                _queue.TryEnqueue(()=>Show(request,ok));
+                _queue.TryEnqueue(()=>Show(request,ok,slot));
             }
             catch(NotSupportedException)
             {
@@ -140,13 +143,13 @@ internal sealed class SeekPresenter : IDisposable
         }
     }
 
-    private void Show(Request request,bool ready)
+    private void Show(Request request,bool ready,int slot=0)
     {
         if(Obsolete(request) || _video==null) return;
         request.Delivered=true;
         if(!ready)
         {
-            _panel.Opacity=0;
+            _panel.Opacity=_alternate.Opacity=0;
             if(request.Mode==Mode.Exact)request.Ready?.Invoke();
             request.Settled?.Invoke();
             return;
@@ -156,11 +159,14 @@ internal sealed class SeekPresenter : IDisposable
             if(_host==null)
             {
                 _host=_panel.As<IPanel>();
-                _host.SetSwapChain(_video.SwapChain);
+                _otherHost=_alternate.As<IPanel>();
+                _host.SetSwapChain(_video.SwapChain(0));
+                _otherHost.SetSwapChain(_video.SwapChain(1));
                 _video.Resize(_panel.ActualWidth,_panel.ActualHeight);
             }
             if(request.Mode==Mode.Prepare) return;
-            _panel.Opacity=1;
+            _front=slot;
+            _panel.Opacity=1-slot; _alternate.Opacity=slot;
 #if BAICUT_DIAGNOSTICS
             if(request.Mode==Mode.Exact) Presented++;
 #endif
@@ -176,7 +182,7 @@ internal sealed class SeekPresenter : IDisposable
         _closed=true;
         Clear();
         _panel.SizeChanged-=Resize;
-        try { _host?.SetSwapChain(0); } catch(COMException) { }
+        try { _host?.SetSwapChain(0); _otherHost?.SetSwapChain(0); } catch(COMException) { }
         Task? worker;
         lock(_gate) { worker=_worker; _pending=null; }
         _=Task.Run(async () => { if(worker!=null)await worker; _video?.Dispose(); });

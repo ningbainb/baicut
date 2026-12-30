@@ -20,10 +20,11 @@ internal sealed partial class EditorWindow
         long at=Edit.At(_session!.Selected);
         long local=Math.Clamp(_position-at,0,clip.Length-1), tick=clip.Start+local;
         var run=EditorMedia.RunAt(Edit,at+local);
-        var pose=EditorMedia.LensFor(Edit,_assets,run)?.At(tick-run.Start);
+        var follow=EditorMedia.LensFor(Edit,_assets,run);
+        var pose=follow?.At(tick-run.Start,clip.Spatial);
         var focus=pose is {Visible:true} f ? new Vector2((float)f.CursorX,(float)f.CursorY) : new Vector2(.5f);
         var asset=_assets[clip.SourceId];
-        var plane=SpatialShot.Sample(clip.Spatial,tick,(float)asset.Width/asset.Height,focus)?.Plane;
+        var plane=SpatialShot.Sample(clip.Spatial,tick,(float)asset.Width/asset.Height,focus,follow)?.Plane;
         var look=Edit.Look.ForClip(clip);
         var span=new Vector2((float)(1-look.CropLeft-look.CropRight),(float)(1-look.CropTop-look.CropBottom));
         var origin=new Vector2((float)look.CropLeft,(float)look.CropTop)+

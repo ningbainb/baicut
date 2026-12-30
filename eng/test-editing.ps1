@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[ValidateSet('Library','Regions')][string]$Scenario='Regions')
+param([switch]$NoBuild,[ValidateSet('Library','Regions','Camera')][string]$Scenario='Regions')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -19,6 +19,11 @@ try {
             ffmpeg -v error -n -nostdin -loop 1 -framerate 12 -i $source -t (3+$i*2) -vf 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=white' -pix_fmt yuv420p -an -c:v libx264 -preset ultrafast -g 12 -threads 4 "$folder/input-$i.mp4"
             if($LASTEXITCODE){throw 'Cannot create gallery fixtures'}
         }
+    } elseif($Scenario -eq 'Camera'){
+        ffmpeg -nostdin -loglevel error -n -f lavfi -i 'color=c=0x18244c:s=1280x720:r=30,drawgrid=w=71:h=57:t=3:c=0x406fbb,drawbox=x=410:y=200:w=440:h=320:c=0x45d1b4:t=10' -t 5.5 -an -c:v libx264 -preset ultrafast -g 12 -bf 0 "$folder/sample.mp4"
+        if($LASTEXITCODE){throw 'Camera fixture'}
+        Copy-Item -LiteralPath docs/images/window.png -Destination "$folder/sticker.png"
+        $null=New-Item -ItemType File -Path "$folder/motion-track.bench"
     } else {
         ffmpeg -nostdin -loglevel error -n -f lavfi -i 'color=c=0x309c9d:s=1280x720:r=30,drawgrid=w=21:h=17:t=4:c=0xffffff' -t 4.0 -an -c:v libx264 -preset ultrafast "$folder/sample.mp4"
         if($LASTEXITCODE){throw 'fixture'}
@@ -34,6 +39,14 @@ try {
         foreach($name in 'library.png','traces.png'){
             if(!(Test-Path -LiteralPath (Join-Path $folder $name))){throw "Missing $name"}
         }
+        return
+    }
+
+    if($Scenario -eq 'Camera'){
+        if(!(Test-Path "$folder/motion.mp4")){throw 'Motion video missing'}
+        $proof=Join-Path $folder (Get-Content "$folder/camera-file.txt" -Raw)
+        ffmpeg -nostdin -loglevel error -n -i $proof -vf 'reverse' -frames:v 1 "$folder/camera.png"
+        if($LASTEXITCODE -or !(Test-Path "$folder/camera.png")){throw 'No composition sample'}
         return
     }
 

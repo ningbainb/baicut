@@ -984,12 +984,19 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                 }
             case "zoom_add":
                 {
-                    var i = Index(state.Clips.Count);
-                    double x = Num("x", .5), y = Num("y", .5), mag = Num("value", 165);
-                    if (x is < 0 or > 1 || y is < 0 or > 1 || mag is < 105 or > 400) throw new InvalidDataException("焦点或缩放倍率无效。");
-                    var source = await Render(name, state.Clips[i], x, y, mag / 100, token);
-                    token.ThrowIfCancellationRequested();
-                    draft.Update(revision, "处理第 " + (i + 1) + " 段镜头", s => { s.Select(i); return s.UseDerived(source.Id, source.Duration); });
+                    int part=p.TryGetProperty("n",out _)?Index(state.Clips.Count):-1;
+                    if(part<0 && (!p.TryGetProperty("start",out _) || !p.TryGetProperty("end",out _)))
+                        throw new InvalidDataException("请指定缩放的片段或起止时间。");
+                    long start=checked((long)Math.Round(Num("start",part<0 ? 0:Sec(state.At(part)))*90000));
+                    long end=checked((long)Math.Round(Num("end",part<0 ? 0:Sec(state.At(part)+state.Clips[part].Length))*90000));
+                    var pace=Str("pace","slowPush") switch
+                    {
+                        "hold"=>ZoomPace.Hold,"slowPush"=>ZoomPace.SlowPush,"pullBack"=>ZoomPace.PullBack,
+                        _=>throw new InvalidDataException("不支持的缩放方式。")
+                    };
+                    var move=new ZoomMove(start,end,Num("x",.5),Num("y",.5),checked((int)Math.Round(Num("value",165))),
+                        checked((int)Math.Round(Num("enterDuration",.55)*1000)),checked((int)Math.Round(Num("exitDuration",.45)*1000)),pace);
+                    draft.Update(revision,"添加缩放",s=>s.AddZoom(move)?true:throw new InvalidDataException("镜头重叠或超出时间线。"));
                     break;
                 }
             default: throw new InvalidDataException("当前工具不支持这一操作。");

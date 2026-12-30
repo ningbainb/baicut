@@ -221,6 +221,7 @@ internal sealed partial class EditorWindow
         });
         if (!item.AudioOnly)
         {
+            if(item.Kind==LayerType.Photo)LayerAnimationControls(panel,item,Commit);
             if(item.Kind==LayerType.Video)
             {
                 panel.Children.Add(Word($"画中画取景    {item.Framing?.Zoom??100}%", "缩放与拖动框内的画面",()=>_=EditVideoFraming(item),0,fill:Tint));

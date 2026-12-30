@@ -18,7 +18,7 @@ public static class ClipRenderer
         public void Report(double value) => receiver.Report(value * .45);
     }
 
-    private static readonly string? Tool = FindTool();
+    internal static readonly string? Tool = FindTool();
     public static bool Available => Tool != null;
 
     private static string? FindTool()

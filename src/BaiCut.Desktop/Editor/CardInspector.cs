@@ -179,9 +179,13 @@ internal sealed partial class EditorWindow
         Section(panel, "说明与标号");
         Field(card.Detail, "说明", 104, s => card with { Detail = s, HideDetail = false });
         Field(card.Badge, "编号", 6, s => card with { Badge = s });
-        var animation = SelectBox("入场效果", ["上浮", "弹出", "淡入", "无"], (int)card.Intro);
-        animation.SelectionChanged += (_, _) => { if (animation.SelectedIndex >= 0) Modify(layer with { Card = card with { Intro = (CardIntro)animation.SelectedIndex } }); };
-        panel.Children.Add(animation);
+        if(layer.Animation==null)
+        {
+            var animation=SelectBox("基础入场",["上浮","弹出","淡入","无"],(int)card.Intro);
+            animation.SelectionChanged+=(_,_)=>{if(animation.SelectedIndex>=0)Modify(layer with {Card=card with {Intro=(CardIntro)animation.SelectedIndex}});};
+            panel.Children.Add(animation);
+        }
+        LayerAnimationControls(panel,layer,Modify);
         int max = (int)Math.Min(36000, (Edit.Duration - layer.Start) / 9000);
         if (max >= 2) Level("时长", 1, max, Math.Clamp((int)(layer.Length / 9000), 1, max), v => Modify(layer with { Length = v * 9000L }), "×0.1s");
         Pair(panel, "移至播放头", "导出 HTML", () =>

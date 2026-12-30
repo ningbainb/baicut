@@ -3,6 +3,23 @@ namespace BaiCut.Core.Tests;
 public class MotionCardTests
 {
     [Fact]
+    public void StickerCrossesCanvasEdgesAndSkipsTheStaticMiddle()
+    {
+        var box=new FrameRect(500,200,260,100);
+        var size=new CaptureSize(1280,720);
+        var clip=new LayerClip(Guid.NewGuid(),LayerType.Photo,0,180000);
+        var animation=new LayerMotion(StickerMotion.SlideTopLeft,Curve:ElementCurve.Smooth);
+        Assert.Equal(StickerMotion.SlideBottomRight,animation.Departure());
+        var first=animation.At(clip,0,size,box);
+        Assert.True(first.Box.X+first.Box.Width<0 && first.Box.Y+first.Box.Height<0);
+        var settled=animation.At(clip,45000,size,box);
+        Assert.Equal(box,settled.Box);
+        Assert.Equal(153000,settled.Next);
+        Assert.True(animation.At(clip,177000,size,box).Box.X>size.Width);
+        Assert.Throws<InvalidDataException>(()=>(animation with {ExitMs=6000}).Validate());
+    }
+
+    [Fact]
     public void HtmlIsEditableAndRoundTripsLiteralTextAndParameters()
     {
         var original = new MotionCard("02", "收藏到相册 <旅行>", "Bai & Cat", "Microsoft YaHei UI", 0x10203C, 0x125FC9, 0xFFFFFF, false);

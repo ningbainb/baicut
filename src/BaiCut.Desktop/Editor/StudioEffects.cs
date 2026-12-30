@@ -115,11 +115,10 @@ internal sealed partial class EditorWindow
         else panel.Children.Add(Labeled("pointer", "手动定位", "在小图中调整原生缩放焦点", () => SwitchTab(Inspector.Pointer), 0, 32, Blue, Tint));
         if (SpatialControls(panel,clip)) return;
         bool offline = ClipRenderer.Available;
-        if (!offline) _maskMode = true;
         _aim.Visibility = Visibility.Visible;
         PositionAim();
         var mode = Matrix([-1, 6, -1]);
-        if (offline) Put(mode, Word("镜头缩放", "切换缩放框", () => { _maskMode = false; DrawInspector(); }, 0, fill: _maskMode ? Paper : Tint));
+        Put(mode, Word("镜头缩放", "切换缩放框", () => { _maskMode = false; DrawInspector(); }, 0, fill: _maskMode ? Paper : Tint));
         Put(mode, Word("局部效果", "聚光、柔化和遮挡", () => { _maskMode = true; DrawInspector(); }, 0, fill: _maskMode ? Tint : Paper), 2);
         panel.Children.Add(mode);
         var instructions = Matrix([-1, 0]);
@@ -138,7 +137,8 @@ internal sealed partial class EditorWindow
         else
         {
             Adjust(panel, 105, 400, _mag, "%", v => { _mag = v; PositionAim(); }, true);
-            Pair(panel, "固定放大", "平滑推进", () => Run(ClipEffect.Zoom), () => Run(ClipEffect.PushIn));
+            ZoomControls(panel,clip);
+            if(offline)Pair(panel, "固定放大 · 离线", "推进 · 离线", () => Run(ClipEffect.Zoom), () => Run(ClipEffect.PushIn));
             if (n > 0)
                 panel.Children.Add(Word($"点击自动缩放  ·  {n} 处", "按录制时的点击位置运镜", () => SwitchTab(Inspector.Pointer), 0, "\uE721", true, 34));
             else
@@ -148,6 +148,7 @@ internal sealed partial class EditorWindow
                 panel.Children.Add(note);
             }
         }
+        if(!offline){panel.Children.Add(Tip("离线变速、定格和旋转需要 FFmpeg。"));return;}
         panel.Children.Add(Line());
         panel.Children.Add(Copy("片段变速", 12.5, Text, 620));
         var speed = Matrix([-1, -1, -1, -1]);

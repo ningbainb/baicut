@@ -32,9 +32,11 @@ internal sealed partial class EditorWindow
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
     private double _master = 1, _speed = 1, _lastScrubValue = -1;
+    private readonly SwapChainPanel _alternatePanel = new() {Opacity=0,IsHitTestVisible=false};
     private readonly SwapChainPanel _seekPanel = new() { Opacity=0, IsHitTestVisible=false };
     private SeekPresenter? _seekPresenter;
     private List<PreviewRun>? _previewRuns;
+    private PreviewScene? _previewScene;
     private bool _parked;
 
     // No second decoder, textures or swap chain are needed under the library
@@ -50,7 +52,7 @@ internal sealed partial class EditorWindow
         }
         else if(_previewRuns!=null && _catalogWindow==null && _session!=null)
         {
-            _seekPresenter=new SeekPresenter(_seekPanel,_previewRuns,_previewPixels);
+            _seekPresenter=new SeekPresenter(_seekPanel,_alternatePanel,_previewRuns,_previewPixels,_previewScene);
             if(!_opening && !_clock.IsRunning)_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
         }
     }
@@ -74,6 +76,7 @@ internal sealed partial class EditorWindow
         _picture.Children.Add(_video);
         _picture.Children.Add(_still);
         _picture.Children.Add(_seekPanel);
+        _picture.Children.Add(_alternatePanel);
         frame.Children.Add(_picture);
         frame.Children.Add(_layerPoster);
         frame.Children.Add(_captionView);
@@ -164,6 +167,13 @@ internal sealed partial class EditorWindow
         _welcome = Welcome();
         _stage.Children.Add(_welcome);
         _stage.Children.Add(_busy);
+        _proxyLabel.Child=Copy("正在准备流畅预览   ·   按空格可立即播放原片",11.5,Sub,520);
+        _proxyLabel.Padding=new Thickness(13,6,13,6);
+        _proxyLabel.HorizontalAlignment=HorizontalAlignment.Center;
+        _proxyLabel.VerticalAlignment=VerticalAlignment.Bottom;
+        _proxyLabel.Margin=new Thickness(6,0,6,8);
+        _proxyLabel.IsHitTestVisible=false;
+        _stage.Children.Add(_proxyLabel);
         Put(region, _scrub, 0, 1);
         _scrub.Margin = new Thickness(19, -8, 19, -8);
         _scrub.Foreground = ColorOf(AccentBlue);
@@ -275,9 +285,10 @@ internal sealed partial class EditorWindow
     private void ReleasePlayer()
     {
         _clock.Stop();
+        _proxyLabel.Visibility=Visibility.Collapsed;
         _seekSerial++;
         _seeking = false;
-        _previewRuns=null;
+        _previewRuns=null; _previewScene=null;
         _seekPresenter?.Dispose(); _seekPresenter=null;
         if (_player != null)
         {
@@ -298,6 +309,8 @@ internal sealed partial class EditorWindow
     {
         if (_session == null || _closed) return;
         int generation = ++_revision;
+        _awaitingUhd=false;
+        _proxyLabel.Visibility=Visibility.Collapsed;
         _resumePlay = play;
         _opening = true;
         ReleasePlayer();
@@ -307,7 +320,25 @@ internal sealed partial class EditorWindow
         {
             var state = Edit;
             var sources = new Dictionary<Guid, VideoAsset>(_assets);
+            if(_quality==720 && !_compareOriginal)
+            {
+                foreach(var id in state.Clips.Select(c=>c.SourceId).Distinct())
+                {
+                    if(_proxies.TryGetValue(id,out var proxy))sources[id]=proxy;
+                    else _=QueueProxy(sources[id]);
+                }
+            }
             var first = sources[state.Clips[0].SourceId];
+            if(!play && _quality==720 && !_compareOriginal && _position==0 && !_bypassProxyWait &&
+                _conversions.TryGetValue(first.Id,out var conversion) && !conversion.IsCompleted)
+            {
+                _opening=false;
+                _awaitingUhd=true;
+                _proxyLabel.Visibility=Visibility.Visible;
+                FitStage();
+                _=ShowUhdCover(first,generation,conversion,state.Clips[0].HasMask || state.Clips[0].Start>0);
+                return;
+            }
             if (!_compareOriginal) await EditorMedia.WarmLens(state, sources, _thumbCancel.Token);
             if (_closed || generation != _revision) return;
             _bakedCanvas = !_compareOriginal && (state.Look.Decorated || state.Layers.Any(layer => layer.Card == null && !layer.AudioOnly) || state.Clips.Any(c =>
@@ -322,7 +353,7 @@ internal sealed partial class EditorWindow
             // updates XAML geometry immediately without rebuilding or restarting the decoder.
             var extra = new Dictionary<Guid, StudioTrack>(_tracks);
             var runs = new List<PreviewRun>();
-            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
+            var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, size,runs) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
             if (!_compareOriginal)
             {
                 await StudioTrack.Attach(sequence, state, size, extra);
@@ -340,10 +371,11 @@ internal sealed partial class EditorWindow
                 state.Clips[0].Volume == 1 && sequence.Clips.Count == 1 &&
                 sequence.BackgroundAudioTracks.Count == 0 && sequence.OverlayLayers.Count == 0 &&
                 Path.GetExtension(first.Path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
-            if (runs.Count>0 && sequence.OverlayLayers.Count==0 && runs.Any(r=>PausedVideo.Supports(r.Source)))
+            if(runs.Any(r=>PausedVideo.Supports(r.Source) && (!_conversions.TryGetValue(r.Source.Id,out var pending) || pending.IsCompleted)))
             {
                 _previewRuns=runs;
-                if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,runs,size);
+                _previewScene=_bakedCanvas ? new PreviewScene(state,extra,size):null;
+                if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,_alternatePanel,runs,size,_previewScene);
             }
             if (_directPreview)
             {
@@ -416,7 +448,28 @@ internal sealed partial class EditorWindow
             player.Source = _media;
             if (!play && !_directPreview)
             {
-                if (_bakedCanvas) _ = StackPoster(state, sources, extra, size, generation, _seekSerial);
+                if (_bakedCanvas && _seekPresenter!=null && _proxies.Count!=0)
+                {
+                    // Use the same surface for the first paused frame. Avoid creating
+                    // another full composition and decoder just for a still.
+                    int serial=_seekSerial;
+                    bool visible=false;
+                    async Task Fallback()
+                    {
+                        await Task.Delay(250);
+                        if(!visible && !_closed && generation==_revision && serial==_seekSerial &&
+                            !_clock.IsRunning && !_hoverPending && !_opening)
+                            await StackPoster(state,sources,extra,size,generation,serial);
+                    }
+                    if(_seekPresenter.Expect(Math.Min(_position,state.Duration-1),()=>
+                    {
+                        visible=true;
+                        _posterRevision++;
+                        _picture.Opacity=1; _layerPoster.Visibility=Visibility.Collapsed;_layerPoster.Child=null;
+                    },opening:true))_=Fallback();
+                    else _=StackPoster(state,sources,extra,size,generation,serial);
+                }
+                else if (_bakedCanvas) _ = StackPoster(state, sources, extra, size, generation, _seekSerial);
                 else _ = PosterAsync(sequence, size, generation, _seekSerial);
             }
         }
@@ -496,7 +549,8 @@ internal sealed partial class EditorWindow
                 var rect = track.Frame(layer, size);
                 long tick = at - layer.Start + layer.Offset;
                 if (tick >= track.Duration) continue;
-                await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(layer), tick, rect, layer.Opacity / 100d, track.Source);
+                var motion=layer.Animation?.At(layer,at,size,rect);
+                await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(layer), tick, motion?.Box??rect, motion?.Opacity??layer.Opacity/100d, track.Source);
             }
             if (Stale()) return;
             _layerPoster.Child = canvas;
@@ -533,6 +587,7 @@ internal sealed partial class EditorWindow
 
     private void Play()
     {
+        if(_awaitingUhd && _session!=null){ _bypassProxyWait=true; _=RebuildPreview(true);return; }
         if (_player == null || _session == null) return;
         if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
@@ -581,6 +636,7 @@ internal sealed partial class EditorWindow
         _position = Math.Clamp(target, 0, Edit.Duration);
         ClearPoster(!_clock.IsRunning);
         PositionUI();
+        if(_awaitingUhd){_bypassProxyWait=true;_=RebuildPreview();return;}
         if (_opening || _player == null) return;
         if (_seeking) return; // FlushSeek reads the latest _position when the 16 ms window expires.
         int serial = ++_seekSerial;
@@ -621,9 +677,8 @@ internal sealed partial class EditorWindow
             {
                 await Task.Delay(78);
                 if(!sent) Sync();
-                await Task.Delay(300);
-                if(!_closed && revision==_revision && serial==_seekSerial && _completedSeek==serial && !_hoverPending)
-                    _seekPresenter?.Clear();
+                // Keep the last correct texture visible while paused. A seek
+                // acknowledgment can precede actual MediaComposition pixels.
             }
             if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),Sync))
             {

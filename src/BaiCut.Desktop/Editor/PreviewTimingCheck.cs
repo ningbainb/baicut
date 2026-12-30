@@ -38,13 +38,27 @@ internal sealed partial class EditorWindow
             var ordered=values.Order().ToArray();
             return Math.Round(ordered[(int)Math.Ceiling(values.Count*fraction)-1],2);
         }
-        _quality=2160;
+        bool multi=File.Exists(Path.Combine(folder,"pip.mp4"));
+        _quality=multi?720:2160;
         await Task.Delay(650);
         Snapshot("idle");
         await ImportMany([Path.Combine(folder,"screen.mp4")],false);
-        await Until(()=>Ready && !_opening && (_directPreview || _still.Source!=null) && _thumbs.Count>0,"Open timing project");
-        if(_session!.Selection.Pointer==null || _previewPixels.Width!=1920 || _previewPixels.Height!=1080)
-            throw new InvalidOperationException("Expected synthetic 1080p follow track.");
+        if(multi && _conversions.Count>0)
+            await Task.WhenAll(_conversions.Values.ToArray()).WaitAsync(TimeSpan.FromSeconds(90));
+        await Until(()=>Ready && !_opening && !_proxyRefresh && (_directPreview || _still.Source!=null) && _thumbs.Count>0,"Open timing project");
+        if(_session!.Selection.Pointer==null || _previewPixels.Width!=(multi?1280:1920) || _previewPixels.Height!=(multi?720:1080))
+            throw new InvalidOperationException("Expected synthetic follow track.");
+        if(multi)
+        {
+            if(_assets[_session.Selection.SourceId].Width!=3840 || _proxies.Count==0)
+                throw new InvalidOperationException("UHD proxy unavailable");
+            var id=Guid.NewGuid();
+            var pip=_tracks[id]=await StudioTrack.Load(Path.Combine(folder,"pip.mp4"),LayerType.Video);
+            if(!_session.SetLayer(new LayerClip(id,LayerType.Video,0,Math.Min(Edit.Duration,pip.Duration),
+                Volume:0,Scale:34,Left:94,Top:91)))throw new InvalidOperationException("PiP missing");
+            Changed(0);
+            await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
+        }
         await Task.Delay(1000);
         Snapshot("source-ready");
         var player=_player!;
@@ -55,7 +69,7 @@ internal sealed partial class EditorWindow
             return source with{Id=Guid.NewGuid(),Start=start,Length=source.Length*(n+1)/500-start};
         }).ToArray();
         var timer=Stopwatch.StartNew();
-        _session=new EditSession(new Dictionary<Guid,long>{{source.SourceId,source.Length}},parts,Edit.Look);
+        _session=new EditSession(new Dictionary<Guid,long>{{source.SourceId,source.Length}},parts,Edit.Look,Edit.Layers);
         Changed(0);
         _root.UpdateLayout();
         double layoutMs=timer.Elapsed.TotalMilliseconds;
@@ -126,7 +140,14 @@ internal sealed partial class EditorWindow
         if(movie!=null)await movie;
         await Task.Delay(3500);
         Snapshot("idle-after");
+        var origin=_canvas.TransformToVisual(_root).TransformPoint(new Windows.Foundation.Point(0,0));
+        var points=new {x=(origin.X+_canvas.ActualWidth*.30)/_root.ActualWidth,
+            y=(origin.Y+_canvas.ActualHeight*.33)/_root.ActualHeight,
+            px=(origin.X+_canvas.ActualWidth*.79)/_root.ActualWidth,
+            py=(origin.Y+_canvas.ActualHeight*.77)/_root.ActualHeight};
         var stats=new{
+            sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
+            proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
             width=_previewPixels.Width,height=_previewPixels.Height,clips=Edit.Clips.Count,
             pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),
             playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),

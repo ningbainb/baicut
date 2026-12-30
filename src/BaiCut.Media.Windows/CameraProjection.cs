@@ -22,9 +22,9 @@ internal readonly record struct CameraProjection(Vector4 Inverse, Vector4 Center
         {
             SpatialPlane Sample(int offset)
             {
-                var other = follow.At(local+offset);
+                var other = follow.At(local+offset,stack);
                 var cursor = other.Visible ? new Vector2((float)other.CursorX,(float)other.CursorY):focus;
-                return SpatialShot.Sample(stack,tick+offset,w/h,cursor)?.Plane ?? current;
+                return SpatialShot.Sample(stack,tick+offset,w/h,cursor,follow)?.Plane ?? current;
             }
             var a = Sample(-750); var b = Sample(750);
             if (a != b)

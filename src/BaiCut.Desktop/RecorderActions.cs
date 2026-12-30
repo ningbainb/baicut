@@ -98,11 +98,13 @@ internal sealed partial class RecorderWindow
             }
         }
         if (_session is not { } capture) return;
+        EnsureRecordingBar();
         if (capture.IsLive && !capture.Stopping && _flow.Live())
         {
             if (_startedCamera != 0)
                 _offset = Math.Max(0, EditSession.Ticks(Stopwatch.GetElapsedTime(_startedCamera) - capture.Elapsed));
-            Render();
+            Render(false);
+            EnsureRecordingBar(true);
             if (Program.Inspect == null && (_stopHotKey != DefaultStopKey || _pauseHotKey != DefaultPauseKey))
                 Toast($"暂停  {_pauseHotKey ?? "用按钮"}   ·   停止  {_stopHotKey ?? "用按钮"}");
         }
@@ -132,19 +134,24 @@ internal sealed partial class RecorderWindow
         _toast = _shownWarning = null;
         _markers.Clear();
         _muted = _compact = false;
-        BindLiveKeys();
         _settings.Save();
         var selected = _selection;
         _selection = null;
-        _canExclude = selected.IsDisplay && Native.SetWindowDisplayAffinity(_hwnd, 0x11);
-        bool hide = selected.IsDisplay && !_canExclude;
-        if (hide && _stopHotKey != DefaultStopKey)
+        Native.UnregisterHotKey(_hwnd,Native.CancelKey);
+        _screenCapture=selected.IsDisplay;
+        Render(false);
+        EnsureRecordingBar(true);
+        _canExclude=selected.IsDisplay && ExcludeRecordingBar();
+        if(selected.IsDisplay && !_canExclude)
         {
-            UnbindKeys();
-            _flow.Reset();
-            ShowError("全屏录制需要隐藏录制条。请先释放 Ctrl+Alt+F10 停止快捷键，或选择单个窗口。");
-            return;
+            // Never silently hide the only visible way to stop a recording.
+            // MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, default to cancel.
+            int answer=MessageBox(_hwnd,"Windows 暂时无法把录制条排除在画面外。继续后录制条可能会出现在视频里。\n\n是否保留录制条并继续？选“否”可改录单个窗口。",
+                "BaiCut · 屏幕录制",0x134);
+            if(_closing)return;
+            if(answer!=6){_screenCapture=false; Reset();return;}
         }
+        BindLiveKeys();
         try
         {
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
@@ -152,10 +159,7 @@ internal sealed partial class RecorderWindow
             { Crop = _crop, KeepStems = _settings.SystemAudio && _microphone };
             if (Program.Inspect != null)
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
-            _screenCapture = selected.IsDisplay;
             var capture = _session = new RecordingSession(selected, options);
-            Render();
-            if (hide) AppWindow.Hide();
             await StartExtras();
             var clip = await capture.RunAsync();
             clip = await SaveExtras(clip);
@@ -195,7 +199,6 @@ internal sealed partial class RecorderWindow
             {
                 _closeAfterSave = false;
                 _toast = null;
-                if (hide) AppWindow.Show();
                 Activate();
                 Render();
                 if (Program.Inspect == null && Phase == RecorderPhase.Review && _settings.OpenAfterTake && _last != null)

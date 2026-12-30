@@ -198,14 +198,14 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         var view = _camera ?? throw new InvalidOperationException("缺少镜头轨迹。");
         var dc = _dc ?? throw new InvalidOperationException("未初始化 GPU。");
-        var pose = view.At(t - _timelineStart);
+        var stack = _spatial?.Shots;
+        var pose = view.At(t - _timelineStart,stack);
         using var input = source.QueryInterface<IDXGISurface>();
         long local = t - _timelineStart;
         long sourceTick = local + (_spatial?.SourceStart ?? 0);
-        var stack = _spatial?.Shots;
         var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
         var spatial = stack==null ? null : SpatialShot.Sample(stack,sourceTick,
-            (float)output.Description.Width/output.Description.Height,focus);
+            (float)output.Description.Width/output.Description.Height,focus,view);
         bool stylize = spatial != null || _finish is { Style: not LensMaterial.None, Strength: > 0 };
         if (stylize) _optics ??= new ScreenOptics(output);
         using var target = stylize ? null : output.QueryInterface<IDXGISurface>();

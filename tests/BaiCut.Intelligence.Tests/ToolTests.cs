@@ -324,6 +324,10 @@ public class ToolTests
         Assert.Equal(-24,shot.Yaw);
         Assert.Equal(85,shot.Scale);
         Assert.Equal(50,shot.Shutter);
+        await Run(tools,"zoom_add",new {revision=tools.Draft.Revision,start=.1,end=.6,value=175,pace="slowPush"});
+        var authored=Assert.Single(tools.Draft.State.Clips[0].Pointer!.Moves!);
+        Assert.Equal(ZoomPace.SlowPush,authored.Pace);
+        Assert.Equal(175,authored.Percent);
         await Run(tools,"highlight_add",new { revision=tools.Draft.Revision,start=.12,end=.38,x=.1,y=.2,width=.3,height=.5,style="cover" });
         var mask=Assert.Single(tools.Draft.State.Clips[0].Regions!);
         Assert.Equal(RegionKind.Cover,mask.Kind);

@@ -19,6 +19,51 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"motion-track.bench")))
+            {
+                await Task.Delay(200);
+                await ImportMany([Path.Combine(folder,"sample.mp4")],false);
+                await WaitUntil(()=>!_opening && _player!=null,"Camera source");
+                if(!_session!.AddZoom(new(0,108000,.37,.42,165,Pace:ZoomPace.SlowPush)) ||
+                   !_session.AddSpatial(new(108000,333000,18,-29,-6,85,65,600,450,60)) ||
+                   !_session.AddZoom(new(292500,405000,.68,.35,146)))throw new InvalidOperationException("Camera track");
+                var card=new LayerClip(Guid.NewGuid(),LayerType.Motion,45000,300000,Volume:0,Scale:32,Left:25,Top:74)
+                {Card=new("01","跨轨运镜","推进 · 倾斜 · 聚焦"),Animation=new(StickerMotion.SlideBottomLeft,EnterMs:600,ExitMs:500)};
+                var photo=new LayerClip(Guid.NewGuid(),LayerType.Photo,40000,310000,Volume:0,Scale:32,Left:94,Top:15)
+                {Animation=new(StickerMotion.SlideRight,StickerMotion.Fade,ElementCurve.Gentle,750,400)};
+                _tracks[photo.Id]=await StudioTrack.Load(Path.Combine(folder,"sticker.png"),LayerType.Photo);
+                _session.SetLayer(card);_session.SetLayer(photo);
+                _position=184500;
+                string file=Path.Combine(folder,"motion.baicut.json");
+                await Persist(file);await LoadProject(file);
+                if(Edit.Clips[0].Pointer?.Moves?.Length!=2 || Edit.Layers[1].Animation!=photo.Animation)
+                    throw new InvalidOperationException("Missing motion");
+                _tab=Inspector.Motion;_chosenLayer=card.Id;
+                UpdateEditor();await RebuildPreview();
+                await WaitUntil(()=>!_opening && _player!=null,"Motion preview");
+                await Task.Delay(350);
+                Seek(180000);
+                await WaitUntil(()=>_seekPresenter?.Presented>0,"Motion GPU surface");
+                await Task.Delay(300);
+                // WinUI RenderTargetBitmap omits DXGI planes. Only the
+                // synthetic editor HWND is sampled, never a monitor.
+                var proof=new RecordingSession(RecordingTarget.Window(_hwnd,(uint)Environment.ProcessId,"BaiCut camera fixture"),
+                    new RecordingOptions(folder,30,1080,false,false,false));
+                var recording=proof.RunAsync();
+                try
+                {
+                    await WaitUntil(()=>proof.IsLive || recording.IsCompleted,"Proof");
+                    await Task.Delay(220);
+                    Seek(184500);
+                    await Task.Delay(340);
+                }
+                finally { proof.Stop(); }
+                var recorded=await recording;
+                await File.WriteAllTextAsync(Path.Combine(folder,"camera-file.txt"),Path.GetFileName(recorded.Path));
+                await EditorMedia.Export(Edit,_assets,720,30,folder,"motion",null,CancellationToken.None,_tracks);
+                Program.Trace("Camera handoffs and animated overlays OK");
+                return;
+            }
             if (File.Exists(Path.Combine(folder,"region.bench")))
             {
                 await Task.Delay(180);

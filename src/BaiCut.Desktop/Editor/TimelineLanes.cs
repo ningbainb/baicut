@@ -117,7 +117,7 @@ internal sealed partial class EditorWindow
                 if (face.Width>30) face.Child=Copy(face.Width>116 ? $"    屏幕 3D   {shot.Yaw}°   ·   {shot.Scale}%" : "  3D",11,Blue,600);
                 _spatialBars[(clip.Id,shot.Start)] = Pin(_timeline,face,x,131);
             }
-            return;
+            if(clip.Pointer?.Moves==null)return;
         }
         if (clip.Pointer is { } style)
         {
@@ -129,7 +129,8 @@ internal sealed partial class EditorWindow
             {
                 if (shot.Begin >= local + clip.Length || visible > 100) break;
                 if (shot.End <= local) continue;
-                long first = Math.Max(shot.Begin, local), last = Math.Min(shot.End, local + clip.Length);
+                long first = Math.Max(shot.Begin, local), last = Math.Min(shot.Authored!=null?shot.HoldEnd:shot.End, local + clip.Length);
+                if(last<=first)continue;
                 double start = left + width * (first - local) / clip.Length;
                 double w = Math.Max(1, width * (last - first) / clip.Length - 1);
                 if (start > _scroll.HorizontalOffset + _scroll.ViewportWidth + 350 || start + w < _scroll.HorizontalOffset - 350) continue;

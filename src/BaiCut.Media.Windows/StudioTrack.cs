@@ -18,6 +18,7 @@ public sealed class StudioTrack
     public LayerType Kind { get; }
     public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
     private readonly int _width, _height;
+    internal VideoAsset? PreviewAsset(Guid id) => _video==null ? null:new VideoAsset(id,Source,_video);
 
     private StudioTrack(StorageFile file, LayerType kind, BackgroundAudioTrack? audio, MediaClip? video, int width, int height)
     {
@@ -100,6 +101,29 @@ public sealed class StudioTrack
                 if (track.OriginalDuration > offset + duration) track.TrimTimeFromEnd = track.OriginalDuration - offset - duration;
                 track.Volume = cut.Volume;
                 sequence.BackgroundAudioTracks.Add(track);
+                continue;
+            }
+            if(item.Kind==LayerType.Photo && cut.Animation is { } animation)
+            {
+                var picture=new MediaOverlayLayer();
+                var box=asset.Frame(cut,size);
+                long end=cut.Start+amount;
+                for(long at=cut.Start;at<end;)
+                {
+                    var pose=animation.At(cut,at,size,box);
+                    long next=Math.Min(end,pose.Next);
+                    if(end-next<1000)next=end;
+                    var r=pose.Box;
+                    if(pose.Opacity>0 && r.X<size.Width && r.Y<size.Height && r.X+r.Width>0 && r.Y+r.Height>0)
+                    {
+                        var begin=EditSession.Time(at);
+                        var tile=await MediaClip.CreateFromImageFileAsync(asset._file,EditSession.Time(next)-begin);
+                        picture.Overlays.Add(new MediaOverlay(tile,new Rect(r.X,r.Y,r.Width,r.Height),pose.Opacity)
+                            {Delay=begin,AudioEnabled=false});
+                    }
+                    at=next;
+                }
+                if(picture.Overlays.Count>0)sequence.OverlayLayers.Add(picture);
                 continue;
             }
             MediaClip clip;

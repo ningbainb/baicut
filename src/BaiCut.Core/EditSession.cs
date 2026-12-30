@@ -22,6 +22,8 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     long Offset = 0, double Volume = 1, int Scale = 28, int Left = 94, int Top = 92, int Opacity = 100)
 {
     public MotionCard? Card { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LayerMotion? Animation {get;init;}
     public Guid? SharedSource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public VideoFraming? Framing { get; init; }
@@ -31,6 +33,8 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
         Card?.Validate();
+        if(Animation!=null && Kind is not (LayerType.Motion or LayerType.Photo))throw new InvalidDataException("该图层不支持贴图动效。");
+        Animation?.Validate();
         if (Framing is { } view && (Kind!=LayerType.Video || view.Zoom is <100 or >400 || view.X is <0 or >100 || view.Y is <0 or >100))
             throw new InvalidDataException("画中画取景参数超出范围。");
         if (Id == Guid.Empty || MediaId == Guid.Empty || !Enum.IsDefined(Kind) || Start < 0 || Length <= 0 || Offset < 0 ||
@@ -68,6 +72,8 @@ public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, d
     public SpatialShot[]? Spatial { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ScreenRegion[]? Regions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsSchema12 => Pointer?.Moves!=null;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool NeedsSchema11 => Regions!=null || Caption is { Face:not TitleFace.Label } ||
         Spatial?.Any(s=>s.Curve!=null || s.SlowPush || s.LeadOffset!=0 || s.ReturnOffset!=0)==true;

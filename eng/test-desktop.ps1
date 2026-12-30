@@ -38,6 +38,27 @@ try {
     Invoke-BarControl '立即开始'
     $null=Wait-BarControl '暂停录制*' 15000
     $ready=$startup.Elapsed.TotalMilliseconds
+    # Simulate losing the synthetic host while WGC is active. Never target other processes.
+    if(-not ('BaiCutBarRecovery' -as [type])){
+        Add-Type 'using System.Runtime.InteropServices;
+public static class BaiCutBarRecovery {
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr h,int command);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+ [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] public static extern System.IntPtr Style(System.IntPtr h,int index);
+}'
+    }
+    $app.Refresh()
+    $handle=$app.MainWindowHandle
+    if(!$handle -or ![BaiCutBarRecovery]::ShowWindowAsync($handle,0)){throw 'No diagnostic recorder handle.'}
+    $recovery=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        [Threading.Thread]::Sleep(50)
+        $ok=[BaiCutBarRecovery]::IsWindowVisible($handle) -and
+            (([BaiCutBarRecovery]::Style($handle,-20).ToInt64() -band 8) -ne 0) -and
+            (Select-String -Path "$dir/trace.txt" -SimpleMatch 'Recording bar recovered' -Quiet)
+    } until ($ok -or $recovery.ElapsedMilliseconds -gt 2500)
+    if(!$ok){throw 'Recording bar did not restore itself.'}
+    Write-Host "Recorder visible and topmost again within $($recovery.ElapsedMilliseconds) ms."
     $app.Refresh()
     $cpu=$app.TotalProcessorTime
     $watch=[Diagnostics.Stopwatch]::StartNew()

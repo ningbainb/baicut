@@ -59,6 +59,9 @@ internal sealed partial class EditorWindow
         if (_cardViews.Count == 0 && _outlined == null && _tab != Inspector.Layers && _outlinedLayerId == null && !_cropEditing && !_cropDrawn) return;
         var size = EditorMedia.Size(Edit, _assets, 1080);
         double sx = _canvas.Width / size.Width, sy = _canvas.Height / size.Height;
+        if(_motionPlane.Clip is not Microsoft.UI.Xaml.Media.RectangleGeometry mask ||
+            mask.Rect.Width!=_canvas.Width || mask.Rect.Height!=_canvas.Height)
+            _motionPlane.Clip=new Microsoft.UI.Xaml.Media.RectangleGeometry{Rect=new Windows.Foundation.Rect(0,0,_canvas.Width,_canvas.Height)};
         LayerClip? selected = null;
         foreach (var item in Edit.Layers)
         {

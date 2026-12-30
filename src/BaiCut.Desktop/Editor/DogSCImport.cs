@@ -165,6 +165,48 @@ internal sealed partial class EditorWindow
     }
 
     // Preserve the original animation phase across main-track cuts and source changes.
+    private static void MacZoom(JsonElement timeline,List<EditClip> clips,long duration,HashSet<string> notes)
+    {
+        var moves=new List<ZoomMove>();
+        foreach(var zoom in Items(timeline,"zoomClips").OrderBy(z=>Number(z,"startTime")))
+        {
+            long start=MacTicks(Number(zoom,"startTime")),end=MacTicks(Number(zoom,"endTime"));
+            int percent=(int)Math.Round(100*Math.Clamp(Number(zoom,"scale",1.6),1,4));
+            if(Value(zoom,"target")=="overlayVideo" || start>=end || start>=duration || percent<105 ||
+                moves.Count>=1024 || moves.Count>0 && start<moves[^1].End)
+            {notes.Add("画中画、重叠或超范围的缩放需手动核对。");continue;}
+            var focus=Field(zoom,"focus");
+            var custom=Field(zoom,"customCurve");
+            float Axis(string name,double def)=>(float)Math.Clamp(Number(custom,name,def),0,1);
+            var curve=Value(zoom,"easing") switch
+            {
+                "线性" or "linear"=>new SpatialCurve(0,0,1,1),
+                "二次方缓动" or "quadratic"=>SpatialCurve.Quadratic,
+                "五次平滑" or "quintic"=>new SpatialCurve(.82f,0,.18f,1),
+                "自定义曲线" or "custom"=>new SpatialCurve(Axis("x1",.65),Axis("y1",0),Axis("x2",.35),Axis("y2",1)),
+                _=>null
+            };
+            int Ms(string field)=>(int)Math.Round(1000*Math.Clamp(Number(zoom,field,.5),0,60));
+            moves.Add(new(start,end,Math.Clamp(Number(focus,"x",.5),0,1),Math.Clamp(Number(focus,"y",.5),0,1),
+                percent,Ms("enterDuration"),Ms("exitDuration"),Value(zoom,"paceMode") switch
+                {"缓缓推进" or "slowPush"=>ZoomPace.SlowPush,"缓缓拉远" or "pullBack"=>ZoomPace.PullBack,_=>ZoomPace.Hold},
+                curve,Value(zoom,"origin") is "自动" or "automatic"));
+        }
+        if(moves.Count==0)return;
+        long at=0;
+        for(int i=0;i<clips.Count;i++)
+        {
+            var clip=clips[i];
+            var look=clip.Pointer??new PointerLook(LensMode.Fixed,Visible:false,Rings:false);
+            long shift=clip.Start-at;
+            var local=moves.Where(m=>m.Start<at+clip.Length && m.End+m.ExitMs*90L>at)
+                .Select(m=>m with {Start=m.Start+shift,End=m.End+shift}).ToArray();
+            if(local.Length>0)clips[i]=clip with {Pointer=look with {Moves=local}};
+            at+=clip.Length;
+        }
+        notes.Add("主轨缩放已迁移。请核对跟随焦点和相接的 3D 镜头。");
+    }
+
     private static void MacSpatial(JsonElement project,JsonElement timeline,List<EditClip> clips,long duration,HashSet<string> notes)
     {
         var imported = new List<SpatialShot>();
@@ -379,7 +421,7 @@ internal sealed partial class EditorWindow
                 if(length>0) await AddLayerSource(file,type,start,length,MacTicks(Number(overlay,"sourceStart")),overlay);
             }
         }
-        foreach(var (key,label) in new[]{("zoomClips","自定义运镜"),
+        foreach(var (key,label) in new[]{
             ("cameraMotionClips","镜头动效"),("screenEffectClips","屏幕滤镜"),
             ("animationClips","HTML 动效"),("primarySegmentAudioOverrides","分段音量"),("keyboardEdits","键盘事件")})
         {
@@ -387,6 +429,7 @@ internal sealed partial class EditorWindow
             if(v.ValueKind==JsonValueKind.Array && v.GetArrayLength()>0 || v.ValueKind==JsonValueKind.Object && v.EnumerateObject().Any())
                 notes.Add("未迁移 "+label+"。");
         }
+        MacZoom(timeline,clips,duration,notes);
         MacRegions(timeline,clips,duration,notes);
         MacSpatial(project,timeline,clips,duration,notes);
         var canvas=MacCanvas(Field(project,"canvas")) with { Finish = MacFinish(project) };
@@ -394,7 +437,7 @@ internal sealed partial class EditorWindow
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(clips.Any(c=>c.NeedsSchema11) ? 11 : clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(clips.Any(c=>c.NeedsSchema12) || extras.Any(e=>e.Layer.Animation!=null) ? 12 : clips.Any(c=>c.NeedsSchema11) ? 11 : clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 
@@ -418,6 +461,15 @@ internal sealed partial class EditorWindow
             var layer=new LayerClip(Guid.NewGuid(),type,start,length,offset,volume,size,Place("x"),Place("y"),
                 (int)Math.Clamp(Math.Round(Number(details,"opacity",1)*100),0,100)){SharedSource=source.Id,
                 Framing=type==LayerType.Video && zoom>100 ? new VideoFraming(zoom,50,50) : null};
+            if(type==LayerType.Photo && Enum.TryParse<StickerMotion>(Value(details,"animation"),true,out var entry) && Enum.IsDefined(entry))
+            {
+                var curve=Enum.TryParse<ElementCurve>(Value(details,"animationCurve"),true,out var shape) &&
+                    Enum.IsDefined(shape)?shape:ElementCurve.Swift;
+                StickerMotion? exit=Enum.TryParse<StickerMotion>(Value(details,"exitAnimation"),true,out var departure) &&
+                    Enum.IsDefined(departure)?departure:null;
+                int Ms(string key)=>(int)Math.Round(1000*Math.Clamp(Number(details,key,.35),0,5));
+                layer=layer with {Animation=new(entry,exit,curve,Ms("enterDuration"),Ms("exitDuration"))};
+            }
             extras.Add(new(file,layer));
         }
     }

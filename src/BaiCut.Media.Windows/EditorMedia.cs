@@ -25,7 +25,7 @@ public sealed class VideoAsset
     public PointerSource? Pointer { get; private init; }
     public IReadOnlyList<KeyboardEvent> Keys { get; private init; } = [];
 
-    private VideoAsset(Guid id, string path, MediaClip source)
+    internal VideoAsset(Guid id, string path, MediaClip source)
     {
         Id = id;
         Path = path;
@@ -38,6 +38,9 @@ public sealed class VideoAsset
         Duration = EditSession.Ticks(source.OriginalDuration);
         if (Width < 2 || Height < 2 || Duration < 1) throw new InvalidDataException("未找到可用的视频画面。");
     }
+
+    internal static VideoAsset ForPreview(VideoAsset original,string path,MediaClip clip)
+        => new(original.Id,path,clip) { Pointer=original.Pointer,Keys=original.Keys };
 
     public static async Task<VideoAsset> Load(string path, Guid? id = null)
     {
@@ -174,8 +177,10 @@ public static partial class EditorMedia
         {
             token.ThrowIfCancellationRequested();
             var part = clips[i];
-            if (part.Pointer == null || files[part.SourceId].Pointer is not { } source) continue;
-            var current = source.For(part);
+            if(part.Pointer==null)continue;
+            var source=files[part.SourceId].Pointer;
+            if(source==null && part.Pointer.Mode!=LensMode.Fixed)continue;
+            var current=source?.For(part)??new FollowTrack([],part.Start,part.Length,part.Pointer);
             current.Prepare();
             if (i > 0 && clips[i-1] is { } prior && prior.SourceId == part.SourceId &&
                 tracks.TryGetValue(prior.Id,out var previous))
@@ -227,24 +232,31 @@ public static partial class EditorMedia
         return sequence;
     }
 
-    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size)
+    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null)
     {
         bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip => clip.Pointer != null) || edit.Clips.Any(clip =>
         {
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;
         });
-        if (!overlay) return Plain(edit, files);
+        if (!overlay) return Plain(edit, files,true,preview);
         var sequence = new MediaComposition();
         var layer = new MediaOverlayLayer();
         var decoration = edit.Look.Decorated ? new MediaOverlayLayer() : null;
         var decorations = new List<(FrameRect Frame, TimeSpan Start, TimeSpan Duration)>();
+        long from=0;
         TimeSpan delay = TimeSpan.Zero;
         foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
             var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay), look: edit.Look, prepared: LensFor(edit,files,cut));
             var rect = edit.Look.Frame(size, source.Width, source.Height);
+            if(preview!=null)
+            {
+                var fx=clip.VideoEffectDefinitions;
+                preview.Add(new(source,from,cut.Start,EditSession.Ticks(delay),fx.Count==1?fx[0].Properties:null,rect));
+                from+=cut.Length;
+            }
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)
             {
                 AudioEnabled = source.HasAudio,
@@ -305,7 +317,7 @@ public static partial class EditorMedia
         return await MediaClip.CreateFromImageFileAsync(await StorageFile.GetFileFromPathAsync(path), duration);
     }
 
-    private static byte[] Ramp(int w, int h, uint a, uint b)
+    internal static byte[] Ramp(int w, int h, uint a, uint b)
     {
         var pixels = new byte[checked(w * h * 4)];
         for (int y = 0; y < h; y++)

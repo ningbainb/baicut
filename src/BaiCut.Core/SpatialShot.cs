@@ -56,16 +56,32 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
 
     // DogSC ScreenMotionTrack: a touching successor replaces the return.
     // Even an isolated seek can evaluate the correct pose without older frames.
-    public static SpatialFrame? Sample(SpatialShot[]? shots,long tick,float aspect,Vector2 cursor)
+    internal static SpatialShot? Receiving(SpatialShot[] shots,long edge)
+    {
+        int i=Last(shots,edge+Adjacency);
+        if(i<0 || Math.Abs(shots[i].Start-edge)>Adjacency || i>0 && shots[i].Start-shots[i-1].End<=Adjacency)return null;
+        return shots[i];
+    }
+    internal float Incoming(long tick)
+    {
+        if(tick<Start)return 0;
+        float len=End-Start,tail=ExitMs*90f;
+        float lead=SlowPush ? Math.Max(1,len-Math.Min(len-1,tail)):EnterMs*90f;
+        lead*=Math.Min(1,len/Math.Max(1,lead+tail));
+        return lead==0 ? 1:Ease(LeadOffset+(1-LeadOffset)*(tick-Start)/lead,false);
+    }
+
+    public static SpatialFrame? Sample(SpatialShot[]? shots,long tick,float aspect,Vector2 cursor,FollowTrack? follow=null)
     {
         if(shots==null)return null;
         int i=Last(shots,tick);
         if(i<0)return null;
         var shot=shots[i];
         bool joins=i+1<shots.Length && shots[i+1].Start-shot.End<=Adjacency;
-        if(tick>=shot.End && !joins)return null;
+        var mixed=joins?null:follow?.OutgoingTilt(shot,tick);
+        if(tick>=shot.End && !joins && mixed is not >0)return null;
         var from=i>0 && shot.Start-shots[i-1].End<=Adjacency ? shots[i-1]:null;
-        return shot.Resolve(tick,aspect,cursor,from,joins);
+        return shot.Resolve(tick,aspect,cursor,from,joins,mixed);
     }
 
     private float Ease(float x,bool returning)
@@ -92,7 +108,7 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
         : new(Pitch,Yaw);
 
     public SpatialPlane At(long tick,float aspect,Vector2 cursor) => Resolve(tick,aspect,cursor,null,false).Plane;
-    private SpatialFrame Resolve(long tick,float aspect,Vector2 cursor,SpatialShot? from,bool joins)
+    private SpatialFrame Resolve(long tick,float aspect,Vector2 cursor,SpatialShot? from,bool joins,float? mixed=null)
     {
         float len=End-Start, tail=joins?0:ExitMs*90f;
         float lead=SlowPush ? Math.Max(1,len-Math.Min(len-1,tail)):EnterMs*90f;
@@ -100,6 +116,7 @@ public sealed record SpatialShot(long Start, long End, int Pitch = 9, int Yaw = 
         float enter=lead==0 ? 1:Ease(LeadOffset+(1-LeadOffset)*(tick-Start)/(lead*fit),false);
         float exit=tail==0 || End-tick>=tail*fit ? 1:
             1-Ease(1-(1-ReturnOffset)*(End-tick)/(tail*fit),true);
+        if(mixed.HasValue)exit=mixed.Value;
         float f=from==null ? Math.Min(enter,exit):exit;
         float inherit=from==null ? 0:1-enter;
         float Blend(float a,float b)=>a+(b-a)*inherit;

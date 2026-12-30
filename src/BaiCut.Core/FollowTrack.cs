@@ -8,16 +8,19 @@ public sealed record PointerLook(LensMode Mode = LensMode.Clicks, int Percent = 
     int Size = 130, int Ink = 0, bool Visible = true, bool Rings = true, bool Smooth = true, double X = .5, double Y = .5,
     ShotAdjustment[]? Shots = null, bool HideWhenIdle = false, int IdleMs = 1200, int Tilt = 2, bool Press = true,
     CursorShape Shape = CursorShape.Auto, ClickFeedback Feedback = ClickFeedback.Ripple, int RingSize = 100, int RingOpacity = 80, int RingInk = 0,
-    LensFeel Feel = LensFeel.Balanced, LensEasing Easing = LensEasing.Spring)
+    LensFeel Feel = LensFeel.Balanced, LensEasing Easing = LensEasing.Spring, ZoomMove[]? Moves=null)
 {
     // An array deserialized twice has two identities. A camera shot crossing an
     // otherwise lossless split must remain one shot after saving and reopening.
     public static bool Same(PointerLook? a, PointerLook? b) =>
-        a == b || a != null && b != null && a.Shots != b.Shots &&
-        a with { Shots = b.Shots } == b && (a.Shots ?? []).AsSpan().SequenceEqual(b.Shots ?? []);
+        a == b || a != null && b != null &&
+        a with { Shots=b.Shots,Moves=b.Moves } == b &&
+        (a.Shots??[]).AsSpan().SequenceEqual(b.Shots??[]) &&
+        (a.Moves??[]).AsSpan().SequenceEqual(b.Moves??[]);
 
     public void Validate()
     {
+        if(Moves!=null)ZoomMove.Validate(Moves);
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Shape) || !Enum.IsDefined(Feedback) ||
             !Enum.IsDefined(Feel) || !Enum.IsDefined(Easing) ||
             RingSize is < 40 or > 300 || RingOpacity is < 5 or > 100 || RingInk is < 0 or > 4 || Percent is < 105 or > 400 || TransitionMs is < 0 or > 3000 || HoldMs is < 100 or > 8000 ||
@@ -29,7 +32,7 @@ public sealed record PointerLook(LensMode Mode = LensMode.Clicks, int Percent = 
     }
 }
 
-public readonly record struct LensShot(long Begin, long HoldEnd, long End, long Click, int Percent, double X, double Y, bool Manual, bool Disabled);
+public readonly record struct LensShot(long Begin, long HoldEnd, long End, long Click, int Percent, double X, double Y, bool Manual, bool Disabled,ZoomMove? Authored=null);
 public readonly record struct CameraFrame(double Scale, double Left, double Top, double CursorX, double CursorY, bool Visible,
     double RingX, double RingY, double Ring, double Press, double Angle, CursorShape Shape);
 
@@ -93,7 +96,7 @@ public sealed partial class FollowTrack
         _points = input._points; _clicks = input._clicks; _cursor = input._cursor;
         var prior = input._look;
         if (look.Mode == prior.Mode && look.Percent == prior.Percent && _ramp == input._ramp && look.HoldMs == prior.HoldMs &&
-            look.Shots == prior.Shots && look.X == prior.X && look.Y == prior.Y && look.Feel == prior.Feel && look.Easing == prior.Easing)
+            look.Moves == prior.Moves && look.Shots == prior.Shots && look.X == prior.X && look.Y == prior.Y && look.Feel == prior.Feel && look.Easing == prior.Easing)
         {
             _shots = input._shots; _frames = input._frames;
         }
@@ -116,6 +119,17 @@ public sealed partial class FollowTrack
 
     private IEnumerable<LensShot> Plan(long origin)
     {
+        if(_look.Moves is { } moves)
+        {
+            foreach(var m in moves)
+            {
+                long end=m.End+90L*m.ExitMs;
+                if(end<origin || m.Start>origin+_length)continue;
+                yield return new(m.Start-origin,m.End-origin,end-origin,m.Start,m.Percent,m.X,m.Y,
+                    !m.Follow || _points.Length==0,false,m);
+            }
+            yield break;
+        }
         if (_look.Mode == LensMode.CursorOnly) yield break;
         if (_look.Mode is LensMode.Continuous or LensMode.Fixed)
         {
@@ -287,9 +301,22 @@ public sealed partial class FollowTrack
         _ => Spring(p)
     };
 
+    private long Entering(LensShot shot) => shot.Authored is { } m && m.Pace!=ZoomPace.Hold ?
+        shot.HoldEnd-shot.Begin:Math.Min(shot.Authored is { } a?90L*a.EnterMs:_ramp,shot.HoldEnd-shot.Begin);
+
+    private double Entry(LensShot shot,long time) => shot.Authored?.Progress(time+_origin) ??
+        Ease((time-shot.Begin)/(double)Math.Max(1,Entering(shot)));
+
     private double Phase(LensShot shot, long time)
     {
-        long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
+        if(shot.Authored is { } move)
+        {
+            if(move.Pace==ZoomPace.PullBack)return 1-Entry(shot,time);
+            if(time<shot.HoldEnd)return Entry(shot,time);
+            double t=(time-shot.HoldEnd)/(double)Math.Max(1,shot.End-shot.HoldEnd);
+            return 1-FollowTrack.Bezier(.65,0,.35,1,t);
+        }
+        long entering = Entering(shot);
         if (time < shot.Begin + entering) return Ease((time - shot.Begin) / (double)Math.Max(1, entering));
         if (time < shot.HoldEnd) return 1;
         return 1 - Ease((time - shot.HoldEnd) / (double)Math.Max(1, shot.End - shot.HoldEnd));
@@ -327,28 +354,29 @@ public sealed partial class FollowTrack
         int n = Floor(_shots, time, static s => s.Begin);
         if (n < 0 || time >= _shots[n].End || _shots[n].Disabled) return 1;
         var shot = _shots[n];
-        long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
+        long entering = Entering(shot);
         if (time < shot.Begin + entering && PreviousAdjacent(n) is { } prev)
         {
-            double p = Ease((time - shot.Begin) / (double)Math.Max(1, entering));
+            double p = Entry(shot,time);
             double s0 = prev.Percent / 100d, s1 = shot.Percent / 100d;
             return s0 + (s1 - s0) * p;
         }
         return 1 + (shot.Percent / 100d - 1) * Phase(shot, time);
     }
 
-    public CameraFrame At(long time)
+    public CameraFrame At(long time,SpatialShot[]? spatial=null)
     {
         time = Math.Clamp(time, 0, _length - 1);
         double scale = 1, left = 0, top = 0;
         int n = Floor(_shots, time, static p => p.Begin);
-        if (n >= 0 && time < _shots[n].End && !_shots[n].Disabled)
+        var handoff=n<0 || spatial==null ? null:OutgoingZoom(_shots[n],time,spatial);
+        if (n >= 0 && (time < _shots[n].End || handoff>0) && !_shots[n].Disabled)
         {
             var shot = _shots[n];
-            long entering = Math.Min(_ramp, shot.HoldEnd - shot.Begin);
+            long entering = Entering(shot);
             if (time < shot.Begin + entering && PreviousAdjacent(n) is { } prev)
             {
-                double p = Ease((time - shot.Begin) / (double)Math.Max(1, entering));
+                double p = Entry(shot,time);
                 double s0 = prev.Percent / 100d, s1 = shot.Percent / 100d;
                 var f0 = FocusAt(prev, Math.Min(time, prev.HoldEnd));
                 var f1 = FocusAt(shot, time);
@@ -359,7 +387,7 @@ public sealed partial class FollowTrack
             }
             else
             {
-                double phase = Phase(shot, time);
+                double phase = handoff??Phase(shot, time);
                 scale = 1 + (shot.Percent / 100d - 1) * phase;
                 var focus = FocusAt(shot, time);
                 double Edge(double f)

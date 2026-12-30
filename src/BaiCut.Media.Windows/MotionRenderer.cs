@@ -96,6 +96,12 @@ public static partial class CaptionRenderer
         int w = Math.Max(4, (int)Math.Round(frame.Width * item.Scale * .005) * 2);
         int h = Math.Max(2, (int)Math.Round(w * .347 / 2) * 2);
         double x = frame.Width * item.Left / 100d, y = frame.Height * item.Top / 100d;
+        if(item.Animation!=null)
+        {
+            var rect=new FrameRect((int)Math.Round(x-w*.5),(int)Math.Round(y-h*.5),w,h);
+            var pose=item.Animation.At(item,time,frame,rect);
+            return new(pose.Box,pose.Opacity);
+        }
         var intro = item.Card!.Intro;
         double p = intro == CardIntro.None ? 1 : Math.Clamp((Math.Max(0, time - item.Start + item.Offset) / CardStep + 1) / 12d, 0, 1);
         double ease = Math.Pow(1 - p, 3);
@@ -135,14 +141,17 @@ public static partial class CaptionRenderer
                 var pose = CardPose(item, at, size);
                 long relative = at - item.Start + item.Offset;
                 var next = card.Intro == CardIntro.None || relative >= 11 * CardStep ? end : Math.Min(end, at + CardStep - relative % CardStep);
+                if(item.Animation is { } animation)next=Math.Min(end,animation.At(item,at,size,pose.Box).Next);
                 if (end - next < 1000) next = end;
+                if(pose.Opacity<=0 || pose.Box.X>=size.Width || pose.Box.Y>=size.Height ||
+                    pose.Box.X+pose.Box.Width<=0 || pose.Box.Y+pose.Box.Height<=0){at=next;continue;}
                 var begin = EditSession.Time(at);
                 var clip = await MediaClip.CreateFromImageFileAsync(image, EditSession.Time(next) - begin);
                 var r = pose.Box;
                 layer.Overlays.Add(new MediaOverlay(clip, new Rect(r.X, r.Y, r.Width, r.Height), pose.Opacity) { Delay = begin, AudioEnabled = false });
                 at = next;
             }
-            sequence.OverlayLayers.Add(layer);
+            if(layer.Overlays.Count!=0) sequence.OverlayLayers.Add(layer);
         }
     }
 }

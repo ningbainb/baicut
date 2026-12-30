@@ -190,6 +190,7 @@ internal sealed partial class EditorWindow : Window
             SaveConversation();
             CleanupSnapshots();
             ReleasePlayer();
+            ResetProxies();
         };
         if (_dark) { _dark = false; ToggleAppearance(); }
         UpdateEditor();

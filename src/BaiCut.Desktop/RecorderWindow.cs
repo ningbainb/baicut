@@ -301,7 +301,12 @@ internal sealed partial class RecorderWindow : Window
         }
         if (message == 0x0003 && !_closing && Native.GetWindowRect(_hwnd, out var moved))
             _shadow.Follow(moved.Left, moved.Top); // WM_MOVE
-        if (message == 0x0018 && key == 0) _shadow.Hide(); // WM_SHOWWINDOW
+        if(message==0x0021 && InCapture && _sheet==Sheet.None)return 3; // WM_MOUSEACTIVATE: accept the first click without focus.
+        if(message==0x0018 && key==0)
+        {
+            _shadow.Hide();
+            if(InCapture && !_recoveringBar)DispatcherQueue.TryEnqueue(()=>EnsureRecordingBar(true));
+        }
         if (message == 0x001F && _dragging) EndDrag(); // WM_CANCELMODE
         if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() => Render(false));
         if (message == 0x0084 && !_closing)

@@ -53,6 +53,29 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public void ReceivingCameraReplacesTheOldReturnInBothDirections()
+    {
+        var look=new PointerLook(LensMode.Fixed,Moves:[
+            new(0,90000,.5,.5,200,500,200),
+            new(180000,270000,.5,.5,160,500,300)]);
+        var lens=new FollowTrack([],0,360000,look);
+        SpatialShot[] shots=[new(90000,207000,EnterMs:500,ExitMs:300,Easing:LensEasing.Linear)];
+        Assert.Equal(2,lens.At(90000,shots).Scale,4);
+        Assert.Equal(1.5,lens.At(112500,shots).Scale,4);
+        Assert.Equal(1,lens.At(135000,shots).Scale,4);
+        var half=SpatialShot.Sample(shots,202500,1.6f,new(.5f),lens);
+        Assert.InRange(half!.Value.Plane.Weight,.499f,.501f);
+        Assert.Null(SpatialShot.Sample(shots,225000,1.6f,new(.5f),lens));
+        Assert.Equal(1.5,lens.At(112500,shots).Scale,4);
+        var s=new EditSession(Guid.NewGuid(),180000);
+        Assert.True(s.Split(90000));
+        Assert.True(s.AddZoom(new(45000,135000,.3,.4)));
+        Assert.All(s.Current.Clips,c=>Assert.True(c.NeedsSchema12));
+        Assert.True(s.Undo());
+        Assert.All(s.Current.Clips,c=>Assert.Null(c.Pointer));
+    }
+
+    [Fact]
     public void TouchingShotsInheritPoseAndShutterEvenWhenSeekingBackward()
     {
         var from=new SpatialShot(0,90000,Yaw:38,Roll:170,Scale:125,Shutter:70,X:30);
