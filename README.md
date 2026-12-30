@@ -1,6 +1,12 @@
 # BaiCut
 
-**BaiCut 0.1.0-alpha.16 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
+<img src="src/BaiCut.Desktop/Assets/BaiCut.png" width="96" alt="baicut 黑白折带标志">
+
+[图标 SVG](src/BaiCut.Desktop/Assets/BaiCut.svg) · [开场 SVG](src/BaiCut.Desktop/Assets/BaiCutIntro.svg) · [资源生成说明](eng/brand/README.md)
+
+第一次打开录制条或项目库时，`ningbainb` 的末尾字母会展开为黑白折带，随后出现 `baicut`。点按或按 Esc 跳过，F1 → 重播开场动画可回看。当前显示器按原生合成器时钟播放，不加载 4K 视频。
+
+**BaiCut 0.1.0-alpha.17 · Windows 录屏和剪辑测试版**。Bai + Cut，意为「Bai 剪辑」。录窗口、整屏或自选区域，让镜头跟随鼠标。本地识别语音，用助手剪掉重录和停顿，校对双语字幕，导出带运镜的成片。
 
 <img src="docs/images/editor.png" width="1040" alt="BaiCut 编辑器，含逐句校对、示例图表、双语字幕和多轨时间线">
 
@@ -12,11 +18,11 @@
 
 ## 选择 Windows 11 x64 测试包
 
-| Alpha 16 | 下载大小 | 离线模型 | 设置和录屏 |
+| Alpha 17 | 下载大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.09 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.32 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.47 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 37.06 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 37.28 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 1,274.45 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 

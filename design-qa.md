@@ -1,4 +1,12 @@
-# BaiCut Alpha 16 界面复核
+# BaiCut Alpha 17 界面复核
+
+[图标](src/BaiCut.Desktop/Assets/BaiCut.svg) · [独立开场](src/BaiCut.Desktop/Assets/BaiCutIntro.svg) · [应用渲染的署名、浅色与深色](docs/images/brand.png)
+
+- 采用第 04 款黑白折带。主图形拆在交叉处，上下折与播放三角共享一条运动轨迹。末尾 b 和图标中心的横向位置连续，去掉原有三层错位残影。
+- `pwsh -File eng/check-ui.ps1 -MeasureOpening` 验证浅色提前结束、深色自动播放完毕和释放临时图层。200% DPI 下检查字标与图形反差。诊断构建仅从自有测试窗口读取更新帧的时间，不保存桌面。
+- 120 Hz 屏幕上，运动段约 1276.9 ms 内有 154 个 WGC 帧时间戳，平均 119.82 fps，P95 和最大间隔约 8.35 ms。该数值描述测试窗口更新，未测物理面板，每一帧也未单独做差分。
+
+## BaiCut Alpha 16 界面复核
 
 [亮色录制条](docs/images/recorder-guide.png) · [深色录制条](docs/images/recorder-dark-guide.png) · [项目库帮助](docs/images/editor-help.png) · [分割与删除键](docs/images/editor-guide-cuts.png) · [窄窗口导出偏好](docs/images/editor-guide-narrow.png)
 
