@@ -5,7 +5,7 @@
 - 4K 暂停定位改用一套双缓冲画面。短关键帧直接硬解，部分长关键帧素材会在后台生成有上限的临时无损索引。保留原片和工程格式。
 - 新录 UHD 视频在支持的编码器上请求每 8 帧插入关键帧。录制器保留两次刷新之间的末次更新，减少界面已经改变、录制画面却停在上一步的情况。
 - 录制时为当前采集设备申请调度优先级，限制后台转码和索引。新增源帧、回调、GPU 提交和写入分项诊断。
-- 公开 Windows 源码、[演示站](https://ningbainb.github.io/baicut/)和[使用指南](docs/guide.md)。自有代码使用 MIT，保留 DogSC 与依赖声明。正式安装包单独确认。
+- 公开 Windows 源码、[演示站](https://ningbainb.github.io/baicut/)和[使用指南](docs/guide.md)。自有代码使用 MIT，保留 DogSC 与依赖声明。[Windows 11 x64 安装程序](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)和 SHA-256 校验文件已发布，当前为未签名的 Alpha 测试版。
 - 升级前保留工程和上一版程序。退出旧版后再启动新版，便携版保留 Data 与 Recordings。恢复旧版时用备份另存工作副本。性能边界见[实机记录](docs/performance.md)。
 
 ## 0.1.0-alpha.17 · 黑白折带图标和矢量开场

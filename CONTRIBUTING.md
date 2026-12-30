@@ -29,5 +29,6 @@
 
 - 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.18`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
 - 用 GitHub Milestone 追踪版本和未关闭的 P0。发布前更新 [CHANGELOG.md](CHANGELOG.md)，记录用户可见变化、兼容范围、升级步骤和已知限制。标签应指向通过验收的提交。
+- 先完成本地验收，核对许可、签名状态和公开文件范围，再按确认的范围创建 GitHub Release。把已验证的附件链接、校验文件和 SHA-256 同步到官网、README 与 `docs/release-check.md`。用未登录请求下载，确认与本地通过验收的包一致。`node eng/check-site.mjs` 会检查两个下载按钮、版本、文件名和校验值的对应关系。
 - Windows CI 只做构建与测试。官网由独立 Pages 工作流部署，范围仅为 `site/`。没有自动发布 Windows 程序包、签名或应用更新服务。签名凭据、用户工程、屏幕帧、音频、外部助手令牌和私有路径不得进入提交、日志或附件。公开分发另行确认。
 - 如果升级失败，保留旧安装包和迁移前备份，优先回退应用，再从备份另存恢复。不要让旧程序覆盖新版清单。

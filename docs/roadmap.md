@@ -1,10 +1,10 @@
 # 迭代计划
 
-Windows 11 x64 当前处于 0.1.0-alpha.18 源码预览阶段，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+Windows 11 x64 当前处于 [0.1.0-alpha.18 公开测试阶段](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.18)，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
 
 ## 近期重点
 
-[首个公开测试包](https://github.com/ningbainb/baicut/milestone/4)追踪二进制发布准备。源码、官网与样片可以独立更新。发布安装包前仍需维护者确认。
+[首个公开测试包](https://github.com/ningbainb/baicut/milestone/4)已提供 Windows 安装包和校验文件。后续继续跟踪签名、跨设备测试和高负载录制。安装包由维护者单独发布，官网更新不自动创建新版本。
 
 | 优先级 | 场景 | 下一步验收 |
 | --- | --- | --- |

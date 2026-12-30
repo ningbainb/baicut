@@ -108,21 +108,22 @@ zoom.addEventListener('click', event => {
   }
 });
 
-const copy = one('.copy');
-let timer;
-copy.addEventListener('click', async () => {
-  clearTimeout(timer);
-  const code = one('pre code');
-  try {
-    await navigator.clipboard.writeText(code.textContent);
-    copy.textContent = '已复制';
-  } catch {
-    const range = document.createRange();
-    range.selectNodeContents(code);
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    copy.textContent = '已选中，请手动复制';
-  }
-  timer = setTimeout(() => {copy.textContent = '复制命令';}, 2300);
-});
+for (const copy of document.querySelectorAll('.copy')) {
+  let timer;
+  copy.addEventListener('click', async () => {
+    clearTimeout(timer);
+    const code = copy.closest('.command').querySelector('code');
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = '已复制';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copy.textContent = '已选中，请手动复制';
+    }
+    timer = setTimeout(() => {copy.textContent = '复制命令';}, 2300);
+  });
+}
