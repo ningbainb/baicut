@@ -4,20 +4,23 @@ namespace BaiCut.Core;
 
 // Strict subset for direct, local reads. The movie is metadata only.
 // Uneven frame durations, reordered samples, edits or fragmentation use MF.
-public sealed class AvcSampleTable
+public sealed class Mp4SampleTable
 {
     private readonly long[] _offsets;
     private readonly int[] _sizes,_sync;
     private readonly int _scale,_delta;
     private readonly byte[] _prefix;
     public ReadOnlySpan<byte> Header=>_prefix;
+    public const int MaxChain=2048;
+    public bool Hevc {get;}
+    public int SampleCount=>_sizes.Length;
     public int MaxSampleBytes {get;}
     public long DurationTicks=>Time(_sizes.Length);
     private const int Limit=1_000_000;
 
     private static void Require(bool valid)
     {
-        if(!valid)throw new InvalidDataException("Not a supported continuous AVC track.");
+        if(!valid)throw new InvalidDataException("Not a supported continuous video track.");
     }
 
     private static int U32(ReadOnlySpan<byte> s,int offset)
@@ -59,12 +62,12 @@ public sealed class AvcSampleTable
         return n;
     }
 
-    public static AvcSampleTable Parse(ReadOnlySpan<byte> movie,long dataStart,long dataEnd,int width,int height)
+    public static Mp4SampleTable Parse(ReadOnlySpan<byte> movie,long dataStart,long dataEnd,int width,int height)
     {
         Require(dataStart>=0 && dataEnd>dataStart && movie.Length<=32*1024*1024);
         var header=Find(movie,"mvhd"u8);
         Require(U32(header,0)==0 && U32(header,12)>0 && Find(movie,"mvex"u8,true).IsEmpty);
-        AvcSampleTable? result=null;
+        Mp4SampleTable? result=null;
         int tracks=0;
         while(!movie.IsEmpty)
         {
@@ -97,13 +100,18 @@ public sealed class AvcSampleTable
         return result??throw new InvalidDataException("No video track.");
     }
 
-    private AvcSampleTable(ReadOnlySpan<byte> table,int scale,int duration,long start,long end,int width,int height)
+    private Mp4SampleTable(ReadOnlySpan<byte> table,int scale,int duration,long start,long end,int width,int height)
     {
         var desc=Find(table,"stsd"u8);
         Require(U32(desc,0)==0 && U32(desc,4)==1);
-        var avc=Find(desc[8..],"avc1"u8);
-        Require(avc.Length>=78 && U32(avc,4)==1 && U32(avc,24)==(width<<16|height));
-        _prefix=ParameterSets(Find(avc[78..],"avcC"u8));
+        var entry=Next(desc[8..]);
+        Require(entry.Length==desc.Length-8);
+        var codec=entry[4..8];
+        Hevc=codec.SequenceEqual("hvc1"u8) || codec.SequenceEqual("hev1"u8);
+        Require(Hevc || codec.SequenceEqual("avc1"u8));
+        var video=entry[8..];
+        Require(video.Length>=78 && U32(video,4)==1 && U32(video,24)==(width<<16|height));
+        _prefix=Hevc?HevcSets(Find(video[78..],"hvcC"u8)):ParameterSets(Find(video[78..],"avcC"u8));
         var times=Find(table,"stts"u8);
         Require(Count(times,8)==1 && Find(table,"ctts"u8,true).IsEmpty && Find(table,"senc"u8,true).IsEmpty);
         int n=U32(times,8);
@@ -160,6 +168,23 @@ public sealed class AvcSampleTable
     public (long Offset,int Bytes,long Stamp,long End) Frame(int sample)
         =>(_offsets[sample],_sizes[sample],Time(sample),Time(sample+1));
 
+    // Always decode the requested sample from the original packet. Even
+    // when it is itself a checkpoint, choose a strictly earlier picture.
+    public static int ReferenceStep(bool hevc)=>hevc?8:32;
+    public static int ReferenceBefore(int key,int target,bool hevc)
+    {
+        int step=ReferenceStep(hevc);
+        return key<0 || target-key<=step || target-key>=MaxChain?-1:
+            key+(target-key-1)/step*step;
+    }
+
+    public int GroupEnd(int key)
+    {
+        int i=Array.BinarySearch(_sync,key);
+        if(i<0)throw new ArgumentOutOfRangeException(nameof(key));
+        return i+1<_sync.Length?_sync[i+1]:SampleCount;
+    }
+
     public bool Locate(long tick,out int first,out int last)
     {
         first=last=-1;
@@ -168,7 +193,7 @@ public sealed class AvcSampleTable
         if(tick>=Time(last+1))last++;
         int i=Array.BinarySearch(_sync,last);
         first=_sync[i<0?~i-1:i];
-        return last-first<240;
+        return last-first<MaxChain;
     }
 
     private static byte[] ParameterSets(ReadOnlySpan<byte> config)
@@ -181,7 +206,44 @@ public sealed class AvcSampleTable
         return [0,0,0,1,..config.Slice(8,sps),0,0,0,1,..config[(11+sps)..]];
     }
 
-    public static bool ToAnnexB(Span<byte> sample,bool sync)
+    // hvcC contains length-prefixed arrays of VPS, SPS, PPS and optional
+    // non-picture NALs. Limit this path to 8-bit streams with four-byte
+    // lengths. Do not infer or rewrite timing for an open GOP.
+    private static byte[] HevcSets(ReadOnlySpan<byte> config)
+    {
+        Require(config.Length is >=23 and <=65536 && config[0]==1 && (config[21]&3)==3 &&
+            (config[17]&7)==0 && (config[18]&7)==0);
+        int arrays=config[22],seen=0;
+        var input=config[23..];
+        using var output=new MemoryStream();
+        for(int i=0;i<arrays;i++)
+        {
+            Require(input.Length>=3);
+            int kind=input[0]&63;
+            int count=BinaryPrimitives.ReadUInt16BigEndian(input[1..]);
+            Require(count is >0 and <=64 && kind is 32 or 33 or 34 or 39 or 40);
+            input=input[3..];
+            for(int n=0;n<count;n++)
+            {
+                Require(input.Length>=2);
+                int bytes=BinaryPrimitives.ReadUInt16BigEndian(input);
+                input=input[2..];
+                Require(bytes>=2 && bytes<=input.Length && (input[0]>>1)==kind &&
+                    (input[0]&1)==0 && (input[1]&248)==0 && (input[1]&7)!=0);
+                if(kind<=34)
+                {
+                    seen|=1<<(kind-32);
+                    output.Write([0,0,0,1]);
+                    output.Write(input[..bytes]);
+                }
+                input=input[bytes..];
+            }
+        }
+        Require(input.IsEmpty && seen==7);
+        return output.ToArray();
+    }
+
+    public static bool ToAnnexB(Span<byte> sample,bool sync,bool hevc=false)
     {
         bool picture=false;
         while(!sample.IsEmpty)
@@ -190,7 +252,19 @@ public sealed class AvcSampleTable
             int length=BinaryPrimitives.ReadInt32BigEndian(sample);
             if(length<1 || length>sample.Length-4 || (sample[4]&128)!=0)return false;
             int type=sample[4]&31;
-            if(type is 1 or 5)
+            if(hevc)
+            {
+                if(length<2 || (sample[4]&1)!=0 || (sample[5]&248)!=0 || (sample[5]&7)==0)return false;
+                int kind=sample[4]>>1;
+                if(kind<=31)
+                {
+                    bool idr=kind is 19 or 20;
+                    if(idr!=sync || (!idr && kind>9))return false;
+                    picture=true;
+                }
+                else if(kind is not (35 or 38 or 39 or 40))return false;
+            }
+            else if(type is 1 or 5)
             {
                 if((type==5)!=sync)return false;
                 picture=true;

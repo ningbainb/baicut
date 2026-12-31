@@ -3,6 +3,24 @@ namespace BaiCut.Core;
 // Original media time, independent of the number of timeline occurrences.
 public readonly record struct PreviewPage(Guid Source,long Page);
 
+// One working-area hint and one explicit target, protected by the owner's
+// lock. A viewport may advance the normal plan but must never evict a page.
+public struct PreviewFocus
+{
+    private PreviewPage? _seek,_hint;
+    public readonly bool Pending=>_seek.HasValue || _hint.HasValue;
+    public void Seek(PreviewPage key){_seek=key;_hint=null;}
+    public void Hint(PreviewPage? key)=>_hint=key==_seek?null:key;
+    public bool Take(out PreviewPage key,out bool urgent)
+    {
+        urgent=_seek.HasValue;
+        if((_seek??_hint) is not { } focus){key=default;return false;}
+        key=focus;
+        if(urgent)_seek=null;else _hint=null;
+        return true;
+    }
+}
+
 public static class PreviewPages
 {
     public const long Span = 2*90_000L;
@@ -77,7 +95,10 @@ public static class PreviewPages
         if(focus is { } first)Add(first);
         foreach(var run in runs)
         {
+            // A user often reviews both trim boundaries before making
+            // the first cut. Merge adjacent splits before scheduling them.
             Add(new(run.SourceId,run.Start/Span));
+            Add(new(run.SourceId,(run.Start+run.Length-1)/Span));
             if(result.Count>=maximum)return result;
         }
         if(focus is { } current)
@@ -90,6 +111,13 @@ public static class PreviewPages
                 if(current.Page>min)Add(current with {Page=current.Page-1});
                 break;
             }
+        }
+        // Give long spans a useful interior landing point, then fill
+        // contiguously. Never schedule past a trimmed source interval.
+        foreach(var run in runs)
+        {
+            if(run.Length>=8*Span)Add(new(run.SourceId,(run.Start+run.Length/2)/Span));
+            if(result.Count>=maximum)return result;
         }
         foreach(var group in runs.GroupBy(r=>r.SourceId))
         {

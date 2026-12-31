@@ -32,7 +32,7 @@ def bind(name, result, *argtypes):
 
 
 abi = bind("abi", I)
-create = bind("open", P, I, I, I)
+create = bind("open_codec", P, I, I, I, I)
 close = bind("close", None, P)
 begin = bind("begin", I, P)
 park = bind("park", I, P)
@@ -40,15 +40,23 @@ push = bind("push", I, P, P, I, L, I, L)
 ready = bind("ready", I, P, ct.POINTER(L), ct.POINTER(L))
 drain = bind("drain", I, P, I)
 copy = bind("copy", I, P, P, I, L)
-require(abi() == 4, "decoder ABI mismatch")
+require(abi() == 5, "decoder ABI mismatch")
+anchor = bind("anchor", P, P, I, L, I)
+saved = bind("saved", I, P, L)
+taken = bind("taken", None, P)
+patched = "WithoutSkipRuns=True" not in Path(lib._name).with_name("recipe.txt").read_text()
 
 
-def check(directory, label, width, height, generator, bframes, slices):
-    file = directory / (label + ".h264")
+def check(directory, label, width, height, generator, bframes, slices, hevc=False):
+    fmt = "hevc" if hevc else "h264"
+    file = directory / (label + "." + fmt)
+    params = f"keyint=35:min-keyint=35:scenecut=0:slices={slices}"
+    if hevc:
+        params += ":open-gop=0:log-level=error:pools=3:frame-threads=2"
     command("ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", generator,
-            "-frames:v", "70", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "4",
+            "-frames:v", "70", "-pix_fmt", "yuv420p", "-c:v", "libx265" if hevc else "libx264", "-threads", "4",
             "-preset", "veryfast" if bframes else "ultrafast", "-bf", str(bframes),
-            "-x264-params", f"keyint=35:min-keyint=35:scenecut=0:slices={slices}", "-f", "h264", str(file))
+            "-x265-params" if hevc else "-x264-params", params, "-f", fmt, str(file))
     reference = command("ffmpeg", "-nostdin", "-v", "error", "-threads", "3", "-i", str(file),
                         "-pix_fmt", "nv12", "-fps_mode", "passthrough", "-hash", "sha256", "-f", "framehash", "-")
     expected = [line.split(",")[-1].strip() for line in reference.decode().splitlines() if not line.startswith("#")]
@@ -56,14 +64,14 @@ def check(directory, label, width, height, generator, bframes, slices):
                                "-of", "json", str(file)))["packets"]
     raw = file.read_bytes()
     frame = ct.create_string_buffer(width * height * 3 // 2)
-    ctx = create(width, height, 6)
+    ctx = create(width, height, 6, int(hevc))
     require(ctx and len(expected) == len(index) == 70, label)
     try:
-        def submit(n, dependency=False):
+        def submit(n, dependency=False, decoder=ctx, clock=None):
             s = index[n]
             start, size = int(s["pos"]), int(s["size"])
             packet = raw[start:start+size]
-            require(push(ctx, packet, size, n*10000, int("K" in s["flags"]) | (2 if dependency else 0), 10000) == 1,
+            require(push(decoder, packet, size, n*10000 if clock is None else clock, int("K" in s["flags"]) | (2 if dependency else 0), 10000) == 1,
                     f"{label} packet {n}")
 
         def verify(position, pts):
@@ -84,14 +92,22 @@ def check(directory, label, width, height, generator, bframes, slices):
                 require(status >= 0, f"{label} drain")
                 if not status:
                     break
-            pts, length = L(), L()
-            status = ready(ctx, ct.byref(pts), ct.byref(length))
-            require(status >= 0, f"{label} frame state")
-            if status:
+            while True:
+                pts, length = L(), L()
+                status = ready(ctx, ct.byref(pts), ct.byref(length))
+                require(status >= 0, f"{label} frame state")
+                if not status:
+                    break
                 require(length.value == 10000, f"{label} sample length")
                 verify(decoded, pts.value)
                 packet_for_frame.append(pts.value // 10000)
                 decoded += 1
+                if n >= len(index):
+                    break
+                status = drain(ctx, 0)
+                require(status >= 0, f"{label} receive")
+                if not status:
+                    break
         require(decoded == len(index), f"{label} incomplete")
         # A dependency may precede the goal in decode order but follow it
         # in presentation order. Exercise reference and disposable B frames.
@@ -106,6 +122,55 @@ def check(directory, label, width, height, generator, bframes, slices):
                 submit(n, dependency=n != last)
             verify(position, last*10000)
         print(f"{label}: {decoded} sequential frames correct, 8 exact seeks correct")
+        # Build a reference from normal decode, release the pixel pool,
+        # replace only the seed, then compare the newly decoded pictures
+        # against the independent FFmpeg frame hashes above.
+        if not bframes and slices == 1 and (width|height) % 16 == 0 and patched:
+            scanner = create(width, height, 3, int(hevc))
+            step = 8 if hevc else 32
+            require(scanner, label)
+            try:
+                require(begin(scanner), label)
+                store = anchor(scanner, step, -1, 0)
+                require(store, label)
+                snapshots = {}
+                for n in range(44):
+                    if n < 35:
+                        submit(n, decoder=scanner, clock=n)
+                    else:
+                        code = drain(scanner, int(n==35))
+                        require(code >= 0, label)
+                        if not code:
+                            break
+                    pts, length = L(), L()
+                    state = ready(scanner, ct.byref(pts), ct.byref(length))
+                    require(state >= 0, label)
+                    if state and pts.value and pts.value % step == 0:
+                        size = saved(scanner, pts.value)
+                        require(size > 0, f"{label} missing reference")
+                        snapshots[pts.value] = ct.string_at(store, size)
+                        taken(scanner)
+                require(len(snapshots) == 34//step, label)
+            finally:
+                close(scanner)
+            tested = 0
+            for point, data in snapshots.items():
+                for goal in sorted({point+1, min(point+step, 34)}):
+                    require(park(ctx), label)
+                    dst = anchor(ctx, 0, point, len(data))
+                    require(dst, label)
+                    ct.memmove(dst, data, len(data))
+                    if hevc:
+                        submit(0, clock=point-2)
+                        submit(1, clock=point-1)
+                        submit(point, clock=point)
+                    else:
+                        submit(0, clock=point)
+                    for n in range(point+1, goal+1):
+                        submit(n, clock=n)
+                    verify(goal, goal)
+                    tested += 1
+            print(f"{label}: {tested} restored frames correct")
     finally:
         close(ctx)
 
@@ -117,3 +182,5 @@ with tempfile.TemporaryDirectory(prefix="BaiCut-avc-") as folder:
     check(root, "multiple-slices", 640, 368, "testsrc2=s=640x368:r=60", 0, 4)
     check(root, "padded-height", 960, 540, "testsrc2=s=960x540:r=60", 0, 1)
     check(root, "reordered", 1280, 720, "testsrc2=s=1280x720:r=60", 3, 1)
+    check(root, "hevc-main", 960, 544, "testsrc2=s=960x544:r=60", 0, 1, True)
+    check(root, "hevc-reordered", 1280, 720, "testsrc2=s=1280x720:r=60", 3, 1, True)

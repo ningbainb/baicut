@@ -1,6 +1,14 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.21 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.22 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+
+## Alpha 22 对照结论
+
+录制、指针跟随、常用多轨剪辑、字幕、助手和导出已有 Windows 实现。**还没有完全对齐 Mac**。下表按用户能完成的任务区分现有能力和缺口。助手工具有入口并不意味着每个模型和参数都经过实测。
+
+1. **预览**　参考 [SharedPreviewEngine](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/SharedPreviewEngine.swift) 的画面切换、[拖动定位](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Editor/Playback/EditorPlaybackScrubbing.swift) 和 [VideoOverlayDecoder](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/VideoOverlayDecoder.swift) 的顺读策略，Windows 用 D3D11 和独立解码器实现。部分 H.264 与 HEVC 可从原片参考帧继续解码。六路小窗加 4K 原片测试，准备后 48 次均低于 100 ms，整组未准备的中段仍超时。[实测数据与场景限制](performance.md)
+2. **剪辑和还原度**　剪点和跨轨操作可以用。命名轨道组、按键提示独立框选、跨剪点字幕校准、复杂运镜的阴影与动效细节仍需补齐。通用网页动画和完整英文界面尚未完成。
+3. **导出和平台**　[TimelinePreviewCache](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Export/TimelinePreviewCache.swift) 和 [PreparedVideoCache](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Export/PreparedVideoCache.swift) 会复用渲染结果。Windows 当前的原片参考只能加速取帧，编辑后复用未变的局部成片仍待实现。苹果设备专用直连与 Skydive 排除也未移植。
 
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
@@ -12,7 +20,7 @@
 | 自动字幕 | 本机 Whisper（轻量包按需下载/离线 `.bin` 导入，完整包内置）、低置信度提示、逐词定位、快捷按语音校准、术语提示、逐句双语圆角底框、字幕动效、SRT | 与 Apple 的识别模型和分词不同。未覆盖原版所有声学分析、短语跨切点归属和更细的置信度复核。词级索引只在本次识别及相同音轨期间有效 |
 | 助手 | Codex CLI、Claude Code、Antigravity、兼容 API、本机 Qwen3。流式响应、按工程保存对话、附件、排队与打断、草稿预览、审阅区间提示。加入黑场、音视频放置、贴图、音效、素材导入及音频导出 | 校验过本机工具协议和部分合成素材流程。真实 Codex Luna 试验来自 Alpha 7。没有对所有模型、远程下载或全部参数做端到端测试 |
 | 动效 | 可导入、改字、调整样式、拖动和导出步骤卡模板 | 未执行通用网页脚本、复杂 CSS 时间轴和动态网页素材。没有完整的分段预渲染缓存 |
-| 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。未命中索引的长 GOP H.264 已增加专用路径。详见[按场景实测](performance.md)，其他码流和设备仍需验证 |
+| 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。部分长 GOP 的 H.264 与 HEVC 可加速预览取帧。详见[按场景实测](performance.md)，其他码流和设备仍需验证 |
 | 工程与发行 | 工程格式 1 至 14、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，只可找回可读的中断主片。支持软件内检查更新，安装需要用户确认。双向工程兼容性仍有限 |
 
 ## Alpha 21 预览引擎

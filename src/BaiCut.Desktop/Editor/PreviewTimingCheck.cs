@@ -43,6 +43,12 @@ internal sealed partial class EditorWindow
         bool complex=File.Exists(Path.Combine(folder,"complex.bench"));
         bool cold=File.Exists(Path.Combine(folder,"cold.bench"));
         bool varied=File.Exists(Path.Combine(folder,"vary.bench"));
+        bool longGop=File.Exists(Path.Combine(folder,"longgop.bench"));
+        bool six=File.Exists(Path.Combine(folder,"six.bench"));
+        int loadWorkers=0;
+        string loadPath=Path.Combine(folder,"load.bench");
+        if(File.Exists(loadPath) && int.TryParse(File.ReadAllText(loadPath),out int load))
+            loadWorkers=Math.Clamp(load,0,Math.Min(4,Environment.ProcessorCount/3));
         bool afterIdle=File.Exists(Path.Combine(folder,"idle.bench"));
         bool waitForIndex=File.Exists(Path.Combine(folder,"wait-for-index.bench"));
         _quality=multi && !original?720:2160;
@@ -64,18 +70,18 @@ internal sealed partial class EditorWindow
                 Volume:0,Scale:34,Left:94,Top:91)))throw new InvalidOperationException("PiP missing");
             if(complex)
             {
-                for(int i=0;i<2;i++)
+                for(int i=0;i<(six?5:2);i++)
                 {
                     var key=Guid.NewGuid();
                     var inset=_tracks[key]=await StudioTrack.Load(Path.Combine(folder,$"angle{i}.mp4"),LayerType.Video);
                     if(!_session.SetLayer(new LayerClip(key,LayerType.Video,0,Math.Min(Edit.Duration,inset.Duration),
-                        Volume:0,Scale:19,Left:i==0?3:97,Top:2)))throw new InvalidOperationException("Missing camera");
+                        Volume:0,Scale:i<2?19:11,Left:i<2?(i==0?3:97):26+24*(i-2),Top:2)))throw new InvalidOperationException("Missing camera");
                 }
             }
             Changed(0);
             await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
         }
-        if(cold && _angles==null)throw new InvalidOperationException("Shared clock unavailable. See trace.");
+        if((cold || longGop) && _angles==null)throw new InvalidOperationException("Shared clock unavailable. See trace.");
         await Task.Delay(1000);
         Snapshot("source-ready");
         var player=_player!;
@@ -115,10 +121,16 @@ internal sealed partial class EditorWindow
         // Spread seeks across the complete file, never just the first loop.
         long Target(int n)
         {
-            int slot=(n*7+1)%24;
+            int slot=(n*7+(longGop?3:1))%24;
             int groups=cold?cycles-1:cycles;
             int step=groups%3==0?groups-1:3;
-            long depth=varied?(27+n*19)%60:27;
+            long depth=longGop?(59+n*19)%60:varied?(27+n*19)%60:27;
+            if(longGop)
+            {
+                // Use different groups from both probes before the scan.
+                int cycle=1+slot%(cycles-2);
+                return (slot+24L*cycle)*90000L+1500*depth;
+            }
             return (slot+24L*((cold?1:0)+slot*step%groups))*90000L+1500*depth;
         }
         double playBegin=0,playEnd=0;
@@ -138,7 +150,16 @@ internal sealed partial class EditorWindow
         var start=player.PlaybackSession.Position;
         var cpu=process.TotalProcessorTime;
         var playback=Stopwatch.StartNew();
+        // Bound the synthetic work to this playback window. There is no
+        // extra pressure in ordinary builds or during the index wait.
+        using var loadStop=new CancellationTokenSource(TimeSpan.FromSeconds(9));
+        var pressure=Enumerable.Range(0,loadWorkers).Select(_=>Task.Factory.StartNew(()=>
+        {
+            while(!loadStop.IsCancellationRequested)Thread.SpinWait(2048);
+        },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default)).ToArray();
         await Task.Delay(8500);
+        loadStop.Cancel();
+        await Task.WhenAll(pressure);
         var end=player.PlaybackSession.Position;
         playEnd=motion?.Elapsed.TotalSeconds??0;
         builtDuringPlayback=_originalFrames?.Count??0;
@@ -152,9 +173,17 @@ internal sealed partial class EditorWindow
         if(waitForIndex && motion!=null)
         {
             // A separate pass during construction keeps cold cost visible.
-            for(int n=0;n<6;n++)
+            for(int n=0;n<(longGop?3:6);n++)
             {
-                long target=Target(n);
+                // Measure both trim boundaries and an interior probe before
+                // waiting. The latter must stay visible in the report even
+                // when background work has not reached that group.
+                long target=longGop?(n switch
+                {
+                    0=>4*90_000L,
+                    1=>Edit.Duration,
+                    _=>Edit.Duration/3*2
+                })-1500:Target(n);
                 int hits=_originalFrames?.Hits??0;
                 var time=motion.Elapsed.TotalSeconds;
                 Seek(target);
@@ -238,9 +267,12 @@ internal sealed partial class EditorWindow
             left=(origin.X+_canvas.ActualWidth*.12)/_root.ActualWidth,
             right=(origin.X+_canvas.ActualWidth*.88)/_root.ActualWidth,
             top=(origin.Y+_canvas.ActualHeight*.11)/_root.ActualHeight,
+            extraX=new[]{.2864,.5,.7136}.Select(f=>(origin.X+_canvas.ActualWidth*f)/_root.ActualWidth),
+            extraY=(origin.Y+_canvas.ActualHeight*.073)/_root.ActualHeight,
             pulseX=(origin.X+_canvas.ActualWidth*.062)/_root.ActualWidth,
             pulseY=(origin.Y+_canvas.ActualHeight*.054)/_root.ActualHeight};
         var stats=new{
+            longGop,six,loadWorkers,sharedReferenceBytes=_originalFrames?.SharedReferenceBytes,referenceCount=_originalFrames?.ReferenceCount,referenceBytes=_originalFrames?.ReferenceBytes,
             afterIdle,sharedClock=cadence!=null,cadence,playBegin,playEnd,builtDuringPlayback,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,

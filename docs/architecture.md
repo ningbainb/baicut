@@ -1,6 +1,17 @@
 # BaiCut Windows 架构决策 0001
 
-## Alpha 21 · 未缓存的原画定位与多轨播放
+## Alpha 22 · 4K 原画参考帧和多轨预览
+
+- **时间与呈现**　沿用主播放器时钟。滚动、悬停和手动定位共用 `PreviewRun` 的时间映射。`SeekPresenter` 对过期请求停止继续解码，保留上一次成功呈现的画面，等新目标的时间戳和小窗都准备好后再切换。长链仍在取样时避免同时拉起另一套高分辨率解码器。
+- **解码**　`VideoSeekReader` 和 `Mp4PacketSource` 支持本机的 AVC、HEVC。`Mp4SampleTable` 仅接受时钟和采样表可验证的单视频轨、非分片 MP4，限制采样数、偏移和数据长度，可直接查找一组内不超过 2,048 个样本的目标。读取失败退回 Media Foundation。保留 `BaiCut.Avc.dll` 文件名，使用 ABI 5。缺库、旧 ABI 或格式不兼容时有系统回退路径。系统播放器仍需支持源编码。
+- **定位**　参考状态限通过校验的 8 位、无重排、单参考 I/P 视频，要求画面宽高为 16 的倍数。后台按闭合 IDR 组解码，AVC 每 32 帧、HEVC 每 8 帧保存一份可还原的像素数据，HEVC 另保存必要的预测信息。恢复时只选严格早于目标的状态，从同一原片重读头信息和剩余样本，校验参考依赖和目标时间戳。校验不通过就从关键帧重解或走兼容路径。绝不把较早的参考帧当成目标交给用户。
+- **排队**　按源时间合并相邻切分，优先准备播放头、剪点和连续段两端。滚动静止 220 ms 后最多保留一个视区中心请求，手动定位优先。视区请求不会驱逐现有整帧页。时间尺只标出已完成的页面，蓝灰色表示有解码参考，绿色表示完整原画。播放、录制和停靠时让出设备。可用物理内存低于 1.5 GiB、提交余量低于 768 MiB 或系统内存负载达到 90% 时，暂停新增后台页并在空闲回收时放弃工作区。
+- **磁盘和内存**　`SeekReferences` 使用独占、句柄关闭时自动删除的文件，只保存当前工程生成的压缩数据，不反序列化指针或外部缓存。分为 128 KiB 块，三路压缩，对候选重复块逐字节比较。上限为 4,096 个参考状态、工程预算的一半，工程预算取 4 GiB 与临时盘可用空间的 1/32 中较小者，预留 2 GiB。切换到其他格式不会突破工程总预算。空闲先释放全尺寸解码面，约 25 秒后释放其余工作区。若仍在后台准备且内存充足，最多保留到 60 秒。
+- **小窗播放**　`AngleSurface` 复用固定的 NV12 环形缓冲区，按所有兼容小窗的像素总量计算深度，预算从 36 MiB 降至 20 MiB，每路 3 至 8 帧。单一提交线程跟随主时钟，旧请求作废时回收借用帧。播放按预览区尺寸合成，暂停保持原画，导出不依赖临时参考文件。
+
+参考 [DogSC 的显示切换](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/SharedPreviewEngine.swift)、[后台预备](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/PreviewMotionPreparation.swift)和[小窗顺读](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/VideoOverlayDecoder.swift)。Mac 的[片段导出复用](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Export/PreparedVideoCache.swift)与 Windows 的解码参考用途不同。结果和未满足的冷跳条件见[本机实测](performance.md)。
+
+## Alpha 21 · 未缓存的原画定位与多轨播放（历史实现）
 
 - **定位**　`SeekPresenter` 只保留最新请求。播放暂停后在同一块交换链上显示当前原画，后续点击可直接翻页。支持的本地 H.264 先查已存在的无损页，未命中时由 `AvcSeekReader` 从关键帧读取压缩样本。`AvcSampleTable` 校验本地 MP4 的原始采样表和时间轴，只接受单视频轨、恒定采样间隔、无重排、无时间偏移、单个媒体数据区的 AVC。依据分块表、位置、长度与同步样本定位，单包最大 8 MiB，最多 100 万个样本。`AvcPacketSource` 只读源文件，逐包转换为 Annex B，首包必须含 IDR。任一条件不满足就退回 Media Foundation 拆包。仅在源显示时间区间包含请求且 GPU 合成完成后交换。时基换算容差为 50 个 100 ns 单位。B 帧按显示时间匹配，依赖链仅允许丢弃编码器明确标为非参考的非目标帧。
 - **解码**　可替换的 `BaiCut.Avc.dll` 只含 [FFmpeg](../third_party/ffmpeg/README.md) 的 H.264 解码及支持库。无网络、文件协议和音频组件。前台主路最多六个帧线程，后台三线程，小窗单线程。源帧保留 YUV 数据，取到目标才转 NV12 上传。未缓存主片用 CPU 解码参考帧时，D3D 线程同步转换各路画中画，最后按工程顺序合成。取消、解码或转换失败时也会等待借用的缓冲区归还。无滤波、无加权、零运动的连续 CAVLC P-skip 块在行内批处理。相同像素只在同一分配中由来源标记识别。异常、格式不匹配或组件缺失时返回系统解码。

@@ -10,7 +10,11 @@ function Measure-BaiCutPreview([string]$MoviePath,[object[]]$Requests,[string]$N
             $pt=$profile.points
             $tiles=@(@($pt.x,$pt.y,32),@($pt.px,$pt.py,32))
             if($Complex){
-                $tiles+=@(@($pt.left,$pt.top,16),@($pt.right,$pt.top,16),@($pt.pulseX,$pt.pulseY,8))
+                $tiles+=@(@($pt.left,$pt.top,16),@($pt.right,$pt.top,16))
+                if($profile.PSObject.Properties['six'] -and $profile.six){
+                    foreach($xx in $pt.extraX){$tiles+=,@($xx,$pt.extraY,8)}
+                }
+                $tiles+=,@($pt.pulseX,$pt.pulseY,8)
             }
             $stride=3*$tiles.Count
             $filter="split=$($tiles.Count)"
@@ -36,12 +40,12 @@ function Measure-BaiCutPreview([string]$MoviePath,[object[]]$Requests,[string]$N
         $at=[double]$frames[$i].pts_time
         $offset=$stride*$i
         if($Playback -and $at -ge ($profile.playBegin+.4) -and $at -lt ($profile.playEnd-.1)){
-            $pulse=$rgb[$offset+12] -gt 128
+            $pulse=$rgb[$offset+$stride-3] -gt 128
             if($pulse -ne $prevPulse){$pulses+=$at;$prevPulse=$pulse}
         }
         $code=0
         $valid=$true
-        $channels=if($Complex){4}elseif($Multi4K){2}else{1}
+        $channels=if($Complex){[int]($stride/3)-1}elseif($Multi4K){2}else{1}
         for($j=$channels-1;$j -ge 0;$j--){
             $a=$offset+3*$j
             $color=if($rgb[$a] -gt $rgb[$a+1]){0}else{1}
@@ -62,6 +66,9 @@ function Measure-BaiCutPreview([string]$MoviePath,[object[]]$Requests,[string]$N
         $code=$seek.channel
         if($Multi4K){$code+=3*(($seek.channel+1)%3)}
         if($Complex){$code+=9*([Math]::Floor($seek.second/3)%3)+27*([Math]::Floor($seek.second/9)%3)}
+        if($Complex -and $stride -eq 24){
+            $code+=81*(($seek.second+2)%3)+243*(($seek.second+3)%3)+729*(($seek.second+4)%3)
+        }
         $match=$changes|Where-Object {$_.at -ge $seek.time -and $_.at -lt $next -and $_.code -eq $code} |Select-Object -First 1
         if($null -ne $match){$delays+=[Math]::Round(($match.at-$seek.time)*1000,2)}
         else{$missing+=$n}

@@ -4,7 +4,7 @@ BaiCut 自有源码以根目录 LICENSE 中的 MIT 许可证发布。项目灵�
 
 ## 可选原画解码组件
 
-含 `BaiCut.Avc.dll` 的版本使用 [FFmpeg 9.1](https://ffmpeg.org/) 的 libavcodec 与 libavutil。该独立动态库依照 LGPL 2.1 或更高版本提供。见[许可、修改内容与替换方法](third_party/ffmpeg/README.md)。对应源码包 `BaiCut-<版本>-avc-source.zip` 随程序提供，内含上游原始源码、适配代码、补丁与构建脚本。应用不要求系统安装此组件。
+含 `BaiCut.Avc.dll` 的版本使用 H.264 与 HEVC 原画预览解码器，基于 [FFmpeg 9.1](https://ffmpeg.org/) 的 libavcodec 与 libavutil。该独立动态库依照 LGPL 2.1 或更高版本提供。见[许可、修改内容与替换方法](third_party/ffmpeg/README.md)。对应源码包 `BaiCut-<版本>-avc-source.zip` 随程序提供，内含上游原始源码、适配代码、补丁与构建脚本。应用不要求系统安装此组件。
 
 ## 设计参考
 

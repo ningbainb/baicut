@@ -4,6 +4,39 @@ namespace BaiCut.Core.Tests;
 public class PreviewPageTests
 {
     [Fact]
+    public void ASettledScrollReplacesOlderHintsAndNeverOvertakesAnEdit()
+    {
+        var id=Guid.NewGuid();
+        var queue=new PreviewFocus();
+        queue.Hint(new(id,50));
+        queue.Hint(new(id,60));
+        Assert.True(queue.Take(out var page,out bool urgent));
+        Assert.Equal(new PreviewPage(id,60),page);
+        Assert.False(urgent);
+        Assert.False(queue.Pending);
+
+        queue.Hint(new(id,51));
+        queue.Seek(new(id,12));
+        queue.Seek(new(id,21));
+        queue.Hint(new(id,18));
+        Assert.True(queue.Take(out page,out urgent));
+        Assert.Equal(new PreviewPage(id,21),page);
+        Assert.True(urgent);
+        Assert.True(queue.Take(out page,out urgent));
+        Assert.Equal(new PreviewPage(id,18),page);
+        Assert.False(urgent);
+        Assert.False(queue.Take(out _,out _));
+
+        queue.Hint(new(id,51));
+        queue.Seek(new(id,80));
+        Assert.True(queue.Take(out _,out _));
+        Assert.False(queue.Pending);
+        queue.Hint(new(id,69));
+        queue.Hint(null);
+        Assert.False(queue.Pending);
+    }
+
+    [Fact]
     public void PrioritizePlayheadThenRealCutsWhileContiguousSplitsSharePages()
     {
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
@@ -42,6 +75,19 @@ public class PreviewPageTests
         Assert.Equal(new[]{new TimeSpan90(s,7*s)},
             PreviewPages.Covered(cuts,[new(a,1),new(a,2),new(b,1)]));
         Assert.Empty(PreviewPages.Covered(cuts,[]));
+    }
+
+    [Fact]
+    public void BothSidesOfAContinuousRunComeBeforeTheMiddle()
+    {
+        Guid id=Guid.NewGuid();
+        var clips=Enumerable.Range(0,500).Select(i=>new Cut(Guid.NewGuid(),id,i*21_600L,21_600L));
+        var plan=PreviewPages.Plan(clips,0,6);
+        Assert.Equal(0,plan[0].Page);
+        Assert.Equal(59,plan[1].Page);
+        Assert.Contains(new PreviewPage(id,1),plan);
+        Assert.Contains(new PreviewPage(id,30),plan);
+        Assert.DoesNotContain(new PreviewPage(id,60),plan);
     }
 
     [Fact]

@@ -77,7 +77,7 @@ public sealed partial class PausedVideo
     private sealed class LayerPlane(VideoAsset asset,int width,int height) : IDisposable
     {
         private LocalFrames? _frames;
-        private AvcSeekReader? _avc;
+        private VideoSeekReader? _avc;
         private bool _systemOnly;
         private Nv12Converter? _processor;
         private ID3D11Texture2D? _buffer,_rgb;
@@ -102,11 +102,11 @@ public sealed partial class PausedVideo
                 ref _data,ref _scratch,(ptr,pitch,rows,hd,full)=>{_pitch=pitch;_rows=rows;_hd=hd;_full=full;}))
                 return true;
             if(cancelled())return false;
-            if(!_systemOnly && cache!=null && (_avc!=null || AvcSeekReader.Available))
+            if(!_systemOnly && cache!=null && (_avc!=null || VideoSeekReader.Available))
             {
                 try
                 {
-                    _avc??=new AvcSeekReader(asset,plane:(long)asset.Width*asset.Height<=1920*1080,
+                    _avc??=new VideoSeekReader(asset,plane:(long)asset.Width*asset.Height<=1920*1080,
                         background:true);
                     if(_avc.Read(target,cancelled,ref _data,
                         (ptr,pitch,rows,hd,full)=>{_pitch=pitch;_rows=rows;_hd=hd;_full=full;}))return true;

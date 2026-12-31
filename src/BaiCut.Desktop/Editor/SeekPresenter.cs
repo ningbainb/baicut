@@ -27,6 +27,7 @@ internal sealed class SeekPresenter : IDisposable
     private readonly OriginalFrames? _original;
     public bool Indexed=>_video?.Indexed==true;
     public bool Displayed { get; private set; }
+    public bool DecoderAdvancing=>_wanted is {Delivered:false} && _video?.DecoderAdvancing==true;
     private long _lastUse;
     private bool _waitingForIdle;
     private bool _retire,_keepWorkspace;
@@ -67,9 +68,8 @@ internal sealed class SeekPresenter : IDisposable
         catch (Exception) { _failed=true; Dispose(); }
     }
 
-    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false,bool freeze=false)
+    private PreviewRun RunAt(long tick)
     {
-        if (_failed || _closed || (prepare && (_video!=null && !_trimmed || _wanted!=null))) return false;
         int lo=0, hi=_runs.Count;
         while(lo+1<hi)
         {
@@ -77,7 +77,22 @@ internal sealed class SeekPresenter : IDisposable
             if (_runs[mid].From<=tick) lo=mid;
             else hi=mid;
         }
-        var run=_runs[lo];
+        return _runs[lo];
+    }
+
+    public void HintViewport(long tick)
+    {
+        if(_failed || _closed || _original==null || _wanted is {Delivered:false})return;
+        var run=RunAt(tick);
+        long source=run.SourceStart+tick-run.From;
+        if(source>=0 && source<run.Source.Duration)
+            _original.Request(run.Source,EditSession.Time(source).Ticks,viewport:true);
+    }
+
+    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false,bool freeze=false)
+    {
+        if (_failed || _closed || (prepare && (_video!=null && !_trimmed || _wanted!=null))) return false;
+        var run=RunAt(tick);
         if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id) || _scene?.Supported(tick)==false) return false;
         Mode mode=freeze ? Mode.Freeze : opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
         // A single drag can generate hover, press and release for the
@@ -112,28 +127,6 @@ internal sealed class SeekPresenter : IDisposable
         return true;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MemoryStatus
-    {
-        internal uint Length,Load;
-        internal ulong TotalPhysical,AvailablePhysical,TotalCommit,AvailableCommit;
-        internal ulong TotalVirtual,AvailableVirtual,ExtendedVirtual;
-    }
-
-    [DllImport("kernel32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return:MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-
-    private static bool RoomForWorkspace()
-    {
-        // GCMemoryInfo describes the last GC, which can predate unloading
-        // several video devices. Check current physical/commit headroom
-        // only at a trim boundary, never once per frame or per input.
-        MemoryStatus status=new(){Length=(uint)Marshal.SizeOf<MemoryStatus>()};
-        return GlobalMemoryStatusEx(ref status) && status.Load<90 &&
-            status.AvailablePhysical>=(1536UL<<20) && status.AvailableCommit>=(768UL<<20);
-    }
-
     private async Task RetireWhenIdle()
     {
         int wait=1250;
@@ -148,7 +141,7 @@ internal sealed class SeekPresenter : IDisposable
                 // allocation. Preserve it for a short editing burst. Trim all
                 // readers promptly under memory pressure or on parking.
                 if(elapsed<1250){wait=(int)(1250-elapsed);continue;}
-                int grace=_video?.UsingAvc==true && RoomForWorkspace()?2100:1250;
+                int grace=_video?.UsingAvc==true && OriginalFrames.RoomForWorkspace()?2100:1250;
                 if(elapsed<grace){wait=(int)(grace-elapsed);continue;}
                 // Return full-size pixel pools first. A second idle pass
                 // releases all tables and small converters. No timer polling
@@ -172,6 +165,15 @@ internal sealed class SeekPresenter : IDisposable
         lock(_gate)
         {
             if(_closed || _failed || Environment.TickCount64-_lastUse<25_000 || !_trimmed)return;
+            // Do not tear down the resume path in the middle of initial
+            // reference preparation. This extension is bounded and is
+            // disabled under memory pressure or while parked.
+            if(_original is {ReferenceCount:>0,Parked:false,PlaybackBusy:false} index &&
+               !index.Worker.IsCompleted && Environment.TickCount64-_lastUse<60_000 && OriginalFrames.RoomForWorkspace())
+            {
+                _workspaceTimer?.Change(5000,Timeout.Infinite);
+                return;
+            }
             _retire=true;
             _keepWorkspace=false;
             WakeLocked();
@@ -191,7 +193,11 @@ internal sealed class SeekPresenter : IDisposable
         var target=_wanted;
         if(_closed || _failed || target==null) return true;
         if(ReferenceEquals(request,target)) return false;
-        return request.Mode!=target.Mode || request.Mode is not (Mode.Scrub or Mode.Hover);
+        if(request.Mode!=target.Mode || request.Mode is not (Mode.Scrub or Mode.Hover))return true;
+        // Abandon expensive distant walks when the pointer has left the
+        // area, while allowing small movements to display a recent frame.
+        return !ReferenceEquals(request.Run.Source,target.Run.Source) ||
+            Math.Abs(request.Tick-target.Tick)>11_000 && _video is {PacketDepth:>60,ReferenceDepth:<0};
     }
 
     // Keep Media Foundation and D3D work on one MTA worker for a burst.
@@ -260,6 +266,7 @@ internal sealed class SeekPresenter : IDisposable
                     Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
                     Decisions.Enqueue(new{target=EditSession.Time(request.Run.SourceStart+request.Tick-request.Run.From).Ticks,
                         stamp=_video.DecodedStamp,end=_video.DecodedEnd,readMs=Math.Round(_video.ReadMs,2),
+                        referenceDepth=_video.ReferenceDepth,packetDepth=_video.PacketDepth,hevc=_video.Hevc,
                         wasTrimmed,readyBefore,directPackets=_video.DirectPackets,indexed=_video.Indexed,hardware=_video.HardwareFrames});
                 }
 #endif

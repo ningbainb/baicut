@@ -73,8 +73,36 @@ internal sealed partial class EditorWindow
         _scroll.Content = _timeline;
         Put(panel, _scroll, 1, 2);
         _scroll.SizeChanged += (_, _) => DrawTimeline();
+        double lastX=0;
+        long viewPosition=0;
+        SeekPresenter? owner=null;
+        var settle=DispatcherQueue.CreateTimer();
+        settle.IsRepeating=false;
+        settle.Interval=TimeSpan.FromMilliseconds(220);
+        bool CanHint()=>Ready && !_dialog && !_opening && !_parked && !_clock.IsRunning &&
+            _scrubPointer==null && _quality==2160 && _originalFrames!=null && _seekPresenter!=null &&
+            _scroll.ScrollableWidth>0 && _scroll.ViewportWidth>0 && _trackWidth>0 && Edit.Duration>0;
+        settle.Tick+=(_,_) =>
+        {
+            var current=owner;
+            owner=null;
+            if(current==null || current!=_seekPresenter || viewPosition!=_position || !CanHint())return;
+            current.HintViewport(Math.Clamp(T(_scroll.HorizontalOffset+_scroll.ViewportWidth/2),0,Edit.Duration-1));
+        };
         _scroll.ViewChanged += (_, _) =>
         {
+            if(Math.Abs(_scroll.HorizontalOffset-lastX)>=1)
+            {
+                lastX=_scroll.HorizontalOffset;
+                settle.Stop();
+                owner=null;
+                if(CanHint())
+                {
+                    owner=_seekPresenter;
+                    viewPosition=_position;
+                    settle.Start();
+                }
+            }
             MapPosition();
             _labelShift.Y = -_scroll.VerticalOffset;
             if (_closed || _scrollPending || _scrubPointer != null || _session == null ||
@@ -329,19 +357,28 @@ internal sealed partial class EditorWindow
 
     private bool _laneWasMotion;
     private readonly Microsoft.UI.Xaml.Shapes.Path _cacheLine=new(){IsHitTestVisible=false,Fill=ColorOf(0x309C7B)};
+    private readonly Microsoft.UI.Xaml.Shapes.Path _referenceLine=new(){IsHitTestVisible=false,Fill=ColorOf(0x71839C)};
+    private int _coverageQueued;
     private void CoverageChanged(OriginalFrames index)
     {
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>
+        if(Interlocked.Exchange(ref _coverageQueued,1)!=0)return;
+        if(!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>
         {
-            if(!_closed && ReferenceEquals(index,_originalFrames))DrawCoverage();
-        });
+            Interlocked.Exchange(ref _coverageQueued,0);
+            if(!_closed)DrawCoverage();
+        }))Interlocked.Exchange(ref _coverageQueued,0);
     }
 
     private void DrawCoverage()
     {
-        _cacheLine.Data=null;
+        _cacheLine.Data=_referenceLine.Data=null;
         if(!Ready || _quality!=2160 || _originalFrames==null || _trackWidth<=0)return;
-        var pages=_originalFrames.Coverage();
+        DrawCoverage(_referenceLine,_originalFrames.Accelerated());
+        DrawCoverage(_cacheLine,_originalFrames.Coverage());
+    }
+
+    private void DrawCoverage(Microsoft.UI.Xaml.Shapes.Path line,PreviewPage[] pages)
+    {
         if(pages.Length==0)return;
         double left=Math.Max(0,_scroll.HorizontalOffset-345);
         double right=_scroll.HorizontalOffset+Math.Max(200,_scroll.ActualWidth)+345;
@@ -355,7 +392,7 @@ internal sealed partial class EditorWindow
             geometry.Children.Add(new RectangleGeometry{Rect=new Windows.Foundation.Rect(x,0,
                 Math.Max(1,Math.Min(right,X(span.End))-x),2)});
         }
-        _cacheLine.Data=geometry;
+        line.Data=geometry;
     }
 
     private void DrawTimeline()
@@ -388,6 +425,7 @@ internal sealed partial class EditorWindow
         }
         var edit = Edit;
         _timing.Text = $"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}";
+        Pin(_timeline,_referenceLine,0,28);
         Pin(_timeline,_cacheLine,0,28);
         DrawCoverage();
         double seconds = edit.Duration / 90000d;

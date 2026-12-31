@@ -19,10 +19,16 @@ public sealed class StudioTrack
     public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
     private readonly int _width, _height;
     public long SourcePixels=>(long)_width*_height;
-    public bool CanPlayPlane=>_video!=null && Path.GetExtension(Source).Equals(".mp4",StringComparison.OrdinalIgnoreCase);
+    public bool CanPlayPlane=>_video!=null && LocalFrames.IsMovie(Source);
     public VideoAsset AngleSource(Guid id)=>PreviewAsset(id)??throw new InvalidDataException("需要视频素材。");
     internal bool HighResolution=>_video!=null && (long)_width*_height>2560*1440;
-    internal VideoAsset? PreviewAsset(Guid id) => _video==null ? null:new VideoAsset(id,Source,_video);
+    private VideoAsset? _preview;
+    internal VideoAsset? PreviewAsset(Guid id)
+    {
+        if(_video==null)return null;
+        var prior=_preview;
+        return prior?.Id==id?prior:_preview=new VideoAsset(id,Source,_video);
+    }
 
     private StudioTrack(StorageFile file, LayerType kind, BackgroundAudioTrack? audio, MediaClip? video, int width, int height)
     {

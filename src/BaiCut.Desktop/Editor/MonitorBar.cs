@@ -176,7 +176,7 @@ internal sealed partial class EditorWindow
         foreach (int mode in new[] { 720, 2160 })
         {
             bool active = _quality == mode;
-            var b = ActionKey(Copy(mode == 720 ? "流畅" : "原画", 10.5, active ? Text : Sub, 600), mode == 720 ? "720p 轻量预览" : "原片预览，最高 4K。时间尺下的绿色细线表示该段原画已缓存，未覆盖的部分直接解码。", () =>
+            var b = ActionKey(Copy(mode == 720 ? "流畅" : "原画", 10.5, active ? Text : Sub, 600), mode == 720 ? "720p 轻量预览" : "原片预览，最高 4K。时间尺下蓝灰线表示参考帧已就绪，绿线表示原画已缓存。空白段仍可点击，会直接从原片解码。", () =>
             {
                 if (_quality == mode) return;
                 _quality = mode; SavePreferences(); QualityButtons();

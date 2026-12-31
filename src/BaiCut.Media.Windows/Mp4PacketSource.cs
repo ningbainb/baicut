@@ -7,21 +7,21 @@ namespace BaiCut.Media.Windows;
 // Read the MP4's existing compressed-sample offsets once. No pixel data or
 // disk index is generated. Only a single local, self-contained mdat and
 // one unfragmented video track are eligible. Every failure falls back to MF.
-internal sealed class AvcPacketSource : IDisposable
+internal sealed class Mp4PacketSource : IDisposable
 {
     private readonly FileStream _file;
     private readonly byte[] _packet;
-    internal AvcSampleTable Table {get;}
+    internal Mp4SampleTable Table {get;}
 
-    private AvcPacketSource(FileStream file,AvcSampleTable table)
+    private Mp4PacketSource(FileStream file,Mp4SampleTable table)
     {
         _file=file;Table=table;
         _packet=GC.AllocateUninitializedArray<byte>(table.MaxSampleBytes+table.Header.Length,pinned:true);
     }
 
-    internal static AvcPacketSource? Open(VideoAsset source)
+    internal static Mp4PacketSource? Open(VideoAsset source)
     {
-        if(!Path.GetExtension(source.Path).Equals(".mp4",StringComparison.OrdinalIgnoreCase) ||
+        if(!LocalFrames.IsMovie(source.Path) ||
             !Path.IsPathFullyQualified(source.Path) || source.Path.StartsWith(@"\\",StringComparison.Ordinal))return null;
         FileStream? input=null;
         try
@@ -60,9 +60,9 @@ internal sealed class AvcPacketSource : IDisposable
                 input.Position=position+size;
             }
             if(movie==null || begin<0)return null;
-            var table=AvcSampleTable.Parse(movie,begin,end,source.Width,source.Height);
+            var table=Mp4SampleTable.Parse(movie,begin,end,source.Width,source.Height);
             if(Math.Abs(table.DurationTicks-EditSession.Time(source.Duration).Ticks)>TimeSpan.TicksPerMillisecond)return null;
-            var result=new AvcPacketSource(input,table);
+            var result=new Mp4PacketSource(input,table);
             input=null;
             return result;
         }
@@ -82,7 +82,7 @@ internal sealed class AvcPacketSource : IDisposable
         _file.ReadExactly(packet);
         data=Marshal.UnsafeAddrOfPinnedArrayElement(_packet,0);
         length=offset+frame.Bytes;
-        return AvcSampleTable.ToAnnexB(packet,key);
+        return Mp4SampleTable.ToAnnexB(packet,key,Table.Hevc);
     }
 
     public void Dispose()=>_file.Dispose();

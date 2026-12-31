@@ -7,7 +7,7 @@
 BEGIN
   "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>\r\n"
   "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">\r\n"
-  "  <assemblyIdentity version=""0.1.0.21"" processorArchitecture=""amd64"" name=""BaiCut.Setup"" type=""win32""/>\r\n"
+  "  <assemblyIdentity version=""0.1.0.22"" processorArchitecture=""amd64"" name=""BaiCut.Setup"" type=""win32""/>\r\n"
   "  <description>BaiCut Installer</description>\r\n"
   "  <dependency>\r\n"
   "    <dependentAssembly>\r\n"

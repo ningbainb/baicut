@@ -11,34 +11,45 @@
 #include "PlanePool.h"
 #define API __declspec(dllexport)
 typedef struct BCReader {
+    BCPlanes surfaces; // first member, also used by the optional allocator
     AVCodecContext *codec;
-    BCPlanes surfaces;
+    uint8_t *anchor;
+    int armed, step, length;
+    int64_t goal;
+    atomic_int invalid;
+    atomic_llong filled;
     AVPacket *packet;
     AVFrame *frame;
     int width, height;
 } BCReader;
 
+#include "Reference.h"
+
 API void bc_avc_close(BCReader *r)
 {
     if (!r) return;
     avcodec_free_context(&r->codec);
+    av_freep(&r->anchor);
     av_frame_free(&r->frame);
     av_buffer_pool_uninit(&r->surfaces.pool);
     av_packet_free(&r->packet);
     free(r);
 }
 
-API int bc_avc_abi(void) { return 4; }
+API int bc_avc_abi(void) { return 5; }
 
-API BCReader *bc_avc_open(int width, int height, int threads)
+API BCReader *bc_avc_open_codec(int width, int height, int threads, int hevc)
 {
     if (width < 32 || width > 4096 || height < 32 || height > 4096 ||
         ((width | height) & 1) || threads < 1 || threads > 12) return NULL;
-    const AVCodec *avc = avcodec_find_decoder(AV_CODEC_ID_H264);
+    if (hevc != 0 && hevc != 1) return NULL;
+    const AVCodec *avc = avcodec_find_decoder(hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
     BCReader *r = calloc(1, sizeof(*r));
     if (!avc || !r) { free(r); return NULL; }
     r->width = width;
     r->height = height;
+    atomic_init(&r->invalid,0);
+    atomic_init(&r->filled,-1);
     r->codec = avcodec_alloc_context3(avc);
     r->frame = av_frame_alloc();
     r->packet = av_packet_alloc();
@@ -46,8 +57,8 @@ API BCReader *bc_avc_open(int width, int height, int threads)
         r->codec->max_pixels = 4096 * 4096;
         r->codec->thread_type = FF_THREAD_FRAME;
         r->codec->thread_count = threads;
-        if (bc_planes_init(&r->surfaces,width,height)) {
-            r->codec->opaque=&r->surfaces;
+        r->codec->opaque=r;
+        if (bc_planes_init(&r->surfaces,width,height,!hevc)) {
             r->codec->get_buffer2=bc_get_picture;
         }
         r->codec->pkt_timebase = (AVRational){1, 10000000};
@@ -66,6 +77,7 @@ API int bc_avc_begin(BCReader *r)
     if (!r) return 0;
     av_frame_unref(r->frame);
     avcodec_flush_buffers(r->codec);
+    r->armed=0; // reuse one buffer for this edit burst
     return 1;
 }
 
@@ -75,6 +87,7 @@ API int bc_avc_begin(BCReader *r)
 API int bc_avc_park(BCReader *r)
 {
     if (!bc_avc_begin(r)) return 0;
+    av_freep(&r->anchor);
     BCPlanes *a = &r->surfaces;
     if (a->pool) {
         av_buffer_pool_uninit(&a->pool);
@@ -142,6 +155,8 @@ API int bc_avc_copy(BCReader *r, uint8_t *dst, int capacity, int64_t pts)
             if (f->decode_error_flags || (f->flags & AV_FRAME_FLAG_CORRUPT)) return 0;
         } while (f->pts != pts);
     }
+    if (r->armed && (atomic_load(&r->invalid) ||
+        (!r->step && (pts<=r->goal || atomic_load(&r->filled)!=r->goal)))) return 0;
     if (f->format != AV_PIX_FMT_YUV420P || f->width != r->width || f->height != r->height ||
         !f->data[0] || !f->data[1] || !f->data[2] || (f->flags & AV_FRAME_FLAG_INTERLACED) ||
         f->linesize[0] < r->width || f->linesize[1] < r->width/2 || f->linesize[2] < r->width/2)

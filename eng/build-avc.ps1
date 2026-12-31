@@ -45,8 +45,8 @@ else{
     }
 }
 $tar=Join-Path $env:SystemRoot 'System32/tar.exe'
-$settings='--disable-all --disable-doc --disable-programs --disable-network --disable-autodetect --enable-debug=0 --disable-stripping --disable-pthreads --enable-w32threads --enable-static --disable-shared --disable-hwaccels --enable-avutil --enable-avcodec --enable-decoder=h264 --enable-optimizations --disable-symver --arch=x86_64 --target-os=mingw32 --enable-cross-compile --nm=true --cc="zig cc -target x86_64-windows-gnu" --ar="zig ar" --ranlib="zig ranlib" --host-cc="zig cc -target x86_64-windows-gnu" --extra-cflags="-O3 -fno-strict-aliasing -ffunction-sections -fdata-sections" --extra-ldflags="-O3" --x86asmexe=nasm'
-$local=(New-Item -ItemType Directory -Path (Join-Path $root 'artifacts/native/ffmpeg-9.1-x64') -Force).FullName
+$settings='--disable-all --disable-doc --disable-programs --disable-network --disable-autodetect --enable-debug=0 --disable-stripping --disable-pthreads --enable-w32threads --enable-static --disable-shared --disable-hwaccels --enable-avutil --enable-avcodec --enable-decoder=h264,hevc --enable-optimizations --disable-symver --arch=x86_64 --target-os=mingw32 --enable-cross-compile --nm=true --cc="zig cc -target x86_64-windows-gnu" --ar="zig ar" --ranlib="zig ranlib" --host-cc="zig cc -target x86_64-windows-gnu" --extra-cflags="-O3 -fno-strict-aliasing -ffunction-sections -fdata-sections" --extra-ldflags="-O3" --x86asmexe=nasm'
+$local=(New-Item -ItemType Directory -Path (Join-Path $root 'artifacts/native/ffmpeg-9.1-video-x64') -Force).FullName
 Push-Location $local
 try {
     & $tar -xf $nasm
@@ -62,7 +62,7 @@ try {
         & $tar -xf $archive
         if($LASTEXITCODE){throw 'FFmpeg extraction failed'}
     }else{
-        & $tar -xf $archive 'ffmpeg-9.1/libavcodec/h264_slice.c' 'ffmpeg-9.1/libavcodec/h264dec.c'
+        & $tar -xf $archive 'ffmpeg-9.1/libavcodec/h264_slice.c' 'ffmpeg-9.1/libavcodec/h264dec.c' 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c'
         if($LASTEXITCODE){throw 'FFmpeg source refresh failed'}
     }
     if(!$WithoutSkipRuns){
@@ -86,6 +86,8 @@ $reuse=@'
     }
 '@
         if(!$decode.Contains($free)){throw 'Unexpected H.264 flush layout'}
+        $decode=$decode.Replace('#include "threadframe.h"',"#include `"threadframe.h`"`nint bc_substituted_idr(const AVCodecContext *, const AVFrame *);")
+        $decode=$decode.Replace('if (!FIELD_PICTURE(h) && h->current_slice && h->enable_er &&','if (!bc_substituted_idr(h->avctx,h->cur_pic.f) && !FIELD_PICTURE(h) && h->current_slice && h->enable_er &&')
         [IO.File]::WriteAllText($flush,$decode.Replace($free,$reuse),[Text.UTF8Encoding]::new($false))
         $file=Join-Path $local 'ffmpeg-9.1/libavcodec/h264_slice.c'
         $s=[IO.File]::ReadAllText($file)
@@ -106,6 +108,48 @@ $replace=@'
 '@
 if(!$s.Contains($hook) -or !$s.Contains($call)){throw 'mismatch H264 decoder source'}
 $code=[IO.File]::ReadAllText("$src/SkipRun.inc")
+# Both video decoders use the library's normal IDR/POC/reference
+# management. The additional hooks operate only on an armed reader.
+function Set-CodecHook([string]$Text,[string]$Token,[string]$Replacement) {
+    if($Text.Split($Token,[StringSplitOptions]::None).Length -ne 2){throw "Unexpected FFmpeg layout: $Token"}
+    return $Text.Replace($Token,$Replacement)
+}
+$code+=[Environment]::NewLine+[IO.File]::ReadAllText("$src/ReferenceAvc.inc")
+$entry='    if (ff_decode_skip_all_pixels(avctx)) {'
+$s=Set-CodecHook $s $entry @'
+    int bc_action=bc_avc_reference(h,0);
+    if(bc_action<0){h->nb_slice_ctx_queued=0;return bc_action;}
+    if (bc_action || ff_decode_skip_all_pixels(avctx)) {
+'@
+$s=Set-CodecHook $s "finish:`n    h->nb_slice_ctx_queued = 0;" @'
+finish:
+    if (ret>=0 && bc_avc_reference(h,1)<0)ret=AVERROR_INVALIDDATA;
+    h->nb_slice_ctx_queued = 0;
+'@
+$hevcFile=Join-Path $local 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c'
+$h=[IO.File]::ReadAllText($hevcFile)
+$before='static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,'
+$h=Set-CodecHook $h $before ([IO.File]::ReadAllText("$src/ReferenceHevc.inc")+"`n"+$before)
+$h=Set-CodecHook $h '    s->poc               = s->sh.poc;' @'
+    s->poc               = s->sh.poc;
+    /* Only the two non-displayed predecessors are relocated. The real
+     * saved slice and all following slices retain their source POC and RPS. */
+    int bc_seed=bc_seed_depth(s->avctx);
+    if (bc_seed>=0) {
+        if (IS_IDR(s)) s->poc = s->sh.poc = bc_seed-2;
+        else if (s->poc_tid0==bc_seed-2) s->poc = s->sh.poc = bc_seed-1;
+    }
+'@
+$h=Set-CodecHook $h '    s->slice_initialized = 1;' @'
+    s->slice_initialized = 1;
+    int bc_action=bc_hevc_reference(s,l,0);
+    if(bc_action)return bc_action<0?bc_action:0;
+'@
+$h=Set-CodecHook $h '    av_log(s->avctx, AV_LOG_DEBUG, "Decoded frame with POC' @'
+    if (bc_hevc_reference(s,l,1)<0)return AVERROR_INVALIDDATA;
+    av_log(s->avctx, AV_LOG_DEBUG, "Decoded frame with POC
+'@
+[IO.File]::WriteAllText($hevcFile,$h,[Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText($file,$s.Replace($hook,$code+[Environment]::NewLine+$hook).Replace($call,$replace),[Text.UTF8Encoding]::new($false))
     }
     if($configure){
@@ -116,9 +160,10 @@ $code=[IO.File]::ReadAllText("$src/SkipRun.inc")
     if(!(Select-String -LiteralPath 'configure.log' -SimpleMatch 'License: LGPL version 2.1 or later' -Quiet)){
         throw 'Unexpected FFmpeg feature or license configuration'
     }
-    # Rebuild both translation units even when restoring an older archive timestamp.
+    # Rebuild patched translation units even when restoring an older archive timestamp.
     (Get-Item 'ffmpeg-9.1/libavcodec/h264_slice.c').LastWriteTimeUtc=[datetime]::UtcNow
     (Get-Item 'ffmpeg-9.1/libavcodec/h264dec.c').LastWriteTimeUtc=[datetime]::UtcNow
+    (Get-Item 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c').LastWriteTimeUtc=[datetime]::UtcNow
     & $bash -c ("cd build && make -j$Jobs libavcodec/libavcodec.a libavutil/libavutil.a > ../compile.log 2>&1")
     if($LASTEXITCODE){Get-Content compile.log -Tail 16;throw 'AVC build failed.'}
     $lib=Join-Path $output 'BaiCut.Avc.dll'

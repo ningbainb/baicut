@@ -29,7 +29,7 @@ public sealed partial class PausedVideo : IDisposable
     private PointerEffect? _effect;
     private IPropertySet? _controls;
     private LocalFrames? _reader;
-    private AvcSeekReader? _avc;
+    private VideoSeekReader? _avc;
     private bool _disableAvc;
     public long DecodedStamp {get; private set;}
     public long DecodedEnd {get; private set;}
@@ -38,17 +38,21 @@ public sealed partial class PausedVideo : IDisposable
     private bool _noDxva;
     public bool Indexed {get; private set;}
     public bool HardwareFrames=>_reader?.Direct==true;
+    public int ReferenceDepth=>Indexed?-1:_avc?.ReferenceDepth??-1;
+    public int PacketDepth=>Indexed?-1:_avc?.PacketDepth??-1;
+    public bool Hevc=>_avc?.Hevc==true;
     public bool DirectPackets=>!Indexed && _avc?.DirectPackets==true;
+    public bool DecoderAdvancing=>_avc?.Advancing==true;
     public bool UsingAvc=>_avc!=null;
     public void PrimeOnPartialHit(Func<bool> cancelled)
     {
         var source=_source;
         if(!Indexed || _avc!=null || _disableAvc || source==null || _original==null ||
            _original.Complete(source) || _original.IsShort(source) || !OriginalFrames.Eligible(source) ||
-           !AvcSeekReader.Available || cancelled())return;
+           !VideoSeekReader.Available || cancelled())return;
         try
         {
-            _avc=new AvcSeekReader(source);
+            _avc=new VideoSeekReader(source);
             _avc.Prime(cancelled);
         }
         catch(Exception ex) when(ex is not OutOfMemoryException)
@@ -214,15 +218,15 @@ public sealed partial class PausedVideo : IDisposable
                 _original.PrioritizeSeek();
                 // Decode an unindexed dependency chain in parallel. All
                 // cropping, optics, the cursor and PiP still run on D3D.
-                if(!_disableAvc && (_avc!=null || AvcSeekReader.Available))
+                if(!_disableAvc && (_avc!=null || VideoSeekReader.Available))
                 {
                     bool ReadOriginal()
                     {
                         try
                         {
-                            _avc??=new AvcSeekReader(source);
+                            _avc??=new VideoSeekReader(source);
                             long at=prepare?Math.Min(target,8*TimeSpan.TicksPerSecond/(long)source.Fps):target;
-                            return _avc.Read(at,cancelled,ref _unpacked,static (_,_,_,_,_)=>{});
+                            return _avc.Read(at,cancelled,ref _unpacked,static (_,_,_,_,_)=>{},_original.References);
                         }
                         catch(Exception ex) when(ex is not OutOfMemoryException)
                         {

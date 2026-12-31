@@ -13,7 +13,7 @@ namespace BaiCut.Media.Windows;
 public sealed class AngleSurface : IDisposable
 {
     public sealed record Feed(VideoAsset Source,LayerClip Layer,FrameRect Box);
-    public static bool Supported=>AvcSeekReader.Available;
+    public static bool Supported=>VideoSeekReader.Available;
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _context;
     private readonly List<Plane> _planes=[];
@@ -43,7 +43,7 @@ public sealed class AngleSurface : IDisposable
             using var adapter=dxgi.GetAdapter();
             using var factory=adapter.GetParent<IDXGIFactory2>();
             long allBytes=feeds.Sum(f=>(long)f.Source.Width*f.Source.Height*3/2);
-            int depth=(int)Math.Clamp((36L<<20)/Math.Max(1,allBytes),3,12);
+            int depth=(int)Math.Clamp((20L<<20)/Math.Max(1,allBytes),3,8);
             foreach(var feed in feeds)_planes.Add(new Plane(this,factory,feed,depth));
         }
         catch{DisposeResources();throw;}
@@ -157,7 +157,7 @@ public sealed class AngleSurface : IDisposable
             var asset=feed.Source;
             _end=EditSession.Time(Math.Min(asset.Duration,feed.Layer.Offset+feed.Layer.Length)).Ticks;
             int size=checked(asset.Width*asset.Height*3/2);
-            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*.25),4,12));
+            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*.18),3,8));
             for(int i=0;i<capacity;i++)_spare.Enqueue(new Slot(size));
             try
             {
@@ -202,7 +202,7 @@ public sealed class AngleSurface : IDisposable
         {
             try
             {
-                using var reader=new AvcSeekReader(_feed.Source,plane:true);
+                using var reader=new VideoSeekReader(_feed.Source,plane:true);
                 while(!_owner._closed)
                 {
                     long from;
@@ -214,25 +214,28 @@ public sealed class AngleSurface : IDisposable
                         from=_requested;epoch=_epoch;_pending=false;
                     }
                     bool Stale()=>_owner._closed || Volatile.Read(ref _epoch)!=epoch;
-                    void Publish(MappedSubresource map,int rows,long pts,long end)
+                    bool Publish(long pts,long end)
                     {
                         Slot slot;
                         lock(_gate)
                         {
                             while(_spare.Count==0 && !Stale())Monitor.Wait(_gate);
-                            if(Stale())return;
+                            if(Stale())return false;
                             slot=_spare.Dequeue();
                         }
-                        map.AsSpan(slot.Bytes.Length).CopyTo(slot.Bytes);
+                        bool copied=reader.CopyReady(slot.Bytes,pts);
                         slot.Start=pts;slot.End=end;slot.Hd=reader.Hd;slot.Full=reader.FullRange;
+                        bool wake;
                         lock(_gate)
                         {
-                            if(Stale()){_spare.Enqueue(slot);return;}
+                            if(!copied || Stale()){_spare.Enqueue(slot);return false;}
+                            wake=_ready.Count==0;
                             _ready.Enqueue(slot);
                         }
-                        _owner._wake.Set();
+                        if(wake)_owner._wake.Set();
+                        return true;
                     }
-                    if(!reader.Range(from,_end,Publish,Stale) && !Stale()){_owner.Fail();return;}
+                    if(!reader.PlayForward(from,_end,Publish,Stale) && !Stale()){_owner.Fail();return;}
                 }
             }
             catch(Exception){_owner.Fail();}

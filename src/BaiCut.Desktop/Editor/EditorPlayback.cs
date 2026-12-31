@@ -448,7 +448,7 @@ internal sealed partial class EditorWindow
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
-                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.Worker.IsCompleted)
+                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.ReferenceCount>0 || _originalFrames.Worker.IsCompleted)
                         _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
@@ -798,6 +798,14 @@ internal sealed partial class EditorWindow
             async Task SafetyNet()
             {
                 await Task.Delay(rawUhd?165:78);
+                // A far miss may legitimately be walking hundreds of
+                // references. Do not start a second UHD decode for the
+                // same target while the exact reader still makes progress.
+                for(int i=0;rawUhd && !sent && i<28 && _seekPresenter?.DecoderAdvancing==true;i++)
+                {
+                    if(_closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial)return;
+                    await Task.Delay(65);
+                }
                 if(!sent) Sync();
                 // Keep the last correct texture visible while paused. A seek
                 // acknowledgment can precede actual MediaComposition pixels.

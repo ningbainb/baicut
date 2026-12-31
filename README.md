@@ -123,6 +123,8 @@
 <details>
 <summary>4K 原画跳转有多快？查看实测条件与逐组数据</summary>
 
+**Alpha 22 本地预览**　4K60 原片加六路画中画，每 240 帧一个关键帧。首跳时已有参考，H.264 用时 59.82 ms，HEVC 用时 69.07 ms。参考准备完毕后另测 48 个位置，最慢 73.89 ms。完全没有参考的中段分别要 215.15 ms 和 611.98 ms。[逐次实测](docs/performance.md) · [Mac 功能对照](docs/mac-parity.md)
+
 **Alpha 21 开发预览**　沿用 4K60 动态测试片和三路画中画，测试 24 个没有命中原画缓存的位置，第一跳 68.75 ms，P95 75.82 ms，最慢 87.08 ms。GOP 长度为 60 帧，未使用低清代理。播放工作集约 707 MiB。[查看实测范围与局限](docs/performance.md)。
 
 **Alpha 20**　已加入[跨轨框选、整组移动和主画面互换](docs/guide.md#跨轨剪辑alpha-20-预览版)。本机 10 分钟短 GOP 合成片加三层画中画，直接读取原片，24 次跳转最慢 78.14 ms。
@@ -151,7 +153,7 @@ pwsh -File ./eng/check.ps1
 dotnet run -c Release --project src/BaiCut.Desktop
 ```
 
-部分离线特效与 720p 预览副本需要自行安装 `ffmpeg.exe`。Alpha 21 的可选 [H.264 解码组件](third_party/ffmpeg/README.md) 只供原画预览使用，开发者可用 `pwsh -File eng/build-avc.ps1` 构建。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
+部分离线特效与 720p 预览副本需要自行安装 `ffmpeg.exe`。Alpha 22 的可选 [H.264 与 HEVC 解码组件](third_party/ffmpeg/README.md) 只供原画预览使用，开发者可用 `pwsh -File eng/build-avc.ps1` 构建。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
 
 **隐私提醒**　系统声音可能录入其他窗口的声音。原片、字幕、鼠标位置和临时预览文件可能包含敏感内容。使用外部助手前，请确认可以把相应提示词、字幕和时间线信息发送到所选服务。提交问题时只用合成素材或脱敏数据。
 

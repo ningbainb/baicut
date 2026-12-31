@@ -1,9 +1,14 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
+param([ValidateSet('hevc','h264')][string]$LongGop,[switch]$SixAngles,
+    [ValidateRange(0,4)][int]$LoadWorkers=0,[ValidateRange(0,60000)][int]$MaxUnpreparedMs=0,[switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
     [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[switch]$Uncached,[switch]$VaryDepth,[switch]$AfterIdle,[string]$Fixture,
     [ValidateRange(0,10000)][int]$MaxOverlayGapMs=0,[ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
-if($VaryDepth -or $AfterIdle){$Uncached=$true}
+if($SixAngles){$Complex=$true}
+if($LongGop){
+    if(!$Fixture -or $ShortGop -or $Uncached -or $Cycles -lt 3){throw 'Specify the original synthetic -Fixture and at least three cycles for this comparison.'}
+    $Complex=$WaitForIndex=$VaryDepth=$true
+}elseif($VaryDepth -or $AfterIdle){$Uncached=$true}
 if($Uncached){
     if($ShortGop -or $WaitForIndex -or $Cycles -lt 3){throw 'Uncached requires at least three long-GOP cycles and no index wait.'}
     $Complex=$true
@@ -31,6 +36,8 @@ try {
         New-Item -Path "$dest/check-pixels.bench" -ItemType File |Out-Null
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
+    if($LongGop){$LongGop|Set-Content "$dest/longgop.bench"}
+    if($LoadWorkers){$LoadWorkers|Set-Content "$dest/load.bench"}
     if($Original4K){New-Item -Path "$dest/original.bench" -ItemType File|Out-Null}
     if($AfterIdle){New-Item -Path "$dest/idle.bench" -ItemType File|Out-Null}
     if($VaryDepth){New-Item -Path "$dest/vary.bench" -ItemType File|Out-Null}
@@ -49,6 +56,19 @@ try {
             if($LASTEXITCODE){throw 'Camera generation failed.'}
         }
     }
+    if($SixAngles){
+        New-Item -ItemType File -Path "$dest/six.bench"|Out-Null
+        # Each inset has a distinct 30 Hz motion pattern and its own second
+        # marker. Keep the sample tile at the centre of the inset clear.
+        for($angle=2;$angle -le 4;$angle++){
+            $aux=$source.Replace('1920x1080:r=60','960x540:r=30').Replace('floor(t)',"floor(t+$angle)")
+            $aux+="[background];testsrc2=size=448x152:rate=30,hue=h=$($angle*82)[motion];[background][motion]overlay=x=100+70*sin(t*$angle):y=355"
+            ffmpeg -v error -nostdin -n -f lavfi -i $aux -t 24 -an -pix_fmt yuv420p -threads 3 -c:v libx264 -preset ultrafast -g 24 -bf 0 "$dest/small$angle.mp4"
+            if($LASTEXITCODE){throw 'Stress angle failed.'}
+            ffmpeg -v error -nostdin -n -stream_loop ($Cycles-1) -i "$dest/small$angle.mp4" -c:v copy "$dest/angle$angle.mp4"
+            if($LASTEXITCODE){throw 'Stress angle loop failed.'}
+        }
+    }
     if($Fixture){
         # Only the two previously measured synthetic clips are permitted.
         $known=@{'screen.mp4'='B8455D550CBFE73AFADA2C65735DB6263A9FCF84489AFE820745E0722B333480';
@@ -56,6 +76,15 @@ try {
         foreach($name in $known.Keys){
             $path=Join-Path $Fixture $name
             if((Get-FileHash -LiteralPath $path).Hash -ne $known[$name]){throw "Unknown synthetic fixture $name"}
+            if($LongGop -and $name -eq 'screen.mp4'){
+                $encoded=Join-Path $dest "$LongGop-240.mp4"
+                $codecArgs=if($LongGop -eq 'hevc'){
+                    @('-c:v','libx265','-preset','ultrafast','-tag:v','hvc1','-x265-params','pools=4:frame-threads=2:keyint=240:min-keyint=240:scenecut=0:open-gop=0:bframes=0:log-level=error')
+                }else{@('-c:v','libx264','-threads','5','-preset','ultrafast','-g','240','-keyint_min','240','-sc_threshold','0','-bf','0')}
+                ffmpeg -v error -nostdin -n -threads 3 -i $path -an -pix_fmt yuv420p @codecArgs $encoded
+                if($LASTEXITCODE){throw 'Long GOP fixture failed.'}
+                $path=$encoded
+            }
             if($ShortGop -and $name -eq 'screen.mp4' -and $Cycles -gt 1){
                 # Encode the same 24-second fixture once before stream-copying
                 # it. This tests short GOP access on a long, uncached timeline.
@@ -133,6 +162,21 @@ try {
         }
         $observed=Measure-BaiCutPreview $movie $profile.observed 'visible'
         $observed|ConvertTo-Json -Compress
+        if($LongGop){
+            if($profile.decisions.Count -ne 27 -or $profile.hits -or $profile.proxies -or $profile.fallback -or
+                $profile.referenceCount -lt 1 -or $motion.matches -ne 3 -or $observed.matches -ne 24){
+                throw 'Expected three early and 24 prepared exact seeks without frame-cache hits or proxies.'
+            }
+            foreach($d in $profile.decisions){
+                if(!$d.directPackets -or $d.hevc -ne ($LongGop -eq 'hevc') -or $d.indexed -or
+                    $d.stamp -lt 0 -or $d.stamp -gt $d.target+50 -or $d.end -le $d.target+50 -or
+                    $d.referenceDepth -ge $d.packetDepth){throw 'Incorrect codec, reference dependency or presentation timestamp.'}
+            }
+            if($MaxUnpreparedMs -gt 0 -and $motion.maximum -ge $MaxUnpreparedMs){
+                throw "Unprepared window latency $($motion.maximum) ms exceeded the target (< $MaxUnpreparedMs ms)."
+            }
+        }
+        if($SixAngles -and ($profile.overlays -ne 6 -or $profile.cadence.Count -ne 6)){throw 'Six independent video layers expected.'}
         if($MaxOverlayGapMs -gt 0 -and ($motion.longestPulseMs -ge $MaxOverlayGapMs -or $motion.pulseRate -lt 28.5)){
             throw "PiP cadence $($motion.pulseRate) Hz, maximum gap $($motion.longestPulseMs) ms."
         }

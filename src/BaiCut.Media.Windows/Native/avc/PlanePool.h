@@ -33,14 +33,14 @@ typedef struct BCPlanes {
     atomic_uint serial;
 } BCPlanes;
 
-static int bc_planes_init(BCPlanes *a, int width, int height)
+static int bc_planes_init(BCPlanes *a, int width, int height, int track_skips)
 {
     if ((width|height)&15) return 0;
     a->width=width; a->height=height;
     a->pitch=(width+127)&~127;
     a->rows=((height+31)&~31)+4;
     a->cols=width/16;
-    a->map_bytes=(a->cols*(height/16)*4+63)&~63;
+    a->map_bytes=track_skips?((a->cols*(height/16)*4+63)&~63):0;
     a->payload=64+2*a->map_bytes;
     a->plane[0]=a->payload;
     a->plane[1]=a->plane[0]+a->pitch*a->rows+64;
@@ -72,6 +72,7 @@ static int bc_get_picture(AVCodecContext *ctx, AVFrame *pic, int flags)
         pic->linesize[i]=i?a->pitch/2:a->pitch;
         pic->data[i]=buffer->data+a->plane[i];
     }
+    if(!a->map_bytes)return 0;
     // A freshly reconstructed block is unique. A P-skip run will replace
     // that identity with its reference's identity after the row wait.
     uint32_t *toggle=(uint32_t*)buffer->data;
@@ -97,7 +98,7 @@ void bc_trim_strip(AVCodecContext *ctx,AVFrame *dst,const AVFrame *ref,int *firs
 {
     const BCPlanes *a=ctx->opaque;
     int x=*first,count=*length;
-    if(ctx->get_buffer2!=bc_get_picture || !a || x<0 || y<0 || count<1 ||
+    if(ctx->get_buffer2!=bc_get_picture || !a || !a->map_bytes || x<0 || y<0 || count<1 ||
        x+count>a->cols || y>=a->height/16)return;
     uint8_t *to=bc_picture_buffer(a,dst);
     uint8_t *from=bc_picture_buffer(a,ref);

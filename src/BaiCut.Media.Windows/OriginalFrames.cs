@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using BaiCut.Core;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -26,7 +27,13 @@ public sealed class OriginalFrames : IDisposable
     private readonly Dictionary<Guid,VideoAsset> _media=[];
     private readonly Dictionary<PreviewPage,OriginalFramePage> _pages=[];
     private readonly HashSet<Guid> _short=[],_checked=[],_unavailable=[],_systemOnly=[];
-    private readonly HashSet<PreviewPage> _failed=[],_ready=[];
+    private readonly HashSet<PreviewPage> _failed=[],_ready=[],_accelerated=[];
+    private readonly HashSet<Guid> _ordinaryOnly=[];
+    internal SeekReferences References {get;}=new();
+    public int ReferenceCount=>References.Count;
+    public long ReferenceBytes=>References.Bytes;
+    public long SharedReferenceBytes=>References.SharedBytes;
+    public PreviewPage[] Accelerated(){lock(_gate)return _accelerated.ToArray();}
     public event Action<OriginalFrames>? CoverageChanged;
     public PreviewPage[] Coverage(){lock(_gate)return _ready.ToArray();}
     // When decoding a cold target, avoid contending for the same GPU with
@@ -43,7 +50,8 @@ public sealed class OriginalFrames : IDisposable
     }
     private bool ForegroundBusy=>Environment.TickCount64<Interlocked.Read(ref _foregroundUntil);
     private Queue<PreviewPage> _order=[];
-    private PreviewPage? _priority,_producing;
+    private PreviewPage? _producing;
+    private PreviewFocus _focus;
     private int _count,_hits;
     private long _bytes,_access,_budget;
     private volatile bool _closed;
@@ -60,7 +68,7 @@ public sealed class OriginalFrames : IDisposable
     public VideoAsset Source {get;}
     public int Count=>Volatile.Read(ref _count);
     public int Hits=>Volatile.Read(ref _hits);
-    public long Bytes=>Interlocked.Read(ref _bytes);
+    public long Bytes=>Interlocked.Read(ref _bytes)+ReferenceBytes;
     public long BuildMs {get;private set;}
     public bool ShortGop=>IsShort(Source);
     public Task Worker {get;private set;}=Task.CompletedTask;
@@ -69,6 +77,28 @@ public sealed class OriginalFrames : IDisposable
     public static bool Eligible(VideoAsset source)=>LocalFrames.CanRead(source) &&
         (long)source.Width*source.Height>2560*1440 && source.Fps is >=1 and <=120 &&
         Path.IsPathFullyQualified(source.Path) && !source.Path.StartsWith(@"\\",StringComparison.Ordinal);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        internal uint Length,Load;
+        internal ulong TotalPhysical,AvailablePhysical,TotalCommit,AvailableCommit;
+        internal ulong TotalVirtual,AvailableVirtual,ExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+    public static bool RoomForWorkspace()
+    {
+        // GCMemoryInfo describes the last GC, which can predate unloading
+        // several video devices. Check current physical/commit headroom
+        // at trim or background page boundaries, never once per frame.
+        MemoryStatus status=new(){Length=(uint)Marshal.SizeOf<MemoryStatus>()};
+        return GlobalMemoryStatusEx(ref status) && status.Load<90 &&
+            status.AvailablePhysical>=(1536UL<<20) && status.AvailableCommit>=(768UL<<20);
+    }
 
     public OriginalFrames(VideoAsset source) { Source=source; }
 
@@ -121,6 +151,7 @@ public sealed class OriginalFrames : IDisposable
         {
             if(_closed)return;
             foreach(var file in files)_media.TryAdd(file.Id,file);
+            _focus=default;
             _order=new(plan.Where(Candidate));
             StartLocked();
         }
@@ -144,24 +175,26 @@ public sealed class OriginalFrames : IDisposable
     }
 
     private bool Candidate(PreviewPage key)=>_media.ContainsKey(key.Source) && !_short.Contains(key.Source)
-        && !_unavailable.Contains(key.Source) && !_pages.ContainsKey(key) && !_failed.Contains(key);
+        && !_unavailable.Contains(key.Source) && !_pages.ContainsKey(key) && !_accelerated.Contains(key) && !_failed.Contains(key);
 
     private void StartLocked()
     {
-        if(_running || _closed || (_order.Count==0 && !_priority.HasValue))return;
+        if(_running || _closed || (_order.Count==0 && !_focus.Pending))return;
         _running=true;
         Worker=Task.Factory.StartNew(Build,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
     }
 
     // A settled miss gets priority over speculative work. No decoder or
     // filesystem operation runs on the dispatch thread or inside this lock.
-    public void Request(VideoAsset source,long target)
+    public void Request(VideoAsset source,long target,bool viewport=false)
     {
         var key=new PreviewPage(source.Id,Math.Max(0,target)/PageTicks);
         lock(_gate)
         {
-            if(_closed || !Candidate(key) || key==_producing)return;
-            _priority=key;
+            if(_closed)return;
+            if(viewport)_focus.Hint(null);
+            if(!Candidate(key) || key==_producing)return;
+            if(viewport)_focus.Hint(key);else _focus.Seek(key);
             StartLocked();
         }
     }
@@ -176,15 +209,13 @@ public sealed class OriginalFrames : IDisposable
             key=default;source=null!;
             while(!_closed)
             {
-                bool urgent=_priority.HasValue;
-                if(_priority is { } high){ key=high;_priority=null; }
-                else if(!_order.TryDequeue(out key))break;
+                if(!_focus.Take(out key,out bool urgent) && !_order.TryDequeue(out key))break;
                 if(!Candidate(key))continue;
                 source=_media[key.Source];
                 // Do not churn through hours of footage once the budget is
                 // used. Only a user's new working area can evict old pages.
                 long space=Math.Min(_budget/3,Math.Max(64L<<20,_bytes/Math.Max(1,_pages.Count)*2));
-                while(_pages.Count>0 && (_bytes+space>_budget || _count+256>FrameLimit))
+                while(_pages.Count>0 && (Bytes+space>_budget || _count+256>FrameLimit))
                 {
                     if(!urgent){_order.Clear();return false;}
                     var victim=_pages.MinBy(x=>x.Value.Access);
@@ -242,7 +273,7 @@ public sealed class OriginalFrames : IDisposable
                 // page, keep the plan, and resume without a second edit.
                 if(YieldDevice)
                 {
-                    decoder?.Dispose();decoder=null;buffers=null;
+                    decoder?.Dispose();decoder=null;buffers=null;References.ReleaseScratch();
                     _paused=true;
                     if(_stop.Wait(300))break;
                     continue;
@@ -253,7 +284,14 @@ public sealed class OriginalFrames : IDisposable
                     _stop.Wait(125);
                     continue;
                 }
-                if(drive.AvailableFreeSpace<Reserve || !Next(out var key,out var source))break;
+                // Leave headroom for interactive decoders. Discard hints but
+                // retain the bounded plan until the next edit or viewport move.
+                if(drive.AvailableFreeSpace<Reserve || !RoomForWorkspace())
+                {
+                    lock(_gate)_focus=default;
+                    break;
+                }
+                if(!Next(out var key,out var source))break;
                 try
                 {
                     if(decoder?.Source!=source)
@@ -265,18 +303,20 @@ public sealed class OriginalFrames : IDisposable
                             if(source==Source)CompleteStrip();
                             continue;
                         }
-                        if(!_systemOnly.Contains(source.Id) && AvcSeekReader.Available)
+                        if(!_systemOnly.Contains(source.Id) && VideoSeekReader.Available)
                         {
-                            try {decoder=new AvcSeekReader(source,background:true);}
+                            try {decoder=new VideoSeekReader(source,background:true);}
                             catch(Exception e) when(e is not OutOfMemoryException)
                             {
                                 _systemOnly.Add(source.Id);
-                                Debug.WriteLine("Background AVC reader unavailable: "+e.Message);
+                                Debug.WriteLine("Background video reader unavailable: "+e.Message);
                             }
                         }
                         decoder??=new Decoder(source);
                     }
-                    if(!Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve) && !_closed)
+                    bool? sparse=decoder is VideoSeekReader video && !_ordinaryOnly.Contains(source.Id)
+                        ? PrepareReferences(video,key,drive):null;
+                    if(!(sparse??Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve)) && !_closed)
                     {
                         Discard(key);
                         lock(_gate)
@@ -288,17 +328,15 @@ public sealed class OriginalFrames : IDisposable
                 catch(Exception e)
                 {
                     Discard(key);
-                    bool noSpace=e is OriginalFramePage.FullException ||
-                        e is AggregateException group && group.Flatten().InnerExceptions.Any(ex=>ex is OriginalFramePage.FullException);
-                    if(noSpace)
+                    if(OutOfSpace(e))
                     {
                         // A high-entropy page can be larger than the previous
                         // average. Stop speculation instead of trying the
                         // rest of a long source repeatedly against a full disk.
-                        lock(_gate){_order.Clear();_priority=null;}
+                        lock(_gate){_order.Clear();_focus=default;}
                         break;
                     }
-                    if(decoder is AvcSeekReader && e is not OutOfMemoryException)
+                    if(decoder is VideoSeekReader && e is not OutOfMemoryException)
                     {
                         _systemOnly.Add(source.Id);
                         decoder.Dispose();decoder=null;
@@ -320,18 +358,74 @@ public sealed class OriginalFrames : IDisposable
         finally
         {
             decoder?.Dispose();
+            References.ReleaseScratch();
             CompleteStrip();
             lock(_gate)
             {
                 BuildMs+=clock.ElapsedMilliseconds;
                 _running=false;_producing=null;_paused=false;
-                if(_closed || _budget<128L*1024*1024){_order.Clear();_priority=null;}
-                else if(_priority.HasValue)StartLocked();
+                if(_closed || _budget<128L*1024*1024){_order.Clear();_focus=default;}
+                else if(_focus.Pending)StartLocked();
             }
         }
     }
 
     private void CompleteStrip(){foreach(var tile in _strip)tile.TrySetResult(null);}
+
+    private static bool OutOfSpace(Exception e)=>e is OriginalFramePage.FullException ||
+        e is AggregateException group && group.Flatten().InnerExceptions.Any(ex=>ex is OriginalFramePage.FullException);
+
+    private bool? PrepareReferences(VideoSeekReader reader,PreviewPage key,DriveInfo drive)
+    {
+        var asset=reader.Source;
+        long start=key.Page*PageTicks;
+        long end=Math.Min(start+PageTicks,EditSession.Time(asset.Duration).Ticks);
+        bool Abort()
+        {
+            while(!_closed && ForegroundBusy && !YieldDevice)_stop.Wait(50);
+            return _closed || YieldDevice;
+        }
+        long Room()=>Math.Min(Math.Min(_budget/2-ReferenceBytes,_budget-Bytes),drive.AvailableFreeSpace-Reserve);
+        int Slot(long stamp,long until)
+        {
+            if(asset!=Source)return -1;
+            for(int i=0;i<_strip.Length;i++)
+            {
+                if(_strip[i].Task.IsCompleted)continue;
+                long t=EditSession.Time(asset.Duration*i/_strip.Length).Ticks;
+                if(t>=stamp-50 && t<until)return i;
+            }
+            return -1;
+        }
+        void Thumbnail(MappedSubresource map,long stamp,long until)
+        {
+            int i=Slot(stamp,until);
+            if(i>=0)_strip[i].TrySetResult(TimelineThumbnails.Downsample(map.DataPointer,
+                asset.Width,asset.Height,asset.Width,asset.Height,160,ThumbHeight,reader.Hd,reader.FullRange));
+        }
+        bool? ready;
+        try
+        {
+            ready=reader.BuildReferences(start,end,References,Abort,Room,Thumbnail,(t,u)=>Slot(t,u)>=0);
+        }
+        catch(Exception ex) when(!OutOfSpace(ex) && ex is (IOException or InvalidDataException or NotSupportedException or
+            AggregateException or EntryPointNotFoundException))
+        {
+            Debug.WriteLine("Seek reference fallback: "+ex.Message);
+            ready=null;
+        }
+        if(ready==null)
+        {
+            _ordinaryOnly.Add(asset.Id);
+            return null;
+        }
+        if(ready.Value)
+        {
+            lock(_gate)if(!_closed)_accelerated.Add(key);
+            CoverageChanged?.Invoke(this);
+        }
+        return ready;
+    }
 
     private bool Fill(IOriginalRangeReader decoder,PreviewPage key,OriginalFramePage.PackBuffers buffers,long free)
     {
@@ -506,10 +600,11 @@ public sealed class OriginalFrames : IDisposable
             _=Worker.ContinueWith(_=>
             {
                 foreach(var page in retired)page.Dispose();
+                References.Dispose();
                 _stop.Dispose();
             },TaskScheduler.Default);
             _pages.Clear();
-            _priority=null;
+            _focus=default;
             _order.Clear();
         }
     }
