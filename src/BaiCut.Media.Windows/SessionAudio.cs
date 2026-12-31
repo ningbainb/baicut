@@ -25,8 +25,13 @@ internal sealed class SessionAudio : IDisposable
     private readonly short[] _testBuffer = new short[2 * Block];
     private long _cursor;
     private volatile bool _disposing;
+    private ApplicationAudio? _application;
+    private MMDevice? _selected;
+    private float _peak;
+    private long _sampleAt;
+    internal float Peak=>Environment.TickCount64-Interlocked.Read(ref _sampleAt)<300?Volatile.Read(ref _peak):0;
 
-    internal SessionAudio(CaptureClock clock, RecordingOptions options, Action<string> warn)
+    internal SessionAudio(CaptureClock clock, RecordingOptions options, Action<string> warn,uint process)
     {
         _clock = clock;
         _warn = warn;
@@ -34,19 +39,49 @@ internal sealed class SessionAudio : IDisposable
         _systemTest = options.TestSystem;
         _keepStems = options.KeepStems;
         if (_testSignal is not null) return;
-        if (options.Microphone) _microphone = StartInput(false);
-        if (options.SystemAudio) _system = StartInput(true);
+        if(options.Microphone)_microphone=StartInput(false,options.MicrophoneId);
+        if(options.SystemAudio)_system=options.SelectedApplicationOnly?StartApplication(process):StartInput(true);
     }
 
     internal bool Enabled => _testSignal != null || _microphone != null || _system != null;
 
-    private AudioRing? StartInput(bool loopback)
+    private AudioRing? StartApplication(uint process)
+    {
+        try
+        {
+            var ring=new AudioRing(Hz*3);
+            long? next=null;
+            _application=new ApplicationAudio(process,(pcm,frames)=>
+            {
+                if(!_clock.TryMapAudio(RecordingSession.Now,frames,Hz,out long start,out int trim))
+                {next=null;return;}
+                if(trim==0 && next is { } expected && Math.Abs(start-expected)<Hz/50)start=expected;
+                frames-=trim;
+                ring.Write(start,pcm.AsSpan(trim*2,frames*2));
+                next=start+frames;
+            },_=>_warn("所选应用的声音已中断，未切换到系统混音。"));
+            return ring;
+        }
+        catch(Exception)
+        {
+            _warn("不能录制所选应用的声音，未切换到系统混音。");
+            return null;
+        }
+    }
+
+    private AudioRing? StartInput(bool loopback,string? input=null)
     {
         string title = loopback ? "系统声音" : "麦克风";
         WasapiCapture? tap = null;
         try
         {
-            tap = loopback ? new WasapiLoopbackCapture() : new WasapiCapture();
+            if(!loopback && !string.IsNullOrEmpty(input))
+            {
+                using var devices=new MMDeviceEnumerator();
+                _selected=PrompterAudio.Find(devices,input)??throw new NotSupportedException();
+                tap=new WasapiCapture(_selected);
+            }
+            else tap = loopback ? new WasapiLoopbackCapture() : new WasapiCapture();
             tap.WaveFormat = new WaveFormat(Hz, 16, 2);
             var ring = new AudioRing(Hz * 3);
             long? next = null;
@@ -61,7 +96,15 @@ internal sealed class SessionAudio : IDisposable
                 // Smooth ordinary device jitter only inside one audible segment.
                 if (trim == 0 && next is { } expected && Math.Abs(start - expected) < Hz / 50) start = expected;
                 frames -= trim;
-                ring.Write(start, MemoryMarshal.Cast<byte, short>(data.Buffer.AsSpan(trim * 4, frames * 4)));
+                var pcm=MemoryMarshal.Cast<byte,short>(data.Buffer.AsSpan(trim*4,frames*4));
+                if(!loopback)
+                {
+                    int peak=0;
+                    for(int i=0;i<pcm.Length;i+=4)peak=Math.Max(peak,Math.Abs((int)pcm[i]));
+                    Volatile.Write(ref _peak,Math.Max(peak/32768f,_peak*.94f));
+                    Interlocked.Exchange(ref _sampleAt,Environment.TickCount64);
+                }
+                ring.Write(start,pcm);
                 next = start + frames;
             };
             tap.RecordingStopped += (_, data) =>
@@ -154,11 +197,13 @@ internal sealed class SessionAudio : IDisposable
     public void Dispose()
     {
         _disposing = true;
+        _application?.Dispose();
         foreach (var device in _devices)
         {
             try { device.StopRecording(); }
             catch (Exception) { /* A disconnected endpoint is already stopped. */ }
             device.Dispose();
         }
+        _selected?.Dispose();
     }
 }

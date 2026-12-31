@@ -4,7 +4,7 @@ using BaiCut.Media.Windows;
 
 namespace BaiCut.Probe;
 
-internal static class SessionChecks
+internal static partial class SessionChecks
 {
     public static int ShowFixture(string folder)
     {

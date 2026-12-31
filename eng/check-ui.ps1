@@ -52,7 +52,7 @@ try {
         return
     }
     if ($trace -notmatch 'Thumbnail ready' -or $trace -notmatch 'Completed') {throw 'Missing decoded thumbnail or incomplete UI run.'}
-    foreach ($name in 'intro','intro-signature','intro-dark','updates','privacy','guide','help','dark-guide','window','screen','region','settings','files','prompter','camera-prompt','pointer','targets','countdown','live','paused','mini','review','dark','dark-settings') {
+    foreach ($name in 'intro','intro-signature','intro-dark','updates','privacy','guide','help','dark-guide','window','microphone-input','camera-input','audio-input','studio','studio-settings','recording-warning','screen','region','settings','files','prompter','camera-prompt','pointer','targets','countdown','live','live-menu','restart','discard','paused','mini','review','dark','dark-settings') {
         $path=Join-Path $dest.FullName "$name.png"
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
     }

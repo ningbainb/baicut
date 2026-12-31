@@ -8,6 +8,8 @@ internal sealed class RecorderSettings
 {
     public bool Dark { get; set; }
     public bool Screen { get; set; }
+    public bool HideDesktopFiles {get;set;}
+    public bool HideTaskbar {get;set;}
     public bool Region { get; set; }
     public LensMode? Tracking { get; set; } = LensMode.Clicks;
     public bool OpenAfterTake { get; set; }
@@ -15,6 +17,7 @@ internal sealed class RecorderSettings
     public bool EditablePointer => Cursor && Tracking != null;
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
+    public bool OnlyAppAudio {get;set;}
     public bool KeyboardHints { get; set; }
     public int Fps { get; set; } = 60;
     public int Resolution { get; set; } = 1080;

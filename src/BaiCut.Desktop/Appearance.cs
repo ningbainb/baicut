@@ -270,6 +270,17 @@ internal sealed partial class RecorderWindow
                 Rect(2.5,2,15,16,3);
                 Line("M5.8 6.1H14.2 M5.8 9.7H14.2 M5.8 13.3H10.5");
                 break;
+            case "mirror":Line("M10 1.7V18.3 M7 4L2 15H7Z M13 4L18 15H13Z");break;
+            case "sparkle":Line("M8.2 3.2Q9.1 9 14.9 10.1Q9.2 11 8.2 17Q7.2 11.1 1.6 10.1Q7.2 9 8.2 3.2Z M15.1 1.9V6.8 M12.7 4.4H17.6 M16 14V17.8 M14.1 16H17.9");break;
+            case "redo": Line("M2.9 3.8V8.6H7.7 M3 8.2A7 7 0 1 1 3.9 13.4"); break;
+            case "bin":
+                Line("M2.8 5.2H17.2 M7.3 4.7V3.1Q7.3 2.2 8.2 2.2H11.8Q12.7 2.2 12.7 3.1V4.7 M4.7 5.3L5.5 16Q5.6 17.6 7.2 17.6H12.8Q14.4 17.6 14.5 16L15.3 5.3 M8.3 8.5V14 M11.7 8.5V14");break;
+            case "info": Rect(2.1,2.1,15.8,15.8,7.9);Dot(10,6.5,.95);Line("M9.1 9.5H10V13.6H11");break;
+            case "alert": Line("M9 3Q10 1.4 11 3L18 15.4Q18.8 17 17 17H3Q1.2 17 2 15.4Z M10 7.2V11");Dot(10,14,.88);break;
+            case "keyboard":
+                Rect(1.4,4.2,17.2,11.6,2.4);
+                for(int i=0;i<4;i++){Dot(4.6+i*3.6,7.5,.75);Dot(4.6+i*3.6,10.4,.75);}
+                Line("M7 13.2H13");break;
             case "flag": Line("M4.5 17V3.5C8.5 1 10 6.5 16 3.4V11C10 14.3 8.5 8.6 4.5 11.2"); break;
             case "arrow": Line("M7.8 4.9L13 10 7.8 15.1"); break;
             case "sun":

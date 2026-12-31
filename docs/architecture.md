@@ -1,5 +1,21 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 23 · 录制条与采集
+
+**结束意图**　`RecorderFlow` 给每次选择分配独立序号，确认框持有原序号。写入会话用一次原子操作接受保存、重录或丢弃。晚到的快捷键和上一条的确认不能结束下一条。参考 [DogSC 的录制生命周期](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/App/AppModel+CaptureLifecycle.swift)，先结束采集、封装主片并等待分轨和相机结束，再释放设备并决定是否启动下一次录制。旧窗口、显示器或物理选区改变时不切换到其他录制对象。口播重录沿用之前的摄像头和音频输入标识。
+
+**文件归属**　无论成片标题如何设置，未完成主片沿用原有的带随机标识的临时文件名，保持中断恢复兼容。正常保存会避开同名主片和已知附属文件。重录和丢弃在原保存目录预留一个独立的 `BaiCut 回收站` 子目录，直接将这条录制及其附属文件发布到该目录，按次分组，不搜索匹配前缀的历史素材。回收目录不可用时，屏幕录制尝试正常保存并提示。磁盘或分轨失败后不自动重录。回收站不会按时间自动删除文件。
+
+**画面清理**　Mac 可用 [ScreenCaptureKit 过滤应用和桌面窗口](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CaptureSurfaceFilter.swift)。Windows 的 [GraphicsCaptureSession](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession) 提供捕获控制，[SetWindowDisplayAffinity](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity) 作用于本进程顶级窗口。BaiCut 没有更改 Explorer 图标、文件或任务栏状态。
+
+- 只在屏幕或区域模式启用相关选项时启动后台工作。`DesktopSurfaces` 查询窗口可见性、前后顺序、任务栏和显示器物理坐标。`DesktopMaskPlan` 从前向后扣除已被上层覆盖的范围，映射到实际裁切区域、缩放和 NV12 色度网格。跨屏负坐标以及自动隐藏任务栏露出的边缘按实际区域裁切。
+- [IDesktopWallpaper](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-idesktopwallpaper) 只用于本机壁纸和布局查询，静态图片在后台缩放。不可读时用纯色。使用一张输出尺寸的 NV12 纹理，1080p 约 2.97 MiB，4K 约 11.87 MiB。关闭开关不会继续枚举窗口。已经准备好的背景纹理在本次录制结束时释放。
+- 来帧按约 32 ms 的间隔请求布局刷新。画面回调使用已发布的矩形列表，把背景区域写入采样分配器自有的 NV12 表面，再送编码器。未取得首个有效布局时不会提交未处理的新画面。录制中首次开启可能短暂停留在上一帧。布局更新和真实桌面异步，透明窗口、移动窗口、异形窗口、弹出层和系统光标在替换区域可能存在偏差。不得把这个效果作为脱敏保证。
+
+**音频与提示**　音频面板仅枚举输入设备名，主录制启动后才接入选定端点。全系统回环和按应用回环分别实现。窗口模式可选 Windows [进程回环](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)，仅包含目标进程树。独立工作线程等待音频事件，和既有系统声、麦克风共用录制时钟、暂停和有界音频环。应用回环失败不会启动全系统混音。录制条从已有采样中读取峰值，不为显示电平再打开设备。
+
+参考 [RecorderIslandLayout](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderIslandLayout.swift) 和 [RecordingQualityWarningMonitor](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift)。常态 300×48，紧凑态 162×40，组合键指示与丢帧提示分别增加 22 和 24 个逻辑像素。按秒观察实际丢弃。单次至少 3 帧、两帧且占比至少 5%，或连续两个窗口有丢弃时提示。连续五个正常窗口后消除。暂停时冻结，主动限帧不算丢弃。
+
 ## Alpha 22 · 4K 原画参考帧和多轨预览
 
 - **时间与呈现**　沿用主播放器时钟。滚动、悬停和手动定位共用 `PreviewRun` 的时间映射。`SeekPresenter` 对过期请求停止继续解码，保留上一次成功呈现的画面，等新目标的时间戳和小窗都准备好后再切换。长链仍在取样时避免同时拉起另一套高分辨率解码器。

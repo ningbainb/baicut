@@ -25,7 +25,7 @@ internal sealed partial class RecorderWindow
             _cameraTake = new DeviceTake();
             try
             {
-                await _cameraTake.Start(_settings.Folder, true, false, () => _session == null || _session.Stopping);
+                await _cameraTake.Start(_settings.Folder,true,false,()=>_session==null || _session.Stopping,_videoEndpoint,fullHd:_cameraHd);
                 _startedCamera = Stopwatch.GetTimestamp();
             }
             catch (OperationCanceledException) { throw; }

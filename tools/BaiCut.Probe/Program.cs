@@ -25,6 +25,9 @@ internal static class Program
         }
         if (args.Length == 2 && args[0] == "--studio")
             return StudioChecks.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult();
+        if(args is ["--self-audio"])return SessionChecks.SelfAudio();
+        if (args.Length == 2 && args[0] == "--mask")
+            return SessionChecks.Mask(Path.GetFullPath(args[1]));
         if (args.Length == 2 && args[0] == "--fixture")
             return SessionChecks.ShowFixture(Path.GetFullPath(args[1]));
         if (args.Length == 2 && args[0] == "--exercise")

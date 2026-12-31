@@ -1,8 +1,23 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.22 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.23 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
 
-## Alpha 22 对照结论
+## Alpha 23 录制条入口核对
+
+对应 [DogSC 0.4.4 的准备条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderSetupSurface.swift)、[设置菜单](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[录制条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift)和[相机口播](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CameraStudio.swift)。[Windows 操作说明与截图](guide.md#录制条操作alpha-23-本地预览) · [性能和验证记录](performance.md)
+
+| 用户操作 | Windows 实现和入口 | 仍有差异或待验证 |
+| --- | --- | --- |
+| 隐藏桌面文件、Dock | 屏幕或区域模式「…」及录制中的「…」。Dock 对应任务栏。两个开关可以独立修改，原桌面不变 | [Mac 的过滤器](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CaptureSurfaceFilter.swift)可直接排除指定表面。Windows 按可见矩形合成静态背景。透明窗口、动画、异形窗口、快速移动和第三方桌面有偏差，不能保证敏感信息安全 |
+| 标记、重录、丢弃 | 录制或暂停 →「…」。标记快捷键保留。重录与丢弃均需确认，支持取消。重新验证录制对象与选区 | [Mac](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/App/AppModel+CaptureLifecycle.swift) 使用系统废纸篓。Windows 选择保存目录内的 BaiCut 回收站，便于处理跨盘、大文件和恢复分轨，需自行清理 |
+| 文件与画质 | 保存位置、文件名、分辨率、打开回收站，帧率在上一级 | 屏幕录制为 SDR H.264。Mac 的 HEVC 采集、ProRes 和窗口紧凑编码策略仍未补齐。HEVC 导出和解码属于其他链路 |
+| 输入设备 | 麦克风与摄像头可选设备，摄像头支持 720p、1080p 和单独口播入口 | 输入面板打开时不会启动设备。缺少 Mac 录制前的实时相机预览、麦克风波形和同步画中画的镜像选项 |
+| 应用声音 | 窗口模式 → 扬声器 → 仅录所选窗口的应用。WASAPI 按进程树采集。切到屏幕后不自动扩大范围 | 同进程多窗口无法各自分离，独立的音频服务可能漏音。只验证了测试进程的静音通道，真实多应用隔离未验证 |
+| 录制状态 | 常态 300×48，紧凑 162×40。音量、组合键反馈、丢帧提醒和写入统计。时间、提词器、暂停、更多、停止与拖动手柄 | Windows 仍有独立静音和录制信息，字体、展开过渡和焦点逻辑存在差别。组合键仅使用现有的安全子集 |
+| 口播与设备 | 麦克风、镜像、柔肤、设置入口和独立重录、丢弃确认。重新使用相同设备 ID | 口播在剪辑器对话框内，镜像和柔肤依赖 FFmpeg。真实摄像头、采集卡、热插拔与带声重录仍需实机验证 |
+| 提词器、找回中断录制、帮助和更新 | 已核对菜单入口，提词器在录制态位于暂停左侧。新版标记功能收进「…」 | 提词器的语音跟行仍为试验功能。录制中断恢复和主动丢弃的回收站彼此独立 |
+
+## 剪辑和整体能力对照
 
 录制、指针跟随、常用多轨剪辑、字幕、助手和导出已有 Windows 实现。**还没有完全对齐 Mac**。下表按用户能完成的任务区分现有能力和缺口。助手工具有入口并不意味着每个模型和参数都经过实测。
 
@@ -26,11 +41,11 @@
 
 ### 提词器入口和录制设置
 
-对照 [RecorderConfigurationViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[RecorderViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift) 和 [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift)。Mac 在设置的「文件与画质」下方显示提词器，展开的录制条在暂停前提供直接入口。Windows 之前仅口播对话框有讲稿。Alpha 22 已补独立浮窗，保留了原先的快捷标记按钮，详见[使用步骤](guide.md#录屏时看讲稿alpha-22-本地预览)。
+对照 [RecorderConfigurationViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[RecorderViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift) 和 [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift)。Mac 在设置的「文件与画质」下方显示提词器，展开的录制条在暂停前提供直接入口。Windows 之前仅口播对话框有讲稿。Alpha 22 已补独立浮窗，Alpha 23 将录制标记收进「…」，详见[使用步骤](guide.md#录屏时看讲稿alpha-22-本地预览)。
 
 口播卡片参照 [StudioPrompter](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompter.swift)，匹配逻辑参照 [StudioPrompterScript](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterScript.swift)。Mac 用 [Apple 本机语音识别](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterSpeech.swift) 获取识别片段，Windows 在用户选择录音输入并主动打开跟行后，复用本机 Whisper。验证过合成中文识别、跳到下一句、手动翻行和从光标处继续。真实麦克风、实时跟行延迟和长口播偏稿率尚未测量。
 
-Mac 录制菜单中的隐藏桌面文件、隐藏 Dock、重录和丢弃等选项也未全部对齐。Windows 不会为录制改动用户桌面布局或系统任务栏。
+Alpha 23 已补齐两种隐藏开关、重录和丢弃，具体行为与差异见本页开头的录制条核对表。
 
 ## Alpha 21 预览引擎
 

@@ -222,7 +222,7 @@ internal sealed partial class EditorWindow : Window
                 RefreshCatalog();
                 Notify("发现新版本，可在项目库或剪辑设置中更新。");
             }, () => _closed);
-        if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2));
+        if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2,StudioRequest.Take()));
         else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
         else
         {

@@ -10,6 +10,7 @@ namespace BaiCut.Media.Windows;
 internal sealed class Nv12Converter : IDisposable
 {
     private readonly ID3D11VideoDevice _video;
+    private readonly ID3D11DeviceContext _copy;
     private readonly ID3D11VideoContext1 _context;
     private readonly ID3D11VideoProcessorEnumerator _enumerator;
     private readonly ID3D11VideoProcessor _processor;
@@ -18,6 +19,7 @@ internal sealed class Nv12Converter : IDisposable
     internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps,
         CaptureSize? canvas = null, FrameRect? crop = null, ColorSpaceType? decode = null)
     {
+        _copy=context;
         _video = device.QueryInterface<ID3D11VideoDevice>();
         try
         {
@@ -54,12 +56,14 @@ internal sealed class Nv12Converter : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal void Convert(ID3D11Texture2D source, IMFSample sample)
+    internal void Convert(ID3D11Texture2D source, IMFSample sample,DesktopMask.Plan? mask=null)
     {
         using var buffer = sample.GetBufferByIndex(0);
         using var dxgi = buffer.QueryInterface<IMFDXGIBuffer>();
         using var destination = new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
-        Convert(source,destination,destination.Description.ArraySize>1 ? dxgi.SubresourceIndex : 0);
+        uint slice=destination.Description.ArraySize>1?dxgi.SubresourceIndex:0;
+        Convert(source,destination,slice);
+        mask?.Paint(_copy,destination,slice);
         using var plane = buffer.QueryInterface<IMF2DBuffer>();
         buffer.CurrentLength = plane.ContiguousLength;
     }

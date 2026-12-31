@@ -1,0 +1,91 @@
+{
+  "version": "0.1.0-alpha.23",
+  "date": "2026-12-31",
+  "reference": "laogou717/dogsc@81b45fb3f5818812ffa73ea0c754b34aabda4469",
+  "release": {
+    "warnings": 0,
+    "intelligencePassed": 40,
+    "errors": 0,
+    "corePassed": 227
+  },
+  "probe": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1798,
+        "samplesSubmitted": 1798,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.692,
+        "intervalP99Ms": 16.692,
+        "longestIntervalMs": 16.693
+      },
+      "displayHz": 120,
+      "sourcePresents": 1839,
+      "wallSeconds": 30.847,
+      "processCpuPercent": 0.99,
+      "peakWorkingSetMiB": 185.7
+    },
+    "decodedFrames": 1798,
+    "targetFps": 60,
+    "bitrateMbps": 23.98,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.93,
+    "fileBytes": 89928809
+  },
+  "bar": {
+    "steadySeconds": 2.025,
+    "markerSeconds": 3.124,
+    "pauseSeconds": 0.777,
+    "activeSeconds": 3.943,
+    "submitted": 237,
+    "dropped": 0,
+    "throttled": 0,
+    "startToLiveMs": 620,
+    "processCpuPercent": 2.62,
+    "peakWorkingSetMiB": 229.18,
+    "frames": 237,
+    "durationSeconds": 3.947783,
+    "decodedFps": 60.03
+  },
+  "exercise": {
+    "discardCancelled": true,
+    "barRestoredMs": 87,
+    "playableArchivedTakes": 2,
+    "normalSaveTitle": true,
+    "priorFileUnchanged": true,
+    "discardedFromPause": true,
+    "markersFromOneTakeOnly": true,
+    "reusedSameWindow": true
+  },
+  "mask": {
+    "frames": 162,
+    "dropped": 0,
+    "maxConversionMs": 4.95,
+    "redDesktopWindowTaskbar": [
+      "True/False/False",
+      "True/False/True",
+      "False/False/True",
+      "False/False/False"
+    ]
+  },
+  "maskNote": "1280x720 WGC window with synthetic layer geometry, cropped to 960x540. Files / both / taskbar / off. Both isolated stems archived. No real screen capture.",
+  "nativeGeometry": {
+    "physicalDisplayQueried": true,
+    "realDesktopImagesRecorded": false,
+    "taskbarEdgePixels": 2
+  },
+  "applicationAudio": {
+    "process": "Self, silent",
+    "int16AbsolutePeak": 1,
+    "sampleRate": 48000,
+    "externalApplicationIsolationMeasured": false,
+    "frames": 20640
+  },
+  "limits": "No physical camera/microphone, real desktop footage, translucent surfaces, monitor hotplug, prolonged stress or competing app sound tests."
+}

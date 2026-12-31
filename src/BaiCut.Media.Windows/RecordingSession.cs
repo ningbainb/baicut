@@ -20,7 +20,12 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     private volatile bool _live;
     public void SetMuted(bool muted) => _clock.SetMuted(muted, Now);
     private volatile string? _warning;
-    private long _dropped;
+    private long _dropped,_written;
+    private DesktopMask? _mask;
+    public void HideDesktop(DesktopParts flags)=>Volatile.Read(ref _mask)?.Change(flags);
+    private SessionAudio? _audio;
+    public long Written=>Interlocked.Read(ref _written);
+    public float MicrophoneLevel=>Volatile.Read(ref _audio)?.Peak??0;
 
     internal static long Now => Stopwatch.GetElapsedTime(0, Stopwatch.GetTimestamp()).Ticks;
     public bool IsLive => _live;
@@ -33,9 +38,14 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     public bool Pause() => _clock.Pause(Now);
     public bool Resume() => _clock.Resume(Now);
 
-    public void Stop()
+    public void Stop()=>TryFinish(TakeEnd.Save);
+
+    public bool TryFinish(TakeEnd action)
     {
-        if (Interlocked.Exchange(ref _stop, 1) == 0) _clock.Stop(Now);
+        if(action!=TakeEnd.Save && (!_live || action is not (TakeEnd.Discard or TakeEnd.Restart)))return false;
+        if(Interlocked.CompareExchange(ref _stop,1+(int)action,0)!=0)return false;
+        _clock.Stop(Now);
+        return true;
     }
 
     public Task<RecordedClip> RunAsync()
@@ -83,7 +93,12 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             _ = dxgi.SetGPUThreadPriority(2);
             using var adapter = dxgi.GetAdapter();
             using var captureDevice = CaptureInterop.AsDevice(dxgi);
-            using var audio = new SessionAudio(_clock, options, Warn);
+            using var audio = new SessionAudio(_clock, options, Warn, target.ProcessId);
+            Volatile.Write(ref _audio,audio);
+            var surface=options.SyntheticDesktop ?? (target.IsDisplay?new DesktopSurfaces(target.Monitor):null);
+            using var mask=surface==null?null:new DesktopMask(surface,new(initial.Width,initial.Height),size,options.Crop,device,context,Warn,Stop);
+            mask?.Prepare(options.Hidden);
+            Volatile.Write(ref _mask,mask);
             using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
                 captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, initial);
             using var session = frames.CreateCaptureSession(target.Item);
@@ -93,7 +108,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             var mux = HardwareH264.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
                 partial, audio.Enabled, false, (allocator, send, sendAudio) =>
                 {
-                    using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop);
+                    using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop,mask);
                     using var stems = audio.OpenStems(partial);
                     var report = Pump(converter, frames, session, audio, send, sendAudio, directory);
                     stems?.Finish();
@@ -101,19 +116,33 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 });
 
             if (new FileInfo(partial).Length < 128) throw new InvalidDataException("录制文件没有有效内容。");
+            var action=Volatile.Read(ref _stop) switch {2=>TakeEnd.Restart,3=>TakeEnd.Discard,_=>TakeEnd.Save};
+            string output=directory;
+            if(action!=TakeEnd.Save)
+            {
+                try {output=TakeArchive.Reserve(directory);}
+                catch(Exception error) when(error is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    action=TakeEnd.Save;
+                    Warn("回收目录不可用，已按正常录制保存，未自动重录。");
+                }
+            }
+            string title=TakeTitle.Clean(options.Title);
+            if(title.Length>0)name=title;
             for (int index = 0; ; index++)
             {
                 string filename = index == 0 ? name : $"{name} ({index})";
-                string path = Path.Combine(directory, filename + ".mp4");
+                string path = Path.Combine(output, filename + ".mp4");
+                if(index>9999)throw new IOException("同名录制太多，请修改文件名。");
                 try
                 {
-                    if (options.KeepStems && (File.Exists(Path.ChangeExtension(path, ".mic.m4a")) ||
-                        File.Exists(Path.ChangeExtension(path, ".system.m4a")))) continue;
+                    if(TakeArchive.Occupied(path))continue;
                     File.Move(partial, path, false);
                     audio.CommitStems(path);
                     return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
                         mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description)
                     {
+                        EndAction=action,
                         MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
                         MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
                         MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),
@@ -135,6 +164,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         finally
         {
             Stop();
+            Volatile.Write(ref _mask,null);
+            Volatile.Write(ref _audio,null);
             target.Item.Closed -= Closed;
             try { Thread.CurrentThread.Priority = previousPriority; } catch { }
             if (File.Exists(partial) && new FileInfo(partial).Length == 0) File.Delete(partial);
@@ -174,6 +205,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 if (dt > maxWriteTicks) maxWriteTicks = dt;
                 if (dt > Stopwatch.Frequency / options.Fps) slowWrites++;
                 submitted++;
+                Volatile.Write(ref _written,submitted);
             }
         }
 
@@ -260,7 +292,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     }
 
     private sealed class VideoBridge(RecordingSession owner, ID3D11Device device, ID3D11DeviceContext context,
-        IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps, FrameRect? crop) : IDisposable
+        IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps, FrameRect? crop,DesktopMask? mask) : IDisposable
     {
         private SizeInt32 _size = initial;
         private readonly FramePacer _pacer = new(fps);
@@ -295,9 +327,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                             return;
                         }
                     }
-                    if (crop != null)
+                    if (crop != null || mask!=null)
                     {
-                        owner.Warn("屏幕尺寸已改变，区域录制已停止。");
+                        owner.Warn("屏幕尺寸已改变，已停止录制。");
                         owner.Stop();
                         Finish();
                         return;
@@ -343,6 +375,13 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             if (!owner._live) owner._clock.Start(time);
             if (!owner._clock.Map(time, out var pts)) return;
             Received++;
+            DesktopMask.Plan? plan=null;
+            if(mask!=null && !mask.TryRead(out plan))
+            {
+                // Suppress newly unmasked frames during a live setting change.
+                Interlocked.Increment(ref owner._dropped);
+                return;
+            }
             if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
             if (_lastSource>=0)
             {
@@ -372,7 +411,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 using var texture = CaptureInterop.GetTexture(frame.Surface);
                 _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop);
                 long c0 = Stopwatch.GetTimestamp();
-                _converter.Convert(texture, sample);
+                _converter.Convert(texture, sample,plan);
                 long cdt = Stopwatch.GetTimestamp() - c0;
                 if (cdt > MaxConvertTicks) MaxConvertTicks = cdt;
                 if(cdt>Stopwatch.Frequency/fps) SlowConversions++;

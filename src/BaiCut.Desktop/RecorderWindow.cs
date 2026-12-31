@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Files, Sources, Details, Error, Pointer, Guide, Help }
+internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Error, Pointer, Guide, Help }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -93,7 +93,7 @@ internal sealed partial class RecorderWindow : Window
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
             if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
-                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Details or Sheet.Pointer)
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
                 Dismiss();
         };
         Closed += (_, _) =>
@@ -161,6 +161,8 @@ internal sealed partial class RecorderWindow : Window
         EndDrag();
         _root.RequestedTheme = Dark ? ElementTheme.Dark : ElementTheme.Light;
         _root.Children.Clear();
+        _levelBars=null;
+        _keyboardGlyph=null;
         _clockText = null;
         _countdownRing = null;
         _bar = Phase switch
@@ -176,14 +178,29 @@ internal sealed partial class RecorderWindow : Window
             Sheet.Guide => RecorderLesson(),
             Sheet.Help => RecorderHelp(),
             Sheet.Settings => SettingsCard(),
+            Sheet.Input => InputCard(),
             Sheet.Files => FilesCard(),
             Sheet.Pointer => PointerCard(),
             Sheet.Sources => SourcesCard(),
-            Sheet.Details => DetailsCard(),
+            Sheet.Details => LiveMenu(),
+            Sheet.ConfirmTake => ConfirmTakeCard(),
+            Sheet.RecordingInfo => DetailsCard(),
             Sheet.Error => ErrorCard(),
             _ when _toast != null => ToastCard(_toast),
             _ => null
         };
+        if(_card!=null && _scale>0 && Program.Inspect==null)
+        {
+            var workHeight=Native.WorkArea(AppWindow.IsVisible?_hwnd:0).Height/_scale;
+            int available=Math.Max(126,(int)(workHeight-_bar.Height-38));
+            if(_card.Height>available)
+            {
+                var body=_card;
+                _card=Row(body.Width,available);
+                Place(_card,new ScrollViewer{Content=body,Width=body.Width,Height=available,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CornerRadius=new(14)},0,0);
+            }
+        }
         if (Phase == RecorderPhase.Review && _card == null && _bar.Height > 200) _compact = false;
         if (_sheet == Sheet.Guide) HighlightGuide(_bar);
         _barWidth = (int)_bar.Width;
@@ -192,7 +209,7 @@ internal sealed partial class RecorderWindow : Window
         _windowWidth = Math.Max(_barWidth, (int)(_card?.Width ?? 0)) + 2 * Pad;
         _windowHeight = _barHeight + 2 * Pad + extra;
         var work = Native.WorkArea(AppWindow.IsVisible ? _hwnd : 0);
-        int anchor = _center + (_compact && Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px(-55) : 0);
+        int anchor=_center+(Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px((_compact?-55:0)+(_settings.KeyboardHints?11:0)+(_qualityWarning?12:0)):0);
         int w = Px(_windowWidth), h = Px(_windowHeight);
         int x = Clamp(anchor - w / 2, work.Left - Px(12), work.Right - w + Px(12));
         int baseBottom = Clamp(_bottom, work.Top + Px(_barHeight + 8), work.Bottom - Px(6));
@@ -306,8 +323,10 @@ internal sealed partial class RecorderWindow : Window
     {
         if (message == Native.HotKey)
         {
+            long generation=_flow.Generation;
             DispatcherQueue.TryEnqueue(() =>
             {
+                if(_closing || generation!=_flow.Generation)return;
                 if (key == Native.StopKey) Stop();
                 if (key == Native.PauseKey) Pause();
                 if (key == Native.MarkKey && Phase is RecorderPhase.Live or RecorderPhase.Paused) AddMarker();

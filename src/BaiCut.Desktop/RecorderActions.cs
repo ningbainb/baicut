@@ -61,20 +61,61 @@ internal sealed partial class RecorderWindow
                 var after = Native.DisplayBounds(source.Handle);
                 if (!after.Equals(screen)) throw new InvalidOperationException("显示器已变化，请重新框选。");
             }
-            _selection = source.Open();
-            _activeSource = source;
-            if (!_flow.Arm()) return;
-            _sheet = Sheet.None;
-            _sourceName = _crop is { } box ? $"区域 · {box.Width} × {box.Height}" : source.Name;
-            _choices = [];
-            if (!source.Display && Program.Inspect == null) Native.SetForegroundWindow(source.Handle);
-            if (_settings.Countdown == 0) { StartRecording(); return; }
-            _seconds = _settings.Countdown;
-            _countdown.Restart();
-            if (Program.Inspect == null) Native.RegisterHotKey(_hwnd, Native.CancelKey, 0x4000, 0x1B);
-            Render();
+            ArmTarget(source,source.Open());
         }
         catch (Exception error) { _flow.Reset(); ShowError(Explain(error)); }
+    }
+
+    private TakeSource _armedSource;
+    private string _takeTitle="";
+    private TakeEnd _finishing;
+    private TakeEnd _confirmation;
+    private long _confirmationId;
+    private CaptureHealth _health=new();
+
+    private static TakeSource Identity(SourceChoice source,FrameRect? crop)
+    {
+        if(!source.Display)return new(source.Handle.ToInt64(),source.ProcessId,"",default,null);
+        var area=Native.DisplayBounds(source.Handle);
+        return new(source.Handle.ToInt64(),0,source.Device,new(area.Left,area.Top,area.Width,area.Height),crop);
+    }
+
+    private void ArmTarget(SourceChoice source,RecordingTarget selected)
+    {
+        _armedSource=Identity(source,_crop);
+        _selection=selected;
+        _activeSource = source;
+        if (!_flow.Arm()) return;
+        _sheet = Sheet.None;
+        _sourceName = _crop is { } box ? $"区域 · {box.Width} × {box.Height}" : source.Name;
+        _choices = [];
+        if (!source.Display && Program.Inspect == null) Native.SetForegroundWindow(source.Handle);
+        if (_settings.Countdown == 0) { StartRecording(); return; }
+        _seconds = _settings.Countdown;
+        _countdown.Restart();
+        if (Program.Inspect == null) Native.RegisterHotKey(_hwnd, Native.CancelKey, 0x4000, 0x1B);
+        Render();
+    }
+
+    private void Retake(SourceChoice previous,RecordingTarget selected,TakeSource identity,bool camera)
+    {
+        if(_closing || _session!=null || Phase!=RecorderPhase.Idle)return;
+        try
+        {
+            if(!identity.Matches(Identity(previous,_crop)) || Program.Inspect!=null && !IsFixture(previous))
+                throw new InvalidOperationException("录制对象已改变。请重新选择，上一条可在 BaiCut 回收站中找回。");
+            // Validate the HWND/PID or display identity again. Reuse the original
+            // GraphicsCaptureItem to avoid following a recycled window handle.
+            _=previous.Open();
+            if(!_flow.Begin())return;
+            _camera=camera;
+            ArmTarget(previous,selected);
+        }
+        catch(Exception)
+        {
+            _flow.Reset();_selection=null;_activeSource=null;_camera=false;
+            ShowError("原窗口或屏幕已不可用，未开始重录。可在「文件与画质」打开 BaiCut 回收站。");
+        }
     }
 
     private void Tick()
@@ -111,6 +152,7 @@ internal sealed partial class RecorderWindow
         }
         if (Phase is RecorderPhase.Live or RecorderPhase.Paused)
         {
+            UpdateSignal(capture);
             string time = DisplayTime();
             if (_clockText != null && _clockText.Text != time) _clockText.Text = time;
             if (capture.Warning is { } warning && _shownWarning != warning)
@@ -134,6 +176,13 @@ internal sealed partial class RecorderWindow
         _sheet = Sheet.None;
         _toast = _shownWarning = null;
         _markers.Clear();
+        _health=new();
+        _qualityWarning=false;
+        _finishing=TakeEnd.Save;
+        var original=_activeSource;
+        var originalId=_armedSource;
+        bool cameraWasEnabled=_camera;
+        RecordedClip? discarded=null;
         _muted = _compact = false;
         _settings.Save();
         var selected = _selection;
@@ -155,11 +204,17 @@ internal sealed partial class RecorderWindow
         BindLiveKeys();
         try
         {
+            if(original==null || !originalId.Matches(Identity(original,_crop)))
+                throw new InvalidOperationException("录制对象已改变，请重新选择。");
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
-                _settings.Cursor && !_settings.EditablePointer, _settings.SystemAudio, _microphone)
-            { Crop = _crop, KeepStems = _settings.SystemAudio && _microphone };
+                _settings.Cursor && !_settings.EditablePointer, SystemOn, _microphone)
+            {
+                Crop=_crop,KeepStems=SystemOn && _microphone,Title=_takeTitle,
+                Hidden=selected.IsDisplay?HiddenParts:DesktopParts.None,
+                SelectedApplicationOnly=SystemOn && _settings.OnlyAppAudio,MicrophoneId=_audioEndpoint
+            };
             if (Program.Inspect != null)
-                options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false);
+                options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false){Title=_takeTitle};
             var capture = _session = new RecordingSession(selected, options);
             await StartExtras();
             var clip = await capture.RunAsync();
@@ -177,8 +232,18 @@ internal sealed partial class RecorderWindow
                 catch (Exception) { clip = clip with { Warning = "视频已保存，时间标记文件未写入。" }; }
             }
             if (Program.Inspect != null) Program.Trace($"Saved {clip.Duration.Ticks} {clip.Submitted} {clip.Dropped} {clip.Skipped}");
-            _last = clip;
-            _flow.Complete();
+            if(clip.EndAction!=TakeEnd.Save)
+            {
+                discarded=clip;
+                _last=null;
+                if(Program.Inspect!=null)Program.Trace($"Archived {clip.EndAction} {_flow.Generation}");
+            }
+            else
+            {
+                _takeTitle="";
+                _last=clip;
+                _flow.Complete();
+            }
         }
         catch (OperationCanceledException) { _flow.Reset(); }
         catch (Exception error)
@@ -200,10 +265,30 @@ internal sealed partial class RecorderWindow
             {
                 _closeAfterSave = false;
                 _toast = null;
-                Activate();
-                Render();
-                if (Program.Inspect == null && Phase == RecorderPhase.Review && _settings.OpenAfterTake && _last != null)
-                    OpenEditor(_last.Path);
+                if(discarded!=null)
+                {
+                    _flow.Reset();
+                    _sheet=Sheet.None;
+                    _markers.Clear();
+                    if(discarded.Warning!=null)
+                    {
+                        ShowError("已移入 BaiCut 回收站，未继续录制。"+discarded.Warning);
+                    }
+                    else if(discarded.EndAction==TakeEnd.Restart && original!=null)
+                        Retake(original,selected,originalId,cameraWasEnabled);
+                    else
+                    {
+                        _takeTitle="";
+                        Toast("本次录制已移入 BaiCut 回收站");
+                    }
+                }
+                else
+                {
+                    Activate();
+                    Render();
+                    if (Program.Inspect == null && Phase == RecorderPhase.Review && _settings.OpenAfterTake && _last != null && _finishing==TakeEnd.Save)
+                        OpenEditor(_last.Path);
+                }
             }
         }
     }
@@ -221,10 +306,27 @@ internal sealed partial class RecorderWindow
         Render(false);
     }
 
-    private void Stop()
+    private void Stop()=>FinishTake(TakeEnd.Save,_flow.Generation);
+
+    private void AskToFinish(TakeEnd intent)
     {
-        if (!_flow.Stop()) return;
-        _session?.Stop();
+        if(Phase is not (RecorderPhase.Live or RecorderPhase.Paused) || _session?.Stopping==true)return;
+        _confirmation=intent;
+        _confirmationId=_flow.Generation;
+        _sheet=Sheet.ConfirmTake;
+        _toast=null;
+        Render();
+    }
+
+    private void FinishTake(TakeEnd intent,long generation)
+    {
+        if(generation!=_flow.Generation)return;
+        if(intent!=TakeEnd.Save && (_sheet!=Sheet.ConfirmTake || _confirmation!=intent ||
+            generation!=_confirmationId || Phase is not (RecorderPhase.Live or RecorderPhase.Paused) ||
+            _session?.TryFinish(intent)!=true))return;
+        if (!_flow.Finish(generation,intent)) return;
+        _finishing=intent;
+        if(intent==TakeEnd.Save)_session?.Stop();
         StopExtras(_session?.IsLive == true);
         if (Program.Inspect != null) Program.Trace($"Stop {_session?.Elapsed.Ticks} {Stopwatch.GetTimestamp()}");
         _compact = false;

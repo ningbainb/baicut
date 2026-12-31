@@ -10,6 +10,11 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
 {
     public FrameRect? Crop { get; init; }
     public bool KeepStems { get; init; }
+    public string Title {get;init;}="";
+    public DesktopParts Hidden {get;init;}
+    public bool SelectedApplicationOnly {get;init;}
+    public string? MicrophoneId {get;init;}
+    internal IDesktopSurfaces? SyntheticDesktop {get;init;}
     internal Action<long, short[]>? TestSystem { get; init; }
     internal Action<long, short[]>? TestSignal { get; init; }
 }
@@ -17,6 +22,7 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
 public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Size, bool Audio,
     long Received, long Submitted, long Skipped, long Dropped, int Resizes, string? Warning, string Adapter)
 {
+    public TakeEnd EndAction {get;init;}
     public double MaxArrivalGapMs { get; init; }
     public double MaxConvertMs { get; init; }
     public double MaxWriteMs { get; init; }

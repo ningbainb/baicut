@@ -139,9 +139,9 @@ internal sealed partial class RecorderWindow
             "recorder.inputs" when _studioMode != 0 => ("camera", "选好声音和镜头",
                 "口播和设备模式会打开剪辑台。先在预览里检查画面和声音，再开始录制。"),
             "recorder.inputs" => ("mic", "选好声音和镜头",
-                "麦克风录解说，摄像头录独立画中画。扬声器会录下所有系统声音，包括其他应用的声音。可分别开关。"),
+                "点麦克风或摄像头选择设备。点扬声器选择录音范围，窗口模式可以只录所选应用。录制前可随时关闭。"),
             _ => ("folder", "准备好就开始",
-                "在「…」打开提词器、调整倒计时和画质。点蓝色键开始。录制中点讲稿图标看稿，按 Ctrl+Alt+F10 停止并保存。")
+                "在「…」打开提词器、调整倒计时和画质。点蓝色键开始。录制中点「…」可标记、重录或丢弃，按 Ctrl+Alt+F10 保存。")
         };
         var card = Row(302, 164);
         AutomationProperties.SetName(card, $"首次使用引导，第 {tour.Index + 1} 步，共 {tour.Count} 步");

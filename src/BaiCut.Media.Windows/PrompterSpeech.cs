@@ -113,7 +113,7 @@ internal static class PrompterAudio
         }
     }
 
-    private static MMDevice? Find(MMDeviceEnumerator devices,string deviceId)
+    internal static MMDevice? Find(MMDeviceEnumerator devices,string deviceId)
     {
         if(string.IsNullOrWhiteSpace(deviceId))return null;
         foreach(var endpoint in devices.EnumerateAudioEndPoints(DataFlow.Capture,DeviceState.Active))
