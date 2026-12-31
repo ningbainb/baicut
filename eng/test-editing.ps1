@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[ValidateSet('Library','Regions','Camera','Guide','Spatial')][string]$Scenario='Regions')
+param([switch]$NoBuild,[ValidateSet('Library','Regions','Camera','Guide','Spatial','Multitrack')][string]$Scenario='Regions')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -11,7 +11,14 @@ try {
     }
     $folder=(New-Item -ItemType Directory -Path ('artifacts/editor/'+[guid]::NewGuid().ToString('N')) -Force).FullName
     Write-Host "Fixture $folder"
-    if($Scenario -eq 'Library'){
+    if($Scenario -eq 'Multitrack'){
+        foreach($file in 'sample','inset'){
+            $color=if($file -eq 'sample'){'0x1645ac'}else{'0xff612c'}
+            ffmpeg -nostdin -loglevel error -n -f lavfi -i "color=c=$($color):s=1280x720:r=30,drawgrid=w=96:h=60:t=2:c=white@.22" -t 8 -an -c:v libx264 -preset ultrafast -g 12 -bf 0 "$folder/$file.mp4"
+            if($LASTEXITCODE){throw 'Track generation failed.'}
+        }
+        $null=New-Item -ItemType File -Path "$folder/multitrack.bench"
+    } elseif($Scenario -eq 'Library'){
         $null=New-Item -ItemType File -Path (Join-Path $folder 'catalog.bench')
         $fixtures=@('spatial','editor','optics','motion','follow')
         for($i=0;$i -lt $fixtures.Count;$i++){
@@ -39,6 +46,24 @@ try {
     Get-Content -LiteralPath "$folder/trace.txt" -Tail 4
     if(Test-Path -LiteralPath "$folder/failure.txt"){throw (Get-Content -LiteralPath "$folder/failure.txt" -Raw)}
     if($runner.ExitCode){throw "Editor probe exited with $($runner.ExitCode)"}
+    if($Scenario -eq 'Multitrack'){
+        foreach($name in 'selection.png','tracks.baicut.json','tracks.mp4'){
+            if(!(Test-Path -LiteralPath (Join-Path $folder $name))){throw "Missing $name"}
+        }
+        $proof="$folder/frames.rgb"
+        ffmpeg -v error -nostdin -xerror -i "$folder/tracks.mp4" -vf "select='eq(n,15)+eq(n,75)+eq(n,105)+eq(n,150)',split=2[a][b];[a]crop=64:64:iw*.34:ih*.42,scale=1:1:flags=area,format=rgb24[p];[b]crop=48:48:iw*.78:ih*.76,scale=1:1:flags=area,format=rgb24[q];[p][q]hstack" -fps_mode passthrough -f rawvideo $proof
+        if($LASTEXITCODE){throw 'Track export did not decode.'}
+        $pixels=[IO.File]::ReadAllBytes($proof)
+        if($pixels.Length -ne 24){throw 'Truncated track export.'}
+        for($j=0;$j -lt 4;$j++){
+            $n=6*$j
+            $red=$pixels[$n]-$pixels[$n+2]
+            $blue=$pixels[$n+5]-$pixels[$n+3]
+            if($blue -lt 70 -or $(if($j -in 1,2){$red -lt 100}else{$red -gt -70})){throw "Wrong export at sample $j"}
+        }
+        Write-Host 'Marquee, move, undo/redo, transfer, project reload and exported pixels passed.'
+        return
+    }
     if ($Scenario -eq 'Spatial') {
         if (!(Test-Path -LiteralPath "$folder/spatial.png") -or !(Test-Path -LiteralPath "$folder/3d.baicut.json")) {throw 'Missing 3D editor output'}
         $video = ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames,width,height -of json "$folder/spatial.mp4" | ConvertFrom-Json

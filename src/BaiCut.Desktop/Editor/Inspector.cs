@@ -11,6 +11,7 @@ internal sealed partial class EditorWindow
     private void Change(EditOp op)
     {
         if (!Ready) return;
+        if(GroupActive){Notify("请先按 Esc 取消跨轨选择，再编辑单个片段。");return;}
         if (_clipLocked) { Notify("画面轨已锁定。"); return; }
         var s = _session!;
         var start = Edit.At(s.Selected);
@@ -57,6 +58,7 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
+        if(_groupState!=null && _groupState!=Edit)ClearGroup();
         if (_loadedEdit is { } old && _player != null && _sequence != null && !_opening && !_compareOriginal &&
             EditorMedia.UpdateEffectPreview(_sequence,old,Edit))
         {

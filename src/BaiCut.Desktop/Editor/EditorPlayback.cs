@@ -45,6 +45,7 @@ internal sealed partial class EditorWindow
     {
         if(_closed || parked==_parked)return;
         _parked=parked;
+        if(_originalFrames!=null)_originalFrames.Parked=parked;
         if(parked)
         {
             HideHover();
@@ -53,7 +54,11 @@ internal sealed partial class EditorWindow
         else if(_previewRuns!=null && _catalogWindow==null && _session!=null)
         {
             _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
-            if(!_opening && !_clock.IsRunning)_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+            if(!_opening && !_clock.IsRunning)
+            {
+                if(_originalFrames!=null){_seekSerial++;SendSeek();}
+                else _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+            }
         }
     }
     private bool _directUnavailable, _directPreview;
@@ -284,6 +289,8 @@ internal sealed partial class EditorWindow
     private void ReleasePlayer()
     {
         _clock.Stop();
+        _resumeFrameAt=null;
+        if(_originalFrames!=null)_originalFrames.PlaybackBusy=false;
         _proxyLabel.Visibility=Visibility.Collapsed;
         _seekSerial++;
         _seeking = false;
@@ -328,11 +335,22 @@ internal sealed partial class EditorWindow
                 }
             }
             var first = sources[state.Clips[0].SourceId];
-            if(_quality!=2160 || _originalFrames?.Source!=first)
+            if(_quality!=2160 || _originalFrames is { } priorIndex &&
+                (!sources.TryGetValue(priorIndex.Source.Id,out var priorSource) || priorSource!=priorIndex.Source))
             {
                 _originalFrames?.Dispose();
-                _originalFrames=_quality==2160 && OriginalFrames.Eligible(first)?new OriginalFrames(first):null;
+                _originalFrames=null;
             }
+            if(_quality==2160)
+            {
+                if(_originalFrames==null && state.Clips.Select(c=>sources[c.SourceId]).FirstOrDefault(OriginalFrames.Eligible) is { } candidate)
+                {
+                    _originalFrames=new OriginalFrames(candidate){Parked=_parked};
+                    _originalFrames.CoverageChanged+=CoverageChanged;
+                }
+                _originalFrames?.Plan(state,sources,_position,_tracks);
+            }
+            DrawCoverage();
             if(!play && _quality==720 && !_compareOriginal && _position==0 && !_bypassProxyWait &&
                 _conversions.TryGetValue(first.Id,out var conversion) && !conversion.IsCompleted)
             {
@@ -499,7 +517,7 @@ internal sealed partial class EditorWindow
 
     private void ClearPoster(bool keepPaused=false)
     {
-        CancelHoverFrame();
+        CancelHoverFrame(keep:true);
         _posterRevision++;
         _seekPresenter?.Clear(keepPaused);
         _still.Source = null;
@@ -613,9 +631,15 @@ internal sealed partial class EditorWindow
         if (_player == null || _session == null) return;
         if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
-        if (Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position) > 750)
-            SetMediaPosition();
-        ClearPoster();
+        // Even one UHD angle uses a large hardware decode pool. Keep all
+        // speculative readers out of the playback path, regardless of layout.
+        if(_originalFrames!=null)_originalFrames.PlaybackBusy=true;
+        bool resync=Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position)>750;
+        bool hold=resync && _originalFrames!=null && _seekPresenter?.Displayed==true && !_hoverPending;
+        if(resync)SetMediaPosition();
+        _resumeFrameAt=hold?_position:null;
+        _resumeDeadline=Environment.TickCount64+550;
+        ClearPoster(hold);
         _player.Play();
         PlayFace(true);
         _clock.Start();
@@ -634,8 +658,16 @@ internal sealed partial class EditorWindow
         _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
     }
 
+    private long? _resumeFrameAt;
+    private long _resumeDeadline;
     private void PausePlayback()
     {
+        _resumeFrameAt=null;
+        if(_originalFrames!=null)
+        {
+            if(_clock.IsRunning && !_originalFrames.ShortGop)_originalFrames.PrioritizeSeek();
+            _originalFrames.PlaybackBusy=false;
+        }
         _resumePlay = false;
         _clock.Stop();
         _player?.Pause();
@@ -648,7 +680,16 @@ internal sealed partial class EditorWindow
     private void PlaybackTick()
     {
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
-        _position = Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position), 0, Edit.Duration);
+        long tick=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
+        // Keep the correct paused image until playback has advanced on
+        // the new clock. Otherwise a stale frame flashes after a long seek.
+        if(_resumeFrameAt is { } expected)
+        {
+            if(Environment.TickCount64<_resumeDeadline && (tick<=expected+800 || tick>expected+90_000))return;
+            _resumeFrameAt=null;
+            _seekPresenter?.Clear();
+        }
+        _position=tick;
         PositionUI();
         if (_take != null)
         {
@@ -670,6 +711,7 @@ internal sealed partial class EditorWindow
     private void Seek(long target)
     {
         if (_session == null || _closed) return;
+        _resumeFrameAt=null;
         _position = Math.Clamp(target, 0, Edit.Duration);
         ClearPoster(!_clock.IsRunning);
         PositionUI();
@@ -711,8 +753,9 @@ internal sealed partial class EditorWindow
                 SetMediaPosition();
                 _=RefreshStoppedFrame();
             }
-            // On UHD, the source decoder and the playback decoder share
-            // the hardware video engine. Only synchronize a settled seek.
+            // A composited paused frame is already at the requested time.
+            // Waking MediaPlayer for the same target would queue a second UHD
+            // decode behind it. Play synchronizes the audio clock on resume.
             async Task SafetyNet()
             {
                 await Task.Delay(rawUhd?165:78);
@@ -720,9 +763,13 @@ internal sealed partial class EditorWindow
                 // Keep the last correct texture visible while paused. A seek
                 // acknowledgment can precede actual MediaComposition pixels.
             }
-            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?()=>
+            var presenter=_seekPresenter;
+            if(presenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?()=>
             {
-                if(_seekPresenter?.Indexed==true || _originalFrames?.ShortGop==true)Sync();
+                if(_closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial)return;
+                if(!presenter.Displayed){Sync();return;}
+                sent=true;
+                _completedSeek=serial;
             }:Sync))
             {
                 _=SafetyNet();

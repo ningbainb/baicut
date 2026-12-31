@@ -234,7 +234,12 @@ public static partial class EditorMedia
 
     public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null,CaptureSize? previewSize=null)
     {
-        bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 || edit.Clips.Any(clip => clip.Pointer != null) || edit.Clips.Any(clip =>
+        // Plain already applies the pointer effect to the primary clip.
+        // In a full-bleed preview it covers the entire canvas. Avoid a
+        // backdrop decoder and an extra 4K overlay on every playback frame.
+        // Keep the established export path and true framing cases intact.
+        bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 ||
+            (preview==null && edit.Clips.Any(clip => clip.Pointer != null)) || edit.Clips.Any(clip =>
         {
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;

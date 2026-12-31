@@ -21,16 +21,19 @@ public sealed class PreviewScene
     internal sealed record Item(LayerClip Clip,FrameRect Rect,string Path,VideoAsset? Video,long Duration)
     {
         public long At(long tick)=>tick-Clip.Start+Clip.Offset;
-        public bool Active(long tick)=>tick>=Clip.Start && tick<Clip.Start+Clip.Length && At(tick)<Duration;
     }
     internal readonly Item[] Items;
     internal readonly CanvasLook Look;
+    internal readonly IntervalIndex Visible;
+    // Only the dispatcher calls Supported. Each renderer has its own list.
+    private readonly List<int> _check=[];
+    internal const int MaxVideoLayers=6;
     public PreviewScene(EditSnapshot state,IReadOnlyDictionary<Guid,StudioTrack> tracks,CaptureSize size)
     {
         Look=state.Look;
         var sources=new Dictionary<Guid,VideoAsset?>();
         List<Item> items=[];
-        foreach(var clip in state.Layers)
+        foreach(var clip in LayerLanes.PlaybackRuns(state.Layers))
         {
             if(clip.AudioOnly || clip.Card!=null || clip.Opacity==0)continue;
             var track=tracks[clip.MediaId];
@@ -39,12 +42,17 @@ public sealed class PreviewScene
             items.Add(new(clip,track.Frame(clip,size),track.Source,video,track.Duration));
         }
         Items=items.ToArray();
+        Visible=new(Items.Select(i=>new TimeSpan90(i.Clip.Start,
+            i.Clip.Start+Math.Min(i.Clip.Length,i.Duration-i.Clip.Offset))));
     }
     public bool Supported(long tick)
     {
         int count=0;
-        foreach(var item in Items)
-            if(item.Active(tick) && item.Video is { } video && (++count>2 || !PausedVideo.Supports(video)))return false;
+        Visible.Query(tick,tick+1,_check);
+        long pixels=0;
+        foreach(int index in _check)
+            if(Items[index].Video is { } video && (++count>MaxVideoLayers ||
+                (pixels+=(long)video.Width*video.Height)>3L*3840*2160 || !PausedVideo.Supports(video)))return false;
         return true;
     }
 }
@@ -58,43 +66,116 @@ public sealed partial class PausedVideo
     private ID2D1Bitmap1? _gradient,_decoration;
     private FrameRect? _decoratedFrame;
     private readonly Dictionary<(string, int, int),ID2D1Bitmap1> _photos=[];
-    private readonly LayerPlane?[] _overlays=new LayerPlane?[2];
+    private readonly LayerPlane?[] _overlays=new LayerPlane?[PreviewScene.MaxVideoLayers];
+    private readonly List<int> _active=[];
+    private readonly int[] _slots=new int[PreviewScene.MaxVideoLayers];
+    private int _tasks;
+    private readonly Task<bool>?[] _jobs=new Task<bool>?[PreviewScene.MaxVideoLayers];
 
-    // One video processor per active PiP, sized for its destination. A fixed
-    // slot replaces the outgoing file when a different clip is encountered.
-    private sealed class LayerPlane(PreviewScene.Item item) : IDisposable
+    // Readers operate independently. Copy the borrowed NV12 sample before the
+    // Media Foundation callback returns. All GPU work stays on the owning worker.
+    private sealed class LayerPlane(VideoAsset asset,int width,int height) : IDisposable
     {
-        internal readonly PreviewScene.Item Item=item;
         private LocalFrames? _frames;
         private Nv12Converter? _processor;
         private ID3D11Texture2D? _buffer,_rgb;
+        private byte[]? _data,_scratch;
+        private int _pitch,_rows;
+        private bool _hd,_full;
         internal ID3D11Texture2D Image=>_rgb!;
-        internal bool Fetch(PausedVideo owner,long tick,Func<bool> cancelled)
+        internal bool Fits(PreviewScene.Item item)=>asset.Id==item.Video?.Id &&
+            width==item.Rect.Width && height==item.Rect.Height;
+        private void ReleaseReader()
         {
-            var asset=Item.Video!;
+            _frames?.Dispose();_frames=null;
+            _data=null;_scratch=null;
+        }
+
+        internal bool Decode(OriginalFrames? cache,long target,Func<bool> cancelled)
+        {
+            if(cancelled())return false;
+            if(cache!=null && OriginalFrames.Eligible(asset) && cache.TryReadAlias(asset,target,cancelled,
+                ref _data,ref _scratch,(ptr,pitch,rows,hd,full)=>{_pitch=pitch;_rows=rows;_hd=hd;_full=full;}))
+                return true;
+            if(cancelled())return false;
             _frames??=new LocalFrames(asset);
-            bool ok=_frames.Read(EditSession.Time(Item.At(tick)).Ticks,cancelled,(bytes,pitch,rows)=>
+            return _frames.Read(target,cancelled,(bytes,pitch,rows)=>
             {
-                var gpu=owner._gpu;
-                if(_buffer==null || _buffer.Description.Height!=rows)
-                {
-                    _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();
-                    uint w=(uint)Item.Rect.Width,h=(uint)Item.Rect.Height;
-                    _buffer=owner.Texture((uint)asset.Width,(uint)rows,Format.NV12,BindFlags.Decoder);
-                    _rgb=owner.Texture(w,h,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
-                    _processor=new Nv12Converter(gpu,owner._context,(uint)asset.Width,(uint)rows,(uint)Math.Clamp(asset.Fps,1,120),
-                        new((int)w,(int)h),new FrameRect(0,0,asset.Width,asset.Height),Space(_frames));
-                }
-                owner._context.UpdateSubresource(_buffer,0,null,bytes,(uint)pitch,0);
+                int length=checked(pitch*rows*3/2);
+                if(_data==null || _data.Length<length)_data=GC.AllocateUninitializedArray<byte>(length,pinned:true);
+                Marshal.Copy(bytes,_data,0,length);
+                _pitch=pitch;_rows=rows;_hd=_frames.Hd;_full=_frames.FullRange;
             });
-            if(!ok || cancelled())return false;
-            _processor!.Convert(_buffer!,_rgb!);
-            return true;
+        }
+
+        internal void Convert(PausedVideo owner)
+        {
+            if(_buffer==null || _buffer.Description.Height!=_rows)
+            {
+                _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();
+                _buffer=owner.Texture((uint)asset.Width,(uint)_rows,Format.NV12,BindFlags.Decoder);
+                _rgb=owner.Texture((uint)width,(uint)height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
+                _processor=new Nv12Converter(owner._gpu,owner._context,(uint)asset.Width,(uint)_rows,(uint)Math.Clamp(asset.Fps,1,120),
+                    new(width,height),new FrameRect(0,0,asset.Width,asset.Height),Space(_hd,_full));
+            }
+            owner._context.UpdateSubresource(_buffer,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(_data!,0),(uint)_pitch,0);
+            _processor!.Convert(_buffer,_rgb!);
         }
         public void Dispose()
         {
-            _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();_frames?.Dispose();
+            _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();ReleaseReader();
         }
+    }
+
+    private void StartLayers(PreviewScene scene,PreviewRun run,long tick,Func<bool> cancelled)
+    {
+        scene.Visible.Query(tick,tick+1,_active);
+        int video=0;
+        foreach(int index in _active)
+        {
+            var item=scene.Items[index];
+            if(item.Video==null)continue;
+            if(item.At(tick)==tick-run.From+run.SourceStart &&
+                string.Equals(item.Path,run.Source.Path,StringComparison.OrdinalIgnoreCase))
+            {
+                // Copying a cut as an inset does not need a second 4K decoder.
+                _slots[video++]=-1;
+                continue;
+            }
+            int slot=_tasks;
+            for(int i=slot;i<_overlays.Length;i++)
+            {
+                if(_overlays[i]?.Fits(item)!=true)continue;
+                (_overlays[slot],_overlays[i])=(_overlays[i],_overlays[slot]);
+                break;
+            }
+            if(_overlays[slot]?.Fits(item)!=true)
+            {
+                _overlays[slot]?.Dispose();
+                _overlays[slot]=new LayerPlane(item.Video,item.Rect.Width,item.Rect.Height);
+            }
+            var plane=_overlays[slot]!;
+            long target=EditSession.Time(item.At(tick)).Ticks;
+            _slots[video++]=slot;
+            _jobs[slot]=Task.Run(()=>plane.Decode(_original,target,cancelled));
+            _tasks++;
+        }
+        for(int n=_tasks;n<_overlays.Length;n++){_overlays[n]?.Dispose();_overlays[n]=null;}
+    }
+
+    private bool JoinLayers()
+    {
+        bool success=true;
+        Exception? failure=null;
+        for(int n=0;n<_tasks;n++)
+        {
+            try {success&=_jobs[n]!.GetAwaiter().GetResult();}
+            catch(Exception ex){failure??=ex;}
+            _jobs[n]=null;
+        }
+        _tasks=0;
+        if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        return success;
     }
 
     private static ColorSpaceType Space(LocalFrames reader)=>Space(reader.Hd,reader.FullRange);
@@ -150,23 +231,9 @@ public sealed partial class PausedVideo
             _decoration=Upload(Pixels(path,w,h).GetAwaiter().GetResult(),w,h,true);
             _decoratedFrame=rect;
         }
-        int slots=0;
-        foreach(var item in scene.Items)
-        {
-            if(!item.Active(tick))continue;
-            if(cancelled())return false;
-            if(item.Video==null)continue;
-            var plane=_overlays[slots];
-            if(!ReferenceEquals(plane?.Item,item))
-            {
-                plane?.Dispose();
-                plane=_overlays[slots]=new LayerPlane(item);
-            }
-            if(!plane!.Fetch(this,tick,cancelled))return false;
-            slots++;
-        }
-        for(int n=slots;n<_overlays.Length;n++){_overlays[n]?.Dispose();_overlays[n]=null;}
-        if(cancelled())return false;
+        int count=_tasks;
+        if(!JoinLayers() || cancelled())return false;
+        for(int i=0;i<count;i++)_overlays[i]!.Convert(this);
         var dc=_draw;
         void Paint(ID2D1Bitmap1 picture,FrameRect box,int opacity=100,VideoFraming? crop=null)
         {
@@ -191,18 +258,22 @@ public sealed partial class PausedVideo
             if(rect!=bounds)Paint(_gradient!,bounds);
             if(primary!=null)PaintTexture(primary,rect);
             if(_decoration!=null)Paint(_decoration,bounds);
-            slots=0;
-            foreach(var item in scene.Items)
+            int video=0;
+            foreach(int index in _active)
             {
-                if(!item.Active(tick))continue;
+                var item=scene.Items[index];
                 if(item.Video!=null)
-                    PaintTexture(_overlays[slots++]!.Image,item.Rect,item.Clip.Opacity,item.Clip.Framing);
+                {
+                    int slot=_slots[video++];
+                    PaintTexture(slot<0?_picture:_overlays[slot]!.Image,item.Rect,item.Clip.Opacity,item.Clip.Framing);
+                }
                 else
                 {
                     var key=(item.Path,item.Rect.Width,item.Rect.Height);
                     if(!_photos.TryGetValue(key,out var photo))
                     {
-                        if(_photos.Count>=4)
+                        while(_photos.Count>0 && (_photos.Count>=4 ||
+                            _photos.Keys.Sum(k=>(long)k.Item2*k.Item3)+(long)item.Rect.Width*item.Rect.Height>16_777_216))
                         {
                             var oldest=_photos.First(); _photos.Remove(oldest.Key); oldest.Value.Dispose();
                         }

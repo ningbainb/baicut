@@ -53,7 +53,7 @@ internal sealed partial class EditorWindow
         tools.Children.Add(ActionKey(ai, "AI 剪辑  Ctrl+K", () => SwitchTab(Inspector.Assistant), 77, 29));
         var right = Put(top, Rail(3), 2); right.Children.Add(_stripMode);
         _snapKey = Glyph("magnet", "时间线吸附", () => { _snapping = !_snapping; SavePreferences(); Modes(); }, 15, 25);
-        _visibilityKey = Glyph("eye", "显示或隐藏叠加轨标记", () => { _attachLanes = !_attachLanes; Modes(); DrawTimeline(); }, 16, 25);
+        _visibilityKey = Glyph("eye", "显示或隐藏叠加轨标记", () => { ClearGroup(); _attachLanes = !_attachLanes; Modes(); DrawTimeline(); }, 16, 25);
         right.Children.Add(_snapKey); right.Children.Add(_visibilityKey); right.Children.Add(Line(true));
         right.Children.Add(Glyph("fit", "显示完整时间线", () => _zoom.Value = 1, 14, 23, Sub));
         right.Children.Add(Glyph("minus", "缩小时间线", () => _zoom.Value = Math.Max(1, _zoom.Value - 1), 13, 20, Sub));
@@ -85,6 +85,7 @@ internal sealed partial class EditorWindow
     private void DeleteFocused()
     {
         if (!Ready || _dialog) return;
+        if(GroupActive){DeleteGroup();return;}
         if (_tab == Inspector.Captions)
         {
             if (CurrentCue is { } line) DeleteCue(line);
@@ -102,12 +103,12 @@ internal sealed partial class EditorWindow
         {
             rail.Children.Clear(); rail.Background = ColorOf(Well); rail.CornerRadius = new CornerRadius(7); rail.Padding = new Thickness(2);
         }
-        var icons = new[] { "pointer", "\uE8C6", "hand" };
-        var tips = new[] { "选择与裁剪", "切割工具", "抓手平移时间线" };
-        for (int i = 0; i < 3; i++)
+        var icons = new[] { "pointer", "\uE8C6", "hand", "marquee" };
+        var tips = new[] { "选择与裁剪", "切割工具", "抓手平移时间线", $"跨轨框选与整组移动  {KeyLabel(KeyFor("marquee"))}" };
+        for (int i = 0; i < icons.Length; i++)
         {
             int n = i;
-            _toolsMode.Children.Add(Glyph(icons[i], tips[i], () => { _pointerMode = n; Modes(); }, 14, 23, n == _pointerMode ? Text : Sub, n == _pointerMode ? Chrome : Well));
+            _toolsMode.Children.Add(Glyph(icons[i], tips[i], () => SetSelectionTool(n), 14, 23, n == _pointerMode ? Text : Sub, n == _pointerMode ? Chrome : Well));
         }
         foreach (bool voice in new[] { false, true })
         {
@@ -149,9 +150,9 @@ internal sealed partial class EditorWindow
                 _motionPlane.Visibility = _motionPlane.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 _editPlane.Visibility = _motionPlane.Visibility; Labels();
             });
-        else Add(33, "subtitle", "字幕", () => SwitchTab(Inspector.Captions), _cueLocked, () => { _cueLocked = !_cueLocked; Labels(); DrawInspector(); },
+        else Add(33, "subtitle", "字幕", () => SwitchTab(Inspector.Captions), _cueLocked, () => { ClearGroup(); _cueLocked = !_cueLocked; Labels(); HighlightSelection(); DrawInspector(); },
             _session?.Current.Dialogue.Visible != false, () => { if (Ready && !_cueLocked) { CommitDialogue(Edit.Dialogue.Toggle()); Labels(); } });
-        Add(83, "media", "画面", () => SwitchTab(Inspector.Clip), _clipLocked, () => { _clipLocked = !_clipLocked; Labels(); }, !_hideVideo, () =>
+        Add(83, "media", "画面", () => SwitchTab(Inspector.Clip), _clipLocked, () => { ClearGroup(); _clipLocked = !_clipLocked; Labels(); HighlightSelection(); }, !_hideVideo, () =>
         {
             _hideVideo = !_hideVideo;
             _picture.Visibility = _layerPoster.Visibility = _hideVideo ? Visibility.Collapsed : Visibility.Visible;

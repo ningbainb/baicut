@@ -8,6 +8,18 @@ public sealed class LayerLanes
     public LayerType Kind { get; }
     public int Number { get; }
     public IReadOnlyList<LayerClip> Items => _clips;
+    public int FirstVisible(long tick)
+    {
+        int lo=0,hi=_clips.Count;
+        while(lo<hi)
+        {
+            int mid=(lo+hi)/2;
+            var item=_clips[mid];
+            if(item.Start+item.Length<=tick) lo=mid+1; else hi=mid;
+        }
+        return lo;
+    }
+
     public LayerClip? Hit(long tick)
     {
         int lo=0,hi=_clips.Count;
@@ -17,6 +29,32 @@ public sealed class LayerLanes
             if(_clips[mid].Start<=tick) lo=mid+1; else hi=mid;
         }
         return lo>0 && tick<_clips[lo-1].Start+_clips[lo-1].Length ? _clips[lo-1] : null;
+    }
+
+    // Coalesce adjacent occurrences only when they reference the same
+    // contiguous media and all visible/audible parameters agree. Do not
+    // reorder layers: the authored order is also their compositing order.
+    public static IEnumerable<LayerClip> PlaybackRuns(IEnumerable<LayerClip> clips)
+    {
+        LayerClip? run=null;
+        long length=0;
+        foreach(var next in clips)
+        {
+            if(next.Card!=null)continue;
+            if(run!=null && run.Kind==next.Kind && run.MediaId==next.MediaId &&
+               run.Animation==null && next.Animation==null && run.Start+length==next.Start &&
+               (run.Kind==LayerType.Photo || run.Offset+length==next.Offset) && run.Volume==next.Volume &&
+               run.Scale==next.Scale && run.Top==next.Top && run.Left==next.Left && run.Opacity==next.Opacity &&
+               run.Framing==next.Framing)
+            {
+                length+=next.Length;
+                continue;
+            }
+            if(run!=null)yield return run.Length==length?run:run with{Length=length};
+            run=next;
+            length=next.Length;
+        }
+        if(run!=null)yield return run.Length==length?run:run with{Length=length};
     }
 
     public static IReadOnlyList<LayerLanes> Pack(IReadOnlyList<LayerClip> layers,bool motionOnTop)

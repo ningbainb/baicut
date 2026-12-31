@@ -20,6 +20,7 @@ internal sealed partial class EditorWindow
                 throw new TimeoutException(name+" timeout");
             }
             if (File.Exists(Path.Combine(folder, "guide.bench"))) { await CheckGuides(folder); return; }
+            if(File.Exists(Path.Combine(folder,"multitrack.bench"))){await CheckMultitrack(folder,WaitUntil);return;}
             if(File.Exists(Path.Combine(folder,"motion-track.bench")))
             {
                 await Task.Delay(200);

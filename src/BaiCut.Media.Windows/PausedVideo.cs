@@ -19,7 +19,9 @@ public sealed partial class PausedVideo : IDisposable
     private readonly OriginalFrames? _original;
     private byte[]? _unpacked,_scratch;
     private readonly CaptureSize _size;
-    private ID3D11Texture2D _picture;
+    private ID3D11Texture2D _picture=null!;
+    private long _decodedTime=-1;
+    private bool _decodedFromIndex;
     private CaptureSize _mainSize;
     private ID3D11Texture2D? _planes;
     private Nv12Converter? _color;
@@ -42,7 +44,7 @@ public sealed partial class PausedVideo : IDisposable
     public PausedVideo(CaptureSize size,OriginalFrames? original=null)
     {
         _original=original;
-        _size=_mainSize=size;
+        _size=size;
         try
         {
             _gpu=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
@@ -61,7 +63,7 @@ public sealed partial class PausedVideo : IDisposable
                 BufferCount=2,Scaling=Scaling.Stretch,SwapEffect=SwapEffect.FlipSequential,AlphaMode=AlphaMode.Ignore
             },null);
             _back=_chain.GetBuffer<ID3D11Texture2D>(0);
-            _picture=Texture((uint)size.Width,(uint)size.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
+
         }
         catch {Dispose(); throw;}
     }
@@ -79,6 +81,8 @@ public sealed partial class PausedVideo : IDisposable
             _color?.Dispose(); _color=null;
             _planes?.Dispose(); _planes=null;
             _source=source;
+            _noDxva=false;
+            _decodedTime=-1;
         }
         if(!ReferenceEquals(controls,_controls))
         {
@@ -94,7 +98,22 @@ public sealed partial class PausedVideo : IDisposable
         }
     }
 
-    public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled)
+    public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare=false)
+    {
+        if(scene==null)return RenderMain(run,tick,null,cancelled,prepare);
+        try
+        {
+            StartLayers(scene,run,tick,cancelled);
+            return RenderMain(run,tick,scene,cancelled,prepare);
+        }
+        finally
+        {
+            // Even an obsolete main frame must return every borrowed sample.
+            if(_tasks!=0)JoinLayers();
+        }
+    }
+
+    private bool RenderMain(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare)
     {
         long delta=tick-run.From,sourceTime=run.SourceStart+delta,timestamp=run.EffectTime+delta;
         var source=run.Source;
@@ -104,7 +123,8 @@ public sealed partial class PausedVideo : IDisposable
         if(main!=_mainSize)
         {
             _planes?.Dispose();_planes=null;_color?.Dispose();_color=null;
-            _processed?.Dispose();_processed=null; _picture.Dispose();
+            _processed?.Dispose();_processed=null; _picture?.Dispose();
+            _decodedTime=-1;
             _picture=Texture((uint)main.Width,(uint)main.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
             _mainSize=main;
         }
@@ -143,16 +163,24 @@ public sealed partial class PausedVideo : IDisposable
                 catch(Exception){_noDxva=true;}
             }
             _reader??=new LocalFrames(source);
-            return _reader.Read(target,cancelled,(data,pitch,rows)=>Upload(data,pitch,rows,_reader.Hd,_reader.FullRange),Surface);
+            // During hidden preparation the native player still shows the
+            // paused image. Prime the MFT with one sample, not the previous
+            // long GOP, so a real seek does not wait behind discarded work.
+            return _reader.Read(target,cancelled,(data,pitch,rows)=>Upload(data,pitch,rows,_reader.Hd,_reader.FullRange),
+                Surface,sequential:prepare);
         }
-        bool ok=Indexed=_original?.TryRead(source,target,cancelled,ref _unpacked,ref _scratch,Upload)==true;
-        if(ok && _reader!=null && _original?.Worker.IsCompleted==true)
+        bool ok=target==_decodedTime;
+        Indexed=ok && _decodedFromIndex;
+        if(!ok)
         {
-            _reader.Dispose();
-            _reader=null;
+            _decodedTime=-1;
+            ok=Indexed=_original?.TryRead(source,target,cancelled,ref _unpacked,ref _scratch,Upload)==true;
         }
+        // Keep the decoder warm across adjacent hits/misses. Its frame pool is
+        // retired once after a burst, never synchronously on a cache hit.
         if(!ok && !cancelled())
         {
+            if(_original!=null && !_original.IsShort(source))_original.PrioritizeSeek();
             try {ok=Fetch();}
             catch(Exception) when(_reader?.Direct==true)
             {
@@ -163,6 +191,10 @@ public sealed partial class PausedVideo : IDisposable
             }
         }
         if(!ok || cancelled())return false;
+        // A warm-up sample is never presented or reused as an exact frame.
+        // Still prime the converters on each angle before the first click.
+        _decodedTime=prepare && !Indexed ? -1 : target;
+        _decodedFromIndex=Indexed;
         if(scene!=null)
         {
             bool direct=run.Frame==null || run.Frame==new FrameRect(0,0,_size.Width,_size.Height);
@@ -181,8 +213,26 @@ public sealed partial class PausedVideo : IDisposable
         else if (_effect!=null) _effect.Render(_picture,_back,timestamp);
         else _context.CopyResource(_back,_picture);
         if(cancelled())return false;
+        if(prepare && !Indexed)return true;
         _chain.Present(1,PresentFlags.None).CheckError();
         return true;
+    }
+
+    public void ReleaseReaders()
+    {
+        _reader?.Dispose(); _reader=null;
+        // The flip-chain front buffer alone owns the displayed frame.
+        // Drop decode surfaces and intermediate passes, including textures
+        // retained by the D3D context, without detaching the visible panel.
+        for(int i=0;i<_overlays.Length;i++){_overlays[i]?.Dispose();_overlays[i]=null;}
+        _effect?.Release();_effect=null;_controls=null;
+        _planes?.Dispose();_planes=null;_color?.Dispose();_color=null;
+        _picture?.Dispose();_picture=null!;_processed?.Dispose();_processed=null;
+        _mainSize=default;_decodedTime=-1;
+        _unpacked=null;_scratch=null;
+        _context.ClearState();_context.Flush();
+        using var device=_gpu.QueryInterfaceOrNull<IDXGIDevice3>();
+        device?.Trim();
     }
 
     public void Dispose()

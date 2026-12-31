@@ -1,145 +1,404 @@
 using System.Diagnostics;
-using System.IO.Compression;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
+using BaiCut.Core;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
 namespace BaiCut.Media.Windows;
 
-// A bounded, disposable full-resolution seek index. Decode in presentation order,
-// keeping each NV12 band exactly once while the pixels in that band are unchanged.
-// Partial coverage is useful. Never round to a neighbour or delay a seek for a miss.
+// A project shares one producer, one disk budget and one source reader.
+// Build independent two-second ranges in media (not timeline) time. A
+// shuffled timeline never duplicates the underlying recording in memory.
 public sealed class OriginalFrames : IDisposable
 {
-    private const int Band=128*1024, Limit=256*1024*1024, FrameLimit=12_000;
-    private readonly record struct Block(int Offset,int Bytes);
-    private sealed record Frame(long Start,long End,Block[] Bands);
+    private const long PageTicks=2*TimeSpan.TicksPerSecond;
+    private const int FrameLimit=24_000;
+    private const long Reserve=2L<<30;
     private readonly object _gate=new();
-    private readonly List<Frame> _frames=[];
-    private SafeFileHandle? _store;
-    private int _rows,_pitch,_hits,_written;
-    private bool _full,_hd;
-    private long _length,_modified;
+    private readonly Dictionary<Guid,VideoAsset> _media=[];
+    private readonly Dictionary<PreviewPage,OriginalFramePage> _pages=[];
+    private readonly HashSet<Guid> _short=[],_checked=[],_unavailable=[];
+    private readonly HashSet<PreviewPage> _failed=[],_ready=[];
+    public event Action<OriginalFrames>? CoverageChanged;
+    public PreviewPage[] Coverage(){lock(_gate)return _ready.ToArray();}
+    // When decoding a cold target, avoid contending for the same GPU with
+    // speculative work. Keep the decoder warm on brief pointer movements.
+    private long _foregroundUntil;
+    // Requests retire the reader after 1.25 s. Avoid overlapping new
+    // hardware pools. A decoder that is already open can resume earlier.
+    private long _nextReader;
+    public void PrioritizeSeek()
+    {
+        long now=Environment.TickCount64;
+        Interlocked.Exchange(ref _foregroundUntil,now+280);
+        Interlocked.Exchange(ref _nextReader,now+1450);
+    }
+    private bool ForegroundBusy=>Environment.TickCount64<Interlocked.Read(ref _foregroundUntil);
+    private Queue<PreviewPage> _order=[];
+    private PreviewPage? _priority,_producing;
+    private int _count,_hits;
+    private long _bytes,_access,_budget;
     private volatile bool _closed;
+    private bool _running;
+    private readonly ManualResetEventSlim _stop=new(false);
+    private volatile bool _paused;
+    public volatile bool PlaybackBusy;
+    public volatile bool Parked;
+    private bool YieldDevice=>Parked || PlaybackBusy || CaptureActivity.Active;
     private readonly TaskCompletionSource<byte[]?>[] _strip=Enumerable.Range(0,5)
         .Select(_=>new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
     public int ThumbHeight=>Math.Clamp((int)Math.Round(160d*Source.Height/Source.Width),36,260);
     public Task<byte[]?> Thumbnail(int index)=>_strip[index].Task;
     public VideoAsset Source {get;}
-    public int Count {get {lock(_gate)return _frames.Count;}}
+    public int Count=>Volatile.Read(ref _count);
     public int Hits=>Volatile.Read(ref _hits);
-    public int Bytes=>Volatile.Read(ref _written);
+    public long Bytes=>Interlocked.Read(ref _bytes);
     public long BuildMs {get;private set;}
-    public bool ShortGop {get;private set;}
-    public Task Worker {get;}
+    public bool ShortGop=>IsShort(Source);
+    public Task Worker {get;private set;}=Task.CompletedTask;
+    public bool IsShort(VideoAsset source){lock(_gate)return _short.Contains(source.Id);}
 
-    public static bool Eligible(VideoAsset source) => LocalFrames.CanRead(source) &&
+    public static bool Eligible(VideoAsset source)=>LocalFrames.CanRead(source) &&
         (long)source.Width*source.Height>2560*1440 && source.Fps is >=1 and <=120 &&
         Path.IsPathFullyQualified(source.Path) && !source.Path.StartsWith(@"\\",StringComparison.Ordinal);
-    public OriginalFrames(VideoAsset source)
+
+    public OriginalFrames(VideoAsset source) { Source=source; }
+
+    public void Plan(EditSnapshot edit,IReadOnlyDictionary<Guid,VideoAsset> assets,long position,
+        IReadOnlyDictionary<Guid,StudioTrack> tracks)
     {
-        Source=source;
+        const int maximum=512;
+        var primary=PreviewPages.Plan(edit.Clips.Select(c=>new Cut(c.Id,c.SourceId,c.Start,c.Length)),
+            Math.Clamp(position,0,edit.Duration-1),maximum);
+        var plans=new List<IReadOnlyList<PreviewPage>>{primary};
+        var files=assets.Values.Where(Eligible).ToList();
+        // Aliases of the main recording (including copied cuts) address the
+        // same source pages. A separate UHD angle gets its own source clock.
+        foreach(var group in edit.Layers.Where(l=>l.Kind==LayerType.Video && l.Opacity>0)
+            .GroupBy(l=>l.MediaId))
+        {
+            if(!tracks.TryGetValue(group.Key,out var track) || !track.HighResolution)continue;
+            var file=files.FirstOrDefault(f=>string.Equals(f.Path,track.Source,StringComparison.OrdinalIgnoreCase));
+            if(file==null)
+            {
+                file=track.PreviewAsset(group.Key);
+                if(file==null || !Eligible(file))continue;
+                files.Add(file);
+            }
+            var cuts=new List<Cut>();
+            long cursor=0,at=0;
+            foreach(var layer in group.OrderBy(l=>l.Start))
+            {
+                long length=Math.Min(layer.Length,Math.Min(edit.Duration-layer.Start,file.Duration-layer.Offset));
+                if(length<=0)continue;
+                if(position>=layer.Start && position-layer.Start<length)cursor=at+position-layer.Start;
+                cuts.Add(new(layer.Id,file.Id,layer.Offset,length));
+                at+=length;
+            }
+            if(cuts.Count>0)plans.Add(PreviewPages.Plan(cuts,cursor,maximum));
+        }
+        var plan=plans.Count==1?primary:PreviewPages.Interleave(plans,maximum).ToArray();
+        lock(_gate)
+        {
+            if(_closed)return;
+            foreach(var file in files)_media.TryAdd(file.Id,file);
+            _order=new(plan.Where(Candidate));
+            StartLocked();
+        }
+    }
+
+    // The first image in a freshly opened project is usually already
+    // being decoded. Wait only on the seek worker, never on a user seek or
+    // the dispatcher, to avoid a second 4K device at open.
+    public void WaitForCover(VideoAsset asset,long sourceTime,Func<bool> obsolete)
+    {
+        if(sourceTime!=0)return;
+        var key=new PreviewPage(asset.Id,0);
+        long deadline=Environment.TickCount64+155;
+        lock(_gate)
+        {
+            while(!_closed && _running && !_paused && !_short.Contains(asset.Id) && !obsolete() &&
+                _media.ContainsKey(asset.Id) && (_producing==key || _producing==null && _order.TryPeek(out var next) && next==key) &&
+                (!_pages.TryGetValue(key,out var page) || page.Count==0) && Environment.TickCount64<deadline)
+                Monitor.Wait(_gate,12);
+        }
+    }
+
+    private bool Candidate(PreviewPage key)=>_media.ContainsKey(key.Source) && !_short.Contains(key.Source)
+        && !_unavailable.Contains(key.Source) && !_pages.ContainsKey(key) && !_failed.Contains(key);
+
+    private void StartLocked()
+    {
+        if(_running || _closed || (_order.Count==0 && !_priority.HasValue))return;
+        _running=true;
         Worker=Task.Factory.StartNew(Build,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+    }
+
+    // A settled miss gets priority over speculative work. No decoder or
+    // filesystem operation runs on the dispatch thread or inside this lock.
+    public void Request(VideoAsset source,long target)
+    {
+        var key=new PreviewPage(source.Id,Math.Max(0,target)/PageTicks);
+        lock(_gate)
+        {
+            if(_closed || !Candidate(key) || key==_producing)return;
+            _priority=key;
+            StartLocked();
+        }
+    }
+
+    private bool Next(out PreviewPage key,out VideoAsset source)
+    {
+        List<OriginalFramePage>? retired=null;
+        try
+        {
+        lock(_gate)
+        {
+            key=default;source=null!;
+            while(!_closed)
+            {
+                bool urgent=_priority.HasValue;
+                if(_priority is { } high){ key=high;_priority=null; }
+                else if(!_order.TryDequeue(out key))break;
+                if(!Candidate(key))continue;
+                source=_media[key.Source];
+                // Do not churn through hours of footage once the budget is
+                // used. Only a user's new working area can evict old pages.
+                long space=Math.Min(_budget/3,Math.Max(64L<<20,_bytes/Math.Max(1,_pages.Count)*2));
+                while(_pages.Count>0 && (_bytes+space>_budget || _count+256>FrameLimit))
+                {
+                    if(!urgent){_order.Clear();return false;}
+                    var victim=_pages.MinBy(x=>x.Value.Access);
+                    _pages.Remove(victim.Key);
+                    _ready.Remove(victim.Key);
+                    _bytes-=victim.Value.Bytes;_count-=victim.Value.Count;
+                    (retired??=[]).Add(victim.Value);
+                }
+                _producing=key;
+                return true;
+            }
+            return false;
+        }
+        }
+        finally
+        {
+            if(retired!=null)
+            {
+                foreach(var page in retired)page.Dispose();
+                CoverageChanged?.Invoke(this);
+            }
+        }
+    }
+
+    private void Discard(PreviewPage key)
+    {
+        OriginalFramePage? page;
+        lock(_gate)
+        {
+            if(!_pages.Remove(key,out page))return;
+            _ready.Remove(key);
+            Interlocked.Add(ref _bytes,-page.Bytes);
+            Interlocked.Add(ref _count,-page.Count);
+        }
+        page.Dispose();
     }
 
     private void Build()
     {
         var clock=Stopwatch.StartNew();
+        Decoder? decoder=null;
         try
         {
             Thread.CurrentThread.Priority=ThreadPriority.BelowNormal;
-            if(!Eligible(Source) || _closed || CaptureActivity.Active)return;
-            ShortGop=LocalFrames.HasShortGop(Source);
-            if(ShortGop)return;
-            string file=Path.Combine(Path.GetTempPath(),"BaiCut-frames-"+Guid.NewGuid().ToString("N")+".tmp");
-            if(new DriveInfo(Path.GetPathRoot(file)!).AvailableFreeSpace<1024L*1024*1024)return;
-            var info=new FileInfo(Source.Path);
-            _length=info.Length;_modified=info.LastWriteTimeUtc.Ticks;
-            using var gpu=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport|DeviceCreationFlags.VideoSupport,
-                [FeatureLevel.Level_11_0]);
-            using var dxgi=gpu.QueryInterface<IDXGIDevice>();
-            _=dxgi.SetGPUThreadPriority(-1);
-            using var context=gpu.ImmediateContext;
-            using var guard=context.QueryInterface<ID3D11Multithread>();
-            guard.SetMultithreadProtected(true);
-            using var reader=new LocalFrames(Source,gpu);
-            _full=reader.FullRange;_hd=reader.Hd;
-            var handle=File.OpenHandle(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,
-                FileOptions.RandomAccess|FileOptions.DeleteOnClose);
+            string root=Path.GetPathRoot(Path.GetTempPath())!;
+            var drive=new DriveInfo(root);
+            var free=drive.AvailableFreeSpace;
+            // At most 1/32 of free temp space, at most 4 GiB per project.
+            _budget=Math.Min(4L<<30,free/32);
+            if(free<Reserve || _budget<128L*1024*1024)return;
+            OriginalFramePage.PackBuffers? buffers=null;
+            while(!_closed)
+            {
+                // Let recording have the device. Drop the reader and partial
+                // page, keep the plan, and resume without a second edit.
+                if(YieldDevice)
+                {
+                    decoder?.Dispose();decoder=null;buffers=null;
+                    _paused=true;
+                    if(_stop.Wait(300))break;
+                    continue;
+                }
+                _paused=false;
+                if(ForegroundBusy || decoder==null && Environment.TickCount64<Interlocked.Read(ref _nextReader))
+                {
+                    _stop.Wait(125);
+                    continue;
+                }
+                if(drive.AvailableFreeSpace<Reserve || !Next(out var key,out var source))break;
+                try
+                {
+                    if(decoder?.Source!=source)
+                    {
+                        decoder?.Dispose(); decoder=null;
+                        if(_checked.Add(source.Id) && LocalFrames.HasShortGop(source))
+                        {
+                            lock(_gate)_short.Add(source.Id);
+                            if(source==Source)CompleteStrip();
+                            continue;
+                        }
+                        decoder=new Decoder(source);
+                    }
+                    if(!Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve) && !_closed)
+                    {
+                        Discard(key);
+                        lock(_gate)
+                        {
+                            if(!_closed)_order.Enqueue(key);
+                        }
+                    }
+                }
+                catch(Exception e)
+                {
+                    Discard(key);
+                    bool noSpace=e is OriginalFramePage.FullException ||
+                        e is AggregateException group && group.Flatten().InnerExceptions.Any(ex=>ex is OriginalFramePage.FullException);
+                    if(noSpace)
+                    {
+                        // A high-entropy page can be larger than the previous
+                        // average. Stop speculation instead of trying the
+                        // rest of a long source repeatedly against a full disk.
+                        lock(_gate){_order.Clear();_priority=null;}
+                        break;
+                    }
+                    Debug.WriteLine($"Preview range skipped: {e.Message}");
+                    lock(_gate)
+                    {
+                        if(decoder==null || e is NotSupportedException)_unavailable.Add(source.Id);
+                        _failed.Add(key);
+                    }
+                    decoder?.Dispose();decoder=null;
+                }
+                finally{lock(_gate)_producing=null;}
+            }
+        }
+        catch(Exception e){Debug.WriteLine($"Original preview: {e.Message}");}
+        finally
+        {
+            decoder?.Dispose();
+            CompleteStrip();
             lock(_gate)
             {
-                if(_closed){handle.Dispose();return;}
-                _store=handle;
+                BuildMs+=clock.ElapsedMilliseconds;
+                _running=false;_producing=null;_paused=false;
+                if(_closed || _budget<128L*1024*1024){_order.Clear();_priority=null;}
+                else if(_priority.HasValue)StartLocked();
             }
-            byte[] previous=[],packed=new byte[BrotliEncoder.GetMaxCompressedLength(Band)];
-            Frame? last=null;
-            int written=0,nextTile=0;
-            void Save(MappedSubresource map,int rows,long stamp,long end)
+        }
+    }
+
+    private void CompleteStrip(){foreach(var tile in _strip)tile.TrySetResult(null);}
+
+    private bool Fill(Decoder decoder,PreviewPage key,OriginalFramePage.PackBuffers buffers,long free)
+    {
+        var source=decoder.Source;
+        long begin=checked(key.Page*PageTicks),end=Math.Min(begin+PageTicks,EditSession.Time(source.Duration).Ticks);
+        var info=new FileInfo(source.Path);
+        long available=Math.Min(free,_budget-Bytes);
+        if(available<=0)throw new OriginalFramePage.FullException();
+        OriginalFramePage? page=null;
+        void Save(MappedSubresource map,int rows,long stamp,long until)
+        {
+            int pitch=checked((int)map.RowPitch);
+            if(map.DataPointer==0 || pitch<source.Width || pitch>8192 || rows<source.Height || rows>source.Height+63 ||
+                (pitch&1)!=0 || (rows&1)!=0)throw new NotSupportedException("Unexpected GPU pitch.");
+            if(_closed)return;
+            if(page==null)
             {
-                nint data=map.DataPointer;
-                int pitch=checked((int)map.RowPitch);
-                if(data==0 || pitch<Source.Width || pitch>8192 || rows<Source.Height || rows>Source.Height+63 ||
-                    (pitch&1)!=0 || (rows&1)!=0)
-                    throw new NotSupportedException("Unexpected GPU pitch or layout.");
-                int bytes=checked(pitch*rows*3/2);
-                if(last==null)
-                {
-                    _pitch=pitch;_rows=rows;
-                    previous=GC.AllocateUninitializedArray<byte>(bytes);
-                }
-                else if(_pitch!=pitch || _rows!=rows || stamp<=last.Start)
-                    throw new InvalidDataException("Discontinuous NV12 layout or timestamps.");
-                if(nextTile<_strip.Length && stamp>=BaiCut.Core.EditSession.Time(Source.Duration*nextTile/_strip.Length).Ticks)
-                {
-                    var tile=TimelineThumbnails.Downsample(data,Source.Width,Source.Height,pitch,rows,160,ThumbHeight,_hd,_full);
-                    _strip[nextTile++].TrySetResult(tile);
-                }
-                // Compare directly while mapped. Unchanged screen areas cost no
-                // managed copies, compression or filesystem writes.
-                ReadOnlySpan<byte> pixels=map.AsSpan(bytes);
-                var blocks=last?.Bands;
-                for(int offset=0,i=0;offset<bytes;offset+=Band,i++)
-                {
-                    int n=Math.Min(bytes-offset,Band);
-                    var part=pixels.Slice(offset,n);
-                    if(last!=null && part.SequenceEqual(previous.AsSpan(offset,n)))continue;
-                    part.CopyTo(previous.AsSpan(offset,n));
-                    if(_closed)return;
-                    if(blocks==null)blocks=new Block[(bytes+Band-1)/Band];
-                    else if(ReferenceEquals(blocks,last?.Bands))blocks=(Block[])blocks.Clone();
-                    if(!BrotliEncoder.TryCompress(part,packed,out int size,quality:0,window:17) || size>Limit-written)
-                        throw new IOException("Reached the lossless preview budget.");
-                    RandomAccess.Write(handle,packed.AsSpan(0,size),written);
-                    blocks[i]=new(written,size);
-                    written+=size;
-                }
-                last=new Frame(stamp,end,blocks!);
+                page=new(info,pitch,rows,decoder.Reader.Hd,decoder.Reader.FullRange);
                 lock(_gate)
                 {
-                    if(_closed)return;
-                    _frames.Add(last);
-                    _written=written;
+                    if(_closed){page.Dispose();return;}
+                    page.Access=++_access;
+                    _pages.Add(key,page);
                 }
             }
-            // Queue a few copies ahead. Mapping the just-decoded surface immediately
-            // would serialize the CPU with every submitted DXVA frame.
-            var ring=new (ID3D11Texture2D? Plane,long Stamp,long End)[3];
+            if(source==Source)
+            {
+                for(int i=0;i<_strip.Length;i++)
+                {
+                    if(_strip[i].Task.IsCompleted)continue;
+                    long sample=EditSession.Time(source.Duration*i/_strip.Length).Ticks;
+                    if(sample<stamp-50 || sample>=until)continue;
+                    _strip[i].TrySetResult(TimelineThumbnails.Downsample(map.DataPointer,source.Width,source.Height,
+                        pitch,rows,160,ThumbHeight,decoder.Reader.Hd,decoder.Reader.FullRange));
+                }
+            }
+            int before=page.Bytes;
+            page.Append(map,rows,stamp,until,buffers,available);
+            Interlocked.Add(ref _bytes,page.Bytes-before);
+            Interlocked.Increment(ref _count);
+            if(page.Count==1)lock(_gate)Monitor.PulseAll(_gate);
+        }
+        bool interrupted=false;
+        bool Abort()
+        {
+            while(!_closed && ForegroundBusy && !Parked && !PlaybackBusy)_stop.Wait(50);
+            return interrupted=_closed || YieldDevice;
+        }
+        if(begin>=end || !decoder.Range(begin,end,Save,Abort))
+        {
+            if(interrupted)return false;
+            throw new InvalidDataException("No original samples in range.");
+        }
+        if(!_closed && page!=null && page.Covers(begin,end))
+        {
+            lock(_gate)if(!_closed)_ready.Add(key);
+            CoverageChanged?.Invoke(this);
+        }
+        return true;
+    }
+
+    private sealed class Decoder : IDisposable
+    {
+        internal readonly VideoAsset Source;
+        internal readonly LocalFrames Reader;
+        private readonly ID3D11Device _gpu;
+        private readonly ID3D11DeviceContext _context;
+        private readonly (ID3D11Texture2D? Plane,long Start,long End)[] _ring=new (ID3D11Texture2D?,long,long)[2];
+
+        internal Decoder(VideoAsset source)
+        {
+            Source=source;
+            _gpu=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport|DeviceCreationFlags.VideoSupport,
+                [FeatureLevel.Level_11_0]);
+            _context=_gpu.ImmediateContext;
+            try
+            {
+                using var dxgi=_gpu.QueryInterface<IDXGIDevice>();
+                _=dxgi.SetGPUThreadPriority(-1);
+                using var guard=_context.QueryInterface<ID3D11Multithread>();
+                guard.SetMultithreadProtected(true);
+                Reader=new LocalFrames(source,_gpu);
+            }
+            catch{_context.Dispose();_gpu.Dispose();throw;}
+        }
+
+        internal bool Range(long start,long end,Action<MappedSubresource,int,long,long> save,Func<bool> abort)
+        {
             int queued=0,removed=0;
             void Drain()
             {
-                var entry=ring[removed++%ring.Length];
+                var entry=_ring[removed++%_ring.Length];
                 var plane=entry.Plane!;
-                var map=context.Map(plane,0,MapMode.Read,Vortice.Direct3D11.MapFlags.None);
-                try {Save(map,(int)plane.Description.Height,entry.Stamp,entry.End);}
-                finally {context.Unmap(plane,0);}
+                var map=_context.Map(plane,0,MapMode.Read,Vortice.Direct3D11.MapFlags.None);
+                try {save(map,(int)plane.Description.Height,entry.Start,entry.End);}
+                finally {_context.Unmap(plane,0);}
             }
             void Queue(ID3D11Texture2D texture,uint slice)
             {
-                int slot=queued%ring.Length;
+                int slot=queued%_ring.Length;
                 var desc=texture.Description;
-                var plane=ring[slot].Plane;
+                var plane=_ring[slot].Plane;
                 if(plane==null)
                 {
                     desc.ArraySize=1;
@@ -147,79 +406,52 @@ public sealed class OriginalFrames : IDisposable
                     desc.BindFlags=BindFlags.None;
                     desc.MiscFlags=Vortice.Direct3D11.ResourceOptionFlags.None;
                     desc.CPUAccessFlags=CpuAccessFlags.Read;
-                    plane=gpu.CreateTexture2D(desc);
+                    plane=_gpu.CreateTexture2D(desc);
                 }
                 else if(plane.Description.Width!=desc.Width || plane.Description.Height!=desc.Height)
-                    throw new InvalidDataException("Variable frame dimensions.");
-                ring[slot]=(plane,reader.Stamp,reader.End);
-                context.CopySubresourceRegion(plane,0,0,0,0,texture,slice);
-                if(++queued-removed==ring.Length)Drain();
+                    throw new NotSupportedException("Variable frame dimensions.");
+                _ring[slot]=(plane,Reader.Stamp,Reader.End);
+                _context.CopySubresourceRegion(plane,0,0,0,0,texture,slice);
+                if(++queued-removed==_ring.Length)Drain();
             }
-            bool Cancelled()=>_closed;
-            try
+            while(queued<512)
             {
-                for(int i=0;i<FrameLimit && !_closed;i++)
-                {
-                    if((i&15)==0 && CaptureActivity.Active)break;
-                    if(!reader.Read(0,Cancelled,(_,_,_)=>throw new NotSupportedException(),Queue,sequential:true))break;
-                }
-                while(removed<queued && !_closed)Drain();
+                if((queued&15)==0 && abort())return false;
+                if(!Reader.Read(start,static ()=>false,static (_,_,_)=>throw new NotSupportedException(),Queue,
+                    sequential:queued!=0))break;
+                if(Reader.End+50>=end)break;
             }
-            finally {foreach(var entry in ring)entry.Plane?.Dispose();}
+            while(removed<queued)Drain();
+            return queued>0;
         }
-        // The Media Foundation path remains usable on unsupported media, low disk
-        // space, cancellation or a driver failure. Only complete frames are published.
-        catch(Exception e){Debug.WriteLine($"Original index: {e.GetType().Name} {e.Message}");}
-        finally
+        public void Dispose()
         {
-            BuildMs=clock.ElapsedMilliseconds;
-            foreach(var tile in _strip)tile.TrySetResult(null);
+            foreach(var item in _ring)item.Plane?.Dispose();
+            Reader.Dispose();_context.Dispose();_gpu.Dispose();
         }
     }
 
-    internal bool TryRead(VideoAsset asset,long target,Func<bool> cancelled,ref byte[]? unpacked,ref byte[]? scratch,
+    internal bool TryReadAlias(VideoAsset alias,long target,Func<bool> cancelled,ref byte[]? unpacked,ref byte[]? scratch,
         Action<nint,int,int,bool,bool> emit)
     {
-        if(_closed || !ReferenceEquals(asset,Source))return false;
-        Frame frame;
-        SafeFileHandle handle;
+        VideoAsset? source;
+        lock(_gate)source=_media.Values.FirstOrDefault(a=>a.Width==alias.Width && a.Height==alias.Height &&
+            string.Equals(a.Path,alias.Path,StringComparison.OrdinalIgnoreCase));
+        return source!=null && TryRead(source,target,cancelled,ref unpacked,ref scratch,emit,false);
+    }
+
+    internal bool TryRead(VideoAsset asset,long target,Func<bool> cancelled,ref byte[]? unpacked,ref byte[]? scratch,
+        Action<nint,int,int,bool,bool> emit,bool countHit=true)
+    {
+        OriginalFramePage page;
         lock(_gate)
         {
-            if(_closed || _store==null || _frames.Count==0)return false;
-            int low=0,high=_frames.Count;
-            while(low+1<high)
-            {
-                int mid=(low+high)/2;
-                if(_frames[mid].Start<=target+50)low=mid;
-                else high=mid;
-            }
-            frame=_frames[low];
-            if(target+50<frame.Start || target+50>=frame.End)return false;
-            handle=_store;
+            if(_closed || !_media.TryGetValue(asset.Id,out var original) || original!=asset ||
+                !_pages.TryGetValue(new(asset.Id,target/PageTicks),out page!))return false;
+            page.Access=++_access;
         }
-        try
-        {
-            var info=new FileInfo(asset.Path);
-            if(info.Length!=_length || info.LastWriteTimeUtc.Ticks!=_modified)return false;
-            int bytes=checked(_pitch*_rows*3/2);
-            if(unpacked?.Length!=bytes)unpacked=GC.AllocateUninitializedArray<byte>(bytes,pinned:true);
-            scratch??=new byte[BrotliEncoder.GetMaxCompressedLength(Band)];
-            int offset=0;
-            foreach(var block in frame.Bands)
-            {
-                if(_closed || cancelled())return false;
-                int count=Math.Min(bytes-offset,Band);
-                var input=scratch.AsSpan(0,block.Bytes);
-                if(RandomAccess.Read(handle,input,block.Offset)!=input.Length ||
-                    !BrotliDecoder.TryDecompress(input,unpacked.AsSpan(offset,count),out int actual) || actual!=count)return false;
-                offset+=count;
-            }
-            if(offset!=bytes || cancelled() || _closed)return false;
-        }
-        catch(Exception e) when(e is IOException or ObjectDisposedException or UnauthorizedAccessException){return false;}
-        emit(Marshal.UnsafeAddrOfPinnedArrayElement(unpacked,0),_pitch,_rows,_hd,_full);
-        GC.KeepAlive(unpacked);
-        Interlocked.Increment(ref _hits);
+        if(!page.TryRead(asset,target,cancelled,ref unpacked,ref scratch,emit))return false;
+        if(countHit)Interlocked.Increment(ref _hits);
         return true;
     }
 
@@ -229,9 +461,19 @@ public sealed class OriginalFrames : IDisposable
         {
             if(_closed)return;
             _closed=true;
-            _frames.Clear();
-            _store?.Dispose();
-            _store=null;
+            CoverageChanged=null;
+            _ready.Clear();
+            _stop.Set();
+            CompleteStrip();
+            var retired=_pages.Values.ToArray();
+            _=Worker.ContinueWith(_=>
+            {
+                foreach(var page in retired)page.Dispose();
+                _stop.Dispose();
+            },TaskScheduler.Default);
+            _pages.Clear();
+            _priority=null;
+            _order.Clear();
         }
     }
 }

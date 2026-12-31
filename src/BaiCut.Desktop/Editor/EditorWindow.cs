@@ -284,6 +284,7 @@ internal sealed partial class EditorWindow : Window
         ["cutLeft"] = WinKey.Q,
         ["cutRight"] = WinKey.W,
         ["marker"] = WinKey.M,
+        ["marquee"] = WinKey.G,
         ["compare"] = (WinKey)220,
         ["focus"] = WinKey.F
     };
@@ -320,6 +321,9 @@ internal sealed partial class EditorWindow : Window
                 ("剪辑（点击高亮键帽可改键）", [
                     ("在播放头分割", $"{KeyLabel(KeyFor("split"))} / Ctrl+B", "split"),
                     ("在鼠标位置分割", "Alt+单击", null),
+                    ("跨轨框选与整组移动", KeyLabel(KeyFor("marquee")), "marquee"),
+                    ("增减选择 / 取消选择", "Ctrl+单击 / Esc", null),
+                    ("主轨与画中画互换", "右键视频画中画", null),
                     ("裁去左侧", KeyLabel(KeyFor("cutLeft")), "cutLeft"),
                     ("裁去右侧", KeyLabel(KeyFor("cutRight")), "cutRight"),
                     ("删除片段并合拢", $"{KeyLabel(KeyFor("delete"))} / Delete", "delete"),
@@ -530,6 +534,16 @@ internal sealed partial class EditorWindow : Window
         }
         if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
         bool ctrl = KeyIsDown(WinKey.Control);
+        if(e.Key==WinKey.Escape && (GroupActive || _pointerMode==3 || _edge is BoxEdge or GroupEdge))
+        {
+            _timeline.ReleasePointerCaptures();
+            DismissGesture();ClearGroup();SetSelectionTool(0);
+            e.Handled=true;return;
+        }
+        if(ctrl && GroupActive && e.Key is WinKey.C or WinKey.V)
+        {
+            Notify("请先按 Esc 取消跨轨选择，再复制或粘贴单个片段。");e.Handled=true;return;
+        }
         if (e.Key == WinKey.X && KeyIsDown(WinKey.Menu)) { e.Handled = true; _ = ExportDialog(true); return; }
         if (!ctrl && (e.Key == KeyFor("focus") || (e.Key == WinKey.Escape && _focusMode)))
         { e.Handled = true; FocusPreview(); return; }
@@ -604,6 +618,7 @@ internal sealed partial class EditorWindow : Window
                     else if (e.Key == KeyFor("cutLeft")) Change(EditOp.CutLeft);
                     else if (e.Key == KeyFor("cutRight")) Change(EditOp.CutRight);
                     else if (e.Key == KeyFor("marker")) AddPoint();
+                    else if (Ready && e.Key == KeyFor("marquee")) SetSelectionTool(_pointerMode==3?0:3);
                     else if (e.Key == KeyFor("compare")) ToggleCompareOriginal();
                     else return;
                     break;

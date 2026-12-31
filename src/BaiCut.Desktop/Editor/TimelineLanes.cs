@@ -220,10 +220,11 @@ internal sealed partial class EditorWindow
         for(int row=FirstRow; row<LastRow; row++)
         {
             double y=LaneTop+row*LaneStep+2;
-            foreach(var track in _overlayRows[row].Items)
+            var lane=_overlayRows[row];
+            for(int i=lane.FirstVisible(T(low));i<lane.Items.Count;i++)
             {
+                var track=lane.Items[i];
                 if (track.Start>=edit.Duration || X(track.Start)>high) break;
-                if(X(track.Start+track.Length)<low)continue;
                 bool selected=track.Id==_chosenLayer;
                 uint fill=track.Kind switch { LayerType.Video=>0x415AACu, LayerType.Photo=>0x885CC7u,LayerType.Motion=>0x8750C3u,
                     LayerType.Narration or LayerType.Mic=>0x15776Fu,_=>0x348275u };

@@ -21,6 +21,8 @@ public readonly record struct VideoFraming(int Zoom,int X,int Y)
 public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     long Offset = 0, double Volume = 1, int Scale = 28, int Left = 94, int Top = 92, int Opacity = 100)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MainTrackStyle? MainStyle { get; init; }
     public MotionCard? Card { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LayerMotion? Animation {get;init;}
@@ -32,6 +34,8 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     internal void Validate()
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
+        if (MainStyle!=null && Kind!=LayerType.Video) throw new InvalidDataException("片段样式只能随视频保存。");
+        MainStyle?.Validate();
         Card?.Validate();
         if(Animation!=null && Kind is not (LayerType.Motion or LayerType.Photo))throw new InvalidDataException("该图层不支持贴图动效。");
         Animation?.Validate();
@@ -67,6 +71,9 @@ public enum TitleFace { Label, Bold, Spaced, Chapter, Serif }
 public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0, TitleFace Face=TitleFace.Label);
 public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null)
 {
+    // Retained when an inset is moved to the main timeline. Not an active crop on the main track.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public InsetPlacement? Inset { get; init; }
     public PointerLook? Pointer { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SpatialShot[]? Spatial { get; init; }
@@ -154,7 +161,7 @@ public sealed class EditSnapshot
         look.Finish?.Validate();
         foreach (var clip in array)
         {
-            clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
+            clip.Inset?.Validate(); clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
             if(clip.Regions is not { } effects) continue;
             if(effects.Length>1024)throw new InvalidDataException("单段局部效果数量过多。");
             foreach(var region in effects)
@@ -203,7 +210,7 @@ public sealed class EditSnapshot
         if (Duration != other.Duration || Sounds != other.Sounds) return false;
         if (video)
         {
-            if (!Layers.Where(x=>x.Card==null).SequenceEqual(other.Layers.Where(x=>x.Card==null))) return false;
+            if (!LayerLanes.PlaybackRuns(Layers).SequenceEqual(LayerLanes.PlaybackRuns(other.Layers))) return false;
         }
         else
         {
@@ -393,7 +400,7 @@ public sealed partial class EditSession
         var a = Current.Clips[index];
         var b = Current.Clips[index + 1];
         return a.SourceId == b.SourceId && a.Start + a.Length == b.Start &&
-            a.Volume==b.Volume && a.Caption==b.Caption && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
+            a.Volume==b.Volume && a.Caption==b.Caption && a.Inset==b.Inset && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
             PointerLook.Same(a.Pointer,b.Pointer);
     }
 
@@ -462,12 +469,21 @@ public sealed partial class EditSession
     // A cut, trim or move is a list of source spans in the old timeline.
     // Reuse each media handle when a layer is split. Negative starts insert an empty gap.
     private bool Rearrange(IReadOnlyList<EditClip> clips, int selected, params (long Begin, long End)[] spans)
+        => Ripple(clips, selected, Current.Layers, null, spans);
+
+    private bool Ripple(IReadOnlyList<EditClip> clips, int selected, IEnumerable<LayerClip> sourceLayers, LayerClip? added,
+        params (long Begin,long End)[] spans)
     {
-        var track = Current.Dialogue.Slice(spans);
+        return RippleFrom(clips,selected,sourceLayers,added,Current.Dialogue,spans);
+    }
+
+    private bool RippleFrom(IReadOnlyList<EditClip> clips,int selected,IEnumerable<LayerClip> sourceLayers,
+        LayerClip? added,CaptionTrack dialogue,params (long Begin,long End)[] spans)
+    {
+        var track = dialogue.Slice(spans);
         var keys = Current.Keys.Slice(spans);
-        if (Current.Layers.Count == 0) return Apply(clips, selected, dialogue: track, keys: keys);
         var result = new List<LayerClip>();
-        foreach (var layer in Current.Layers)
+        foreach (var layer in sourceLayers)
         {
             long position = 0;
             int initial = result.Count;
@@ -487,10 +503,13 @@ public sealed partial class EditSession
                         else result.Add(slice with { Id = Guid.NewGuid(), SharedSource = layer.MediaId });
                     }
                 }
+                if(result.Count>2048)return false;
                 position += end - begin;
             }
         }
-        return result.Count <= 2048 && Apply(clips, selected, layers: result, dialogue: track, keys: keys);
+        if(added!=null)result.Add(added);
+        return result.Count <= 2048 && result.Select(x=>x.MediaId).Distinct().Count()<=120 &&
+            Apply(clips, selected, layers: result, dialogue: track, keys: keys);
     }
 
     private bool Replace(EditClip cut)

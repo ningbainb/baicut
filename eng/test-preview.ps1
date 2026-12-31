@@ -1,7 +1,11 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
-if($ShortGop){$Original4K=$true}
+param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
+    [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[string]$Fixture,
+    [ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($Complex -or $Fixture -or $Cycles -gt 1){$Dynamic4K=$true}
+if($ShortGop -or $Dynamic4K -or $WaitForIndex){$Original4K=$true}
+$seconds=$Cycles*24
 if($Original4K){$Multi4K=$true}
 if($Multi4K -or $MaxVisibleMs -gt 0){$CheckPixels=$true}
 $ErrorActionPreference='Stop'
@@ -22,17 +26,55 @@ try {
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
     if($Original4K){New-Item -Path "$dest/original.bench" -ItemType File|Out-Null}
-    if($Multi4K){
-        # Distinct signalling on the secondary video. Both regions have to
-        # change to their expected colour on the same compositor frame.
-        $pip=$source.Replace('1920x1080:r=60','960x540:r=30').Replace('floor(t)','floor(t+1)')
-        ffmpeg -nostdin -n -v error -f lavfi -i $pip -an -t 24 -c:v libx264 -threads 3 -preset ultrafast -g 30 -bf 0 -pix_fmt yuv420p "$dest/pip.mp4"
-        if($LASTEXITCODE){throw 'Could not generate inset.'}
-        $source=$source.Replace('1920x1080','3840x2160')
+    if($WaitForIndex){New-Item -Path "$dest/wait-for-index.bench" -ItemType File|Out-Null}
+    if($Complex){
+        New-Item -Path "$dest/complex.bench" -ItemType File|Out-Null
+        # Two independent source clocks. A patch on the left changes every
+        # frame at 30 fps so playback cadence can be observed without input.
+        for($angle=0;$angle -lt 2;$angle++){
+            $period=if($angle){9}else{3}
+            $size=if($angle){'640x360:r=30'}else{'480x270:r=30'}
+            $aux=$source.Replace('1920x1080:r=60',$size).Replace('floor(t)',"floor(t/$period)")
+            if(!$angle){$aux+=",drawbox=x=27:y=14:w=145:h=84:c=black:t=fill,drawbox=x=27:y=14:w=145:h=84:c=white:t=fill:enable='eq(mod(n,2),1)'"}
+            ffmpeg -nostdin -n -v error -f lavfi -i $aux -t $seconds -an -c:v libx264 -threads 3 -preset ultrafast -g 30 -bf 0 -pix_fmt yuv420p "$dest/angle$angle.mp4"
+            if($LASTEXITCODE){throw 'Camera generation failed.'}
+        }
     }
-    ffmpeg -nostdin -n -v error -f lavfi -i $source -an -t 24 -c:v libx264 -threads 4 -preset ultrafast -g 60 -bf 0 -pix_fmt yuv420p "$dest/screen.mp4"
-    if($LASTEXITCODE){throw 'Could not generate synthetic screen.'}
-    if($ShortGop){
+    if($Fixture){
+        # Only the two previously measured synthetic clips are permitted.
+        $known=@{'screen.mp4'='B8455D550CBFE73AFADA2C65735DB6263A9FCF84489AFE820745E0722B333480';
+            'pip.mp4'='56EEF0AA7DCE407E5E1DEE012FA0893F5FBC20AF90F5DC41015418C039818954'}
+        foreach($name in $known.Keys){
+            $path=Join-Path $Fixture $name
+            if((Get-FileHash -LiteralPath $path).Hash -ne $known[$name]){throw "Unknown synthetic fixture $name"}
+            if($ShortGop -and $name -eq 'screen.mp4' -and $Cycles -gt 1){
+                # Encode the same 24-second fixture once before stream-copying
+                # it. This tests short GOP access on a long, uncached timeline.
+                $encoded=Join-Path $dest 'short-period.mp4'
+                ffmpeg -nostdin -n -v error -i $path -pix_fmt yuv420p -c:v libx264 -threads 6 -preset ultrafast -g 8 -bf 0 -an $encoded
+                if($LASTEXITCODE){throw 'Could not generate short GOP fixture.'}
+                $path=$encoded
+            }
+            if($Cycles -eq 1){Copy-Item -LiteralPath $path -Destination $dest}
+            else{
+                ffmpeg -nostdin -n -v error -stream_loop ($Cycles-1) -i $path -map 0:v:0 -c:v copy -an "$dest/$name"
+                if($LASTEXITCODE){throw 'Loop remux failed.'}
+            }
+        }
+    }else{
+        if($Multi4K){
+            $pip=$source.Replace('1920x1080:r=60','960x540:r=30').Replace('floor(t)','floor(t+1)')
+            ffmpeg -nostdin -n -v error -f lavfi -i $pip -an -t $seconds -c:v libx264 -threads 3 -preset ultrafast -g 30 -bf 0 -pix_fmt yuv420p "$dest/pip.mp4"
+            if($LASTEXITCODE){throw 'Could not generate inset.'}
+            $source=$source.Replace('1920x1080','3840x2160')
+        }
+        if($Dynamic4K){
+            $source+="[grid];testsrc2=s=3840x2160:r=60,hue=s=0[mono];[grid][mono]blend=all_expr='A*0.8+B*0.2'"
+        }
+        ffmpeg -nostdin -n -v error -f lavfi -i $source -an -t $seconds -c:v libx264 -threads 4 -preset ultrafast -g 60 -bf 0 -pix_fmt yuv420p "$dest/screen.mp4"
+        if($LASTEXITCODE){throw 'Could not generate synthetic screen.'}
+    }
+    if($ShortGop -and !($Fixture -and $Cycles -gt 1)){
         # Same images and frame times, but a short reference chain as requested
         # from the Windows encoder. Preserve the long-GOP fixture for comparison.
         $old=Get-Item -LiteralPath "$dest/screen.mp4"
@@ -41,13 +83,13 @@ try {
         ffmpeg -nostdin -n -v error -i "$dest/long-gop.mp4" -pix_fmt yuv420p -threads 4 -preset ultrafast -g 8 -bf 0 -an -c:v libx264 "$dest/screen.mp4"
         if($LASTEXITCODE){throw 'Could not generate short-GOP video.'}
     }
-    $track=for($i=0;$i -lt 2880;$i++){
+    $track=for($i=0;$i -lt ($seconds*120);$i++){
         @{tick=750*$i;x=.5+.33*[Math]::Sin($i*1.4/120);y=.46+.24*[Math]::Cos($i/120);visible=$true;click=($i%54 -eq 18)}
     }
     @{samples=$track;mode=1}|ConvertTo-Json -Compress -Depth 4|Set-Content -LiteralPath "$dest/screen.cursor.json" -Encoding utf8NoBOM
     $runner=Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -ArgumentList ('--check-editor "'+$dest+'"')
     . "$PSScriptRoot/watch-resources.ps1"
-    Wait-BaiCutDiagnostic $runner $dest $(if($Multi4K){190}else{120})
+    Wait-BaiCutDiagnostic $runner $dest $(if($WaitForIndex){595}elseif($Multi4K){190}else{120})
     if(Test-Path -LiteralPath "$dest/failure.txt"){Get-Content -LiteralPath "$dest/failure.txt" -First 8}
     if($runner.ExitCode -or !(Test-Path -LiteralPath "$dest/preview.json")){throw 'Preview diagnostic failed.'}
     Get-Content -LiteralPath "$dest/preview.json" -Raw
@@ -62,50 +104,16 @@ try {
         if($ShortGop -and (!$profile.shortGop -or $profile.hits -or $profile.indexBytes)){
             throw 'Short GOP should read directly from the source.'
         }
-        $frames=(ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of json $movie|ConvertFrom-Json).frames
-        if($LASTEXITCODE){throw 'Cannot read compositor timestamps.'}
-        $tile=Join-Path $dest ([Guid]::NewGuid().ToString('N')+'.rgb')
-        try {
-            $stride=3
-            $filter='crop=64:64:iw*0.39:ih*0.28,scale=1:1:flags=area,format=rgb24'
-            if($Multi4K){
-                $pt=$profile.points
-                $stride=6
-                $filter="split=2[a][b];[a]crop=32:32:iw*$($pt.x)-16:ih*$($pt.y)-16,scale=1:1:flags=area,format=rgb24[p];[b]crop=32:32:iw*$($pt.px)-16:ih*$($pt.py)-16,scale=1:1:flags=area,format=rgb24[q];[p][q]hstack=inputs=2"
-            }
-            ffmpeg -nostdin -n -v error -xerror -i $movie -vf $filter -fps_mode passthrough -enc_time_base filter -f rawvideo $tile
-            if($LASTEXITCODE){throw 'Cannot decode compositor colours.'}
-            $rgb=[IO.File]::ReadAllBytes($tile)
-        } finally {if(Test-Path -LiteralPath $tile){Remove-Item -LiteralPath $tile}}
-        if($frames.Count*$stride -ne $rgb.Length){throw 'Invalid compositor sample count.'}
-        $delays=@()
-        $changes=@()
-        $prior=-1
-        for($i=0;$i -lt $frames.Count;$i++){
-            $at=[double]$frames[$i].pts_time
-            $offset=$stride*$i
-            $group=$rgb[$offset..($offset+2)]
-            $color=[array]::IndexOf($group,[byte](($group | Measure-Object -Maximum).Maximum))
-            if($group[$color]-[Math]::Max($group[($color+1)%3],$group[($color+2)%3]) -lt 100){continue}
-            if($Multi4K){
-                $second=$rgb[($offset+3)..($offset+5)]
-                $channel=($color+1)%3
-                if($second[$channel]-[Math]::Max($second[($channel+1)%3],$second[($channel+2)%3]) -lt 100){ continue }
-            }
-            if($prior -ne $color){$prior=$color;$changes+=@([pscustomobject]@{at=$at;color=$color})}
+        if($Complex -and ($profile.overlays -lt 3 -or $profile.durationSeconds -lt ($seconds-.05))){
+            throw 'Missing video layers or truncated recording.'
         }
-        for($n=0;$n -lt $profile.observed.Count;$n++){
-            $seek=$profile.observed[$n]
-            $next=if($n+1 -lt $profile.observed.Count){ $profile.observed[$n+1].time }else{[double]::PositiveInfinity}
-            $match=$changes|Where-Object {$_.at -ge $seek.time -and $_.at -lt $next -and $_.color -eq $seek.channel} |Select-Object -First 1
-            if($null -ne $match){$delays+=[Math]::Round(($match.at-$seek.time)*1000,2)}
+        . "$PSScriptRoot/measure-preview.ps1"
+        if($Complex){
+            $early=Get-ChildItem -LiteralPath "$dest/motion" -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
+            Measure-BaiCutPreview $early $profile.uncovered 'unprepared' -Playback |ConvertTo-Json -Compress
         }
-        if($delays.Count -eq 0){throw 'No expected frame transitions in the synthetic player.'}
-        $sorted=@($delays|Sort-Object)
-        $observed=[ordered]@{expected=$profile.observed.Count;matches=$delays.Count;median=$sorted[[Math]::Ceiling($sorted.Count/2)-1];p95=$sorted[[Math]::Ceiling($sorted.Count*.95)-1];maximum=$sorted[-1];milliseconds=$delays}
-        $observed|ConvertTo-Json -Compress |Set-Content "$dest/visible.json" -Encoding utf8NoBOM
+        $observed=Measure-BaiCutPreview $movie $profile.observed 'visible'
         $observed|ConvertTo-Json -Compress
-        if($delays.Count -ne $profile.observed.Count){ Write-Host ($changes|ConvertTo-Json -Compress); throw 'Missing synthetic screen transitions.' }
         if($MaxVisibleMs -gt 0 -and $observed.maximum -ge $MaxVisibleMs){
             throw "Slowest visible frame $($observed.maximum) ms exceeded the target (< $MaxVisibleMs ms)."
         }

@@ -40,6 +40,8 @@ internal sealed partial class EditorWindow
         }
         bool multi=File.Exists(Path.Combine(folder,"pip.mp4"));
         bool original=multi && File.Exists(Path.Combine(folder,"original.bench"));
+        bool complex=File.Exists(Path.Combine(folder,"complex.bench"));
+        bool waitForIndex=File.Exists(Path.Combine(folder,"wait-for-index.bench"));
         _quality=multi && !original?720:2160;
         await Task.Delay(650);
         Snapshot("idle");
@@ -57,6 +59,16 @@ internal sealed partial class EditorWindow
             var pip=_tracks[id]=await StudioTrack.Load(Path.Combine(folder,"pip.mp4"),LayerType.Video);
             if(!_session.SetLayer(new LayerClip(id,LayerType.Video,0,Math.Min(Edit.Duration,pip.Duration),
                 Volume:0,Scale:34,Left:94,Top:91)))throw new InvalidOperationException("PiP missing");
+            if(complex)
+            {
+                for(int i=0;i<2;i++)
+                {
+                    var key=Guid.NewGuid();
+                    var inset=_tracks[key]=await StudioTrack.Load(Path.Combine(folder,$"angle{i}.mp4"),LayerType.Video);
+                    if(!_session.SetLayer(new LayerClip(key,LayerType.Video,0,Math.Min(Edit.Duration,inset.Duration),
+                        Volume:0,Scale:19,Left:i==0?3:97,Top:2)))throw new InvalidOperationException("Missing camera");
+                }
+            }
             Changed(0);
             await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
         }
@@ -77,35 +89,91 @@ internal sealed partial class EditorWindow
         if(_player!=player)throw new InvalidOperationException("A contiguous split restarted the decoder.");
         await Task.Delay(1200);
         Snapshot("500-clips");
-        Play();
-        await Until(()=>Playing && _position>9000,"Playback start");
-        var start=player.PlaybackSession.Position;
-        var cpu=process.TotalProcessorTime;
-        var playback=Stopwatch.StartNew();
-        await Task.Delay(8500);
-        var end=player.PlaybackSession.Position;
-        var playbackCpu=(process.TotalProcessorTime-cpu).TotalSeconds*100/playback.Elapsed.TotalSeconds/Environment.ProcessorCount;
-        var ratio=(end-start).TotalSeconds/playback.Elapsed.TotalSeconds;
-        Snapshot("playback");
-        PausePlayback();
-        await Until(()=>!Playing,"Pause playback");
-        await Task.Delay(300);
-        var observed=new List<object>();
-        RecordingSession? diagnostic=null;
-        Task<RecordedClip>? movie=null;
-        if(File.Exists(Path.Combine(folder,"check-pixels.bench")))
+        async Task<(RecordingSession,Task<RecordedClip>)> StartProbe(string directory)
         {
             // Capture only this non-activating diagnostic window. The input video is a
             // three-colour synthetic fixture. No monitor, sound, cursor or other app.
             var dimensions=AppWindow.Size;
             AppWindow.Move(new Windows.Graphics.PointInt32(-dimensions.Width+2,-dimensions.Height+2));
-            diagnostic=new RecordingSession(RecordingTarget.Window(_hwnd,(uint)Environment.ProcessId,"BaiCut synthetic editor"),
-                new RecordingOptions(folder,60,720,false,false,false));
-            movie=diagnostic.RunAsync();
-            await Until(()=>diagnostic.IsLive || movie.IsCompleted,"Start compositor check");
-            if(movie.IsCompleted)await movie;
+            var capture=new RecordingSession(RecordingTarget.Window(_hwnd,(uint)Environment.ProcessId,"BaiCut synthetic editor"),
+                new RecordingOptions(directory,60,720,false,false,false));
+            var run=capture.RunAsync();
+            await Until(()=>capture.IsLive || run.IsCompleted,"Start compositor check");
+            if(run.IsCompleted)await run;
             await Task.Delay(550);
+            return (capture,run);
         }
+
+        RecordingSession? motion=null;
+        Task<RecordedClip>? motionFile=null;
+        var uncovered=new List<object>();
+        var cycles=Math.Max(1,(int)Math.Round(Edit.Duration/(24*90000d)));
+        // Spread seeks across the complete file, never just the first loop.
+        long Target(int n)
+        {
+            int slot=(n*7+1)%24;
+            int step=cycles%3==0?cycles-1:3;
+            return (slot+24L*(slot*step%cycles))*90000L+40500;
+        }
+        double playBegin=0,playEnd=0;
+        double ratio,playbackCpu;
+        int builtDuringPlayback;
+        if(complex)
+        {
+            string directory=Directory.CreateDirectory(Path.Combine(folder,"motion")).FullName;
+            (motion,motionFile)=await StartProbe(directory);
+        }
+        try
+        {
+        Play();
+        await Until(()=>Playing && _position>9000,"Playback start");
+        playBegin=motion?.Elapsed.TotalSeconds??0;
+        var start=player.PlaybackSession.Position;
+        var cpu=process.TotalProcessorTime;
+        var playback=Stopwatch.StartNew();
+        await Task.Delay(8500);
+        var end=player.PlaybackSession.Position;
+        playEnd=motion?.Elapsed.TotalSeconds??0;
+        builtDuringPlayback=_originalFrames?.Count??0;
+        playbackCpu=(process.TotalProcessorTime-cpu).TotalSeconds*100/playback.Elapsed.TotalSeconds/Environment.ProcessorCount;
+        ratio=(end-start).TotalSeconds/playback.Elapsed.TotalSeconds;
+        Snapshot("playback");
+        PausePlayback();
+        await Until(()=>!Playing,"Pause playback");
+        await Task.Delay(300);
+        if(waitForIndex && motion!=null)
+        {
+            // A separate pass during construction keeps cold cost visible.
+            for(int n=0;n<6;n++)
+            {
+                long target=Target(n);
+                int hits=_originalFrames?.Hits??0;
+                var time=motion.Elapsed.TotalSeconds;
+                Seek(target);
+                await Until(()=>_completedSeek==_seekSerial || _still.Source!=null,"Unprepared frame");
+                await Task.Delay(390);
+                uncovered.Add(new{time,second=target/90000,channel=(target/90000)%3,hit=(_originalFrames?.Hits??0)>hits});
+            }
+        }
+        }
+        finally
+        {
+            motion?.Stop();
+            if(motionFile!=null)await motionFile;
+        }
+        long waitMs=0;
+        if(waitForIndex && _originalFrames!=null)
+        {
+            Program.Trace("index-wait");
+            var preparation=Stopwatch.StartNew();
+            await _originalFrames.Worker.WaitAsync(TimeSpan.FromMinutes(7));
+            waitMs=preparation.ElapsedMilliseconds;
+            Snapshot("index-ready");
+        }
+        var observed=new List<object>();
+        RecordingSession? diagnostic=null;
+        Task<RecordedClip>? movie=null;
+        if(File.Exists(Path.Combine(folder,"check-pixels.bench")))(diagnostic,movie)=await StartProbe(folder);
         try
         {
 
@@ -119,8 +187,8 @@ internal sealed partial class EditorWindow
         for(int n=0;n<24;n++)
         {
             long target=diagnostic==null?Edit.Duration*((n*37+9)%95+2)/100:
-                ((n*7+1)%24)*90000L+40500;
-            if(diagnostic!=null)observed.Add(new{time=diagnostic.Elapsed.TotalSeconds,channel=(target/90000)%3});
+                Target(n);
+            if(diagnostic!=null)observed.Add(new{time=diagnostic.Elapsed.TotalSeconds,second=target/90000,channel=(target/90000)%3});
             var t=Stopwatch.StartNew();
             var completed=new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
             void Done(MediaPlaybackSession sender,object args)
@@ -135,7 +203,8 @@ internal sealed partial class EditorWindow
                 await Until(()=>_completedSeek==_seekSerial || _still.Source!=null,"Seek display");
                 if(_still.Source!=null)fallback++;
                 posters.Add(t.Elapsed.TotalMilliseconds);
-                if(!completed.Task.IsCompleted)await Task.WhenAny(completed.Task,Task.Delay(300));
+                if(!completed.Task.IsCompleted && _seekPresenter?.Displayed!=true)
+                    await Task.WhenAny(completed.Task,Task.Delay(300));
                 if(completed.Task.IsCompletedSuccessfully)seeks.Add(completed.Task.Result);
             }
             finally {player.PlaybackSession.SeekCompleted-=Done;}
@@ -150,11 +219,17 @@ internal sealed partial class EditorWindow
         var points=new {x=(origin.X+_canvas.ActualWidth*.30)/_root.ActualWidth,
             y=(origin.Y+_canvas.ActualHeight*.33)/_root.ActualHeight,
             px=(origin.X+_canvas.ActualWidth*.79)/_root.ActualWidth,
-            py=(origin.Y+_canvas.ActualHeight*.77)/_root.ActualHeight};
+            py=(origin.Y+_canvas.ActualHeight*.77)/_root.ActualHeight,
+            left=(origin.X+_canvas.ActualWidth*.12)/_root.ActualWidth,
+            right=(origin.X+_canvas.ActualWidth*.88)/_root.ActualWidth,
+            top=(origin.Y+_canvas.ActualHeight*.11)/_root.ActualHeight,
+            pulseX=(origin.X+_canvas.ActualWidth*.062)/_root.ActualWidth,
+            pulseY=(origin.Y+_canvas.ActualHeight*.054)/_root.ActualHeight};
         var stats=new{
+            playBegin,playEnd,builtDuringPlayback,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
-            indexedAtPause,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
+            indexedAtPause,pages=_originalFrames?.Coverage().Length,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
             hardwareFrames=_seekPresenter?.HardwareFrames,proxies=_proxies.Count,overlays=Edit.Layers.Count,points,
             width=_previewPixels.Width,height=_previewPixels.Height,clips=Edit.Clips.Count,
             pointerSamples=_assets[source.SourceId].Pointer!.Samples.Count,layoutMs=Math.Round(layoutMs,2),

@@ -92,6 +92,7 @@ internal sealed partial class EditorWindow
         _timeline.PointerExited += (_, _) => HideHover();
         void CancelDrag()
         {
+            if(_scrubPointer!=null)DismissGesture();
             bool finish = _scrubPointer != null && _edge==0 && Ready && !_opening;
             bool restore = _scrubPointer != null && _edge is 5 or 6 or 7;
             if(restore) _movingSpatial=null;
@@ -167,21 +168,24 @@ internal sealed partial class EditorWindow
         CaptionUI(); DialogueUI(); PaintCards(); UpdateKeyHintUI();
     }
 
-    private void CancelHoverFrame()
+    private void CancelHoverFrame(bool keep=false)
     {
         if(!_hoverPending)return;
         _hoverTimer?.Stop();
         _hoverPending=false;
-        _seekPresenter?.Clear();
+        bool restore=!keep && Ready && !_clock.IsRunning && !_opening &&
+            _originalFrames!=null && _seekPresenter?.Displayed==true && _hoverFrame!=null;
+        _seekPresenter?.Clear(keep || restore);
         _hoverFrame=null;
+        if(restore)SendSeek();
         if(_layerPoster.Child!=null && !_hideVideo)
         { _picture.Opacity=0; _layerPoster.Visibility=Visibility.Visible; }
         if(Ready)RefreshHoverLayers();
     }
 
-    private void HideHover()
+    private void HideHover(bool keep=false)
     {
-        CancelHoverFrame();
+        CancelHoverFrame(keep);
         if (_hoverLine != null) _hoverLine.Visibility = Visibility.Collapsed;
         if (_hoverBadge != null) _hoverBadge.Visibility = Visibility.Collapsed;
     }
@@ -209,6 +213,22 @@ internal sealed partial class EditorWindow
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
             item.Click += (_, _) => { flyout.Hide(); run(); };
             flyout.Items.Add(item);
+        }
+        if(GroupActive && _group.Count>1 && Parts(p.X,p.X,p.Y,p.Y).Any(part=>part.Selection.Contains(part.Id)))
+        {
+            Add($"删除已选 {_group.Count} 项    Delete", DeleteGroup);
+            Add("取消选择    Esc", () => { ClearGroup();HighlightSelection(); });
+            flyout.ShowAt(_timeline,p);e.Handled=true;return;
+        }
+        if(GroupActive){ClearGroup();HighlightSelection();}
+        if(PickLayer(p.Y,at) is {Kind:LayerType.Video} layer)
+        {
+            _chosenLayer=layer.Id;
+            Add("与主画面互换",()=>_=TransferVideo(TrackAction.Swap,layer.Id,layer.Start),CanTransfer(TrackAction.Swap));
+            Add("移到主轨并顺延后续片段",()=>_=TransferVideo(TrackAction.InsertMain,layer.Id,layer.Start),CanTransfer(TrackAction.InsertMain));
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            Add("编辑画中画",()=>{ Seek(at); SwitchTab(Inspector.Layers); });
+            flyout.ShowAt(_timeline,p);e.Handled=true;return;
         }
         if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop)
         {
@@ -263,6 +283,12 @@ internal sealed partial class EditorWindow
             if (_session.CanMergeWithNext(clicked))
                 Add("合并与右侧切口", () => { if (_session.MergeWithNext(clicked)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             flyout.Items.Add(new MenuFlyoutSeparator());
+            var cut=Edit.Clips[clicked];
+            long start=Edit.At(clicked);
+            Add("复制到画中画 · 静音",()=>_=TransferVideo(TrackAction.CopyInset,cut.Id,start),CanTransfer(TrackAction.CopyInset));
+            Add("移到画中画并合拢主轨",()=>_=TransferVideo(TrackAction.MoveInset,cut.Id,start),
+                CanTransfer(TrackAction.MoveInset) && cut.Length<=Edit.Duration-cut.Length);
+            flyout.Items.Add(new MenuFlyoutSeparator());
             Add("复制片段    Ctrl+C", () => { _clipboardClip = _session.Selection; Notify("已复制选中片段。"); });
             if (_clipboardClip is { } copied)
             {
@@ -302,6 +328,36 @@ internal sealed partial class EditorWindow
     }
 
     private bool _laneWasMotion;
+    private readonly Microsoft.UI.Xaml.Shapes.Path _cacheLine=new(){IsHitTestVisible=false,Fill=ColorOf(0x309C7B)};
+    private void CoverageChanged(OriginalFrames index)
+    {
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>
+        {
+            if(!_closed && ReferenceEquals(index,_originalFrames))DrawCoverage();
+        });
+    }
+
+    private void DrawCoverage()
+    {
+        _cacheLine.Data=null;
+        if(!Ready || _quality!=2160 || _originalFrames==null || _trackWidth<=0)return;
+        var pages=_originalFrames.Coverage();
+        if(pages.Length==0)return;
+        double left=Math.Max(0,_scroll.HorizontalOffset-345);
+        double right=_scroll.HorizontalOffset+Math.Max(200,_scroll.ActualWidth)+345;
+        var geometry=new GeometryGroup();
+        var clips=Edit.Clips.Select(c=>new Cut(c.Id,c.SourceId,c.Start,c.Length));
+        foreach(var span in PreviewPages.Covered(clips,pages))
+        {
+            if(X(span.Start)>right)break;
+            if(X(span.End)<left)continue;
+            double x=Math.Max(left,X(span.Start));
+            geometry.Children.Add(new RectangleGeometry{Rect=new Windows.Foundation.Rect(x,0,
+                Math.Max(1,Math.Min(right,X(span.End))-x),2)});
+        }
+        _cacheLine.Data=geometry;
+    }
+
     private void DrawTimeline()
     {
         if (_closed) return;
@@ -332,11 +388,14 @@ internal sealed partial class EditorWindow
         }
         var edit = Edit;
         _timing.Text = $"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}";
+        Pin(_timeline,_cacheLine,0,28);
+        DrawCoverage();
         double seconds = edit.Duration / 90000d;
         double perTick = seconds * 92 / _trackWidth;
         double step = new[] { .1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400 }.FirstOrDefault(x => x >= perTick);
         if (step == 0) step = Math.Ceiling(perTick);
-        for (int n = 0; n * step < seconds; n++)
+        int firstMark=Math.Max(0,(int)Math.Floor((low-140-Lead)/_trackWidth*seconds/step));
+        for (int n = firstMark; n * step < seconds; n++)
         {
             double x = Lead + n * step * _trackWidth / seconds;
             if (x > _timeline.Width - 43 || x > high) break;
@@ -447,6 +506,7 @@ internal sealed partial class EditorWindow
         DrawDialogueLane(edit, low, high);
         DrawHintLane(low, high);
         DrawLayerLanes(edit, low, high);
+        Pin(_timeline,_selectionPlane,0,0);
         HighlightSelection();
         _trimMask = Pin(_timeline, new Border
         {
@@ -476,6 +536,12 @@ internal sealed partial class EditorWindow
             pair.Value.BorderBrush = ColorOf(0xC9D1DF);
             pair.Value.BorderThickness = new Thickness(.5);
         }
+        DrawGroup();
+        if(GroupActive)
+        {
+            if(_smallSelection!=null)_smallSelection.Visibility=Visibility.Collapsed;
+            return;
+        }
         _highlighted = _session?.Selected ?? -1;
         var (rFrom, rTo) = SelectedRange();
         if (_smallSelection != null && _session != null)
@@ -498,14 +564,17 @@ internal sealed partial class EditorWindow
     private void TimelineDown(object sender, PointerRoutedEventArgs e)
     {
         if (!Ready || !e.GetCurrentPoint(_timeline).Properties.IsLeftButtonPressed) return;
-        HideHover();
         if (!_timeline.CapturePointer(e.Pointer)) return;
+        HideHover(keep:_pointerMode==0 && !KeyIsDown(Windows.System.VirtualKey.Control));
         _scrubPointer = e.Pointer.PointerId;
         _continue = Playing;
         PausePlayback();
         var p = e.GetCurrentPoint(_timeline).Position;
         long at = T(p.X);
         _edge = 0;
+        DismissGesture();
+        if(StartGroup(p)){e.Handled=true;return;}
+        if(GroupActive){ClearGroup();HighlightSelection();}
         var beforeTab=_tab;
         var beforeAnchor=_rangeAnchor;
         var index = _session!.Selected;
@@ -594,6 +663,12 @@ internal sealed partial class EditorWindow
                 _rangeAnchor = null;
                 _session.Select(targetClip);
             }
+            if(p.Y is >=62 and <128 && _pointerMode==0 && !KeyIsDown(Windows.System.VirtualKey.Shift) &&
+               CanTransfer(TrackAction.MoveInset) && _session.Selection.Length<=Edit.Duration-_session.Selection.Length)
+            {
+                _liftCut=_session.Selection.Id;
+                _liftOffset=at-Edit.At(_session.Selected);
+            }
             var layer = PickLayer(p.Y, at);
             if (layer != null) { _chosenLayer = layer.Id; _tab = layer.Card == null ? Inspector.Layers : Inspector.Motion; }
             else if (p.Y >= 131 && p.Y < 158)
@@ -645,6 +720,11 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if(_edge is BoxEdge or GroupEdge){DragGroup(pos,_edge);return;}
+        if(_edge==0 && _liftCut!=null && pos.Y>=149){ShowTransfer(pos,false);return;}
+        if(_edge==5 && _dragPart==0 && _dragLayer?.Kind==LayerType.Video && pos.Y is >=62 and <128 &&
+            CanTransfer(TrackAction.InsertMain)){ShowTransfer(pos,true);return;}
+        if(_dropGuide!=null)_dropGuide.Visibility=Visibility.Collapsed;
         if (_edge == 7) { DragSpatial(T(pos.X)); return; }
         if (_edge == 6) { MoveHint(T(pos.X)); return; }
         if (_edge == 5) { MoveLayer(T(pos.X)); return; }
@@ -683,8 +763,34 @@ internal sealed partial class EditorWindow
     {
         if (_scrubPointer != e.Pointer.PointerId) return;
         int edge = _edge;
+        var p=e.GetCurrentPoint(_timeline).Position;
+        var lift=_liftCut;
+        bool drop=_dropGuide?.Visibility==Visibility.Visible && p.X>=Lead && p.X<Lead+_trackWidth &&
+            p.Y>=_scroll.VerticalOffset && p.Y<=_scroll.VerticalOffset+_scroll.ActualHeight && p.Y<=_timeline.Height;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
+        if(edge is BoxEdge or GroupEdge)
+        {
+            FinishGroup(p,edge);
+            if(_continue && Ready && !_opening)Play();
+            return;
+        }
+        DismissGesture();
+        if(drop && Ready)
+        {
+            if(edge==0 && lift is { } id && p.Y>=149)
+            {
+                _=TransferVideo(TrackAction.MoveInset,id,Math.Max(0,T(p.X)-_liftOffset));
+                return;
+            }
+            if(edge==5 && p.Y is >=62 and <128 && _dragLayer is { } item)
+            {
+                _dragLayer=_dragPreview=null;
+                DrawTimeline();
+                _=TransferVideo(TrackAction.InsertMain,item.Id,Snap(T(p.X)));
+                return;
+            }
+        }
         if (Ready && (_seeking || _seekPresenter!=null) && edge==0) { _seekSerial++; SendSeek(); }
         if (edge == 7)
         {
@@ -782,8 +888,9 @@ internal sealed partial class EditorWindow
                         if(_scrubPointer==null)DrawTimeline();
                         if(_shelf==Inspector.Library)RefreshShelf();
                     }
-                    if(pool.Count==5)return;
-                    pool.Clear();
+                    // A bounded index on a long file may not visit every
+                    // sample. Keep its strip instead of decoding 4K twice.
+                    if(pool.Count!=0)return;
                 }
                 var decoded = await TimelineThumbnails.LoadAsync(input,w,h,count,cancel.Token);
                 if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
