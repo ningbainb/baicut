@@ -48,7 +48,7 @@ try {
     $null=Wait-BarControl '窗口录制节省空间 已开启'
     if(!$Hevc){Invoke-BarControl '编码格式 H.264'}
     $expectedCodec=if($Hevc){'hevc'}else{'h264'}
-    $window=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $window=Get-BaiCutBarWindow
     $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'文件名')
     $field=$window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
     $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('合成演示.mp4')
@@ -78,7 +78,7 @@ public static class BaiCutBarRecovery {
 }'
     }
     $app.Refresh()
-    $handle=$app.MainWindowHandle
+    $handle=[IntPtr](Get-BaiCutBarWindow).Current.NativeWindowHandle
     if(!$handle -or ![BaiCutBarRecovery]::ShowWindowAsync($handle,0)){throw 'No diagnostic recorder handle.'}
     $recovery=[Diagnostics.Stopwatch]::StartNew()
     do {
