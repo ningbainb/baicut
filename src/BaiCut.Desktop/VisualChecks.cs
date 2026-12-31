@@ -17,6 +17,27 @@ internal sealed partial class RecorderWindow
                 await Inspection.SaveAsync(_root, folder, name);
             }
 
+            if(File.Exists(Path.Combine(folder,"prompt.zh.pcm")))
+            {
+                _sheet=Sheet.Settings;
+                await Save("settings");
+                TogglePrompt();
+                if(_prompt==null)throw new InvalidOperationException("Missing floating script.");
+                await _prompt.Check(folder);
+                _flow.Begin();
+                await Save("targets");
+                if(_prompt.IsShowing)throw new InvalidOperationException("Did not suspend while picking.");
+                _flow.Arm();_flow.Start();_flow.Live();_screenCapture=true;
+                await Save("live");
+                if(!_prompt.IsShowing)throw new InvalidOperationException("Protected script did not resume.");
+                TogglePrompt();
+                _screenCapture=false;
+                _flow.Stop();_flow.Complete();
+                Reset();
+                Program.Trace("Completed prompt checks");
+                return;
+            }
+
             // Test the same scheduled worker using private generated points, never real input.
             int generated=0;
             await using(var probe=new PointerSampler(()=>
@@ -76,6 +97,11 @@ internal sealed partial class RecorderWindow
             SwitchMode(-1);
             _sheet = Sheet.Settings;
             await Save("settings");
+            _sheet=Sheet.Files;
+            await Save("files");
+            TogglePrompt();
+            if(_prompt==null)throw new InvalidOperationException("No script window.");
+            await _prompt.Check(folder);
             _sheet=Sheet.Pointer;
             await Save("pointer");
             _sheet = Sheet.None;
@@ -83,6 +109,7 @@ internal sealed partial class RecorderWindow
             _choices = [new(0, 0, false, "BaiCut · 录制测试", "1920 × 1080"), new(0, 0, false, "项目说明", "1280 × 720")];
             Pick();
             await Save("targets");
+            if(_prompt.IsShowing)throw new InvalidOperationException("Script not suspended during target selection.");
             Dismiss();
             _flow.Begin();
             _flow.Arm();
@@ -92,6 +119,9 @@ internal sealed partial class RecorderWindow
             _flow.Start();
             _flow.Live();
             await Save("live");
+            if(!_prompt.IsShowing)throw new InvalidOperationException("Script not restored during recording.");
+            TogglePrompt();
+            if(_prompt.IsShowing || _script.Draft.Open)throw new InvalidOperationException("Script not closed.");
             _flow.TogglePause();
             await Save("paused");
             _flow.TogglePause();

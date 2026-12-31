@@ -266,6 +266,10 @@ internal sealed partial class RecorderWindow
             case "folder":
                 const string f = "M2.2 6Q2.2 4.2 4 4.2H8L10 6.5H16Q17.8 6.5 17.8 8.3V14Q17.8 15.8 16 15.8H4Q2.2 15.8 2.2 14Z";
                 Line(f, true, .13); Line(f); break;
+            case "script":
+                Rect(2.5,2,15,16,3);
+                Line("M5.8 6.1H14.2 M5.8 9.7H14.2 M5.8 13.3H10.5");
+                break;
             case "flag": Line("M4.5 17V3.5C8.5 1 10 6.5 16 3.4V11C10 14.3 8.5 8.6 4.5 11.2"); break;
             case "arrow": Line("M7.8 4.9L13 10 7.8 15.1"); break;
             case "sun":

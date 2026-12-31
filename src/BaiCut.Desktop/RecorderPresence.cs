@@ -37,6 +37,12 @@ internal sealed partial class RecorderWindow
         long now=Environment.TickCount64;
         if(!force && now<_checkBarAt)return;
         _checkBarAt=now+450;
+        if(_screenCapture && _prompt is {IsShowing:true} helper && !helper.Protected())
+        {
+            helper.Suspend();
+            _promptBlocked=true;
+            DispatcherQueue.TryEnqueue(()=>{if(InCapture && _promptBlocked)Toast("提词器已隐藏，无法确认排除捕获");});
+        }
         bool minimized=Native.IsIconic(_hwnd);
         bool hidden=!Native.IsWindowVisible(_hwnd);
         bool top=(WindowStyle(_hwnd,-20).ToInt64()&8)!=0;

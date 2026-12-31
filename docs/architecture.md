@@ -11,6 +11,13 @@
 
 参考 [DogSC 的显示切换](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/SharedPreviewEngine.swift)、[后台预备](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/PreviewMotionPreparation.swift)和[小窗顺读](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/VideoOverlayDecoder.swift)。Mac 的[片段导出复用](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Export/PreparedVideoCache.swift)与 Windows 的解码参考用途不同。结果和未满足的冷跳条件见[本机实测](performance.md)。
 
+### 录制条和相机口播
+
+- `PrompterDraft` 保存正文、显示偏好和浮窗位置，独立于工程与媒体清单。`PrompterStore` 合并 300 ms 内的修改，在退出和切换进程前写入应用数据目录，剪辑器退出后重新读取。便携目录中的 `Data/prompter.json` 可能含用户讲稿，不能纳入公开示例。
+- `RecorderPrompter` 用独立的置顶窗口，选择目标、倒计时、保存以及切换到编辑器时暂时隐藏。录屏用 Windows 显示亲和性排除浮窗，屏幕和区域录制时显示前检查并在录制期间复查，失败就收起。`PrompterScroll` 按渲染时钟和实际间隔更新位置，只在滚动时订阅渲染回调。背景透明度不影响文字。
+- `CameraPrompt` 叠加在相机取景控件上，与文件编码分离。可定速、翻行和编辑。只有用户明确勾选口播录音和本机跟行才启动识别。`DeviceTake` 提供正在录音的设备标识，额外的 WASAPI 共享流必须匹配这个端点，不匹配就停止跟行。`PrompterAudio` 复用四秒单声道缓冲区，识别线程处理最新音频，与常规字幕互斥。暂停、翻行或编辑时废弃旧输入和过期识别结果。
+- `PrompterScript` 按文字边界和句读切分，保留 UTF-16 偏移供编辑光标定位。局部对齐只搜索当前行、前一行和后四行，允许更正和回读。Windows 与 Mac 的识别引擎和断行依据不同，详见[平台差异](mac-parity.md)。
+
 ## Alpha 21 · 未缓存的原画定位与多轨播放（历史实现）
 
 - **定位**　`SeekPresenter` 只保留最新请求。播放暂停后在同一块交换链上显示当前原画，后续点击可直接翻页。支持的本地 H.264 先查已存在的无损页，未命中时由 `AvcSeekReader` 从关键帧读取压缩样本。`AvcSampleTable` 校验本地 MP4 的原始采样表和时间轴，只接受单视频轨、恒定采样间隔、无重排、无时间偏移、单个媒体数据区的 AVC。依据分块表、位置、长度与同步样本定位，单包最大 8 MiB，最多 100 万个样本。`AvcPacketSource` 只读源文件，逐包转换为 Annex B，首包必须含 IDR。任一条件不满足就退回 Media Foundation 拆包。仅在源显示时间区间包含请求且 GPU 合成完成后交换。时基换算容差为 50 个 100 ns 单位。B 帧按显示时间匹配，依赖链仅允许丢弃编码器明确标为非参考的非目标帧。

@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Sources, Details, Error, Pointer, Guide, Help }
+internal enum Sheet { None, Settings, Files, Sources, Details, Error, Pointer, Guide, Help }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -55,6 +55,8 @@ internal sealed partial class RecorderWindow : Window
         Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
         BaiCutBrand.Apply(this);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        _script=new(DispatcherQueue);
+        _script.SaveFailed+=()=>{if(!_closing)Toast("讲稿暂未保存，请检查本机数据目录");};
         var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = false;
         presenter.IsMaximizable = false;
@@ -91,7 +93,7 @@ internal sealed partial class RecorderWindow : Window
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
             if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
-                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details or Sheet.Pointer)
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Details or Sheet.Pointer)
                 Dismiss();
         };
         Closed += (_, _) =>
@@ -101,6 +103,8 @@ internal sealed partial class RecorderWindow : Window
             _tick.Stop();
             _morph.Stop();
             _recovering?.Cancel();
+            _prompt?.Shutdown();
+            _script.Flush();
             _shadow.Dispose();
             UnbindKeys();
             Native.RemoveWindowSubclass(_hwnd, _callback, 1);
@@ -172,6 +176,7 @@ internal sealed partial class RecorderWindow : Window
             Sheet.Guide => RecorderLesson(),
             Sheet.Help => RecorderHelp(),
             Sheet.Settings => SettingsCard(),
+            Sheet.Files => FilesCard(),
             Sheet.Pointer => PointerCard(),
             Sheet.Sources => SourcesCard(),
             Sheet.Details => DetailsCard(),
@@ -223,6 +228,8 @@ internal sealed partial class RecorderWindow : Window
             AppWindow.MoveAndResize(_to);
             ShapeWindow(_to);
         }
+        SyncPrompt();
+        if(_card!=null && _prompt?.IsShowing==true)Native.SetWindowPos(_hwnd,-1,0,0,0,0,0x0013);
         _wheelDirection = 0;
         if (Phase is RecorderPhase.Countdown or RecorderPhase.Starting or RecorderPhase.Saving or RecorderPhase.Live or RecorderPhase.Paused || _toast != null)
             _tick.Start();
@@ -317,7 +324,11 @@ internal sealed partial class RecorderWindow : Window
             if(InCapture && !_recoveringBar)DispatcherQueue.TryEnqueue(()=>EnsureRecordingBar(true));
         }
         if (message == 0x001F && _dragging) EndDrag(); // WM_CANCELMODE
-        if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() => Render(false));
+        if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() =>
+        {
+            _prompt?.Suspend();
+            if(AppWindow.IsVisible)Render(false);
+        });
         if (message == 0x0084 && !_closing)
         {
             int x = unchecked((short)((long)data & 0xffff)) - AppWindow.Position.X;

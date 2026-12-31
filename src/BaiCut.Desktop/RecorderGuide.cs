@@ -141,7 +141,7 @@ internal sealed partial class RecorderWindow
             "recorder.inputs" => ("mic", "选好声音和镜头",
                 "麦克风录解说，摄像头录独立画中画。扬声器会录下所有系统声音，包括其他应用的声音。可分别开关。"),
             _ => ("folder", "准备好就开始",
-                "在「…」调整倒计时、帧率和保存位置。点蓝色键开始。按 Ctrl+Alt+F10 停止并保存，实际快捷键见录制中的「…」。")
+                "在「…」打开提词器、调整倒计时和画质。点蓝色键开始。录制中点讲稿图标看稿，按 Ctrl+Alt+F10 停止并保存。")
         };
         var card = Row(302, 164);
         AutomationProperties.SetName(card, $"首次使用引导，第 {tour.Index + 1} 步，共 {tour.Count} 步");

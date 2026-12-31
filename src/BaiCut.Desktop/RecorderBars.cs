@@ -124,7 +124,7 @@ internal sealed partial class RecorderWindow
             Place(bar, Key(Label(action, 12.6, Secondary, 550), 132, 38, action, Pick), 107, 9);
         }
         Place(bar, Key(Icon("more", Secondary, 15), 40, 40, "录制设置", Settings,
-            _sheet == Sheet.Settings ? Wash : null), 238, 8);
+            _sheet is Sheet.Settings or Sheet.Files ? Wash : null), 238, 8);
         _brandAnchor = Place(bar, TakeKey(false, 38), 288, 6);
         Grip(bar, 334);
         return bar;
@@ -160,7 +160,7 @@ internal sealed partial class RecorderWindow
         LeaveRecorderGuide();
         if (Phase == RecorderPhase.Picking) _flow.Cancel();
         _toast = null;
-        _sheet = _sheet == Sheet.Settings ? Sheet.None : Sheet.Settings;
+        _sheet = _sheet is Sheet.Settings or Sheet.Files ? Sheet.None : Sheet.Settings;
         Render();
     }
 
@@ -168,7 +168,7 @@ internal sealed partial class RecorderWindow
     {
         bool paused = Phase == RecorderPhase.Paused;
         int height = _compact ? 40 : 48;
-        var bar = Row(_compact ? 162 : 300, height);
+        var bar = Row(_compact ? 162 : 334, height);
         var time = Row(_compact ? 70 : 90, height - 8);
         double center = (height - 8) / 2d;
         double dotX = _compact ? 11 : 18;
@@ -216,18 +216,20 @@ internal sealed partial class RecorderWindow
                 }), 97, 7);
             Place(bar, Key(Icon("flag", _markers.Count == 0 ? Secondary : Accent, 16), 32, 34,
                 "添加时间标记" + (_markerKey != null ? "  " + _markerKey : ""), AddMarker), 128, 7);
+            Place(bar, Key(Icon("script",PromptOpen?Accent:Secondary,18),32,34,
+                PromptOpen?"收起提词器":"打开提词器",TogglePrompt,PromptOpen?Wash:null),161,7);
             Place(bar, Key(Icon(_camera ? "camera" : "more", _camera ? Accent : Secondary, 14), 32, 34, _camera ? "正在同步录制摄像头 · 录制信息" : "录制信息", () =>
             {
                 _toast = null;
                 _sheet = _sheet == Sheet.Details ? Sheet.None : Sheet.Details;
                 Render();
-            }, _sheet == Sheet.Details ? Wash : null), 198, 7);
+            }, _sheet == Sheet.Details ? Wash : null), 232, 7);
         }
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
             _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
-            _compact ? 76 : 163, (height - 32) / 2);
-        Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 104 : 233, 3);
-        Grip(bar, _compact ? 138 : 274);
+            _compact ? 76 : 197, (height - 32) / 2);
+        Place(bar, TakeKey(true, _compact ? 28 : 36), _compact ? 104 : 267, 3);
+        Grip(bar, _compact ? 138 : 308);
         return bar;
     }
 

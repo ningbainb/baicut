@@ -13,6 +13,7 @@
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
 | 录屏 | 窗口、屏幕、区域，倒计时、暂停、标记、系统声、麦克风、摄像头分轨 | Skydive 专用排除，苹果手机和平板专用直连。Windows 可用 UVC 或投屏窗口。实物设备与多屏仍需验证 |
+| 提词器 | 「… → 提词器」打开独立讲稿，录制中有文稿按钮。自动滚动、速度、字号、背景透明度、位置和本机草稿。相机口播可共用讲稿并显示 1–3 行，支持拖动、翻行、改稿、本机语音跟行与偏稿提示试验 | 实物摄像头、跨屏缩放和其他录屏工具的可见性需要单独检查 |
 | 鼠标跟随 | 点击前推近、移动跟随、稳定区、四种运镜手感、四种缓动曲线、相邻镜头过渡、独立指针、点击动画和手动焦点。同源跳切两边共享一条以点击时刻为约束的三次 Hermite 曲线 | Mac 插画光标资源、部分 3D 运动仍有差异。Windows 采样方式和长录抖动待跨机验证 |
 | 键盘和音效 | 窗口和选区范围校验、录制控制快捷键、独立按键轨道（添加、拖动、修剪、分割、删除、恢复）、**隐私安全 `Ctrl` 组合键屏幕提示胶囊**（默认关闭可选开启，不采集输入文本/密码，导出自动避让字幕）、配音、配乐、纯 C# 合成操作音效（运镜 `低沉推拉`/`轻柔气感` + 点击 `轻柔微动`/`清脆机械`/`触控板`，带 `WasapiOut` 试听与双击衰减）、可搜索可改键快捷键速查（`Ctrl+/`，8 项自定义与恢复默认）及 Mac 习惯快捷键 | 尚无打字状态提示与打字音效（Windows 隐私设计不监听普通按键） |
 | 工作区 | 侧栏与时间线可拖动、记忆、双击复位。双列素材、音频波形选段与试听、视频选段追加、画中画框内取景、快捷键、画中画和贴图直拖、裁切、时间线多选及粘贴属性。配乐、话筒、旁白、画中画等重叠片段按类型分行并可直接修剪。支持跨轨框选、整组移动与删除、主轨和画中画互移及定时互换 | Windows 字体和控件指标不同。命名轨道组、按键提示独立框选和完整英文界面仍有差距 |
@@ -22,6 +23,14 @@
 | 动效 | 可导入、改字、调整样式、拖动和导出步骤卡模板 | 未执行通用网页脚本、复杂 CSS 时间轴和动态网页素材。没有完整的分段预渲染缓存 |
 | 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。部分长 GOP 的 H.264 与 HEVC 可加速预览取帧。详见[按场景实测](performance.md)，其他码流和设备仍需验证 |
 | 工程与发行 | 工程格式 1 至 14、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，只可找回可读的中断主片。支持软件内检查更新，安装需要用户确认。双向工程兼容性仍有限 |
+
+### 提词器入口和录制设置
+
+对照 [RecorderConfigurationViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[RecorderViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift) 和 [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift)。Mac 在设置的「文件与画质」下方显示提词器，展开的录制条在暂停前提供直接入口。Windows 之前仅口播对话框有讲稿。Alpha 22 已补独立浮窗，保留了原先的快捷标记按钮，详见[使用步骤](guide.md#录屏时看讲稿alpha-22-本地预览)。
+
+口播卡片参照 [StudioPrompter](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompter.swift)，匹配逻辑参照 [StudioPrompterScript](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterScript.swift)。Mac 用 [Apple 本机语音识别](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterSpeech.swift) 获取识别片段，Windows 在用户选择录音输入并主动打开跟行后，复用本机 Whisper。验证过合成中文识别、跳到下一句、手动翻行和从光标处继续。真实麦克风、实时跟行延迟和长口播偏稿率尚未测量。
+
+Mac 录制菜单中的隐藏桌面文件、隐藏 Dock、重录和丢弃等选项也未全部对齐。Windows 不会为录制改动用户桌面布局或系统任务栏。
 
 ## Alpha 21 预览引擎
 

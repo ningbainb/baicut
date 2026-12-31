@@ -385,8 +385,25 @@
       "warnings": 0,
       "errors": 0,
       "testsPassed": {
-        "core": 206,
+        "core": 212,
         "intelligence": 40
+      }
+    },
+    "prompter": {
+      "source": "Local Chinese SAPI to WAV, 16 kHz mono, no microphone or physical camera",
+      "recognizer": "Local Whisper small-q5_1",
+      "cueAdvanced": true,
+      "resumeFromCaret": true,
+      "scrollDipIn480ms": 9.3,
+      "displayAffinity": "0x11 read back on the helper HWND, no full monitor capture",
+      "uiAutomation": {
+        "fixture": "isolated application window",
+        "scriptOpenedAndDismissedDuringRecording": true,
+        "submitted": 248,
+        "decoded": 248,
+        "dropped": 0,
+        "decodedFps": 60,
+        "barRecoveredMs": 81
       }
     },
     "syntheticWindow": {

@@ -139,6 +139,13 @@ internal static class Native
         SetForegroundWindow(window);
     }
 
+    internal static Rect? WorkAt(PointInt32 point)
+    {
+        var monitor=MonitorFromPoint(point,0);
+        var info=new MonitorInfo {Size=Marshal.SizeOf<MonitorInfo>()};
+        return monitor!=0 && GetMonitorInfo(monitor,ref info)?info.Work:null;
+    }
+
     internal static Rect WorkArea(nint hwnd)
     {
         GetCursorPos(out PointInt32 mouse);

@@ -10,7 +10,6 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private string _talkText = "";
     private ContentDialog? _talking;
 
     private async Task RecordCamera(bool deviceMode = false)
@@ -33,14 +32,16 @@ internal sealed partial class EditorWindow
             var channels = SelectBox("音频输入", ["默认麦克风", .. inputs.Select(x => x.Name)], 0);
             channels.Visibility = Visibility.Collapsed;
             panel.Children.Add(choose); panel.Children.Add(resolution);
+            var store=new PrompterStore(DispatcherQueue);
+            store.SaveFailed+=()=>{if(!_closed)Notify("提词器文稿未保存，请检查数据目录。");};
             var script = new TextBox
             {
-                Text = _talkText,
+                Text = deviceMode?"":store.Draft.Text,
                 Height = 110,
-                MaxLength = 24000,
+                MaxLength = PrompterDraft.TextLimit,
                 AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
-                Header = "提词器文稿（可选）",
+                Header = "提词器文稿 · 与录制条共用，保存在本机",
                 PlaceholderText = "输入讲稿，录制时自动滚动。文稿不进入成片。"
             };
             var microphone = new CheckBox { Content = "同时录制麦克风或采集卡音频", IsChecked = false };
@@ -49,10 +50,33 @@ internal sealed partial class EditorWindow
             var beauty = new CheckBox { Content = "轻柔肤", IsEnabled = ClipRenderer.Available };
             var options = Rail(12); options.Children.Add(mirror); options.Children.Add(beauty);
             var cameraOptions = deviceMode ? Visibility.Collapsed : Visibility.Visible;
-            var speed = new Slider { Header = "提词滚动速度", Minimum = 5, Maximum = 65, Value = 21, StepFrequency = 1 };
-            script.Visibility = speed.Visibility = options.Visibility = cameraOptions;
-            panel.Children.Add(script); panel.Children.Add(speed);
-            panel.Children.Add(microphone); panel.Children.Add(channels); panel.Children.Add(options);
+            var usePrompt=new CheckBox{Content="使用提词器",IsChecked=store.Draft.CameraEnabled};
+            var speed=SelectBox("滚动速度",PrompterDraft.Rates.Select(x=>$"{x:0.##}×").ToArray(),
+                PrompterDraft.Rates.ToList().IndexOf(store.Draft.Speed));
+            var lines=SelectBox("显示行数",["1 行","2 行","3 行"],store.Draft.Lines-1);
+            var fonts=Enumerable.Range(16,25).ToArray();
+            var font=SelectBox("字号",fonts.Select(x=>x.ToString()).ToArray(),store.Draft.Font-16);
+            var choices=Matrix([-1,8,-1,8,-1]);
+            Put(choices,speed);Put(choices,lines,2);Put(choices,font,4);
+            options.Visibility=usePrompt.Visibility=cameraOptions;
+            bool modelReady=!deviceMode && SpeechReader.Available;
+            var follow=new CheckBox{IsChecked=false};
+            void ShowScript()
+            {
+                bool allowed=!deviceMode && usePrompt.IsChecked==true;
+                script.Visibility=choices.Visibility=follow.Visibility=allowed?Visibility.Visible:Visibility.Collapsed;
+                follow.IsEnabled=allowed && modelReady && microphone.IsChecked==true;
+                if(!follow.IsEnabled)follow.IsChecked=false;
+                follow.Content=!modelReady?"语音跟行 · 需先在字幕中准备本机模型":
+                    microphone.IsChecked!=true?"语音跟行 · 需勾选录制麦克风":"语音跟行 · 本机识别所选录音输入（试验）";
+            }
+            microphone.Click+=(_,_)=>ShowScript();
+            follow.Click+=(_,_)=>speed.IsEnabled=follow.IsChecked!=true;
+            follow.Unchecked+=(_,_)=>speed.IsEnabled=true;
+            usePrompt.Click+=(_,_)=>ShowScript();
+            ShowScript();
+            panel.Children.Add(usePrompt); panel.Children.Add(script); panel.Children.Add(choices);
+            panel.Children.Add(microphone); panel.Children.Add(channels); panel.Children.Add(follow); panel.Children.Add(options);
             var tip = Copy(deviceMode ? "选择 Windows 识别的视频输入。手机或平板可以经采集卡接入，也可切到窗口模式录制投屏窗口。" :
                 ClipRenderer.Available ? "提词不会录入。镜像和柔肤在停止后处理，保留原片。" : "提词不会录入。镜像与柔肤需要本机 FFmpeg。", 12, Sub);
             tip.TextWrapping = TextWrapping.Wrap;
@@ -66,37 +90,30 @@ internal sealed partial class EditorWindow
                 CloseButtonText = "取消"
             };
             var action = await prompt.ShowAsync();
-            _talkText = script.Text;
+            if(!deviceMode)
+            {
+                store.Change(store.Draft with {Text=script.Text,CameraEnabled=usePrompt.IsChecked==true,
+                    Font=fonts[Math.Max(0,font.SelectedIndex)],Speed=PrompterDraft.Rates[Math.Max(0,speed.SelectedIndex)],
+                    Lines=Math.Max(1,lines.SelectedIndex+1)});
+                store.Flush();
+            }
             if (action != ContentDialogResult.Primary) return;
 
             var view = Rail(10, true);
             view.Width = 404;
             var label = Copy("正在开启摄像头…", 13, 0xB5353C, 600);
-            var large = deviceMode || string.IsNullOrWhiteSpace(_talkText);
-            var top = Matrix(large ? [-1] : [-1, 100], large ? [32, 224] : null);
-            Put(top, label);
-            var preview = Put(top, new MediaPlayerElement { AreTransportControlsEnabled = false, Width = large ? 396 : 100, Height = large ? 222 : 60, IsHitTestVisible = false }, large ? 0 : 1, large ? 1 : 0);
-            if (mirror.IsChecked == true) { preview.RenderTransformOrigin = new Windows.Foundation.Point(.5, .5); preview.RenderTransform = new Microsoft.UI.Xaml.Media.ScaleTransform { ScaleX = -1 }; }
-            view.Children.Add(top);
-            var spoken = Copy(_talkText, 23, White, 540);
-            spoken.TextWrapping = TextWrapping.Wrap;
-            spoken.TextTrimming = TextTrimming.None;
-            spoken.Margin = new Thickness(19, 24, 19, 50);
-            var scroll = new ScrollViewer
+            var top = Matrix([-1],[30,224]);
+            Put(top,label);
+            var preview=Put(top,new MediaPlayerElement { AreTransportControlsEnabled=false,Width=396,Height=222,IsHitTestVisible=false },0,1);
+            if(mirror.IsChecked==true)
             {
-                Content = spoken,
-                Height = 211,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Background = ColorOf(0x171F30),
-                CornerRadius = new CornerRadius(10)
-            };
-            var read = Stopwatch.StartNew();
-            if (!large)
-            {
-                view.Children.Add(scroll);
-                Pair(view, "暂停提词", "继续提词", () => read.Stop(), () => read.Start());
+                preview.RenderTransformOrigin=new Windows.Foundation.Point(.5,.5);
+                preview.RenderTransform=new Microsoft.UI.Xaml.Media.ScaleTransform{ScaleX=-1};
             }
+            view.Children.Add(top);
+            CameraPrompt? read=null;
+            if((deviceMode?store.Draft.Open:store.Draft.CameraEnabled) && !string.IsNullOrWhiteSpace(store.Draft.Text))
+                read=new CameraPrompt(top,view,store,!deviceMode && follow.IsChecked==true && microphone.IsChecked==true);
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Content = view, Title = deviceMode ? "外接设备" : "摄像头口播", CloseButtonText = "停止并保存" };
             _talking = dialog;
             var visible = dialog.ShowAsync();
@@ -105,14 +122,13 @@ internal sealed partial class EditorWindow
             await using var camera = new DeviceTake();
             Windows.Media.Core.MediaSource? liveSource = null;
             bool stopped = false;
-            dialog.Closing += (_, _) => stopped = true;
+            dialog.Closing += (_, _) => {stopped=true;read?.Stop();};
             try
             {
                 var folder = RecorderSettings.Load().Folder;
                 string? audio = channels.SelectedIndex > 0 ? inputs[channels.SelectedIndex - 1].Id : null;
                 await camera.Start(folder, true, microphone.IsChecked == true, () => stopped, cameras[choose.SelectedIndex].Id, audio, resolution.SelectedIndex == 1);
                 var elapsed = Stopwatch.StartNew();
-                read.Restart();
                 if (!stopped)
                 {
                     try
@@ -127,14 +143,13 @@ internal sealed partial class EditorWindow
                         else preview.Visibility = Visibility.Collapsed;
                     }
                     catch (Exception) { preview.Visibility = Visibility.Collapsed; }
-                    timer.Clock.Interval = TimeSpan.FromMilliseconds(33);
+                    read?.Start(camera);
+                    timer.Clock.Interval = TimeSpan.FromMilliseconds(125);
                     timer.Clock.Tick += (_, _) =>
                     {
                         if (stopped) return;
                         label.Text = (deviceMode ? "● 设备   " : microphone.IsChecked == true ? "● 摄像头与麦克风  " : "● 摄像头  ") + Stamp(EditSession.Ticks(elapsed.Elapsed));
                         if (camera.Failure != null) { dialog.Hide(); return; }
-                        if (read.IsRunning && scroll.ScrollableHeight > 0)
-                            scroll.ChangeView(null, Math.Min(scroll.ScrollableHeight, read.Elapsed.TotalSeconds * speed.Value), null, true);
                     };
                     timer.Clock.Start();
                 }
@@ -151,6 +166,7 @@ internal sealed partial class EditorWindow
             finally
             {
                 timer.Clock.Stop();
+                read?.Stop();
                 _talking = null;
                 if (!stopped) dialog.Hide();
                 liveSource?.Dispose();

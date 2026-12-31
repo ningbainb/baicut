@@ -11,7 +11,7 @@ public sealed class DeviceTake : IAsyncDisposable
     private readonly MediaCapture _device = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _path;
-    private bool _recording, _paused, _disposed, _created;
+    private bool _recording, _paused, _disposed, _created,_withMicrophone;
     public string? Failure { get; private set; }
 
     public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null,
@@ -40,7 +40,15 @@ public sealed class DeviceTake : IAsyncDisposable
         if (!microphone) profile.Audio = null;
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
         await _device.StartRecordToStorageFileAsync(profile, file);
+        _withMicrophone=microphone;
         _recording = true;
+    }
+
+    public Task FollowPrompt(bool chinese,Func<int> revision,Action<string> heard,CancellationToken token)
+    {
+        if(!_recording || _disposed || !_withMicrophone)throw new InvalidOperationException("录音未开启");
+        string input=_device.MediaCaptureSettings.AudioDeviceId;
+        return Task.Run(()=>SpeechReader.FollowPrompt(PrompterAudio.Read(input,revision),chinese,heard,token,revision),token);
     }
 
     public global::Windows.Media.Core.MediaSource? Preview()

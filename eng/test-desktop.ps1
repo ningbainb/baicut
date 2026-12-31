@@ -24,8 +24,12 @@ try {
     $null=Wait-BarControl '录制设置'
     if ($fixture.HasExited) {throw "The controlled source did not start."}
     Invoke-BarControl '录制设置'
+    Invoke-BarControl '文件与画质'
+    $null=Wait-BarControl '分辨率 1080p'
+    Invoke-BarControl '返回录制设置'
     Invoke-BarControl '帧率 30 fps'
     Invoke-BarControl '帧率 60 fps'
+    $null=Wait-BarControl '提词器'
     Invoke-BarControl '关闭'
     Invoke-BarControl '选择窗口并录制'
     Invoke-BarControl "$name · 点击录制"
@@ -67,6 +71,24 @@ public static class BaiCutBarRecovery {
     $percent=[Math]::Round(100*($app.TotalProcessorTime-$cpu).TotalSeconds/$watch.Elapsed.TotalSeconds/[Environment]::ProcessorCount,2)
     $peak=[Math]::Round($app.PeakWorkingSet64/1MB,2)
     $elapsed=$watch.Elapsed.TotalSeconds
+    Invoke-BarControl '打开提词器'
+    # Use the test process's second window, never the currently focused app.
+    $own=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id)
+    $hide=$null
+    $until=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $windows=[System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$own)
+        foreach($window in $windows){
+            if($window.Current.Name -ne 'BaiCut · 提词器'){continue}
+            $hide=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttonCondition) |
+                Where-Object {$_.Current.Name -eq '收起提词器'}|Select-Object -First 1
+        }
+        if(!$hide){[Threading.Thread]::Sleep(60)}
+    } while(!$hide -and $until.ElapsedMilliseconds -lt 4000)
+    if(!$hide){throw 'Could not open a prompter during capture.'}
+    $hide.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null=Wait-BarControl '打开提词器'
+    Write-Host 'Prompter opened and dismissed during same-window capture.'
     Invoke-BarControl '添加时间标记'
     Invoke-BarControl '暂停录制*'
     Invoke-BarControl '收起录制条'
