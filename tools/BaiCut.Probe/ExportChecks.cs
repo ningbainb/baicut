@@ -11,7 +11,7 @@ internal static class ExportChecks
     // before launching the probe so that optional command-line tools cannot help.
     internal static async Task<int> Layers(string folder, int height, string variant)
     {
-        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse" or "shared" or "sequence" or "sparse")) return 2;
+        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse" or "shared" or "sequence" or "sustained" or "sparse")) return 2;
         EditorMedia.ExportTrace = Console.Error.WriteLine;
         var source = await VideoAsset.Load(Path.Combine(folder, variant=="reuse"?"slow.mp4":height + ".mp4"));
         var tracks = new Dictionary<Guid, StudioTrack>();
@@ -53,26 +53,28 @@ internal static class ExportChecks
                 foreach(var item in before.Layers)session.SetLayer(item with {Start=90000, Length=90000});
                 session.SetDialogue(new CaptionTrack([new(Guid.NewGuid(),135000,216000,"中段字幕")]));
             }
-            if(variant=="sequence")
+            if(variant is "sequence" or "sustained")
             {
                 // Repeat timeline metadata, not files. Every 3.6 s the main
                 // reader seeks backwards and both independently timed PiPs restart.
-                for(int i=1;i<9;i++)
+                int cuts=variant=="sustained"?54:9;
+                for(int i=1;i<cuts;i++)
                     if(!session.Duplicate())throw new InvalidOperationException("Could not repeat test sequence.");
                 span=session.Current.Duration;
-                if(session.Current.Clips.Count!=9 || session.Current.Dialogue.Cues.Count!=27 ||
-                    session.Current.Layers.Count!=18)throw new InvalidOperationException("Sequence lost a layer.");
+                if(session.Current.Clips.Count!=cuts || session.Current.Dialogue.Cues.Count!=cuts*3 ||
+                    session.Current.Layers.Count!=cuts*2)throw new InvalidOperationException("Sequence lost a layer.");
             }
         }
         string name=$"layers-{height}-{variant}";
-        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(variant=="sequence"?6:3));
+        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(variant switch {"sustained"=>20,"sequence"=>6,_=>3}));
         var progress=new Status();
+        var usage=variant=="sustained"?new LiveUsage(folder):null;
         var watch=Stopwatch.StartNew();
         if(variant=="cancel")stop.CancelAfter(350);
         try
         {
-            var output=await EditorMedia.Export(session.Current,assets,height,height==1080?60:30,folder,name,null,
-                stop.Token,tracks,variant=="hevc"?ExportCodec.Hevc:ExportCodec.H264,variant!="compat",progress);
+            var output=await EditorMedia.Export(session.Current,assets,height,height==1080?60:30,folder,name,usage,
+                stop.Token,tracks,variant is "hevc" or "sustained"?ExportCodec.Hevc:ExportCodec.H264,variant!="compat",progress);
             if(variant=="cancel")throw new InvalidOperationException("Cancelled job produced a file.");
             if (variant is "reuse" && !progress.Mode.Contains("D3D11"))
                 throw new InvalidOperationException("GPU composition was not used.");
@@ -119,6 +121,25 @@ internal static class ExportChecks
         }
         return 0;
     }
+    // Persist one numeric sample every five seconds so both processes can
+    // be compared on a common wall clock. No window or file names in the log.
+    private sealed class LiveUsage(string folder):IProgress<double>
+    {
+        private readonly Stopwatch _clock=Stopwatch.StartNew();
+        private long _next;
+        public void Report(double value)
+        {
+            long now=_clock.ElapsedMilliseconds;
+            if(now<_next && value<100)return;
+            _next=now+5000;
+            using var p=Process.GetCurrentProcess();
+            var point=new{ms=now,utc=DateTimeOffset.UtcNow,percent=Math.Round(value,2),
+                recording=EditorMedia.RecordingActive,workingMiB=p.WorkingSet64/1048576,
+                privateMiB=p.PrivateMemorySize64/1048576,managedMiB=GC.GetTotalMemory(false)/1048576,handles=p.HandleCount};
+            File.AppendAllText(Path.Combine(folder,"export.jsonl"),JsonSerializer.Serialize(point)+"\n");
+        }
+    }
+
     private sealed class Status:IProgress<string>
     {
         public string Mode="";

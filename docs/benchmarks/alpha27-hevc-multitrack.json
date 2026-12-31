@@ -446,7 +446,7 @@
         }
       }
     ],
-    "note": "The 30 minute run used the final capture changes and evolving export code. Seven loads including a cancellation overlapped distinct intervals, not the entire session. The UHD pass used the final export path. All overlap times are approximations from one-second samples."
+    "note": "The 30 minute run used the final capture changes and evolving export code. Seven loads including a cancellation overlapped distinct intervals, not the entire session. The 90 s UHD run used the updated video path before input AAC timing correction. The separate 600 s run uses the packaged revision of the media code. All overlap times are approximations from one-second samples."
   },
   "preview": {
     "fixture": "120 s, 3840x2160 60 Hz HEVC closed GOP 240, 24 s repeated source, 500 cuts, six video overlays. Four CPU pressure workers during 8.5 s of motion. 1080p motion, 4K exact stopped frames. WGC color probes time all visible layers. The first three seeks precede the explicit index wait and are not necessarily unindexed.",
@@ -1333,7 +1333,8 @@
       "copy two matching filenames including pathless StorageFile",
       "cancellation rollback",
       "scrcpy 5.2 ZIP, staged runtime and tamper rejection without running device tools",
-      "USB controls and multiple-device UI with synthetic states"
+      "USB controls and multiple-device UI with synthetic states",
+      "Release AndroidMirror Detect/Connect against local test doubles only. Excluded emulator and network records, recognized authorized and unauthorized fixtures, checked child PID/HWND and read-only mute/60 fps arguments."
     ],
     "sync": {
       "source": "8 s synthetic clip, two AAC tracks; the advancing angle ends at 7.6 s, followed by the main track.",
