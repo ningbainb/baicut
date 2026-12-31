@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BaiCut.Core;
 using Microsoft.Win32.SafeHandles;
 using Vortice.Direct3D11;
 
@@ -30,7 +31,59 @@ internal sealed class SeekReferences : IDisposable
     internal long Bytes=>Interlocked.Read(ref _bytes);
     internal int Count{get{lock(_gate)return _entries.Count;}}
     internal bool Finished(Guid source,int first){lock(_gate)return _groups.Contains((source,first));}
-    internal void Finish(Guid source,int first){lock(_gate)_groups.Add((source,first));}
+    private readonly Dictionary<(Guid,int),int> _layouts=[];
+    private int _repeated;
+    internal int RepeatedGroups=>Volatile.Read(ref _repeated);
+
+    internal void Finish(Guid source,int first,int layout)
+    {
+        lock(_gate)
+        {
+            if(_closed)return;
+            _groups.Add((source,first));
+            _layouts.TryAdd((source,layout),first);
+        }
+    }
+
+    // A click may reach a repeated section before the background scan. Keep
+    // lookup read-only. The output timestamp and new packets stay on this take.
+    internal int RepeatOrigin(Guid source,int first,Mp4PacketSource input,Func<bool> cancelled)
+    {
+        int layout=input.Table.PacketLayout(first);
+        int prior;
+        lock(_gate)
+            if(_closed || !_layouts.TryGetValue((source,layout),out prior) || first==prior)return -1;
+        return input.Matches(first,prior,cancelled,4*1024*1024)?prior:-1;
+    }
+
+    // Only the background writer calls this. No file access or decoder
+    // allocations while the foreground seek thread needs the index lock.
+    internal bool ShareGroup(Guid source,int first,int layout,Mp4PacketSource input,Func<bool> abort)
+    {
+        int prior;
+        lock(_gate)
+            if(_closed || !_layouts.TryGetValue((source,layout),out prior) || first==prior)return false;
+        if(!input.Matches(first,prior,abort))return false;
+        int step=Mp4SampleTable.ReferenceStep(input.Table.Hevc);
+        int count=input.Table.GroupEnd(first)-first;
+        lock(_gate)
+        {
+            if(_closed || _groups.Contains((source,first)) || _entries.Count+(count-1)/step>4096)return false;
+            for(int d=step;d<count;d+=step)
+                if(!_entries.ContainsKey((source,prior+d)))return false;
+            long bytes=0;
+            for(int d=step;d<count;d+=step)
+            {
+                var entry=_entries[(source,prior+d)];
+                if(_entries.TryAdd((source,first+d),entry))
+                    foreach(var part in entry.Parts)bytes+=part.Length;
+            }
+            _groups.Add((source,first));
+            Interlocked.Add(ref _shared,bytes);
+            ++_repeated;
+            return true;
+        }
+    }
     internal void ReleaseScratch()
     {
         _writeBuffer=null;
@@ -151,7 +204,7 @@ internal sealed class SeekReferences : IDisposable
 
     public void Dispose()
     {
-        lock(_gate){_closed=true;_entries.Clear();_groups.Clear();}
+        lock(_gate){_closed=true;_entries.Clear();_groups.Clear();_layouts.Clear();}
         _file?.Dispose();_writeBuffer=null;
     }
 }

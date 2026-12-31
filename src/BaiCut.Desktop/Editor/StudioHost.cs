@@ -19,7 +19,7 @@ internal sealed partial class EditorWindow
     internal void ShowStudio(bool deviceMode, StudioRequest initial, Action<string> openSaved)
     {
         if (!_studioOnly) throw new InvalidOperationException();
-        Title=deviceMode ? "BaiCut · 录制外接设备" : "BaiCut · 摄像头口播";
+        Title=initial.Phone ? "BaiCut · 手机采集" : deviceMode ? "BaiCut · 录制外接设备" : "BaiCut · 摄像头口播";
         var work=Native.WorkArea(0);
         var dpi=Native.GetDpiForWindow(_hwnd)/96d;
         int width=Math.Min((int)(494*dpi), (int)(work.Width*.96));
@@ -78,7 +78,7 @@ internal sealed partial class EditorWindow
                     if (_leavingStudio || _studioNotice==null) break;
                     if (Program.Inspect!=null) throw new InvalidOperationException(_studioNotice);
                     if (!await ShowStudioError(_studioNotice)) break;
-                    initial=initial with {Audio=false,Input=null,Camera=null};
+                    initial=initial with {Audio=false,Input=null,Camera=initial.Phone?initial.Camera:null};
                 }
             }
             catch(Exception error) {Program.Failure(error);}

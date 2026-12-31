@@ -243,6 +243,11 @@ internal static class Native
         return result;
     }
 
+    internal static bool StillWindow(SourceChoice source) => !source.Display && source.Handle!=0 &&
+        source.ProcessId!=0 && GetWindowThreadProcessId(source.Handle,out var pid)!=0 && pid==source.ProcessId &&
+        IsWindowVisible(source.Handle) && !IsIconic(source.Handle) &&
+        (DwmGetWindowAttribute(source.Handle,14,out int cloaked,4)!=0 || cloaked==0);
+
     internal static List<SourceChoice> ListWindows()
     {
         var choices = new List<SourceChoice>();

@@ -17,6 +17,7 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
     public DesktopParts Hidden {get;init;}
     public bool SelectedApplicationOnly {get;init;}
     public string? MicrophoneId {get;init;}
+    internal int GapHistory { get; init; } = 12;
     internal IDesktopSurfaces? SyntheticDesktop {get;init;}
     internal Action<long, short[]>? TestSystem { get; init; }
     internal Action<long, short[]>? TestSignal { get; init; }
@@ -36,6 +37,7 @@ public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Si
     public double MaxWriteMs { get; init; }
     public double MaxSourceGapMs { get; init; }
     public int SourceGaps { get; init; }
+    public FrameGap? LongInterval { get; init; }
     public int ArrivalGaps { get; init; }
     public int SlowConversions { get; init; }
     public int SlowWrites { get; init; }

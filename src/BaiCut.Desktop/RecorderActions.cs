@@ -17,11 +17,13 @@ internal sealed partial class RecorderWindow
         if (!_flow.Begin()) return;
         _toast = null;
         _sheet = Sheet.Sources;
+        if (_phone)ResetPhone();
         ReloadSources();
     }
 
     private void ReloadSources()
     {
+        if (_phone){ ScanPhone(_phoneDevices,initial:true); return; }
         if (Program.Inspect == null)
             _choices = _settings.Screen ? Native.Displays() : Native.ListWindows();
 #if BAICUT_DIAGNOSTICS
@@ -40,12 +42,12 @@ internal sealed partial class RecorderWindow
 
     private async void Choose(SourceChoice source)
     {
-        if (Phase != RecorderPhase.Picking || source.Display != _settings.Screen ||
+        if (Phase != RecorderPhase.Picking || source.Display != (!_phone && _settings.Screen) ||
             (Program.Inspect != null && !IsFixture(source))) return;
         try
         {
             _crop = null;
-            if (_settings.Screen && _settings.Region)
+            if (!_phone && _settings.Screen && _settings.Region)
             {
                 var screen = Native.DisplayBounds(source.Handle);
                 _sheet = Sheet.None;
@@ -142,6 +144,7 @@ internal sealed partial class RecorderWindow
                 if (_motion) FadeIn(_clockText, 175, 4);
             }
         }
+        if (_viewfinder!=null) RefreshPhoneView();
         if (_session is not { } capture) return;
         EnsureRecordingBar();
         if (capture.IsLive && !capture.Stopping && _flow.Live())
@@ -157,6 +160,7 @@ internal sealed partial class RecorderWindow
         if (Phase is RecorderPhase.Live or RecorderPhase.Paused)
         {
             UpdateSignal(capture);
+            if (_sheet==Sheet.RecordingInfo)RefreshCaptureInfo();
             string time = DisplayTime();
             if (_clockText != null && _clockText.Text != time) _clockText.Text = time;
             if (capture.Warning is { } warning && _shownWarning != warning)
@@ -211,13 +215,15 @@ internal sealed partial class RecorderWindow
         {
             if(original==null || !originalId.Matches(Identity(original,_crop)))
                 throw new InvalidOperationException("录制对象已改变，请重新选择。");
+            var sound = _phone ? PhoneInput.Sound(_phoneAudio,_microphone)
+                : (System:SystemOn, OnlyApplication:SystemOn && _settings.OnlyAppAudio, Microphone:_microphone);
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
-                _settings.Cursor && !_settings.EditablePointer, SystemOn, _microphone)
+                !_phone && _settings.Cursor && !_settings.EditablePointer, sound.System, sound.Microphone)
             {
                 Codec=_settings.Codec,UseSystemGpu=_settings.UseSystemGpu,CompactWindow=_settings.CompactWindow,
                 Crop=_crop,KeepStems=SystemOn && _microphone,Title=_takeTitle,
                 Hidden=selected.IsDisplay?HiddenParts:DesktopParts.None,
-                SelectedApplicationOnly=SystemOn && _settings.OnlyAppAudio,MicrophoneId=_audioEndpoint
+                SelectedApplicationOnly=sound.OnlyApplication,MicrophoneId=_audioEndpoint
             };
             if (Program.Inspect != null)
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false){Title=_takeTitle,Codec=_settings.Codec,CompactWindow=_settings.CompactWindow};
@@ -248,6 +254,7 @@ internal sealed partial class RecorderWindow
             {
                 _takeTitle="";
                 _last=clip;
+                _metrics=DescribeTake(clip);
                 _flow.Complete();
             }
         }

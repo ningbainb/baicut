@@ -162,11 +162,11 @@ internal sealed partial class RecorderWindow
         else ShowError(note);
     }
 
-    private CaptureEncoding EncodingChoice=>CaptureEncoding.Plan(_settings.Codec,_settings.Screen || _studioMode!=0,_settings.CompactWindow);
+    private CaptureEncoding EncodingChoice=>CaptureEncoding.Plan(_settings.Codec,(!_phone && _settings.Screen) || _studioMode!=0,_settings.CompactWindow);
 
     private Canvas SettingsCard()
     {
-        var card=Row(312,_studioMode==0?492:327);
+        var card=Row(312,_phone?349:_studioMode==0?492:327);
         TitleRow(card, "录制设置", Dismiss);
         Place(card, Key(Label(AppUpdates.Available ? "新版本" : "更新", 12, TextInk, 590), 59, 26, "检查 BaiCut 更新",
             () => { Dismiss(); UpdateWindow.Open(this, Dark, UpdateBlock); }, Well), 96, 15);
@@ -181,7 +181,8 @@ internal sealed partial class RecorderWindow
             Place(card,Key(row,288,40,name,open),12,y);
         }
         Setting(50,"folder","文件与画质","MP4 · "+EncodingChoice.Label,false,()=>{_sheet=Sheet.Files;Render(false);});
-        if(_studioMode==1)
+        if(_phone)Setting(90,"phone","手机联动","连接与取景",true,Pick);
+        else if(_studioMode==1)
         {
             bool enabled=_script.Draft.StudioOpen;
             void ChangeCameraPrompt()
@@ -198,7 +199,13 @@ internal sealed partial class RecorderWindow
         }
         else Setting(90,"script","提词器",PromptOpen?"已开启":"已关闭",PromptOpen,TogglePrompt);
         Divider(card,137);
-        if(_studioMode!=0)
+        if (_phone)
+        {
+            Segment(card,151,"倒计时",110,["关闭","3 秒","5 秒"],Array.IndexOf(new[]{0,3,5},_settings.Countdown),
+                n=>_settings.Countdown=new[]{0,3,5}[n]);
+            Segment(card,195,"帧率",110,["30 fps","60 fps"],_settings.Fps==30?0:1,n=>_settings.Fps=n==0?30:60);
+        }
+        else if(_studioMode!=0)
         {
             Setting(144,"camera",_studioMode==1?"口播设置":"设备设置","选择输入",false,Pick);
             Place(card,TextSlot("确认设备与声音后，点击开始录制。",282,24,12,Secondary,450),20,187);
@@ -238,7 +245,7 @@ internal sealed partial class RecorderWindow
                 _settings.OpenAfterTake = !_settings.OpenAfterTake; _settings.Save(); Render(false);
             }), 256, desktop?353:321);
         }
-        int footer=_studioMode==0?390:225;
+        int footer=_phone?247:_studioMode==0?390:225;
         Divider(card, footer);
         Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? "切换到浅色" : "切换到深色",
             () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, footer+13);
@@ -248,16 +255,20 @@ internal sealed partial class RecorderWindow
         Place(exit, Icon("power", TextInk, 16), 4, 7);
         Place(exit, TextSlot("退出 BaiCut", 72, 30, 12.5, TextInk, 600), 26, 0);
         Place(card, Key(exit, 114, 34, "退出 BaiCut", Quit, Soft, Well, 10, false), 178, footer+13);
-        var recover=Row(272,32);
+        int recoverWidth=_metrics==null?272:167;
+        var recover=Row(recoverWidth,32);
         Place(recover,Icon("folder",Accent,15),10,8);
-        Place(recover,TextSlot(_recovering==null?"找回最近一次中断录制":"正在查找可恢复的录制…",228,32,12.5,Accent,560),36,0);
-        Place(card,Key(recover,272,32,"在保存位置查找未完成的录制，复制为新文件",FindTake,Wash,Well,9,false),20,footer+56);
+        var recovery=_recovering==null?(_metrics==null?"找回最近一次中断录制":"找回中断的录制"):"正在查找录制…";
+        Place(recover,TextSlot(recovery,recoverWidth-40,32,12.5,Accent,560),36,0);
+        Place(card,Key(recover,recoverWidth,32,"在保存位置查找未完成的录制，复制为新文件",FindTake,Wash,Well,9,false),20,footer+56);
+        if(_metrics!=null)
+            Place(card,Key(Label("录制报告",12.5,Accent,570),96,32,"上次录制报告",ShowReport,Wash,Well,9,false),196,footer+56);
         return card;
     }
 
     private Canvas FilesCard()
     {
-        bool compactOption=_studioMode==0 && !_settings.Screen && _settings.Codec==CaptureCodec.Hevc;
+        bool compactOption=_studioMode==0 && (_phone || !_settings.Screen) && _settings.Codec==CaptureCodec.Hevc;
         int extra=compactOption?46:0;
         var card=Row(312,338+extra+(_studioMode==0?42:0));
         TitleRow(card,"文件与画质",Dismiss);
@@ -342,6 +353,8 @@ internal sealed partial class RecorderWindow
         int height = Math.Min(5, Math.Max(1, _choices.Count)) * 53;
         var card = Row(358, 143 + height);
         TitleRow(card, _settings.Region ? "选择显示器，再拖动框选" : _settings.Screen ? "选择要录制的屏幕" : "选择要录制的窗口", Dismiss);
+        if(!_settings.Screen)
+            Place(card,Key(Label("手机投屏",12,Accent,610),78,26,"手机投屏",PhoneEntrance,Wash,Well,8,false),222,16);
         var items = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1 };
         if (_choices.Count == 0)
             items.Children.Add(TextSlot(_settings.Screen ? "未检测到显示器" : "请先打开或还原一个窗口",
@@ -382,21 +395,34 @@ internal sealed partial class RecorderWindow
         return card;
     }
 
+    private TextBlock? _frameInfo,_gapInfo;
+    private long _nextInfo;
+    private void RefreshCaptureInfo()
+    {
+        if(_frameInfo==null || _gapInfo==null || Environment.TickCount64<_nextInfo)return;
+        _nextInfo=Environment.TickCount64+750;
+        var take=_session;
+        _frameInfo.Text=$"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧";
+        _gapInfo.Text=$"最长源帧间隔 {take?.LongestSourceGapMs??0:0.0} ms  ·  包含静止时段";
+    }
+
     private Canvas DetailsCard()
     {
-        var card = Row(312, _qualityWarning?316:278);
+        var card = Row(312, _qualityWarning?337:299);
         TitleRow(card, "录制信息", Dismiss);
         Place(card, TextSlot(_sourceName ?? "BaiCut", 274, 30, 13, TextInk, 600), 20, 51);
         Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  {EncodingChoice.Label}" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
         Divider(card, 115);
         var take=_session;
-        string caption=$"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧";
-        Place(card,TextSlot(caption,276,28,12,_qualityWarning?Danger:Secondary,550),20,203);
-        Place(card,TextSlot(take?.GraphicsAdapter??"正在连接显卡…",276,24,11,Secondary,500),20,234);
+        _frameInfo=Place(card,Label("",12,_qualityWarning?Danger:Secondary,550,276),20,208);
+        _gapInfo=Place(card,Label("",11.5,Secondary,480,276),20,231);
+        _nextInfo=0;
+        RefreshCaptureInfo();
+        Place(card,TextSlot(take?.GraphicsAdapter??"正在连接显卡…",276,24,11,Secondary,500),20,252);
         if(_qualityWarning)
         {
             var stat=_health.Current;
-            Place(card,TextSlot($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质",278,26,12,Danger,520),20,267);
+            Place(card,TextSlot($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质",278,26,12,Danger,520),20,287);
         }
         Place(card, TextSlot("暂停 / 继续", 110, 32), 20, 126);
         Place(card, TextSlot(_pauseHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
@@ -437,6 +463,7 @@ internal sealed partial class RecorderWindow
         int dy = warning ? 28 : 0;
         var card = Row(358, 350 + dy);
         TitleRow(card, "录制已保存", Reset);
+        if(_metrics!=null)Place(card,Key(Label("录制报告",12,Accent,580),80,26,"查看录制报告",ShowReport,Wash),222,15);
         var preview = new Grid { Width = 318, Height = 179, CornerRadius = new CornerRadius(10), Background = Ink(0x151B26) };
         var picture = new Image { Stretch = Stretch.Uniform };
         preview.Children.Add(picture);
@@ -488,7 +515,7 @@ internal sealed partial class RecorderWindow
         catch (Exception error) { Program.Trace("Thumbnail: " + error); }
     }
 
-    private async void OpenEditor(string? path, int studio = 0)
+    private async void OpenEditor(string? path, int studio = 0, string? phoneCamera=null)
     {
         if (Program.Inspect != null || _session != null || _launchingStudio) return;
         try
@@ -506,8 +533,8 @@ internal sealed partial class RecorderWindow
             if(studio>0)
             {
                 args.ArgumentList.Add(studio==1?"--camera-studio":"--camera-device");
-                args.Environment[StudioRequest.Variable]=new StudioRequest(_microphone,studio==1 && (_studioMode==1?_studioMirror:_inputMirror),
-                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),_audioEndpoint,_videoEndpoint,StudioHd,_settings.Codec).Encode();
+                args.Environment[StudioRequest.Variable]=new StudioRequest(phoneCamera==null && _microphone,studio==1 && (_studioMode==1?_studioMirror:_inputMirror),
+                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),phoneCamera==null?_audioEndpoint:null,phoneCamera??_videoEndpoint,phoneCamera!=null || StudioHd,_settings.Codec,phoneCamera!=null).Encode();
             }
             else if (path != null) args.ArgumentList.Add(path);
             _prompt?.Suspend();

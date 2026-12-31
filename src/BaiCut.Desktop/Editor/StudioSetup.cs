@@ -35,14 +35,15 @@ internal sealed partial class EditorWindow
         _studioNotice=null;
         int cameraIndex=Array.FindIndex(cameras,x=>x.Id==request.Camera);
         int audioIndex=Array.FindIndex(inputs,x=>x.Id==request.Input);
-        if((request.Camera!=null && cameraIndex<0) || (request.Audio && request.Input!=null && audioIndex<0))
+        if(((request.Phone || request.Camera!=null) && cameraIndex<0) || (request.Audio && request.Input!=null && audioIndex<0))
         {
             Notify("已选设备不在线，请重新检测或在录制条选择其他设备。");
             return null;
         }
         var choose = SelectBox(deviceMode ? "视频输入 · 摄像头或 UVC 采集卡" : "摄像头", cameras.Select(x => x.Name).ToArray(),Math.Max(0,cameraIndex));
+        if(request.Phone) choose.IsEnabled=false;
         var resolution = SelectBox("录制清晰度", ["720p", "1080p"],request.FullHd?1:0);
-        var channels = SelectBox("音频输入", ["默认麦克风", .. inputs.Select(x => x.Name)],audioIndex+1);
+        var channels = SelectBox("音频输入", [request.Phone?"请选择采集卡的声音输入":"默认麦克风", .. inputs.Select(x => x.Name)],audioIndex+1);
         var format=SelectBox("编码格式",["H.264","HEVC"],request.Codec==CaptureCodec.Hevc?1:0);
         var store=new PrompterStore(DispatcherQueue);
         store.SaveFailed+=()=>{if(!_closed)Notify("提词器文稿未保存，请检查数据目录。");};
@@ -78,12 +79,12 @@ internal sealed partial class EditorWindow
         var quality=Matrix([-1,10,-1]);
         Put(quality,resolution);Put(quality,format,2);
         panel.Children.Add(quality);
-        var tip=Copy(deviceMode?"预览不保存，选择设备后再开始采集。":
+        var tip=Copy(request.Phone?"预览不保存。录制设备声音时，请选与这台手机或采集卡对应的音频输入。":deviceMode?"预览不保存，选择设备后再开始采集。":
             "讲稿仅保存在本机，不进入画面。开启麦克风可看电平。勾选语音跟行后，试读和录制时均在本机识别。",12,Sub);
         tip.TextWrapping=TextWrapping.Wrap;panel.Children.Add(tip);
 
         string? Input()=>microphone.IsChecked!=true?null:channels.SelectedIndex>0?inputs[channels.SelectedIndex-1].Id:
-            Windows.Media.Devices.MediaDevice.GetDefaultAudioCaptureId(Windows.Media.Devices.AudioDeviceRole.Default);
+            request.Phone?null:Windows.Media.Devices.MediaDevice.GetDefaultAudioCaptureId(Windows.Media.Devices.AudioDeviceRole.Default);
         bool active=false,listen=false;
         string? monitoredInput=null;
         void Refresh()
@@ -120,7 +121,7 @@ internal sealed partial class EditorWindow
             if(monitoredInput==null)
             {
                 _=levelPreview.Stop();
-                if(mic)wave.Children.Add(Copy("无法连接麦克风，请选择其他设备。",12,Sub));
+                if(mic)wave.Children.Add(Copy(request.Phone?"请选择对应的设备声音，或关闭录音。":"无法连接麦克风，请选择其他设备。",12,Sub));
             }
             else wave.Children.Add(levelPreview.Show(false,monitoredInput,384,follow:listen?cues!.Rehearse:null));
         }

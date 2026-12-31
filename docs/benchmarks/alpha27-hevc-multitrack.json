@@ -1,0 +1,1361 @@
+{
+  "version": "0.1.0-alpha.27",
+  "base": "97520108480ef4677a6ce7d351faa517a5b06ddb",
+  "upstream": "648c2d704bb6df415c0b659544695da46e3e5189",
+  "fixture": "Windows 11 x64, AMD Radeon(TM) Graphics, 120 Hz. Only synthetic sources and application test windows. No microphone, webcam or desktop recording. MiB is the process working set unless stated otherwise.",
+  "gapDiagnosis": {
+    "prior": "alpha26-4k-hevc.json. The worst 250.383 ms event predates aligned Present tracing. The comparison trace below contains a separate 50 ms event.",
+    "trace": {
+      "capture": {
+        "codec": "HEVC",
+        "targetSeconds": 405,
+        "captureSeconds": 405.024491,
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "audio": false,
+        "received": 24263,
+        "submitted": 24263,
+        "dropped": 0,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "maskDrops": 0,
+        "maxBuffered": 1,
+        "skipped": 0,
+        "resizes": 0,
+        "warning": null,
+        "maxArrivalGapMs": 50.09,
+        "maxConvertMs": 5.54,
+        "maxWriteMs": 3.86,
+        "maxSourceGapMs": 50.07,
+        "sourceGaps": 1,
+        "arrivalGaps": 1,
+        "slowConversions": 0,
+        "slowWrites": 0,
+        "recoveredUpdates": 0,
+        "displayHz": 120,
+        "sourcePresents": 24307,
+        "gapEvidence": [
+          {
+            "endSeconds": 145.0758,
+            "sourceMs": 50.075,
+            "arrivalMs": 50.088,
+            "priorDelayMs": 0,
+            "delayMs": 0,
+            "lockMs": 0,
+            "queueDepth": 0,
+            "presents": 3,
+            "maxPresentIntervalMs": 17.08,
+            "maxPresentWaitMs": 17.069,
+            "gcPauseMs": 0
+          }
+        ],
+        "averageCpu": 0.698,
+        "peakWorkingMiB": 186.19,
+        "earlyMedianMiB": null,
+        "lastMedianMiB": null,
+        "deltaMiB": null,
+        "firstHandles": 2123,
+        "lastHandles": 2125,
+        "peakPrivateMiB": 152.25,
+        "peakManagedMiB": 4.85
+      },
+      "decodedFrames": 24263,
+      "duration": 405.024483,
+      "fps": 59.905,
+      "p95Ms": 16.7,
+      "p99Ms": 16.7,
+      "maxMs": 50.067,
+      "over50Ms": 1,
+      "firstSpikesSeconds": [
+        145.076
+      ],
+      "framesWithoutMarker": 0,
+      "markerTravel": 61,
+      "bytes": 35470517
+    },
+    "overlap": {
+      "run": "prior-active",
+      "result": {
+        "name": "layers-2160-active.mp4",
+        "ms": 12976,
+        "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 11.7 秒",
+        "peakMiB": 902,
+        "frames": 108,
+        "externalTools": false
+      },
+      "timings": [
+        "Capture priority on 108/108 frames."
+      ]
+    },
+    "limits": "Present returns are not scanout. WGC delivery gaps are observable, but cannot be uniquely assigned to a compositor, GPU or driver."
+  },
+  "capture": {
+    "hevc1080": {
+      "capture": {
+        "codec": "HEVC",
+        "targetSeconds": 1800,
+        "captureSeconds": 1800.023534,
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "audio": false,
+        "received": 107838,
+        "submitted": 107837,
+        "dropped": 0,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "maskDrops": 0,
+        "maxBuffered": 1,
+        "skipped": 1,
+        "resizes": 0,
+        "warning": null,
+        "maxArrivalGapMs": 39.81,
+        "maxConvertMs": 6.08,
+        "maxWriteMs": 15.21,
+        "maxSourceGapMs": 41.73,
+        "sourceGaps": 0,
+        "arrivalGaps": 0,
+        "slowConversions": 0,
+        "slowWrites": 0,
+        "recoveredUpdates": 0,
+        "displayHz": 120,
+        "sourcePresents": 107880,
+        "gapEvidence": [],
+        "earlyMisses": 2,
+        "polls": 4,
+        "polledFrames": 0,
+        "averageCpu": 0.658,
+        "peakWorkingMiB": 196.96,
+        "earlyMedianMiB": 182.38,
+        "lastMedianMiB": 165.57,
+        "deltaMiB": -16.81,
+        "firstHandles": 2129,
+        "lastHandles": 2121,
+        "peakPrivateMiB": 171.05,
+        "peakManagedMiB": 6.61
+      },
+      "decodedFrames": 107837,
+      "duration": 1800.023533,
+      "fps": 59.909,
+      "p95Ms": 16.7,
+      "p99Ms": 16.7,
+      "maxMs": 41.734,
+      "over50Ms": 0,
+      "firstSpikesSeconds": [],
+      "framesWithoutMarker": 0,
+      "markerTravel": 61,
+      "bytes": 158706842
+    },
+    "hevc2160": {
+      "capture": {
+        "codec": "HEVC",
+        "targetSeconds": 90,
+        "captureSeconds": 90.026571,
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 3840,
+        "height": 2160,
+        "audio": false,
+        "received": 5384,
+        "submitted": 5384,
+        "dropped": 0,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "maskDrops": 0,
+        "maxBuffered": 1,
+        "skipped": 0,
+        "resizes": 0,
+        "warning": null,
+        "maxArrivalGapMs": 42.04,
+        "maxConvertMs": 4.97,
+        "maxWriteMs": 10.03,
+        "maxSourceGapMs": 41.73,
+        "sourceGaps": 0,
+        "arrivalGaps": 0,
+        "slowConversions": 0,
+        "slowWrites": 0,
+        "recoveredUpdates": 0,
+        "displayHz": 120,
+        "sourcePresents": 5431,
+        "gapEvidence": [],
+        "earlyMisses": 6,
+        "polls": 7,
+        "polledFrames": 0,
+        "averageCpu": 0.846,
+        "peakWorkingMiB": 331.62,
+        "earlyMedianMiB": null,
+        "lastMedianMiB": null,
+        "deltaMiB": null,
+        "firstHandles": 2126,
+        "lastHandles": 2128,
+        "peakPrivateMiB": 271.39,
+        "peakManagedMiB": 4.48
+      },
+      "decodedFrames": 5384,
+      "duration": 90.026567,
+      "fps": 59.805,
+      "p95Ms": 16.7,
+      "p99Ms": 16.7,
+      "maxMs": 41.734,
+      "over50Ms": 0,
+      "firstSpikesSeconds": [],
+      "framesWithoutMarker": 0,
+      "markerTravel": 61,
+      "bytes": 8426668
+    },
+    "avc1080": {
+      "probe": {
+        "capture": {
+          "adapter": "AMD Radeon(TM) Graphics",
+          "width": 1920,
+          "height": 1080,
+          "framesReceived": 1798,
+          "samplesSubmitted": 1798,
+          "poolDrops": 0,
+          "queueDrops": 0,
+          "timestampRejects": 0,
+          "intervalP95Ms": 16.696,
+          "intervalP99Ms": 16.699,
+          "longestIntervalMs": 16.707
+        },
+        "displayHz": 120,
+        "sourcePresents": 1838,
+        "wallSeconds": 30.945,
+        "processCpuPercent": 1.11,
+        "peakWorkingSetMiB": 185.1
+      },
+      "decodedFrames": 1798,
+      "codec": "h264",
+      "targetFps": 60,
+      "bitrateMbps": 23.98,
+      "markerTravelPixels": 61,
+      "framesWithoutMarker": 0,
+      "durationSeconds": 30,
+      "decodedFps": 59.93,
+      "fileBytes": 89928945
+    },
+    "loads1080": [
+      {
+        "variant": "new-active",
+        "from": 26.449,
+        "until": 38.621,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "new-active",
+          "result": {
+            "name": "layers-2160-active.mp4",
+            "ms": 10953,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 9.9 秒",
+            "peakMiB": 894,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=524 NV12=17 writer=1 mix=78.",
+            "In-place overlays 108/108. Shared angles 0.",
+            "Capture priority on 108/108 frames."
+          ]
+        }
+      },
+      {
+        "variant": "h265-on-h265",
+        "from": 291.051,
+        "until": 303.242,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "h265-on-h265",
+          "result": {
+            "name": "layers-2160-hevc.mp4",
+            "ms": 11874,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 11.0 秒",
+            "peakMiB": 896,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=393 NV12=15 writer=1 mix=76.",
+            "In-place overlays 108/108. Shared angles 0.",
+            "Capture priority on 108/108 frames."
+          ]
+        }
+      },
+      {
+        "variant": "motion-pip",
+        "from": 547.47,
+        "until": 562.672,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "motion-pip",
+          "result": {
+            "name": "layers-1080-fx.mp4",
+            "ms": 14292,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 13.3 秒",
+            "peakMiB": 348,
+            "frames": 216,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=423 NV12=30 writer=3 mix=77.",
+            "In-place overlays 216/216. Shared angles 0.",
+            "Capture priority on 216/216 frames."
+          ]
+        }
+      },
+      {
+        "variant": "variable-rate",
+        "from": 951.907,
+        "until": 967.099,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "variable-rate",
+          "result": {
+            "name": "layers-1080-reuse.mp4",
+            "ms": 14203,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 13.3 秒",
+            "peakMiB": 251,
+            "frames": 216,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=1073 NV12=39 writer=4 mix=82.",
+            "In-place overlays 12/216. Shared angles 0.",
+            "Reused 96 stable compositions.",
+            "Capture priority on 216/216 frames."
+          ]
+        }
+      },
+      {
+        "variant": "sustained",
+        "from": 1200.302,
+        "until": 1294.634,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "sustained",
+          "result": {
+            "name": "layers-2160-sequence.mp4",
+            "ms": 93287,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 89.9 秒",
+            "peakMiB": 881,
+            "frames": 972,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=2866 NV12=129 writer=17 mix=489.",
+            "In-place overlays 964/972. Shared angles 0.",
+            "Capture priority on 972/972 frames."
+          ]
+        }
+      },
+      {
+        "variant": "sparse",
+        "from": 1380.83,
+        "until": 1394.009,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "run": "sparse",
+          "result": {
+            "name": "layers-2160-sparse.mp4",
+            "ms": 11949,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 9.9 秒",
+            "peakMiB": 839,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=458 NV12=7 writer=1 mix=74.",
+            "In-place overlays 42/108. Shared angles 0.",
+            "Native NV12 66/108.",
+            "Capture priority on 108/108 frames."
+          ]
+        }
+      },
+      {
+        "variant": "cancel-while-recording",
+        "from": 1531.853,
+        "until": 1532.872,
+        "clock": "seconds from recording start, sampled at 1 Hz",
+        "export": {
+          "cancelled": true,
+          "noPartial": true
+        }
+      }
+    ],
+    "loads2160": [
+      {
+        "run": "final-hevc",
+        "from": 12.275,
+        "until": 25.46,
+        "export": {
+          "run": "final-hevc",
+          "result": {
+            "name": "layers-2160-hevc.mp4",
+            "ms": 12105,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 11.1 秒",
+            "peakMiB": 845,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Timeline at 19.8 ms",
+            "Dispatch at 20.6 ms",
+            "Plan at 46.8 ms",
+            "Adapter at 164.4 ms",
+            "Encoder at 546.0 ms",
+            "First sample at 851.1 ms",
+            "Last sample at 11950.5 ms",
+            "Worker ms: pool=2 scene=407 (main=228 pip=87 layers=65 submit=18) NV12=24 writer=2 mix=90.",
+            "In-place overlays 108/108. Shared angles 0.",
+            "Timestamp matched 90 inset frames.",
+            "Capture priority on 108/108 frames.",
+            "Finalized at 12017.4 ms",
+            "Released at 12039.3 ms",
+            "Verified at 12073.4 ms"
+          ]
+        }
+      },
+      {
+        "run": "final-sparse",
+        "from": 25.46,
+        "until": 37.633,
+        "export": {
+          "run": "final-sparse",
+          "result": {
+            "name": "layers-2160-sparse.mp4",
+            "ms": 12045,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 11.0 秒",
+            "peakMiB": 808,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Timeline at 18.6 ms",
+            "Dispatch at 19.4 ms",
+            "Plan at 51.1 ms",
+            "Adapter at 172.0 ms",
+            "Encoder at 579.6 ms",
+            "First sample at 830.6 ms",
+            "Last sample at 11920.5 ms",
+            "Worker ms: pool=3 scene=385 (main=239 pip=95 layers=36 submit=6) NV12=9 writer=2 mix=75.",
+            "In-place overlays 42/108. Shared angles 0.",
+            "Native NV12 66/108.",
+            "Capture priority on 108/108 frames.",
+            "Finalized at 11952.3 ms",
+            "Released at 11974.0 ms",
+            "Verified at 12009.6 ms"
+          ]
+        }
+      }
+    ],
+    "note": "The 30 minute run used the final capture changes and evolving export code. Seven loads including a cancellation overlapped distinct intervals, not the entire session. The UHD pass used the final export path. All overlap times are approximations from one-second samples."
+  },
+  "preview": {
+    "fixture": "120 s, 3840x2160 60 Hz HEVC closed GOP 240, 24 s repeated source, 500 cuts, six video overlays. Four CPU pressure workers during 8.5 s of motion. 1080p motion, 4K exact stopped frames. WGC color probes time all visible layers. The first three seeks precede the explicit index wait and are not necessarily unindexed.",
+    "phases": {
+      "seek-batch": "First shared compositor without GOP aliasing or idle plane trim.",
+      "seek-release": "Group reuse and two background threads throughout, including startup. Tail seek regressed, policy superseded.",
+      "seek-adaptive": "Simultaneous capture / playback workload. Compact after initial opening, prioritize recording. Before the foreground alias lookup was added.",
+      "seek-ordinary": "Playback without capture. Start timing WGC after pause. Includes foreground alias lookup. The source repeats and all three first probes found a prior reference."
+    },
+    "runs": [
+      {
+        "run": "seek-batch",
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "clips": 500,
+        "overlays": 6,
+        "loadWorkers": 4,
+        "duration": 120,
+        "normalPlayback": null,
+        "playbackCpu": 26.78,
+        "mediaClockRate": 1.0001,
+        "cadence": [
+          {
+            "displayed": 257,
+            "superseded": 3,
+            "longestIntervalMs": 90.06
+          },
+          {
+            "displayed": 257,
+            "superseded": 3,
+            "longestIntervalMs": 90.26
+          },
+          {
+            "displayed": 257,
+            "superseded": 3,
+            "longestIntervalMs": 90.39
+          },
+          {
+            "displayed": 257,
+            "superseded": 3,
+            "longestIntervalMs": 91.67
+          },
+          {
+            "displayed": 257,
+            "superseded": 3,
+            "longestIntervalMs": 93.12
+          },
+          {
+            "displayed": 256,
+            "superseded": 3,
+            "longestIntervalMs": 93.54
+          }
+        ],
+        "prepared": {
+          "expected": 24,
+          "matches": 24,
+          "missing": [],
+          "milliseconds": [
+            63.99,
+            38.08,
+            34.64,
+            49.97,
+            32.11,
+            32.22,
+            30.44,
+            45.74,
+            42.65,
+            35.95,
+            35.21,
+            36.73,
+            39.08,
+            48.46,
+            37.53,
+            39.19,
+            48.64,
+            39.12,
+            36.38,
+            28.94,
+            52.32,
+            50.3,
+            44.33,
+            48.73
+          ],
+          "median": 39.08,
+          "p95": 52.32,
+          "maximum": 63.99
+        },
+        "early": {
+          "expected": 3,
+          "matches": 3,
+          "missing": [],
+          "milliseconds": [
+            94.6,
+            43.13,
+            603.45
+          ],
+          "median": 94.6,
+          "p95": 603.45,
+          "maximum": 603.45,
+          "motionSeconds": 8.02,
+          "pulseRate": 29.93,
+          "longestPulseMs": 83.45,
+          "gaps100ms": 0
+        },
+        "firstReads": [
+          {
+            "target": 39833333,
+            "stamp": 39833333,
+            "end": 40000000,
+            "readMs": 53.9,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 1199833333,
+            "stamp": 1199833333,
+            "end": 1200000000,
+            "readMs": 37.45,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 799833333,
+            "stamp": 799833333,
+            "end": 800000000,
+            "readMs": 591.35,
+            "packetDepth": 239,
+            "referenceDepth": -1,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          }
+        ],
+        "allPtsValid": true,
+        "hits": 0,
+        "proxies": 0,
+        "fallback": 0,
+        "fastFrames": 27,
+        "indexWaitMs": 26702,
+        "indexBytes": 263645265,
+        "referenceCount": 870,
+        "repeatedGroups": null,
+        "extraReferences": null,
+        "peakMiB": 1045.52,
+        "idle": {
+          "phase": "idle-after",
+          "workingMiB": 894.41,
+          "privateMiB": 823.88,
+          "managedMiB": 71.08,
+          "handles": 6008
+        },
+        "resumed": false
+      },
+      {
+        "run": "seek-release",
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "clips": 500,
+        "overlays": 6,
+        "loadWorkers": 4,
+        "duration": 120,
+        "normalPlayback": null,
+        "playbackCpu": 26.63,
+        "mediaClockRate": 1,
+        "cadence": [
+          {
+            "displayed": 258,
+            "superseded": 1,
+            "longestIntervalMs": 52.4
+          },
+          {
+            "displayed": 259,
+            "superseded": 0,
+            "longestIntervalMs": 56.47
+          },
+          {
+            "displayed": 259,
+            "superseded": 0,
+            "longestIntervalMs": 56.4
+          },
+          {
+            "displayed": 259,
+            "superseded": 0,
+            "longestIntervalMs": 56.82
+          },
+          {
+            "displayed": 259,
+            "superseded": 0,
+            "longestIntervalMs": 56.7
+          },
+          {
+            "displayed": 259,
+            "superseded": 0,
+            "longestIntervalMs": 57.65
+          }
+        ],
+        "prepared": {
+          "expected": 24,
+          "matches": 24,
+          "missing": [],
+          "milliseconds": [
+            54.72,
+            39.54,
+            31.63,
+            53.76,
+            43.1,
+            37.96,
+            28.42,
+            51.38,
+            41.66,
+            33.38,
+            39.55,
+            31.61,
+            37.4,
+            46.43,
+            42.93,
+            45.73,
+            62.35,
+            46.78,
+            38.78,
+            30.69,
+            46.7,
+            49.71,
+            44.12,
+            46.67
+          ],
+          "median": 42.93,
+          "p95": 54.72,
+          "maximum": 62.35
+        },
+        "early": {
+          "expected": 3,
+          "matches": 3,
+          "missing": [],
+          "milliseconds": [
+            86.28,
+            315.23,
+            657.07
+          ],
+          "median": 315.23,
+          "p95": 657.07,
+          "maximum": 657.07,
+          "motionSeconds": 8.01,
+          "pulseRate": 30.22,
+          "longestPulseMs": 58.42,
+          "gaps100ms": 0
+        },
+        "firstReads": [
+          {
+            "target": 39833333,
+            "stamp": 39833333,
+            "end": 40000000,
+            "readMs": 50.34,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 1199833333,
+            "stamp": 1199833333,
+            "end": 1200000000,
+            "readMs": 303.92,
+            "packetDepth": 239,
+            "referenceDepth": 136,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 799833333,
+            "stamp": 799833333,
+            "end": 800000000,
+            "readMs": 647.76,
+            "packetDepth": 239,
+            "referenceDepth": -1,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          }
+        ],
+        "allPtsValid": true,
+        "hits": 0,
+        "proxies": 0,
+        "fallback": 0,
+        "fastFrames": 27,
+        "indexWaitMs": 13424,
+        "indexBytes": 238750218,
+        "referenceCount": 870,
+        "repeatedGroups": 20,
+        "extraReferences": null,
+        "peakMiB": 1010.8,
+        "idle": {
+          "phase": "idle-after",
+          "workingMiB": 867.46,
+          "privateMiB": 798.88,
+          "managedMiB": 23.69,
+          "handles": 6001
+        },
+        "resumed": true
+      },
+      {
+        "run": "seek-adaptive",
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "clips": 500,
+        "overlays": 6,
+        "loadWorkers": 4,
+        "duration": 120,
+        "normalPlayback": null,
+        "playbackCpu": 25.69,
+        "mediaClockRate": 1,
+        "cadence": [
+          {
+            "displayed": 256,
+            "superseded": 2,
+            "longestIntervalMs": 53.9
+          },
+          {
+            "displayed": 257,
+            "superseded": 1,
+            "longestIntervalMs": 53.93
+          },
+          {
+            "displayed": 257,
+            "superseded": 1,
+            "longestIntervalMs": 54.98
+          },
+          {
+            "displayed": 257,
+            "superseded": 1,
+            "longestIntervalMs": 61.85
+          },
+          {
+            "displayed": 257,
+            "superseded": 1,
+            "longestIntervalMs": 63.83
+          },
+          {
+            "displayed": 257,
+            "superseded": 1,
+            "longestIntervalMs": 63.99
+          }
+        ],
+        "prepared": {
+          "expected": 24,
+          "matches": 24,
+          "missing": [],
+          "milliseconds": [
+            59.19,
+            33.14,
+            38.94,
+            49.06,
+            43.76,
+            28.34,
+            32.62,
+            39.44,
+            38.65,
+            44.39,
+            45.27,
+            41.37,
+            41.37,
+            34.92,
+            43.3,
+            36.52,
+            54.32,
+            47.57,
+            44.54,
+            36.18,
+            42.1,
+            37.22,
+            49.61,
+            41.09
+          ],
+          "median": 41.37,
+          "p95": 54.32,
+          "maximum": 59.19
+        },
+        "early": {
+          "expected": 3,
+          "matches": 3,
+          "missing": [],
+          "milliseconds": [
+            98.62,
+            64.45,
+            575.36
+          ],
+          "median": 98.62,
+          "p95": 575.36,
+          "maximum": 575.36,
+          "motionSeconds": 8,
+          "pulseRate": 29.87,
+          "longestPulseMs": 83.47,
+          "gaps100ms": 0
+        },
+        "firstReads": [
+          {
+            "target": 39833333,
+            "stamp": 39833333,
+            "end": 40000000,
+            "readMs": 51.93,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 1199833333,
+            "stamp": 1199833333,
+            "end": 1200000000,
+            "readMs": 44.36,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 799833333,
+            "stamp": 799833333,
+            "end": 800000000,
+            "readMs": 559.06,
+            "packetDepth": 239,
+            "referenceDepth": -1,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          }
+        ],
+        "allPtsValid": true,
+        "hits": 0,
+        "proxies": 0,
+        "fallback": 0,
+        "fastFrames": 27,
+        "indexWaitMs": 12276,
+        "indexBytes": 229785972,
+        "referenceCount": 870,
+        "repeatedGroups": 20,
+        "extraReferences": 3,
+        "peakMiB": 984.62,
+        "idle": {
+          "phase": "idle-after",
+          "workingMiB": 856.72,
+          "privateMiB": 788.21,
+          "managedMiB": 49.91,
+          "handles": 6004
+        },
+        "resumed": true
+      },
+      {
+        "run": "seek-ordinary",
+        "width": 3840,
+        "height": 2160,
+        "playbackWidth": 1920,
+        "playbackHeight": 1080,
+        "clips": 500,
+        "overlays": 6,
+        "loadWorkers": 4,
+        "duration": 120,
+        "normalPlayback": true,
+        "playbackCpu": 32.06,
+        "mediaClockRate": 1,
+        "cadence": [
+          {
+            "displayed": 256,
+            "superseded": 3,
+            "longestIntervalMs": 54.09
+          },
+          {
+            "displayed": 257,
+            "superseded": 2,
+            "longestIntervalMs": 54.25
+          },
+          {
+            "displayed": 257,
+            "superseded": 2,
+            "longestIntervalMs": 55.65
+          },
+          {
+            "displayed": 257,
+            "superseded": 2,
+            "longestIntervalMs": 57.72
+          },
+          {
+            "displayed": 257,
+            "superseded": 2,
+            "longestIntervalMs": 57.89
+          },
+          {
+            "displayed": 256,
+            "superseded": 2,
+            "longestIntervalMs": 59.16
+          }
+        ],
+        "prepared": {
+          "expected": 24,
+          "matches": 24,
+          "missing": [],
+          "milliseconds": [
+            54.85,
+            33.89,
+            32.59,
+            55.41,
+            38.45,
+            40.17,
+            30.12,
+            35.97,
+            37.38,
+            47.15,
+            48.21,
+            48.38,
+            40.69,
+            37.74,
+            37.54,
+            38.45,
+            56.08,
+            35.89,
+            44.94,
+            28.64,
+            75.35,
+            42.01,
+            43.39,
+            44.3
+          ],
+          "median": 40.17,
+          "p95": 56.08,
+          "maximum": 75.35
+        },
+        "early": {
+          "expected": 3,
+          "matches": 3,
+          "missing": [],
+          "milliseconds": [
+            62.66,
+            59.25,
+            59.65
+          ],
+          "median": 59.65,
+          "p95": 62.66,
+          "maximum": 62.66
+        },
+        "firstReads": [
+          {
+            "target": 39833333,
+            "stamp": 39833333,
+            "end": 40000000,
+            "readMs": 40.82,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 1199833333,
+            "stamp": 1199833333,
+            "end": 1200000000,
+            "readMs": 40.32,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          },
+          {
+            "target": 799833333,
+            "stamp": 799833333,
+            "end": 800000000,
+            "readMs": 46.89,
+            "packetDepth": 239,
+            "referenceDepth": 232,
+            "wasTrimmed": false,
+            "readyBefore": true,
+            "directPackets": true,
+            "indexed": false
+          }
+        ],
+        "allPtsValid": true,
+        "hits": 0,
+        "proxies": 0,
+        "fallback": 0,
+        "fastFrames": 27,
+        "indexWaitMs": 11244,
+        "indexBytes": 242612676,
+        "referenceCount": 870,
+        "repeatedGroups": 20,
+        "extraReferences": 66,
+        "peakMiB": 991.87,
+        "idle": {
+          "phase": "idle-after",
+          "workingMiB": 855.11,
+          "privateMiB": 787.1,
+          "managedMiB": 23.81,
+          "handles": 5997
+        },
+        "resumed": true
+      }
+    ]
+  },
+  "export": {
+    "fixture": "4K30, 32.4 s, nine main sections, eighteen overlapping PiP placements (960x540 source, shifted clocks), 27 animated bilingual cues, titles and AAC mix. Identical synthetic inputs, one run per engine in separate processes. Timing excludes project load. External encoders excluded from PATH.",
+    "baseline": {
+      "run": "long26",
+      "result": {
+        "name": "layers-2160-sequence.mp4",
+        "ms": 20663,
+        "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+        "peakMiB": 997,
+        "frames": 972,
+        "externalTools": false
+      },
+      "timings": []
+    },
+    "candidate": {
+      "run": "final-aac",
+      "result": {
+        "name": "layers-2160-sequence.mp4",
+        "ms": 19254,
+        "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+        "peakMiB": 950,
+        "frames": 972,
+        "externalTools": false
+      },
+      "timings": [
+        "Timeline at 21.2 ms",
+        "Dispatch at 21.8 ms",
+        "Plan at 47.6 ms",
+        "Adapter at 155.0 ms",
+        "Encoder at 553.8 ms",
+        "First sample at 867.3 ms",
+        "Last sample at 18944.7 ms",
+        "Worker ms: pool=1296 scene=14634 (main=2009 pip=5039 layers=129 submit=7441) NV12=1884 writer=44 mix=495.",
+        "In-place overlays 972/972. Shared angles 0.",
+        "Timestamp matched 810 inset frames.",
+        "Finalized at 19105.8 ms",
+        "Released at 19166.5 ms",
+        "Verified at 19216.2 ms"
+      ]
+    },
+    "check": {
+      "frames": 972,
+      "videoSeconds": 32.4,
+      "audioSeconds": 32.405333,
+      "videoStreamSha256Equal": true,
+      "audioStreamSha256Equal": false,
+      "audioNote": "Expected after respecting the source AAC presentation edit. Separate two-angle onset and tail measurements below."
+    },
+    "beforeAudioCorrection": {
+      "run": "final-track",
+      "result": {
+        "name": "layers-2160-sequence.mp4",
+        "ms": 19250,
+        "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+        "peakMiB": 977,
+        "frames": 972,
+        "externalTools": false
+      },
+      "timings": [
+        "Timeline at 21.4 ms",
+        "Dispatch at 22.1 ms",
+        "Plan at 47.6 ms",
+        "Adapter at 163.9 ms",
+        "Encoder at 548.7 ms",
+        "First sample at 845.3 ms",
+        "Last sample at 18932.2 ms",
+        "Worker ms: pool=1361 scene=14438 (main=2255 pip=4969 layers=117 submit=7083) NV12=2024 writer=49 mix=477.",
+        "In-place overlays 972/972. Shared angles 0.",
+        "Timestamp matched 810 inset frames.",
+        "Finalized at 19115.1 ms",
+        "Released at 19175.7 ms",
+        "Verified at 19221.4 ms"
+      ],
+      "videoStreamSha256Equal": true,
+      "audioStreamSha256Equal": true
+    },
+    "shortSample": {
+      "lengthSeconds": 3.6,
+      "runs": [
+        {
+          "name": "layers-2160-compat.mp4",
+          "ms": 7328,
+          "mode": "系统兼容编码",
+          "peakMiB": 1371,
+          "frames": 108,
+          "externalTools": false,
+          "audioSeconds": 3.605333,
+          "videoSeconds": 3.6,
+          "codec": "h264"
+        },
+        {
+          "name": "layers-2160-auto.mp4",
+          "ms": 3029,
+          "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+          "peakMiB": 958,
+          "frames": 108,
+          "externalTools": false,
+          "audioSeconds": 3.605333,
+          "videoSeconds": 3.6,
+          "codec": "h264"
+        }
+      ],
+      "ssim": {
+        "width": 640,
+        "height": 360,
+        "frames": 108,
+        "minimum": 0.923507,
+        "mean": 0.969591
+      }
+    },
+    "iteration": {
+      "note": "Single-process cold start and driver noise can move times by about a second on the short fixture. The development captures below use earlier implementations and are not averages.",
+      "phases": [
+        {
+          "run": "old27compare",
+          "result": {
+            "name": "layers-2160-auto.mp4",
+            "ms": 4200,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 972,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": []
+        },
+        {
+          "run": "new27compare",
+          "result": {
+            "name": "layers-2160-auto.mp4",
+            "ms": 3190,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 935,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=2239 NV12=21 writer=5 mix=80.",
+            "In-place overlays 108/108. Shared angles 0."
+          ]
+        },
+        {
+          "run": "new27first",
+          "result": {
+            "name": "layers-2160-auto.mp4",
+            "ms": 3192,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 960,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=2261 NV12=24 writer=3 mix=80.",
+            "In-place overlays 108/108. Shared angles 0."
+          ]
+        },
+        {
+          "run": "old27second",
+          "result": {
+            "name": "layers-2160-auto.mp4",
+            "ms": 3196,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 996,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": []
+        },
+        {
+          "run": "ring-trial",
+          "result": {
+            "name": "layers-2160-auto.mp4",
+            "ms": 4014,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 940,
+            "frames": 108,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=2082 NV12=21 writer=4 mix=87.",
+            "In-place overlays 108/108. Shared angles 0.",
+            "Timestamp matched 90 inset frames."
+          ]
+        },
+        {
+          "run": "long27",
+          "result": {
+            "name": "layers-2160-sequence.mp4",
+            "ms": 20397,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 985,
+            "frames": 972,
+            "externalTools": false
+          },
+          "timings": [
+            "Plan at 707.2 ms",
+            "Adapter at 816.8 ms",
+            "Encoder at 1221.2 ms",
+            "First sample at 1823.1 ms",
+            "Last sample at 20071.4 ms",
+            "Worker ms: scene=17818 NV12=210 writer=18 mix=482.",
+            "In-place overlays 964/972. Shared angles 0.",
+            "Timestamp matched 810 inset frames.",
+            "Finalized at 20254.7 ms",
+            "Released at 20310.5 ms",
+            "Verified at 20359.4 ms"
+          ]
+        },
+        {
+          "run": "long-batch",
+          "result": {
+            "name": "layers-2160-sequence.mp4",
+            "ms": 20209,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+            "peakMiB": 947,
+            "frames": 972,
+            "externalTools": false
+          },
+          "timings": [
+            "Plan at 747.3 ms",
+            "Adapter at 871.1 ms",
+            "Encoder at 1325.7 ms",
+            "First sample at 1760.4 ms",
+            "Last sample at 19891.0 ms",
+            "Worker ms: pool=2129 scene=13811 (main=2061 pip=5021 layers=233 submit=6479) NV12=2066 writer=25 mix=492.",
+            "In-place overlays 972/972. Shared angles 0.",
+            "Timestamp matched 810 inset frames.",
+            "Finalized at 20075.7 ms",
+            "Released at 20128.6 ms",
+            "Verified at 20172.4 ms"
+          ]
+        },
+        {
+          "run": "shared-overlap",
+          "result": {
+            "name": "layers-1080-shared.mp4",
+            "ms": 14858,
+            "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 12.8 秒",
+            "peakMiB": 317,
+            "frames": 216,
+            "externalTools": false
+          },
+          "timings": [
+            "Worker ms: scene=346 NV12=28 writer=3 mix=74.",
+            "In-place overlays 216/216. Shared angles 180.",
+            "Capture priority on 216/216 frames."
+          ]
+        }
+      ]
+    }
+  },
+  "phone": {
+    "realDevices": false,
+    "dummyWindowFrames": 102,
+    "audio": false,
+    "checks": [
+      "window choice",
+      "DWM thumbnail",
+      "explicit record",
+      "stop on receiver close",
+      "copy two matching filenames including pathless StorageFile",
+      "cancellation rollback",
+      "scrcpy 5.2 ZIP, staged runtime and tamper rejection without running device tools",
+      "USB controls and multiple-device UI with synthetic states"
+    ],
+    "sync": {
+      "source": "8 s synthetic clip, two AAC tracks; the advancing angle ends at 7.6 s, followed by the main track.",
+      "lagMs": 400,
+      "detectedMs": 400,
+      "outputMs": 0,
+      "windowsReimportMs": 0,
+      "priorOutputMs": 21.375,
+      "onsetMs": 533.375,
+      "lastBurstMs": 7999.875,
+      "peakLast10ms": 7579,
+      "pcmRate": 8000
+    },
+    "longFrameReview": {
+      "source": "separate 4 s synthetic VFR MP4 with two B-frames",
+      "timeMs": 1500,
+      "gapMs": 250,
+      "reviewMs": [
+        500,
+        2750
+      ],
+      "projectUnchanged": true
+    }
+  }
+}

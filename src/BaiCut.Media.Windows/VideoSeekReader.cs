@@ -97,7 +97,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     public static bool Available=>Environment.ProcessorCount>=8 &&
         File.Exists(Path.Combine(AppContext.BaseDirectory,Library));
 
-    public VideoSeekReader(VideoAsset source,bool background=false,bool plane=false)
+    public VideoSeekReader(VideoAsset source,bool background=false,bool plane=false,bool compact=false)
     {
         Source=source;_plane=plane;
         if(!(plane?LocalFrames.CanRead(source):OriginalFrames.Eligible(source)) || bc_avc_abi()!=5)throw new NotSupportedException("Video seek reader");
@@ -113,7 +113,9 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             if(file.Length!=description.Bytes || file.LastWriteTimeUtc.Ticks!=description.Modified)
                 throw new IOException("The source changed while the editor was open.");
             Hevc=description.Hevc;Hd=description.Hd;FullRange=description.FullRange;
-            int threads=plane?1:background?(Hevc && Environment.ProcessorCount>=12?4:3):
+            // Each background 4K frame thread retains its own decoding
+            // workspace. Reserve the wider worker pool for user seeks.
+            int threads=plane?1:compact?2:background?(Hevc && Environment.ProcessorCount>=12?4:3):
                 Math.Clamp(Environment.ProcessorCount/2,4,6);
             _decoder=bc_avc_open_codec(_width,_height,threads,Hevc?1:0);
             if(_decoder==0)throw new NotSupportedException("No native video decoder");
@@ -219,6 +221,12 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             if(length<=(Hevc?24:72) || length>Mp4SampleTable.MaxChain)return null;
             if(store.Finished(Source.Id,first)){first=until;continue;}
             if(abort())return false;
+            int layout=table.PacketLayout(first);
+            // A thumbnail that has not been produced still needs a real decode.
+            bool needsThumbnail=wantsThumbnail?.Invoke(table.Frame(first).Stamp,table.Frame(until-1).End)==true;
+            if(!needsThumbnail && store.ShareGroup(Source.Id,first,layout,input,abort))
+            {first=until;continue;}
+            if(abort())return false;
             if(bc_avc_begin(_decoder)!=1)return null;
             try
             {
@@ -261,7 +269,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                     }
                 }
                 if(decoded!=length)return null;
-                store.Finish(Source.Id,first);
+                store.Finish(Source.Id,first,layout);
             }
             finally{bc_avc_begin(_decoder);}
             first=until;
@@ -275,7 +283,19 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         if(!source.Table.Locate(target+50,out int first,out int last) || bc_avc_begin(_decoder)!=1)return false;
         PacketDepth=last-first;
         int preferred=Mp4SampleTable.ReferenceBefore(first,last,Hevc);
-        int reference=store?.Previous(Source.Id,first,preferred,Mp4SampleTable.ReferenceStep(Hevc))??-1;
+        int step=Mp4SampleTable.ReferenceStep(Hevc);
+        int reference=store?.Previous(Source.Id,first,preferred,step)??-1;
+        int stored=reference;
+        if(store!=null && preferred>=first && last-first>step*2 && (reference<0 || preferred-reference>step))
+        {
+            int prior=store.RepeatOrigin(Source.Id,first,source,cancelled);
+            if(prior>=0)
+            {
+                int found=store.Previous(Source.Id,prior,prior+(preferred-first),step);
+                if(found>=0 && (reference<0 || found-prior>reference-first))
+                {stored=found;reference=first+found-prior;}
+            }
+        }
         if(store!=null && reference>=0)
         {
             bool armed=false;
@@ -285,7 +305,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                 armed=ptr!=0;
                 return ptr;
             }
-            if(store.Restore(Source,reference,Allocate,ref _restoreBuffer,cancelled) &&
+            if(store.Restore(Source,stored,Allocate,ref _restoreBuffer,cancelled) &&
                RestoreAndDecode(source,first,reference,last,cancelled,ref unpacked,emit))return true;
             if(cancelled() || armed && bc_avc_begin(_decoder)!=1)return false;
         }

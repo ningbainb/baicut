@@ -126,12 +126,9 @@ internal sealed partial class EditorWindow
             var bytes=EncodeProject(file with { Assets=assets.ToArray(), Layers=layers, Library=bin });
             long total=sources.Keys.Sum(s=>new FileInfo(s).Length), done=0;
             var title=SafeName(file.Name);
-            string stage=Path.Combine(parent,".baicut-"+Guid.NewGuid().ToString("N"));
-            var buffer=new byte[1024*1024];
-            Directory.CreateDirectory(stage);
-            bool published=false;
-            try
+            return await PublishProject(parent,title,async stage=>
             {
+                var buffer=new byte[1024*1024];
                 double sent=-1;
                 foreach (var (source,destination) in sources)
                 {
@@ -162,27 +159,43 @@ internal sealed partial class EditorWindow
                     }
                     if (report != null) await File.WriteAllTextAsync(Path.Combine(stage,"迁移说明.txt"),report,token);
                 }
-                const string manifest="打开工程.baicut.json";
-                await File.WriteAllBytesAsync(Path.Combine(stage,manifest),bytes,token);
-                token.ThrowIfCancellationRequested();
-                string name=Path.Combine(parent,title+" - BaiCut");
-                string final=name;
-                for(int n=2;Directory.Exists(final) || File.Exists(final);n++) final=name+" "+n;
-                Directory.Move(stage,final);
-                published=true;
-                return Path.Combine(final,manifest);
-            }
-            finally
-            {
-                if(!published && Directory.Exists(stage))
-                {
-                    // Only remove the temporary directory created by this invocation, never the selected destination.
-                    var info=new DirectoryInfo(stage);
-                    if (info.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) &&
-                        !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Name.StartsWith(".baicut-",StringComparison.Ordinal))
-                        try { info.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                }
-            }
+                return bytes;
+            },token);
         },token);
+    }
+
+    private static async Task<string> PublishProject(string parent,string title,
+        Func<string,Task<byte[]>> populate,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if(!Path.IsPathFullyQualified(parent))throw new IOException("请在电脑上选择存放项目的文件夹。");
+        string stage=Path.Combine(parent,".baicut-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        bool published=false;
+        try
+        {
+            var bytes=await populate(stage);
+            token.ThrowIfCancellationRequested();
+            const string manifest="打开工程.baicut.json";
+            await File.WriteAllBytesAsync(Path.Combine(stage,manifest),bytes,token);
+            token.ThrowIfCancellationRequested();
+            string name=Path.Combine(parent,title+" - BaiCut");
+            string final=name;
+            for(int n=2;Directory.Exists(final) || File.Exists(final);n++) final=name+" "+n;
+            Directory.Move(stage,final);
+            published=true;
+            return Path.Combine(final,manifest);
+        }
+        finally
+        {
+            if(!published && Directory.Exists(stage))
+            {
+                // Only remove the temporary directory created by this invocation, never the selected destination.
+                var info=new DirectoryInfo(stage);
+                if (info.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) &&
+                    !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Name.StartsWith(".baicut-",StringComparison.Ordinal))
+                    try { info.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 }

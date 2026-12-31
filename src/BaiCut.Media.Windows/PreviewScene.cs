@@ -1,16 +1,9 @@
 using BaiCut.Core;
 using System.Runtime.InteropServices;
-using Vortice;
-using Vortice.Direct2D1;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
-using Vortice.Mathematics;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
-using DFactory=Vortice.Direct2D1.FactoryType;
-using DAlpha=Vortice.DCommon.AlphaMode;
-using DFormat=Vortice.DCommon.PixelFormat;
-using DInterpolation=Vortice.Direct2D1.InterpolationMode;
 
 namespace BaiCut.Media.Windows;
 
@@ -18,7 +11,7 @@ namespace BaiCut.Media.Windows;
 // seek worker. Timeline, source and independent layer clocks are distinct.
 public sealed class PreviewScene
 {
-    internal sealed record Item(LayerClip Clip,FrameRect Rect,string Path,VideoAsset? Video,long Duration)
+    internal sealed record Item(LayerClip Clip,FrameRect Rect,string Path,VideoAsset? Video,long Duration,int Plane)
     {
         public long At(long tick)=>tick-Clip.Start+Clip.Offset;
     }
@@ -33,13 +26,21 @@ public sealed class PreviewScene
         Look=state.Look;
         var sources=new Dictionary<Guid,VideoAsset?>();
         List<Item> items=[];
+        Dictionary<VideoPlaneKey,int> planes=[];
         foreach(var clip in LayerLanes.PlaybackRuns(state.Layers))
         {
             if(clip.AudioOnly || clip.Card!=null || clip.Opacity==0)continue;
             var track=tracks[clip.MediaId];
             if(!sources.TryGetValue(clip.MediaId,out var video))
                 sources[clip.MediaId]=video=track.PreviewAsset(clip.MediaId);
-            items.Add(new(clip,track.Frame(clip,size),track.Source,video,track.Duration));
+            var rect=track.Frame(clip,size);
+            int plane=-1;
+            if(video!=null)
+            {
+                var key=VideoPlaneKey.From(track.Source,clip,rect);
+                if(!planes.TryGetValue(key,out plane)) planes[key]=plane=planes.Count;
+            }
+            items.Add(new(clip,rect,track.Source,video,track.Duration,plane));
         }
         Items=items.ToArray();
         Visible=new(Items.Select(i=>new TimeSpan90(i.Clip.Start,
@@ -50,25 +51,29 @@ public sealed class PreviewScene
         int count=0;
         Visible.Query(tick,tick+1,_check);
         long pixels=0;
+        Span<int> planes=stackalloc int[MaxVideoLayers];
         foreach(int index in _check)
-            if(Items[index].Video is { } video && (++count>MaxVideoLayers ||
-                (pixels+=(long)video.Width*video.Height)>3L*3840*2160 || !PausedVideo.Supports(video)))return false;
+        {
+            var item=Items[index];
+            if(item.Video is not { } video || planes[..count].Contains(item.Plane))continue;
+            if(count==MaxVideoLayers || (pixels+=(long)video.Width*video.Height)>3L*3840*2160 ||
+                !PausedVideo.Supports(video))return false;
+            planes[count++]=item.Plane;
+        }
         return true;
     }
 }
 
 public sealed partial class PausedVideo
 {
-    private ID2D1Factory1? _drawFactory;
-    private ID2D1Device? _drawDevice;
-    private ID2D1DeviceContext? _draw;
+    private OverlayBatch? _draw;
     private ID3D11Texture2D? _processed;
-    private ID2D1Bitmap1? _gradient,_decoration;
+    private ID3D11ShaderResourceView? _gradient,_decoration;
     private FrameRect? _decoratedFrame;
-    private readonly Dictionary<(string, int, int),ID2D1Bitmap1> _photos=[];
+    private readonly Dictionary<(string, int, int),ID3D11ShaderResourceView> _photos=[];
     private readonly LayerPlane?[] _overlays=new LayerPlane?[PreviewScene.MaxVideoLayers];
     private readonly List<int> _active=[];
-    private readonly int[] _slots=new int[PreviewScene.MaxVideoLayers];
+    private int[] _slotsForItem=[];
     private int _tasks;
     private readonly Task<bool>?[] _jobs=new Task<bool>?[PreviewScene.MaxVideoLayers];
 
@@ -148,7 +153,8 @@ public sealed partial class PausedVideo
     private void StartLayers(PreviewScene scene,PreviewRun run,long tick,Func<bool> cancelled)
     {
         scene.Visible.Query(tick,tick+1,_active);
-        int video=0;
+        if (_slotsForItem.Length<scene.Items.Length) _slotsForItem=new int[scene.Items.Length];
+        Span<int> planes=stackalloc int[PreviewScene.MaxVideoLayers];
         foreach(int index in _active)
         {
             var item=scene.Items[index];
@@ -157,10 +163,13 @@ public sealed partial class PausedVideo
                 string.Equals(item.Path,run.Source.Path,StringComparison.OrdinalIgnoreCase))
             {
                 // Copying a cut as an inset does not need a second 4K decoder.
-                _slots[video++]=-1;
+                _slotsForItem[index]=-1;
                 continue;
             }
+            int existing=planes[.._tasks].IndexOf(item.Plane);
+            if(existing>=0){_slotsForItem[index]=existing;continue;}
             int slot=_tasks;
+            planes[slot]=item.Plane;
             for(int i=slot;i<_overlays.Length;i++)
             {
                 if(_overlays[i]?.Fits(item)!=true)continue;
@@ -174,7 +183,7 @@ public sealed partial class PausedVideo
             }
             var plane=_overlays[slot]!;
             long target=EditSession.Time(item.At(tick)).Ticks;
-            _slots[video++]=slot;
+            _slotsForItem[index]=slot;
             _jobs[slot]=Task.Run(()=>plane.Decode(_original,target,cancelled));
             _tasks++;
         }
@@ -209,18 +218,6 @@ public sealed partial class PausedVideo
         ? (full ? ColorSpaceType.YcbcrFullG22LeftP709 : ColorSpaceType.YcbcrStudioG22LeftP709)
         : (full ? ColorSpaceType.YcbcrFullG22LeftP601 : ColorSpaceType.YcbcrStudioG22LeftP601);
 
-    private static readonly DFormat Opaque=new(Format.B8G8R8A8_UNorm,DAlpha.Ignore);
-    private ID2D1Bitmap1 Upload(byte[] bgra,int w,int h,bool alpha)
-    {
-        var pin=GCHandle.Alloc(bgra,GCHandleType.Pinned);
-        try
-        {
-            return _draw!.CreateBitmap(new SizeI(w,h),pin.AddrOfPinnedObject(),(uint)w*4,
-                new BitmapProperties1(alpha ? new DFormat(Format.B8G8R8A8_UNorm,DAlpha.Premultiplied) : Opaque,96,96));
-        }
-        finally {pin.Free();}
-    }
-
     internal static async Task<byte[]> Pixels(string path,int width,int height)
     {
         using var stream=await (await StorageFile.GetFileFromPathAsync(path)).OpenReadAsync();
@@ -235,95 +232,80 @@ public sealed partial class PausedVideo
 
     private bool Composite(PreviewScene scene,PreviewRun run,long tick,ID3D11Texture2D? primary,Func<bool> cancelled)
     {
-        if(_draw==null)
-        {
-            using var dxgi=_gpu.QueryInterface<IDXGIDevice>();
-            _drawFactory=D2D1.D2D1CreateFactory<ID2D1Factory1>(DFactory.MultiThreaded);
-            _drawDevice=_drawFactory.CreateDevice(dxgi);
-            _draw=_drawDevice.CreateDeviceContext(DeviceContextOptions.None);
-        }
         int w=_size.Width,h=_size.Height;
         var bounds=new FrameRect(0,0,w,h);
         var rect=run.Frame??bounds;
         if(rect!=bounds && _gradient==null)
         {
             var colors=EditorMedia.Swatches[scene.Look.Background];
-            _gradient=Upload(EditorMedia.Ramp(w,h,colors.Start,colors.End),w,h,false);
+            _gradient=OverlayBatch.Upload(_gpu,_context,EditorMedia.Ramp(w,h,colors.Start,colors.End),bounds);
         }
         if(scene.Look.Decorated && _decoratedFrame!=rect)
         {
             var path=FrameDecoration.Get(scene.Look,_size,rect).GetAwaiter().GetResult().Path;
             _decoration?.Dispose();_decoration=null;
-            _decoration=Upload(Pixels(path,w,h).GetAwaiter().GetResult(),w,h,true);
+            _decoration=OverlayBatch.Upload(_gpu,_context,Pixels(path,w,h).GetAwaiter().GetResult(),bounds);
             _decoratedFrame=rect;
         }
         if(!ConvertLayers(cancelled))return false;
-        var dc=_draw;
-        void Paint(ID2D1Bitmap1 picture,FrameRect box,int opacity=100,VideoFraming? crop=null)
+        if(primary==null && _decoration==null && _active.Count==0)return !cancelled();
+        _draw??=new OverlayBatch(_gpu);
+        _draw.Begin(_back);
+        if(rect!=bounds)_draw.Paint(_gradient!,bounds,opaque:true);
+        if(primary!=null)
         {
-            var dest=new RawRectF(box.X,box.Y,box.X+box.Width,box.Y+box.Height);
-            var source=picture.Size;
-            var area=(crop??VideoFraming.Default).Bounds;
-            var src=new RawRectF((float)(area.Left*source.Width),(float)(area.Top*source.Height),
-                (float)((1-area.Right)*source.Width),(float)((1-area.Bottom)*source.Height));
-            dc.DrawBitmap(picture,dest,opacity*.01f,DInterpolation.Linear,src,null);
+            using var view=_gpu.CreateShaderResourceView(primary);
+            _draw.Paint(view,rect,opaque:true);
         }
-        void PaintTexture(ID3D11Texture2D texture,FrameRect box,int opacity=100,VideoFraming? crop=null)
+        if(_decoration!=null)_draw.Paint(_decoration,bounds);
+        foreach(int index in _active)
         {
-            using var surface=texture.QueryInterface<IDXGISurface>();
-            using var input=dc.CreateBitmapFromDxgiSurface(surface,new BitmapProperties1(Opaque));
-            Paint(input,box,opacity,crop);
-        }
-        using var buffer=_back.QueryInterface<IDXGISurface>();
-        using var target=dc.CreateBitmapFromDxgiSurface(buffer,new BitmapProperties1(Opaque,96,96,BitmapOptions.Target|BitmapOptions.CannotDraw));
-        dc.Target=target;dc.BeginDraw();
-        try
-        {
-            if(rect!=bounds)Paint(_gradient!,bounds);
-            if(primary!=null)PaintTexture(primary,rect);
-            if(_decoration!=null)Paint(_decoration,bounds);
-            int video=0;
-            foreach(int index in _active)
+            var item=scene.Items[index];
+            if(item.Video!=null)
             {
-                var item=scene.Items[index];
-                if(item.Video!=null)
+                int slot=_slotsForItem[index];
+                using var view=_gpu.CreateShaderResourceView(slot<0?_picture:_overlays[slot]!.Image);
+                _draw.Paint(view,item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true);
+            }
+            else
+            {
+                var key=(item.Path,item.Rect.Width,item.Rect.Height);
+                if(!_photos.TryGetValue(key,out var photo))
                 {
-                    int slot=_slots[video++];
-                    PaintTexture(slot<0?_picture:_overlays[slot]!.Image,item.Rect,item.Clip.Opacity,item.Clip.Framing);
+                    while(_photos.Count>0 && (_photos.Count>=4 ||
+                        _photos.Keys.Sum(k=>(long)k.Item2*k.Item3)+(long)item.Rect.Width*item.Rect.Height>16_777_216))
+                    {
+                        var oldest=_photos.First(); _photos.Remove(oldest.Key); oldest.Value.Dispose();
+                    }
+                    var pixels=Pixels(item.Path,item.Rect.Width,item.Rect.Height).GetAwaiter().GetResult();
+                    _photos[key]=photo=OverlayBatch.Upload(_gpu,_context,pixels,item.Rect);
                 }
-                else
+                if(item.Clip.Animation is { } motion)
                 {
-                    var key=(item.Path,item.Rect.Width,item.Rect.Height);
-                    if(!_photos.TryGetValue(key,out var photo))
-                    {
-                        while(_photos.Count>0 && (_photos.Count>=4 ||
-                            _photos.Keys.Sum(k=>(long)k.Item2*k.Item3)+(long)item.Rect.Width*item.Rect.Height>16_777_216))
-                        {
-                            var oldest=_photos.First(); _photos.Remove(oldest.Key); oldest.Value.Dispose();
-                        }
-                        var pixels=Pixels(item.Path,item.Rect.Width,item.Rect.Height).GetAwaiter().GetResult();
-                        _photos[key]=photo=Upload(pixels,item.Rect.Width,item.Rect.Height,true);
-                    }
-                    if(item.Clip.Animation is { } motion)
-                    {
-                        var pose=motion.At(item.Clip,tick,_size,item.Rect);
-                        if(pose.Opacity>0)Paint(photo,pose.Box,(int)Math.Round(pose.Opacity*100));
-                    }
-                    else Paint(photo,item.Rect,item.Clip.Opacity);
+                    var pose=motion.At(item.Clip,tick,_size,item.Rect);
+                    _draw.Paint(photo,pose.Box,pose.Opacity);
                 }
+                else _draw.Paint(photo,item.Rect,item.Clip.Opacity/100d);
             }
         }
-        finally {var result=dc.EndDraw();dc.Target=null;result.CheckError();}
+        _draw.Submit(_context);
         return !cancelled();
     }
 
     private void ReleaseComposite()
     {
         foreach(var plane in _overlays)plane?.Dispose();
+        _processed?.Dispose();
+        ReleaseImages();
+    }
+
+    private void ReleaseImages()
+    {
         foreach(var image in _photos.Values)image.Dispose();
         _photos.Clear();
-        _processed?.Dispose();
-        _gradient?.Dispose();_decoration?.Dispose();
-        _draw?.Dispose();_drawDevice?.Dispose();_drawFactory?.Dispose();
+        _gradient?.Dispose();_gradient=null;
+        _decoration?.Dispose();_decoration=null;
+        _decoratedFrame=null;
+        _draw?.Dispose();_draw=null;
     }
 }

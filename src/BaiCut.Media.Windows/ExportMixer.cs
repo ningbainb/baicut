@@ -15,6 +15,7 @@ internal sealed class ExportMixer : IDisposable
     private const int Block = 2048;
     private readonly SpanInfo[] _plan;
     private readonly List<Reader> _active = [];
+    private readonly Dictionary<string,int> _lead = new(StringComparer.OrdinalIgnoreCase);
     private readonly float[] _mix = new float[Block * 2];
     private readonly short[] _pcm = new short[Block * 2];
     private int _next;
@@ -71,7 +72,10 @@ internal sealed class ExportMixer : IDisposable
             while (_next < _plan.Length && _plan[_next].Begin < _written + count)
             {
                 var span = _plan[_next++];
-                if (span.Volume > 0) _active.Add(new Reader(span));
+                if (span.Volume <= 0) continue;
+                if (!_lead.TryGetValue(span.Path,out int delay))
+                    _lead[span.Path]=delay=Mp4Movie.AudioLead(span.Path);
+                _active.Add(new Reader(span,delay));
             }
             for (int n = _active.Count - 1; n >= 0; n--)
             {
@@ -93,18 +97,20 @@ internal sealed class ExportMixer : IDisposable
         }
     }
 
-    private sealed class Reader : IDisposable
+    internal sealed class Reader : IDisposable
     {
         private const SourceReaderIndex Stream = SourceReaderIndex.FirstAudioStream;
         private readonly IMFSourceReader _reader;
         public SpanInfo Source { get; }
         private short[] _current = [];
         private long _start, _end;
-        private bool _eof;
+        private bool _eof, _first=true;
+        private int _lead;
 
-        public Reader(SpanInfo source)
+        public Reader(SpanInfo source,int? lead=null)
         {
             Source = source;
+            _lead=lead??Mp4Movie.AudioLead(source.Path);
             _reader = MFCreateSourceReaderFromURL(source.Path, null);
             try
             {
@@ -125,7 +131,7 @@ internal sealed class ExportMixer : IDisposable
                     throw new NotSupportedException("Unsupported audio format.");
                 // Decode a short preroll so the AAC overlap window is warm on a cut.
                 if (source.Offset > Rate / 2)
-                    _reader.SetCurrentPosition((source.Offset - Rate / 2) * TimeSpan.TicksPerSecond / Rate);
+                    _reader.SetCurrentPosition((source.Offset + _lead - Rate / 2) * TimeSpan.TicksPerSecond / Rate);
             }
             catch { _reader.Dispose(); throw; }
         }
@@ -151,6 +157,11 @@ internal sealed class ExportMixer : IDisposable
                 }
                 finally { buffer.Unlock(); }
                 long begin = (long)Math.Round(stamp * (Rate / (double)TimeSpan.TicksPerSecond));
+                // In a stream that already carries negative preroll PTS,
+                // the reader itself has applied the presentation edit.
+                if (_first && Source.Offset <= Rate/2 && begin != 0) _lead=0;
+                _first=false;
+                begin-=_lead;
                 _start = Math.Abs(begin - _end) <= 1 ? _end : begin;
                 _end = _start + bytes / 4;
                 return true;

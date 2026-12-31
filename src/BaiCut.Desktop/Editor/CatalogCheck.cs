@@ -2,11 +2,55 @@
 using BaiCut.Core;
 using BaiCut.Media.Windows;
 using System.Text.Json;
+using Windows.Storage;
 
 namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
+    private sealed class CancelFirstCopy(CancellationTokenSource stop):IProgress<double>
+    {
+        public void Report(double value)=>stop.Cancel();
+    }
+
+    private static async Task CheckPhoneCopies(string folder,string sample)
+    {
+        var picked=await StorageFile.GetFileFromPathAsync(sample);
+        var virtualFile=await StorageFile.CreateStreamedFileAsync(picked.Name,async request=>
+        {
+            try
+            {
+                using var input=File.OpenRead(sample);
+                using var dest=request.AsStreamForWrite();
+                await input.CopyToAsync(dest);
+                await dest.FlushAsync();
+            }
+            catch{request.FailAndClose(StreamedFileFailureMode.Failed);}
+        },null);
+        if(!NeedsLocalCopy(virtualFile))throw new InvalidDataException("No virtual file in provider test.");
+        var target=Directory.CreateDirectory(Path.Combine(folder,"linked")).FullName;
+        var prior=Directory.CreateDirectory(Path.Combine(target,"手机 - BaiCut"));
+        using var stop=new CancellationTokenSource();
+        try
+        {
+            await CopyPhoneProject("手机",[picked,picked],target,new CancelFirstCopy(stop),stop.Token);
+            throw new InvalidOperationException("Copy cancellation ignored");
+        }
+        catch(OperationCanceledException) when(stop.IsCancellationRequested) { }
+        if(Directory.GetDirectories(target).Length!=1)throw new InvalidDataException("Unpublished phone folder remained");
+        var saved=await CopyPhoneProject("手机",[picked,virtualFile],target,null,CancellationToken.None);
+        var file=JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllBytesAsync(saved.Manifest),JsonSerializerOptions.Web)!;
+        var dir=Path.GetDirectoryName(saved.Manifest)!;
+        if(file.Assets.Length!=2 || file.Clips.Length!=2 || file.Assets[0].Path==file.Assets[1].Path ||
+            prior.EnumerateFileSystemInfos().Any() || saved.Length!=2*file.Clips[0].Length)
+            throw new InvalidDataException("Phone collision or clip duration");
+        var data=await File.ReadAllBytesAsync(sample);
+        foreach(var item in file.Assets)
+            if(Path.IsPathRooted(item.Path) || !Enumerable.SequenceEqual(data,await File.ReadAllBytesAsync(Path.Combine(dir,item.Path))))
+                throw new InvalidDataException("Phone media did not round-trip");
+        Program.Trace("Phone project copied two matching names, including a pathless provider, with cancellation rollback.");
+    }
+
     private async Task CheckCatalogAsync(string folder)
     {
         static async Task Until(Func<bool> ready,string message)
@@ -17,6 +61,7 @@ internal sealed partial class EditorWindow
 
         string[] titles=["屏幕 3D · 空间运镜","讲解视频 · 字幕校对","六种镜头质感","动效与标题","光标跟随"];
         var samples=Enumerable.Range(0,5).Select(i=>Path.Combine(folder,$"input-{i}.mp4")).ToArray();
+        await CheckPhoneCopies(folder,samples[0]);
         var index=new ProjectIndex();
         var first=new ProjectGroup(Guid.NewGuid(),"录屏教程",1,0);
         var second=new ProjectGroup(Guid.NewGuid(),"剪辑技巧",0,3);

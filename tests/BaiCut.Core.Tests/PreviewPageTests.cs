@@ -85,6 +85,7 @@ public class PreviewPageTests
         var plan=PreviewPages.Plan(clips,0,6);
         Assert.Equal(0,plan[0].Page);
         Assert.Equal(59,plan[1].Page);
+        Assert.Equal(new PreviewPage(id,2),plan[3]);
         Assert.Contains(new PreviewPage(id,1),plan);
         Assert.Contains(new PreviewPage(id,30),plan);
         Assert.DoesNotContain(new PreviewPage(id,60),plan);

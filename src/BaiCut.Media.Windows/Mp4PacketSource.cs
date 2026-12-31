@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using System.Buffers;
 using System.Runtime.InteropServices;
 using BaiCut.Core;
 
@@ -27,40 +27,11 @@ internal sealed class Mp4PacketSource : IDisposable
         try
         {
             input=new FileStream(source.Path,FileMode.Open,FileAccess.Read,FileShare.Read,64*1024,FileOptions.RandomAccess);
-            long length=input.Length,begin=-1,end=-1;
-            byte[]? movie=null;
-            Span<byte> header=stackalloc byte[16];
-            int boxes=0;
-            while(input.Position<length)
-            {
-                if(++boxes>256)return null;
-                long position=input.Position;
-                input.ReadExactly(header[..8]);
-                long size=BinaryPrimitives.ReadUInt32BigEndian(header);
-                if(size==1)
-                {
-                    input.ReadExactly(header[8..]);
-                    size=BinaryPrimitives.ReadInt64BigEndian(header[8..]);
-                }
-                if(size<input.Position-position || size>length-position)return null;
-                var type=header[4..8];
-                if(type.SequenceEqual("mdat"u8))
-                {
-                    if(begin!=-1)return null;
-                    begin=input.Position;end=position+size;
-                }
-                else if(type.SequenceEqual("moov"u8))
-                {
-                    long bytes=position+size-input.Position;
-                    if(movie!=null || bytes is <8 or >32*1024*1024)return null;
-                    movie=GC.AllocateUninitializedArray<byte>((int)bytes);
-                    input.ReadExactly(movie);
-                }
-                else if(type.SequenceEqual("moof"u8))return null;
-                input.Position=position+size;
-            }
-            if(movie==null || begin<0)return null;
-            var table=Mp4SampleTable.Parse(movie,begin,end,source.Width,source.Height);
+            if(Mp4Movie.Locate(input) is not { } box)return null;
+            byte[] movie=GC.AllocateUninitializedArray<byte>(box.Bytes);
+            input.Position=box.Start+box.Header;
+            input.ReadExactly(movie);
+            var table=Mp4SampleTable.Parse(movie,box.DataStart,box.DataEnd,source.Width,source.Height);
             if(Math.Abs(table.DurationTicks-EditSession.Time(source.Duration).Ticks)>TimeSpan.TicksPerMillisecond)return null;
             var result=new Mp4PacketSource(input,table);
             input=null;
@@ -83,6 +54,32 @@ internal sealed class Mp4PacketSource : IDisposable
         data=Marshal.UnsafeAddrOfPinnedArrayElement(_packet,0);
         length=offset+frame.Bytes;
         return Mp4SampleTable.ToAnnexB(packet,key,Table.Hevc);
+    }
+
+    internal bool Matches(int first,int other,Func<bool> cancelled,int limit=16*1024*1024)
+    {
+        const int block=64*1024;
+        var scratch=ArrayPool<byte>.Shared.Rent(block*2);
+        try
+        {
+            var handle=_file.SafeFileHandle;
+            return Table.SamePackets(first,other,limit,(a,b,bytes)=>
+            {
+                while(bytes>0)
+                {
+                    if(cancelled())return false;
+                    int size=Math.Min(bytes,block);
+                    var left=scratch.AsSpan(0,size);
+                    var right=scratch.AsSpan(block,size);
+                    if(RandomAccess.Read(handle,left,a)!=size || RandomAccess.Read(handle,right,b)!=size ||
+                        !left.SequenceEqual(right))return false;
+                    bytes-=size;a+=size;b+=size;
+                }
+                return true;
+            });
+        }
+        catch(IOException){return false;}
+        finally{ArrayPool<byte>.Shared.Return(scratch);}
     }
 
     public void Dispose()=>_file.Dispose();

@@ -74,6 +74,13 @@ internal sealed partial class EditorWindow
     private void Changed(long position)
     {
         if(_groupState!=null && _groupState!=Edit)ClearGroup();
+        if(_loadedEdit is {} active && ReferenceEquals(active.Clips,Edit.Clips))
+        {
+            _loadedEdit=Edit;
+            UpdateEditor();
+            if(position!=_position)Seek(position);
+            return;
+        }
         if (_loadedEdit is { } old && _player != null && _sequence != null && !_opening && !_compareOriginal &&
             EditorMedia.UpdateEffectPreview(_sequence,old,Edit))
         {
@@ -125,13 +132,11 @@ internal sealed partial class EditorWindow
 
     private void AddPointAt(long at)
     {
-        if (!Ready) return;
-        var sample = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
-        if (sample is not { } point) return;
-        var mark = new EditorMark(point.SourceId, point.Ticks);
-        if (!_marks.Contains(mark)) { _marks.Add(mark); _metadataChange = true; }
-        _tab = Inspector.Marks;
-        UpdateEditor();
+        if (!Ready || Working)return;
+        long t=Math.Clamp(at,0,Edit.Duration-1);
+        _tab=Inspector.Marks;
+        if(_session!.EditMarker(null,t,t,null))MarkerChanged();
+        else DrawInspector();
     }
 
     private async Task PasteAttributesDialogAsync()
@@ -171,12 +176,8 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
-    private IEnumerable<(EditorMark Mark, long Stamp)> VisibleMarks()
-    {
-        if (_session == null) yield break;
-        foreach (var m in _marks)
-            foreach (var point in Edit.Map.Occurrences(m.SourceId, m.Ticks)) yield return (m, point.Ticks);
-    }
+    private IEnumerable<MarkerPosition> VisibleMarks(long from=0,long until=long.MaxValue) =>
+        _session==null ? [] : Edit.Markers.Occurrences(Edit,from,until);
 
     private Inspector? _renderedTab;
     private void DrawInspector()
@@ -304,16 +305,7 @@ internal sealed partial class EditorWindow
                 }
                 break;
             case Inspector.Marks:
-                column.Children.Add(Word("添加时间标记", "添加时间标记", AddPoint, 0, "\uE7C3", false, 35, Paper));
-                int number = 0;
-                foreach (var (mark, at) in VisibleMarks().OrderBy(v => v.Stamp))
-                {
-                    var item = Matrix([-1, 30]);
-                    Put(item, Word($"标记 {++number}     {Stamp(at, true)}", "跳到标记", () => { Seek(at); FollowCursor(true); }, 0));
-                    Put(item, Tool("\uE711", "移除标记", () => { _marks.Remove(mark); _metadataChange = true; UpdateEditor(); }, 12, 26), 1);
-                    column.Children.Add(item);
-                }
-                if (number == 0) column.Children.Add(Copy("标记会跟随对应的原始画面。", 11.5, Sub));
+                MarkerList(column);
                 break;
         }
     }

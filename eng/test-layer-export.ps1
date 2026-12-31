@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild, [switch]$Hevc, [switch]$Reuse, [switch]$RequireGpu,
+param([switch]$NoBuild, [switch]$Hevc, [switch]$Reuse, [switch]$RequireGpu, [switch]$Complex,
     [ValidateSet(1080,2160)][int[]]$Height=@(1080,2160))
 
 # Only the harness uses FFmpeg to generate and inspect synthetic media.
@@ -36,12 +36,17 @@ try {
         $media=ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,duration,nb_frames,sample_rate -of json $file|ConvertFrom-Json
         $a=$media.streams|Where-Object codec_type -eq audio
         $v=$media.streams|Where-Object codec_type -eq video
+        $seconds=if($variant -eq 'sequence'){32.4}else{3.6}
         $codec=if($variant -eq 'hevc'){'hevc'}else{'h264'}
         $expect=if($variant -eq 'reuse'){720}else{$lines}
         if($LASTEXITCODE -or $media.streams.Count -ne 2 -or $v.codec_name -ne $codec -or
             $v.height -ne $expect -or $v.width -ne [int]($expect*16/9) -or [int]$v.nb_frames -ne $row.frames -or
-            $a.codec_name -ne 'aac' -or [math]::Abs([double]$v.duration - 3.6) -gt .001 -or
-            [math]::Abs([double]$a.duration - 3.6) -gt .022){throw "Track, timing or frame count mismatch $file"}
+            $a.codec_name -ne 'aac' -or [math]::Abs([double]$v.duration - $seconds) -gt .001 -or
+            [math]::Abs([double]$a.duration - $seconds) -gt .022){throw "Track, timing or frame count mismatch $file"}
+        if($RequireGpu -and $Complex -and $lines -eq 2160 -and $variant -eq 'sequence' -and
+            !($log -match 'Timestamp matched [1-9]')){throw 'Timestamped inset cache was not exercised.'}
+        if($RequireGpu -and $variant -eq 'shared' -and !($log -match 'Shared angles [1-9]')){throw 'Duplicate plane was decoded twice.'}
+        if($RequireGpu -and $variant -eq 'sparse' -and $lines -eq 2160 -and !($log -match 'Native NV12 [1-9]')){throw 'Clean sections did not bypass RGB conversion.'}
         if($variant -eq 'reuse' -and !($log -match 'Reused [1-9]')){throw 'Static frame reuse was not exercised.'}
         $row | Add-Member -NotePropertyMembers @{videoSeconds=[double]$v.duration;audioSeconds=[double]$a.duration;codec=$codec}
         $row
@@ -53,6 +58,11 @@ try {
         Invoke-LayerExport $h 'compat'
         Invoke-LayerExport $h 'auto'
         if($Hevc){Invoke-LayerExport $h 'hevc'}
+        if($Complex){
+            Invoke-LayerExport $h 'shared'
+            Invoke-LayerExport $h 'sparse'
+            Invoke-LayerExport $h 'sequence'
+        }
     })
     if($Reuse){
         New-ExportFixture 720 30 440 'slow' 44100 1

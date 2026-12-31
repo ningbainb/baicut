@@ -49,7 +49,7 @@ internal sealed partial class RecorderWindow
 
     private void FlipDesktop(DesktopParts part)
     {
-        if(_studioMode!=0 || !_settings.Screen || Phase is not (RecorderPhase.Idle or RecorderPhase.Live or RecorderPhase.Paused))return;
+        if(_phone || _studioMode!=0 || !_settings.Screen || Phase is not (RecorderPhase.Idle or RecorderPhase.Live or RecorderPhase.Paused))return;
         if(part==DesktopParts.Files)_settings.HideDesktopFiles=!_settings.HideDesktopFiles;
         else if(part==DesktopParts.Taskbar)_settings.HideTaskbar=!_settings.HideTaskbar;
         if(_screenCapture)_session?.HideDesktop(HiddenParts);

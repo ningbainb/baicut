@@ -1,6 +1,20 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.26 本地预览版**，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.27 本地预览版**，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+
+## Alpha 27
+
+范围标记参考 [EditorTimelineMarkerEditing](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineMarkerEditing.swift) 和 [EditorTimelineRecordingMarkers](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineRecordingMarkers.swift)。保留原素材锚点与成片范围时长。Windows 用 Alt 展开、双击改名，在侧栏搜索，点击范围直接恢复入出点。名称编辑使用系统对话框，未移植 AppKit 原位文本框。
+
+| Mac 代码 | Windows 实现 | 实际边界 |
+| --- | --- | --- |
+| [CaptureStreamCadence](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CaptureStreamCadence.swift) 和 [ScreenCaptureOutput](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/ScreenCaptureOutput.swift) | 保护采集线程，依据输入像素预算保留短时余量。连续运动时提早感知缺帧，通知迟到时尝试取出已到达的帧 | Mac 的八个表面针对 ScreenCaptureKit。Windows 输入为 BGRA，按尺寸用三到五个表面。两端都依赖系统交付真实画面 |
+| [DirectExportPipeline](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/DirectExportPipeline.swift) | 复用相同时间与采样尺寸的画中画，安全时在主纹理叠字，没有图层时允许 NV12 直传 | 对带特效、装饰、异步切点和需要保留干净底图的帧，保留独立合成路径。实测见[性能记录](performance.md#alpha-27-长录与复杂多轨) |
+| [CaptureDeviceCatalog](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CaptureDeviceCatalog.swift) 和 [CaptureDeviceResolution](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CaptureDeviceResolution.swift) | 录制条增加手机模式。选择具体投屏窗口或设备 ID，取景与开录独立。投屏仅录所选应用声音，默认关闭 | Mac 使用 CoreMediaIO 的 iOS 捕获设备。Windows 不提供本项目所用的这套接口。iOS 需要已有投屏接收器或采集卡。安卓 USB 支持多设备选择，scrcpy 5.2 按需获取，也可使用已有投屏窗口。未验证物理手机 |
+| [EditorTimelineCameraSync](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineCameraSync.swift) | 画中画或音轨可按主画面原声对齐，毫秒输入与逐帧微调，支持仅调整对齐点之后的片段 | 单次对齐采用固定时差。持续时钟漂移需要分段校正，没有持续拉伸音频或插帧 |
+| Windows 录制检查 | 保存后查看本次录制条会话中的上一份报告。剪辑台从 MP4 时间表定位长帧，设置临时回看区间 | 采集事件和成片显示间隔各自统计。没有按静止时长自动删帧 |
+| [EditorTimelineMagneticSnap](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineMagneticSnap.swift) | 缓存单次操作的候选点，双端吸附，7 / 14 DIP 捕获与释放，排除原位置和当前对象。虚线只在目标变化时更新 | 支持鼠标、触控笔和触控板指针，不模拟 Mac 触控板触觉 |
+| [EditorTimelineMultiSelection](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineMultiSelection.swift) 和 [EditorShortcuts](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Shell/EditorShortcuts.swift) | 项目内跨轨复制、原子剪切、粘贴、重复。加入 I/O 区间、循环预览及区间导出 | 素材共用已有引用。工程之间不传递内部剪贴板。区间是本次编辑的操作状态，工程格式沿用 14 |
 
 ## Alpha 26
 

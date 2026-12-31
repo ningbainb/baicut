@@ -404,7 +404,11 @@ internal sealed partial class EditorWindow
         foreach(var m in Items(project,"recordingMarkers"))
         {
             var id=Field(m,"sourceID") is { ValueKind:JsonValueKind.String } s ? s.GetGuid() : primary;
-            if(files.ContainsKey(id)) marks.Add(new(id,MacTicks(Number(m,"sourceTime"))));
+            if(!files.ContainsKey(id))continue;
+            string label=Value(m,"name").Trim();
+            if(label.Length>120)label=label[..(char.IsHighSurrogate(label[119])?119:120)];
+            marks.Add(new(id,MacTicks(Number(m,"sourceTime")),MacTicks(Number(m,"duration")),
+                label.Length>0 ? label : null));
         }
         foreach(var (list,type) in new[]{("videoClips",LayerType.Video),("audioClips",LayerType.Audio),("stickerClips",LayerType.Photo)})
         {

@@ -123,6 +123,10 @@
 <details>
 <summary>4K 原画跳转有多快？查看实测条件与逐组数据</summary>
 
+**Alpha 27 本地预览**　[手机联动与多轨快剪](docs/guide.md#alpha-27-手机联动与多轨快剪)。用[安卓 USB 或无线投屏](docs/guide.md#用安卓-usb-连接)录下手机画面，或[复制手机里的视频](docs/guide.md#直接剪手机里已有的视频)。[按两路原声对齐机位](docs/guide.md#把手机第二机位和主画面对齐)，[定位长帧](docs/guide.md#检查录制和定位长帧)。框选口播、画中画与字幕，整组粘贴。按 `I`、`O` 标出要分享的几秒，直接导出。[查看 30 分钟 HEVC 与 4K 多轨测量](docs/performance.md#alpha-27-长录与复杂多轨)。仅限本地构建，官网安装程序仍为 Alpha 19。
+
+<a href="docs/guide.md#alpha-27-手机联动与多轨快剪"><img src="docs/images/alpha27-timeline.png" width="100%" alt="剪辑台时间线的入点和出点、画中画和虚线吸附参考"></a>
+
 **Alpha 26 本地预览**　[画中画、字幕和读稿卡](docs/guide.md#alpha-26-多轨导出与读稿卡)。[摄像头口播](docs/guide.md#只拍口播)可以直接打开独立取景窗口，录好再剪。在时间线上叠两路画中画和动态双语字幕，直接用 Windows 显卡合成，无需单独安装 FFmpeg。录屏时，先写下讲稿，再从光标所在句切到三行读稿卡。[同素材对照与长录数据](docs/performance.md#alpha-26-多轨导出和长录)
 
 <img src="docs/images/alpha26-cue-card.png" width="390" alt="BaiCut 三行读稿卡，当前句居中，显示上下文、翻行、跟读和编辑按钮">

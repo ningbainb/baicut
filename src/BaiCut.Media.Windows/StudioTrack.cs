@@ -13,10 +13,10 @@ public sealed class StudioTrack
     private readonly StorageFile _file;
     private readonly BackgroundAudioTrack? _audio;
     private readonly MediaClip? _video;
-    public string Source => _file.Path;
+    public string Source { get; }
     public long Duration { get; }
     public LayerType Kind { get; }
-    public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
+    public bool HasAudio { get; }
     private readonly int _width, _height;
     public long SourcePixels=>(long)_width*_height;
     public bool CanPlayPlane=>_video!=null && LocalFrames.IsMovie(Source);
@@ -33,6 +33,8 @@ public sealed class StudioTrack
     private StudioTrack(StorageFile file, LayerType kind, BackgroundAudioTrack? audio, MediaClip? video, int width, int height)
     {
         _file = file;
+        Source = file.Path;
+        HasAudio = audio != null || (video?.EmbeddedAudioTracks.Count ?? 0) > 0;
         Kind = kind;
         _audio = audio;
         _video = video;

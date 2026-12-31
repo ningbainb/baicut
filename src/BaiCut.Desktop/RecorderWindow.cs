@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Error, Pointer, Guide, Help }
+internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Report, Error, Pointer, Guide, Help }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -98,7 +98,8 @@ internal sealed partial class RecorderWindow : Window
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen && !UsbBusy && !_awaitingCast &&
+                !(_phone && _sheet==Sheet.Sources && _mirror!=null) &&
                 Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
                 Dismiss();
         };
@@ -108,6 +109,7 @@ internal sealed partial class RecorderWindow : Window
             EndDrag();
             _tick.Stop();
             CancelMorph();
+            ResetPhone();
             _recovering?.Cancel();
             _=_preview.Stop();
             EndBubble();
@@ -168,6 +170,8 @@ internal sealed partial class RecorderWindow : Window
         if (_closing) return;
         EndDrag();
         CancelMorph();
+        ClearPhonePreview();
+        if (_sheet!=Sheet.Sources && _mirror!=null)ResetPhone();
         _liveLeading=_liveTrailing=null;
         bool presenting=_motion && (animate || _displayedSheet!=_sheet || _displayedPhase!=Phase);
         _displayedSheet=_sheet;
@@ -176,6 +180,7 @@ internal sealed partial class RecorderWindow : Window
         if(!InputVisible)_=_preview.Stop();else _preview.Detach();
         _root.Children.Clear();
         _levelBars=null;
+        _frameInfo=_gapInfo=null;
         _keyboardGlyph=null;
         _clockText = null;
         _countdownRing = null;
@@ -184,6 +189,7 @@ internal sealed partial class RecorderWindow : Window
             RecorderPhase.Countdown => CountdownBar(),
             RecorderPhase.Starting or RecorderPhase.Saving => ProgressBar(),
             RecorderPhase.Live or RecorderPhase.Paused => LiveBar(),
+            RecorderPhase.Review when _sheet==Sheet.Report && _metrics!=null => ReportCard(_metrics),
             RecorderPhase.Review when _last != null => Review(),
             _ => IdleBar()
         };
@@ -195,10 +201,11 @@ internal sealed partial class RecorderWindow : Window
             Sheet.Input => InputCard(),
             Sheet.Files => FilesCard(),
             Sheet.Pointer => PointerCard(),
-            Sheet.Sources => SourcesCard(),
+            Sheet.Sources => _phone ? PhoneSources() : SourcesCard(),
             Sheet.Details => LiveMenu(),
             Sheet.ConfirmTake => ConfirmTakeCard(),
             Sheet.RecordingInfo => DetailsCard(),
+            Sheet.Report when Phase==RecorderPhase.Idle && _metrics!=null => ReportCard(_metrics),
             Sheet.Error => ErrorCard(),
             _ when _toast != null => ToastCard(_toast),
             _ => null
@@ -223,7 +230,7 @@ internal sealed partial class RecorderWindow : Window
         _windowWidth = Math.Max(_barWidth, (int)(_card?.Width ?? 0)) + 2 * Pad;
         _windowHeight = _barHeight + 2 * Pad + extra;
         var work = Native.WorkArea(AppWindow.IsVisible ? _hwnd : 0);
-        int anchor=_center+(Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px((_compact?-55:0)+(_settings.KeyboardHints?11:0)+(_qualityWarning?12:0)):0);
+        int anchor=_center+(Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px((_compact?-55:0)+(KeyboardHints?11:0)+(_qualityWarning?12:0)):0);
         int w = Px(_windowWidth), h = Px(_windowHeight);
         int x = Clamp(anchor - w / 2, work.Left - Px(12), work.Right - w + Px(12));
         int baseBottom = Clamp(_bottom, work.Top + Px(_barHeight + 8), work.Bottom - Px(6));
@@ -434,6 +441,7 @@ internal sealed partial class RecorderWindow : Window
         _sheet = Sheet.None;
         _toast = null;
         _choices = [];
+        if(_phone)ResetPhone();
         Render();
     }
 

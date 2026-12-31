@@ -21,8 +21,12 @@ internal static class Program
             return ExportChecks.Layers(Path.GetFullPath(path),size,variant).GetAwaiter().GetResult();
         if(args is ["--compare-export",var folder])return ExportChecks.Run(Path.GetFullPath(folder)).GetAwaiter().GetResult();
         if(args is ["--verify-live-preview","camera" or "microphone"])return InputChecks.Run(args[1]);
-        if (args.Length == 3 && args[0] is "--endurance" or "--endurance-hevc" && int.TryParse(args[1], out int duration))
-            return EnduranceChecks.Run(Path.GetFullPath(args[2]), duration,args[0]=="--endurance-hevc");
+        if (args.Length is 3 or 4 && args[0] is "--endurance" or "--endurance-hevc" && int.TryParse(args[1], out int duration))
+        {
+            int lines=1080;
+            if(args.Length==4 && !int.TryParse(args[3],out lines))return 2;
+            return EnduranceChecks.Run(Path.GetFullPath(args[2]),duration,args[0]=="--endurance-hevc",lines);
+        }
         if (args.Length == 2 && args[0] == "--follow")
         {
             try { return FollowChecks.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult(); }
@@ -149,7 +153,7 @@ internal sealed class TestPattern : Form
         finally { graphics.ReleaseHdc(dc); }
     }
 
-    public void Draw(nint window, int fps, CancellationToken token)
+    public void Draw(nint window, int fps, CancellationToken token, PresentTrace? trace=null)
     {
         using var device = D3D11.D3D11CreateDevice(DriverType.Hardware,
             DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0]);
@@ -178,7 +182,9 @@ internal sealed class TestPattern : Form
             phase += Math.Max(RefreshRate, fps);
             int intervals = phase / fps;
             phase %= fps;
+            long submitting=trace==null?0:RecordingSession.Now;
             chain.Present((uint)Math.Min(intervals, 4)).CheckError();
+            trace?.Presented(submitting);
             if (intervals > 4)
             {
                 using var display = chain.GetContainingOutput();

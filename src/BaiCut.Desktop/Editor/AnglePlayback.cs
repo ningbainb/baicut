@@ -68,6 +68,8 @@ internal sealed partial class EditorWindow
             }
         }
 
+        internal bool Parked=>_output?.Parked==true;
+        internal int[] Presented()=>_output?.Presented()??[];
         internal object[]? Cadence()=>_output?.Cadence();
         internal void Sync(long tick,bool playing,double speed,bool force=false)=>_output?.Sync(tick,playing,speed,force);
 

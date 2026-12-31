@@ -36,13 +36,12 @@ internal sealed partial class EditorWindow
         long right=Math.Min(clip.Start+clip.Length,shots.FirstOrDefault(x=>x.Start>=s.End)?.Start ?? long.MaxValue);
         long a=Math.Max(left,s.Start), b=Math.Min(right,s.End), min=Math.Min(3000,b-a);
         if(min<1)return;
-        long local=tick-offset;
         SpatialShot next;
-        if(_dragPart<0) next=s with {Start=Math.Clamp(local,left,b-min)};
-        else if(_dragPart>0) next=s with {End=Math.Clamp(local,a+min,right)};
+        if(_dragPart<0) next=s with {Start=Snap(tick,a+offset,0,left+offset,b-min+offset)-offset};
+        else if(_dragPart>0) next=s with {End=Snap(tick,b+offset,0,a+min+offset,right+offset)-offset};
         else
         {
-            long shift=Math.Clamp(tick-_dragAnchor,left-a,right-b);
+            long shift=Snap(a+offset+tick-_dragAnchor,a+offset,b-a,left+offset,right-b+a+offset)-a-offset;
             next=s with {Start=s.Start+shift,End=s.End+shift};
         }
         _movingSpatial=(clip,s,next,offset);

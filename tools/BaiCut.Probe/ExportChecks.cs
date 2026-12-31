@@ -11,7 +11,7 @@ internal static class ExportChecks
     // before launching the probe so that optional command-line tools cannot help.
     internal static async Task<int> Layers(string folder, int height, string variant)
     {
-        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse")) return 2;
+        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse" or "shared" or "sequence" or "sparse")) return 2;
         EditorMedia.ExportTrace = Console.Error.WriteLine;
         var source = await VideoAsset.Load(Path.Combine(folder, variant=="reuse"?"slow.mp4":height + ".mp4"));
         var tracks = new Dictionary<Guid, StudioTrack>();
@@ -27,7 +27,9 @@ internal static class ExportChecks
             tracks[left] = cam;
             tracks[right] = cam;
             session.SetLayer(new(left,LayerType.Video,0,span,9000,.30,32,4,78));
-            session.SetLayer(new(right,LayerType.Video,36000,span-54000,27000,0,27,96,4,82));
+            session.SetLayer(variant=="shared"?
+                new(right,LayerType.Video,36000,span-54000,45000,0,32,96,4,82):
+                new(right,LayerType.Video,36000,span-54000,27000,0,27,96,4,82));
             session.SetDialogue(new CaptionTrack([
                 new(Guid.NewGuid(),0,99000,"第一句，切入画中画","A second angle"),
                 new(Guid.NewGuid(),99000,205000,"把字幕叠到时间线上","Subtitles in motion"),
@@ -44,9 +46,26 @@ internal static class ExportChecks
             }
             if (session.Current.Layers.Count != 2 || session.Current.Dialogue.Cues.Count != 3)
                 throw new InvalidOperationException("Expected two overlays and three cues.");
+            if(variant=="sparse")
+            {
+                session.SetText(null);
+                var before=session.Current;
+                foreach(var item in before.Layers)session.SetLayer(item with {Start=90000, Length=90000});
+                session.SetDialogue(new CaptionTrack([new(Guid.NewGuid(),135000,216000,"中段字幕")]));
+            }
+            if(variant=="sequence")
+            {
+                // Repeat timeline metadata, not files. Every 3.6 s the main
+                // reader seeks backwards and both independently timed PiPs restart.
+                for(int i=1;i<9;i++)
+                    if(!session.Duplicate())throw new InvalidOperationException("Could not repeat test sequence.");
+                span=session.Current.Duration;
+                if(session.Current.Clips.Count!=9 || session.Current.Dialogue.Cues.Count!=27 ||
+                    session.Current.Layers.Count!=18)throw new InvalidOperationException("Sequence lost a layer.");
+            }
         }
         string name=$"layers-{height}-{variant}";
-        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(variant=="sequence"?6:3));
         var progress=new Status();
         var watch=Stopwatch.StartNew();
         if(variant=="cancel")stop.CancelAfter(350);

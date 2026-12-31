@@ -124,12 +124,27 @@ internal sealed partial class RecorderWindow
             OpenInput(InputSource.System);
             await Save("audio-input");
             Dismiss();
+            SwitchMode(-1);
+            if(!_phone || _phoneAudio || _microphone || SystemOn)throw new InvalidOperationException("Phone mode inherited desktop inputs.");
+            Pick();
+            await Save("phone-sources");
+            ShowUsb();
+            if(!_usbPage || _phoneAudio || _usbTool==null)throw new InvalidOperationException("Android USB sheet");
+            await Save("android");
+            _usbChoices=PhoneInput.UsbDevices("A device model:Android_Demo\nB unauthorized");
+            Render(false);
+            await Save("android-choice");
+            if(_choices.Count!=2 || Phase!=RecorderPhase.Picking)throw new InvalidOperationException("Missing mirror fixtures");
+            ScanPhone(true);
+            if(_receivers.Length!=1)throw new InvalidOperationException("Missing device fixture");
+            await Save("phone-devices");
+            Dismiss();
             SwitchMode(-1);SwitchMode(-1);
             await Save("studio");
             _sheet=Sheet.Settings;
             await Save("studio-settings");
             _sheet=Sheet.None;
-            SwitchMode(1);SwitchMode(1);
+            SwitchMode(1);SwitchMode(1);SwitchMode(1);
             var start = AppWindow.Position;
             _drag.Begin(42, 700, 116, start.X, start.Y);
             MoveHeldPanel(42, new Windows.Graphics.PointInt32(773, 155));
@@ -205,11 +220,18 @@ internal sealed partial class RecorderWindow
             _compact = false;
             _flow.Complete();
             _last = new RecordedClip(Path.Combine(folder, "BaiCut.mp4"), TimeSpan.FromSeconds(6),
-                new CaptureSize(1920, 1080), false, 358, 358, 0, 0, 0, null, "fixture");
+                new CaptureSize(1920, 1080), false, 358, 358, 0, 0, 0, null, "模拟输入  ·  BaiCut")
+                {MaxSourceGapMs=41.73, MaxArrivalGapMs=41.84,MaxWriteMs=3.42,MaxConvertMs=1.27,MaxBuffered=1};
+            _metrics=DescribeTake(_last);
             Render(false);
             await Task.Delay(1800);
             await Inspection.SaveAsync(_root, folder, "review");
+            ShowReport();
+            await Save("capture-report");
             Reset();
+            _sheet=Sheet.Settings;
+            await Save("report-link");
+            Dismiss();_metrics=null;
             _settings.Dark = true;
             await Save("dark");
             ReplayGuide(GuideKind.Recorder);

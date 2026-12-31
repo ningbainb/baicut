@@ -74,7 +74,7 @@ internal sealed partial class RecorderWindow
         }
         string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
             : _launchingStudio ? "正在打开准备窗口"
-            : _studioMode == 1 ? "打开摄像头口播" : _studioMode == 2 ? "选择视频采集设备" : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
+            : _phone ? "选择手机画面" : _studioMode == 1 ? "打开摄像头口播" : _studioMode == 2 ? "选择视频采集设备" : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
         b.PointerExited += (_, _) => backing.Opacity = 1;
@@ -86,8 +86,8 @@ internal sealed partial class RecorderWindow
         var bar = Row(358, 56);
         var picker = Row(91, 40);
         var mode = Row(64, 32);
-        Place(mode, Icon(_studioMode > 0 ? "camera" : _settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
-        Place(mode, Center(Label(_studioMode == 1 ? "口播" : _studioMode == 2 ? "设备" : _settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
+        Place(mode, Icon(_phone ? "phone" : _studioMode > 0 ? "camera" : _settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
+        Place(mode, Center(Label(_phone ? "手机" : _studioMode == 1 ? "口播" : _studioMode == 2 ? "设备" : _settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
         Place(picker, mode, 2, 4);
         Place(picker, Icon("selector", Secondary), 65, 10);
         var key = Key(picker, 91, 40, "切换录制模式，也可滚动切换", () => SwitchMode(1));
@@ -115,7 +115,18 @@ internal sealed partial class RecorderWindow
             },_sheet==Sheet.Input && source==_input?Wash:null);
             Place(bar,button,x-22,6);
         }
-        if (_studioMode == 0)
+        if (_phone)
+        {
+            Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
+            Place(bar,Key(Icon("cast",Accent,18),44,44,"手机联动 · 选择来源",Pick,
+                _sheet==Sheet.Sources?Wash:null),148,6);
+            Input(214,"speaker","手机投屏应用声音",_phoneAudio,()=>
+            {
+                if(SilentMirror || UsbBusy){Toast("如需声音，请在安卓 USB 页打开声音再连接。");return;}
+                _phoneAudio=!_phoneAudio;
+            });
+        }
+        else if (_studioMode == 0)
         {
             Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
             Input(170,"camera","摄像头",_camera,null,InputSource.Camera);
@@ -157,10 +168,18 @@ internal sealed partial class RecorderWindow
         if (_launchingStudio || Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
         _wheelDirection = direction;
         if(_sheet==Sheet.Input)_sheet=Sheet.None;
-        int current = _studioMode > 0 ? 2 + _studioMode : _settings.Region ? 2 : _settings.Screen ? 1 : 0;
-        int next = (current + direction + 5) % 5;
-        _studioMode = next > 2 ? next - 2 : 0;
-        if (_studioMode > 0)
+        int current = _phone ? 5 : _studioMode > 0 ? 2 + _studioMode : _settings.Region ? 2 : _settings.Screen ? 1 : 0;
+        int next = (current + direction + 6) % 6;
+        if (_phone)
+        {
+            ResetPhone();
+            if (Phase==RecorderPhase.Picking) _flow.Cancel();
+            _sheet=Sheet.None;
+            _phoneAudio=_microphone=false;
+        }
+        _phone=next==5;
+        _studioMode=next is 3 or 4 ? next-2 : 0;
+        if (_studioMode > 0 || _phone)
         {
             if (Phase == RecorderPhase.Picking) _flow.Cancel();
             if (_sheet != Sheet.Guide) _sheet = Sheet.None;
@@ -190,7 +209,7 @@ internal sealed partial class RecorderWindow
     {
         bool paused = Phase == RecorderPhase.Paused;
         int height = _compact ? 40 : 48;
-        var shell=Row((_compact?162:300)+(_settings.KeyboardHints?22:0)+(_qualityWarning?24:0),height);
+        var shell=Row((_compact?162:300)+(KeyboardHints?22:0)+(_qualityWarning?24:0),height);
         int fixedWidth=_compact?58:67;
         var bar=_liveLeading=Place(shell,Row(shell.Width-fixedWidth,height),0,0);
         _liveTrailing=Place(shell,Row(fixedWidth,height),bar.Width,0);
@@ -227,8 +246,8 @@ internal sealed partial class RecorderWindow
         Place(time, Center(_clockText, _compact ? 51 : 61, time.Height), _compact ? 19 : 30, 0);
         Place(bar, Key(time, time.Width, time.Height, _compact ? "展开录制条" : "收起录制条", ToggleCompact),
             _compact ? 4 : 8, 4);
-        int extra=_settings.KeyboardHints?22:0;
-        if(_settings.KeyboardHints)
+        int extra=KeyboardHints?22:0;
+        if(KeyboardHints)
         {
             _keyboardGlyph=Icon("keyboard",Accent,16);
             _keyboardGlyph.Opacity=.48;

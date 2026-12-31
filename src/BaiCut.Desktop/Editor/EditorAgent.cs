@@ -138,7 +138,6 @@ internal sealed partial class EditorWindow
         var source = _session!;
         var files = new Dictionary<Guid, VideoAsset>(_assets);
         var events = new Dictionary<Guid, MotionPoint[]>(_clicks);
-        var marks = _marks.ToArray();
         var layers = new Dictionary<Guid,StudioTrack>(_tracks);
         var folder = _folder;
         var tools = new StudioTools(new(source), _position, new(_gapMs, Math.Min(260, _gapMs - 80)))
@@ -172,14 +171,9 @@ internal sealed partial class EditorWindow
             LayerMedia = () => layers.Select(kv => new StudioLayerAsset(kv.Key, kv.Value.Kind, kv.Value.Duration)).ToArray(),
             Clicks = s => s.Clips.SelectMany((c, i) => (events.GetValueOrDefault(c.SourceId) ?? [])
                 .Where(p => p.Tick >= c.Start && p.Tick < c.Start + c.Length).Select(p => p with { Tick = s.At(i) + p.Tick - c.Start })),
-            Marks = s => marks.SelectMany(m => s.Map.Occurrences(m.SourceId, m.Ticks).Select(point => point.Ticks)),
+            Marks = s=>s.Markers.Occurrences(s).Select(point=>point.Stamp),
             Snapshot = allowFrameRead ? (state, t, maxDim, ct) => RenderSnapshotAsync(state, files, t, maxDim, ct) : null,
-            AddMark = (at, _) =>
-            {
-                if (!Ready) return;
-                var point = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
-                if (point is { } p) { _marks.Add(new(p.SourceId, p.Ticks)); _metadataChange = true; QueueRecovery(); DrawTimeline(); }
-            },
+            DraftMarkers = true,
             Analyze = async (state, words, token) =>
             {
                 if (words && !SpeechReader.Available)

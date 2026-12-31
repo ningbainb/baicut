@@ -168,7 +168,7 @@ internal sealed partial class EditorWindow
             long delta=T(p.X)-T(_anchorPoint.X);
             long raw=Math.Clamp(_groupSpan.Start+delta,0,Edit.Duration);
             _groupDelta=Math.Abs(p.X-_anchorPoint.X)<3 ? 0 :
-                Math.Clamp(Snap(raw)-_groupSpan.Start,-_groupSpan.Start,Edit.Duration-_groupSpan.End);
+                Snap(raw,_groupSpan.Start,_groupSpan.End-_groupSpan.Start)-_groupSpan.Start;
             _offsetSelection.X=X(_groupDelta)-Lead;
         }
     }
@@ -222,6 +222,9 @@ internal sealed partial class EditorWindow
 
     private void DismissGesture()
     {
+        if(_markerDrag?.Shape!=null)_timeline.Children.Remove(_markerDrag.Shape);
+        _markerDrag=null;
+        EndSnap();
         if(_rubberBand!=null)_timeline.Children.Remove(_rubberBand);
         if(_dropGuide!=null)_timeline.Children.Remove(_dropGuide);
         _rubberBand=_dropGuide=null;
@@ -231,6 +234,7 @@ internal sealed partial class EditorWindow
 
     private void ShowTransfer(Point p,bool insert)
     {
+        EndSnap();
         if(_dropGuide==null)
         {
             _dropGuide=Pin(_timeline,new Border

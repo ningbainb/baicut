@@ -41,7 +41,7 @@ internal sealed partial class EditorWindow
     }
     private int _schema;
     private DateTime _lastWrite;
-    private static string[] Formats => [".mp4", ".mov", ".m4v", ".wmv", ".mkv", ".avi", ".webm"];
+    private static readonly string[] Formats=PhoneInput.VideoExtensions.ToArray();
     private static string ProjectHome => AppStorage.Home;
     private static string RecentPath => Path.Combine(ProjectHome, "last-project.txt");
 
@@ -61,7 +61,9 @@ internal sealed partial class EditorWindow
         }
         catch (Exception ex) { Notify(ex.Message); }
         finally { _dialog = false; }
-        if (files?.Count > 0) await ImportMany(files.Select(f => f.Path).ToArray(), append, appendProject:append);
+        if(files==null || files.Count==0)return;
+        if(files.Any(NeedsLocalCopy))await NewCatalogProject(true,append && Ready,files);
+        else await ImportMany(files.Select(f=>f.Path).ToArray(),append,appendProject:append);
     }
 
     private async Task ImportMany(string[] files, bool append = true, bool appendProject = false)
@@ -104,7 +106,7 @@ internal sealed partial class EditorWindow
                 if (!append || _session == null)
                 {
                     ResetConversation();
-                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _marks.Clear(); _project = null; _session = null; _position = 0;
+                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _project = null; _session = null; _position = 0;
                     _compareOriginal = false;
                     if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
                     _compareBadge.Visibility = Visibility.Collapsed;
@@ -116,10 +118,12 @@ internal sealed partial class EditorWindow
                 }
                 foreach (var source in incoming)
                 {
-                    if (_assets.TryAdd(source.Id, source)) { ReadMarkers(source); ReadFocus(source); }
+                    var fresh=_assets.TryAdd(source.Id,source);
+                    var marks=fresh?ReadMarkers(source):null;
+                    if(fresh)ReadFocus(source);
                     if (_session == null)
                     {
-                        _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default);
+                        _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default,marks);
                         if (source.Pointer?.HasPath == true) _tab = Inspector.Pointer;
                         _savedState=_autoSave && Program.Inspect==null?null:_session.Current;
                         _autoSaved=false;
@@ -127,7 +131,7 @@ internal sealed partial class EditorWindow
                     else
                     {
                         _position = _session.Current.Duration;
-                        _session.Append(source.Id, source.Duration, source.Pointer?.Default);
+                        _session.Append(source.Id, source.Duration, source.Pointer?.Default,marks);
                     }
                     await ReadCameraTrack(source, _position);
                 }
@@ -184,23 +188,25 @@ internal sealed partial class EditorWindow
         catch (Exception) { Notify("摄像头文件无法叠加，已打开录屏。"); }
     }
 
-    private void ReadMarkers(VideoAsset asset)
+    private List<EditorMark> ReadMarkers(VideoAsset asset)
     {
+        var marks=new List<EditorMark>();
         string file = Path.ChangeExtension(asset.Path, ".markers.txt");
         try
         {
-            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return;
+            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return marks;
             foreach (string line in File.ReadLines(file).Take(2000))
             {
                 if (TimeSpan.TryParse(line.Split(' ')[0], out var t))
                 {
                     long stamp = EditSession.Ticks(t);
-                    if (stamp >= 0 && stamp < asset.Duration) _marks.Add(new(asset.Id, stamp));
+                    if (stamp >= 0 && stamp < asset.Duration && marks.Count+_marks.Count<MarkerTrack.Limit) marks.Add(new(asset.Id, stamp));
                 }
             }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return marks;
     }
 
     private static string SafeName(string name)
@@ -375,7 +381,8 @@ internal sealed partial class EditorWindow
         var layers = p.Layers ?? [];
         if (layers.Length > 2048 || layers.Select(x => x.Layer.MediaId).Distinct().Count() > 120) throw new InvalidDataException("工程图层过多。");
         var session = new EditSession(assets.ToDictionary(x => x.Key, x => x.Value.Duration), p.Clips, p.Canvas, layers.Select(x => x.Layer),
-            new CaptionTrack(p.Dialogue ?? [], p.Typography, p.SubtitlesVisible), p.Sounds ?? default, p.Keys ?? default);
+            new CaptionTrack(p.Dialogue ?? [], p.Typography, p.SubtitlesVisible), p.Sounds ?? default, p.Keys ?? default,
+            p.Marks.Where(m=>m!=null && assets.ContainsKey(m.SourceId)));
         var extra = new Dictionary<Guid, StudioTrack>();
         foreach (var item in layers)
         {
@@ -416,7 +423,6 @@ internal sealed partial class EditorWindow
             foreach(var item in bin) _importedMedia.Add(item.Id);
             foreach(var pair in extra) _tracks.Add(pair.Key,pair.Value);
             foreach(var pair in assets) { _assets.Add(pair.Key,pair.Value); ReadFocus(pair.Value); }
-            _marks.AddRange(p.Marks.Where(m=>assets.ContainsKey(m.SourceId)));
             _position=boundary; _rangeAnchor=null; _cueId=null;
             return;
         }
@@ -428,8 +434,6 @@ internal sealed partial class EditorWindow
         _assets.Clear();
         _clicks.Clear(); _paths.Clear();
         foreach (var entry in assets) { _assets.Add(entry.Key, entry.Value); ReadFocus(entry.Value); }
-        _marks.Clear();
-        _marks.AddRange(p.Marks.Where(m => assets.ContainsKey(m.SourceId)));
         _compareOriginal = false;
         if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
         _compareBadge.Visibility = Visibility.Collapsed;
@@ -531,8 +535,17 @@ internal sealed partial class EditorWindow
             var (rFrom, rTo) = SelectedRange();
             var from = Put(ranges, new ComboBox { Header = "起始片段", ItemsSource = choices, SelectedIndex = selection ? rFrom : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
             var to = Put(ranges, new ComboBox { Header = "结束片段", ItemsSource = choices, SelectedIndex = selection ? rTo : Edit.Clips.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var work=WorkRange;
+            CheckBox? exact=null;
+            if(work is {} span)
+            {
+                exact=new CheckBox {Content=$"导出所标区间   {Stamp(span.Start,true)}  —  {Stamp(span.End,true)}",IsChecked=selection};
+                panel.Children.Add(exact);
+                ranges.Visibility=selection?Visibility.Collapsed:Visibility.Visible;
+            }
             panel.Children.Add(ranges);
-            EditSnapshot Range() => original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
+            EditSnapshot Range() => exact?.IsChecked==true && work is {} marked ? original.Range(marked)
+                : original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
             var row = Matrix([-1, 12, -1]);
             var resolution = Put(row, new ComboBox { Header = "分辨率上限", ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
             var fps = Put(row, new ComboBox { Header = "帧率", ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = _exportRate > 0 ? _exportRate - 1 : _assets.Values.First().Fps > 40 ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
@@ -549,6 +562,7 @@ internal sealed partial class EditorWindow
                 spec.Text = codec.SelectedIndex == 2 ? $"{Stamp(range.Duration, true)}  ·  AAC 音频" :
                     $"{size.Width} × {size.Height}    ·    {Stamp(range.Duration, true)}    ·    {codec.SelectedItem}";
             }
+            if(exact!=null)exact.Click+=(_,_)=>{ranges.Visibility=exact.IsChecked==true?Visibility.Collapsed:Visibility.Visible;Describe();};
             Describe();
             resolution.SelectionChanged += (_, _) => Describe();
             codec.SelectionChanged += (_, _) => Describe();

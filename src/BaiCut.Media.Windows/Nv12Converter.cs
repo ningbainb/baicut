@@ -56,6 +56,24 @@ internal sealed class Nv12Converter : IDisposable
         catch { Dispose(); throw; }
     }
 
+    // Preserve the original limited-range 709 planes. Never retain an MFT
+    // sample or send its borrowed texture directly to the encoder.
+    internal static bool CopyPlanes(ID3D11DeviceContext context, ID3D11Texture2D source,uint sourceSlice, IMFSample sample)
+    {
+        using var buffer=sample.GetBufferByIndex(0);
+        using var dxgi=buffer.QueryInterface<IMFDXGIBuffer>();
+        using var output=new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
+        var dst=output.Description;
+        var src=source.Description;
+        if(src.Format!=Format.NV12 || dst.Format!=src.Format || src.Width!=dst.Width || src.Height!=dst.Height ||
+           src.MipLevels!=1 || dst.MipLevels!=1 || sourceSlice>=src.ArraySize || dxgi.SubresourceIndex>=dst.ArraySize)
+            return false;
+        context.CopySubresourceRegion(output,dxgi.SubresourceIndex,0,0,0,source,sourceSlice);
+        using var plane=buffer.QueryInterface<IMF2DBuffer>();
+        buffer.CurrentLength=plane.ContiguousLength;
+        return true;
+    }
+
     internal void Convert(ID3D11Texture2D source, IMFSample sample,DesktopMask.Plan? mask=null)
     {
         using var buffer = sample.GetBufferByIndex(0);

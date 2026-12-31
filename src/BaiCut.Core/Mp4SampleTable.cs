@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using static BaiCut.Core.Mp4Boxes;
 
 namespace BaiCut.Core;
 
@@ -17,43 +18,6 @@ public sealed class Mp4SampleTable
     public int MaxSampleBytes {get;}
     public long DurationTicks=>Time(_sizes.Length);
     private const int Limit=1_000_000;
-
-    private static void Require(bool valid)
-    {
-        if(!valid)throw new InvalidDataException("Not a supported continuous video track.");
-    }
-
-    private static int U32(ReadOnlySpan<byte> s,int offset)
-    {
-        Require(offset>=0 && offset<=s.Length-4);
-        int value=BinaryPrimitives.ReadInt32BigEndian(s[offset..]);
-        Require(value>=0);
-        return value;
-    }
-
-    private static ReadOnlySpan<byte> Next(ReadOnlySpan<byte> boxes)
-    {
-        int length=U32(boxes,0);
-        Require(length>=8 && length<=boxes.Length);
-        return boxes[..length];
-    }
-
-    private static ReadOnlySpan<byte> Find(ReadOnlySpan<byte> boxes,ReadOnlySpan<byte> type,bool optional=false)
-    {
-        ReadOnlySpan<byte> found=default;
-        int count=0;
-        while(!boxes.IsEmpty)
-        {
-            Require(++count<=4096);
-            var box=Next(boxes);
-            boxes=boxes[box.Length..];
-            if(!box[4..8].SequenceEqual(type))continue;
-            Require(found.IsEmpty && box.Length>8);
-            found=box[8..];
-        }
-        Require(optional || !found.IsEmpty);
-        return found;
-    }
 
     private static int Count(ReadOnlySpan<byte> s,int stride)
     {
@@ -176,6 +140,39 @@ public sealed class Mp4SampleTable
         int step=ReferenceStep(hevc);
         return key<0 || target-key<=step || target-key>=MaxChain?-1:
             key+(target-key-1)/step*step;
+    }
+
+    // Packet sizes only nominate a possible repeated closed GOP. Before
+    // sharing decoder state, compare the complete compressed video payload.
+    public int PacketLayout(int key)
+    {
+        int end=GroupEnd(key);
+        var hash=new HashCode();
+        for(int i=key;i<end;i++)hash.Add(_sizes[i]);
+        return hash.ToHashCode();
+    }
+
+    public bool SamePackets(int a,int b,int byteLimit,Func<long,long,int,bool> equal)
+    {
+        int count=GroupEnd(a)-a;
+        if(a==b || count>MaxChain || count!=GroupEnd(b)-b ||
+           !_sizes.AsSpan(a,count).SequenceEqual(_sizes.AsSpan(b,count)))return false;
+        for(int i=0;i<count;i++)
+        {
+            byteLimit-=_sizes[a+i];
+            if(byteLimit<0)return false;
+        }
+        // Only coalesce contiguous video samples on both sides. Interleaved
+        // audio and container padding must never participate in the match.
+        for(int i=0;i<count;)
+        {
+            long left=_offsets[a+i],right=_offsets[b+i];
+            int bytes=_sizes[a+i++];
+            while(i<count && _offsets[a+i]==left+bytes && _offsets[b+i]==right+bytes)
+                bytes+=_sizes[a+i++];
+            if(!equal(left,right,bytes))return false;
+        }
+        return true;
     }
 
     public int GroupEnd(int key)

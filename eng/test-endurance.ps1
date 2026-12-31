@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateRange(5,3600)][int] $Seconds=1800,
+    [ValidateSet(1080,2160)][int] $Height=1080,
     [switch] $NoBuild,
     [switch] $Hevc,
     [string] $CheckExisting,
@@ -22,12 +23,12 @@ try {
             dotnet build tools/BaiCut.Probe -c Release --no-restore -v quiet
             if($LASTEXITCODE){throw 'Probe did not build.'}
         }
-        $need=$Seconds*4MB+1GB
+        $need=$Seconds*$(if($Height -eq 2160){10MB}else{4MB})+1GB
         if([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).AvailableFreeSpace -lt $need){throw "Insufficient disk space for this test."}
         $dir=(New-Item -ItemType Directory -Path (Join-Path $root ([guid]::NewGuid().ToString('N')))).FullName
         Write-Host "Endurance run $dir"
         $mode=if($Hevc){'--endurance-hevc'}else{'--endurance'}
-        dotnet run --no-build -c Release --project tools/BaiCut.Probe -- $mode $Seconds $dir
+        dotnet run --no-build -c Release --project tools/BaiCut.Probe -- $mode $Seconds $dir $Height
         if($LASTEXITCODE){throw 'Endurance capture failed.'}
     }
     $log=Get-Content -LiteralPath "$dir/capture.json" -Raw|ConvertFrom-Json
@@ -35,8 +36,10 @@ try {
     if($list.Count -ne 1 -or $list[0].Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)){throw 'Single synthetic video required.'}
     $file=$list[0].FullName
     $codec=if($Hevc){'hevc'}else{'h264'}
+    if($CheckExisting){$Height=[int]$log.height}
+    $width=[int]($Height*16/9)
     $stream=(ffprobe -v error -show_entries 'stream=codec_type,codec_name,width,height,duration' -of json $file|ConvertFrom-Json).streams
-    if($LASTEXITCODE -or $stream.Count -ne 1 -or $stream[0].width -ne 1920 -or $stream[0].height -ne 1080 -or $stream[0].codec_name -ne $codec -or $log.audio){throw "Expected a silent 1080p $codec file."}
+    if($LASTEXITCODE -or $stream.Count -ne 1 -or $stream[0].width -ne $width -or $stream[0].height -ne $Height -or $stream[0].codec_name -ne $codec -or $log.audio){throw "Expected a silent ${Height}p $codec file."}
     $duration=[double]$stream[0].duration
     if([Math]::Abs($duration-$log.targetSeconds) -gt .5){throw "Unexpected recording duration $duration."}
     # Packet PTS are in decode order if B-frames are present. Calculate presentation
@@ -84,7 +87,12 @@ try {
         bytes=$list[0].Length
     }
     $result|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir/report.json" -Encoding utf8NoBOM
-    $result|ConvertTo-Json -Depth 5
+    # Detailed source/arrival correlations are already in report.json.
+    [pscustomobject]$result | Select-Object -Property * -ExcludeProperty capture | ConvertTo-Json -Depth 3
+    if($log.PSObject.Properties['gapEvidence']) {
+        if ($log.gapEvidence.Count -ne [Math]::Min(1024,$log.sourceGaps)){throw 'Incomplete source gap correlation.'}
+        $log.gapEvidence | Select-Object -First 3 | Format-Table -AutoSize
+    }
     if($missing -gt .01*$pts.Length -or $result.markerTravel -lt 50){throw 'Missing moving marker.'}
     if($result.fps -lt 58 -or $result.p95Ms -gt 20 -or $result.p99Ms -gt 33.4 -or
        $log.dropped -ge .001*$log.received -or $log.averageCpu -gt 10 -or $log.peakWorkingMiB -gt 512 -or

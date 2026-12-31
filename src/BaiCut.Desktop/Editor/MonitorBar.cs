@@ -149,12 +149,8 @@ internal sealed partial class EditorWindow
         rate = ActionKey(_rateText, "预览速度", () => Menu(rate, new[] { .5, .75, 1, 1.25, 1.5, 2 }.Select(v => ($"{v:0.##}×  预览", (Action)(() =>
         { _speed = v; _rateText.Text = $"{v:0.##}×"; if (_player != null) _player.PlaybackSession.PlaybackRate = v; })))), 38, 26);
         right.Children.Add(rate);
-        var repeat = Symbol("\uE8EE", 14);
-        right.Children.Add(ActionKey(repeat, "循环播放", () =>
-        {
-            _loop = !_loop; repeat.Foreground = ColorOf(_loop ? Blue : Text);
-            if (_player != null) _player.IsLoopingEnabled = _loop;
-        }, 23, 25));
+        _repeatSymbol=Symbol("\uE8EE",14);
+        right.Children.Add(ActionKey(_repeatSymbol,"循环播放区间或全片  Ctrl+L",ToggleRepeat,23,25));
         right.Children.Add(Line(true));
         right.Children.Add(_qualityKeys); QualityButtons();
         var overlay = Glyph("\uE81E", "叠加图层", () => SwitchTab(Inspector.Layers), 15, 23);

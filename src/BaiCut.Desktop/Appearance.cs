@@ -222,6 +222,13 @@ internal sealed partial class RecorderWindow
             case "region":
                 Line("M2 7V3H6 M14 3H18V7 M18 13V17H14 M6 17H2V13 M6.5 10H13.5 M10 6.5V13.5");
                 break;
+            case "cast":
+                Line("M3 8V5Q3 3 5 3H15Q17 3 17 5V14Q17 16 15 16H12 M3 10C6.8 10 9.8 13 9.8 16.8 M3 13.3C5 13.3 6.4 14.9 6.4 16.8");
+                Dot(3,16.7,2.2); break;
+            case "phone":
+                Rect(4.6,1.3,10.8,17.4,2.8);
+                Line("M8.7 3.5L11.3 3.5 M8.5 16.5L11.5 16.5");
+                break;
             case "monitor":
                 Rect(1.7, 3.5, 16.6, 11.7, 2.8, tint: true);
                 Line("M10 14.5V17 M7 17H13");

@@ -135,6 +135,14 @@ public sealed class EditSnapshot
     public ReadOnlyCollection<LayerClip> Layers { get; }
     public CaptionTrack Dialogue { get; }
     public TimelineMap Map { get; }
+    public MarkerTrack Markers { get; private set; } = MarkerTrack.Empty;
+    internal EditSnapshot WithMarkers(MarkerTrack markers)
+    {
+        if(ReferenceEquals(markers,Markers))return this;
+        var copy=(EditSnapshot)MemberwiseClone();
+        copy.Markers=markers;
+        return copy;
+    }
     public CanvasLook Look { get; }
     public InteractionSoundLook Sounds { get; }
     public KeyboardHintLook Keys { get; }
@@ -238,7 +246,7 @@ public sealed class EditSnapshot
 
 public sealed partial class EditSession
 {
-    private const long Minimum = FrameSchedule.TicksPerSecond / 30;
+    public const long Minimum = FrameSchedule.TicksPerSecond / 30;
     private readonly Dictionary<Guid, long> _lengths = new();
     private readonly List<(EditSnapshot State, int Index)> _undo = [];
     private readonly List<(EditSnapshot State, int Index)> _redo = [];
@@ -248,21 +256,26 @@ public sealed partial class EditSession
     public bool CanRedo => _redo.Count > 0;
     public EditClip Selection => Current.Clips[Selected];
 
-    public EditSession(Guid source, long duration, PointerLook? pointer = null) : this(new Dictionary<Guid, long> { [source] = duration },
-        [new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }], default)
+    public EditSession(Guid source, long duration, PointerLook? pointer = null, IEnumerable<EditorMark>? marks = null) : this(new Dictionary<Guid, long> { [source] = duration },
+        [new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }], default,marks:marks)
     { }
 
-    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default)
+    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default, IEnumerable<EditorMark>? marks = null)
     {
         _lengths = new(lengths);
-        Current = new(_lengths, clips, look, layers, dialogue, sounds, keys);
+        Current = new EditSnapshot(_lengths, clips, look, layers, dialogue, sounds, keys).WithMarkers(MarkerTrack.From(marks));
     }
 
     public void Select(int index) => Selected = Math.Clamp(index, 0, Current.Clips.Count - 1);
 
-    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook? sounds = null, KeyboardHintLook? keys = null)
+    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook? sounds = null, KeyboardHintLook? keys = null, MarkerTrack? markers = null)
     {
         var next = new EditSnapshot(_lengths, clips, look ?? Current.Look, layers ?? Current.Layers, dialogue ?? Current.Dialogue, sounds ?? Current.Sounds, keys ?? Current.Keys);
+        return CommitState(next.WithMarkers(markers??Current.Markers),selected);
+    }
+
+    private bool CommitState(EditSnapshot next,int selected)
+    {
         _undo.Add((Current, Selected));
         if (_undo.Count > 100) _undo.RemoveAt(0);
         _redo.Clear();
@@ -273,16 +286,17 @@ public sealed partial class EditSession
 
     public bool SetPointerLook(PointerLook? look) => !PointerLook.Same(Selection.Pointer, look) && Replace(Selection with { Pointer = look });
 
-    public void Append(Guid source, long duration, PointerLook? pointer = null) => AppendRange(source, duration, 0, duration, pointer);
+    public void Append(Guid source, long duration, PointerLook? pointer = null,IEnumerable<EditorMark>? marks=null) => AppendRange(source, duration, 0, duration, pointer,marks);
 
-    public void AppendRange(Guid source, long duration, long start, long length, PointerLook? pointer = null)
+    public void AppendRange(Guid source, long duration, long start, long length, PointerLook? pointer = null,IEnumerable<EditorMark>? marks=null)
     {
         if (duration < 1 || source == Guid.Empty || (_lengths.TryGetValue(source, out long old) && old != duration))
             throw new ArgumentOutOfRangeException(nameof(duration));
         if (start < 0 || length < 1 || length > duration || start > duration - length)
             throw new ArgumentOutOfRangeException(nameof(length));
+        var combined=Current.Markers.Merge(marks);
         _lengths[source] = duration;
-        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count);
+        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count,markers:combined);
     }
 
     // The importer supplies fresh media IDs so even a copy of the current project
@@ -315,6 +329,7 @@ public sealed partial class EditSession
         }
         var result=new EditSession(lengths,target.Clips.Concat(incoming.Clips),target.Look,layers,
             new CaptionTrack(cues,target.Dialogue.Style,target.Dialogue.Visible),target.Sounds,keys);
+        result.Current=result.Current.WithMarkers(target.Markers.Merge(incoming.Markers.Items));
         result.Select(target.Clips.Count);
         return CommitDraft(target,result);
     }
@@ -644,8 +659,7 @@ public sealed partial class EditSession
         if (first < 0 || first > last || last >= Current.Clips.Count) throw new ArgumentOutOfRangeException(nameof(last));
         if (first == 0 && last == Current.Clips.Count - 1) return Current;
         long begin = Current.At(first), end = Current.At(last) + Current.Clips[last].Length;
-        var layers = Current.Layers.Select(x => x.Intersect(begin, end)).OfType<LayerClip>();
-        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys.Slice((begin, end)));
+        return Range(new TimeSpan90(begin,end));
     }
 
     public bool ApplySubtitles(IReadOnlyList<Subtitle> cues)

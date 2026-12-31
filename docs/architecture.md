@@ -1,5 +1,25 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 27 · 采集、手机与时间线
+
+**长录**　把接收帧的窗口 PTS、回调时刻和应用队列区分开。`FrameGapLog` 只保存最长的 12 次源间隔，合成测例可保留 1,024 次。`PresentTrace` 仅在测试源进程采样 DXGI Present 的返回时间，便于比对提交和交付。Present 返回不等于实际扫描输出。调用依据见 [FreeThreaded 帧池](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframepool.createfreethreaded)。
+
+60 fps HEVC 路径对 1080p 输入用 5 个 WGC 表面，1440p 用 4 个，4K 仍为 3 个。额外 BGRA 缓冲按输入尺寸分配，1080p 的两个新增表面约 15.8 MiB。写入队列和编码器样本池不随录制时长增长。回调和写入线程在同一把锁内串行取帧。写入线程错过一次持续运动的交付周期时只尝试无等待获取这把锁，在约 10 个帧周期后停止额外取帧。禁止用补帧隐藏源间隔。原有静态窗口保活逻辑不变。
+
+**导出**　剪辑时间线使用 90 kHz，Media Foundation 使用 100 ns。输出时只让同一文件、同一素材时钟、相同采样尺寸的画中画共用一份解码结果。双位置绘制各用自己的位置、透明度和取景。画面铺满且下一帧不需要这份干净底图时，直接叠加标题、字幕和图层。静态复用、同一个解码样本内的回切和尾部音频余量会阻止覆盖。相同视频错位时，按输出时钟规划一个上限 16 MiB 的 NV12 环形缓存，只在真实解码时间戳匹配时共享。无可见图层、无特效且尺寸、色域和范围匹配时，直接把 NV12 拷贝到编码器自有纹理。维持 [Media Foundation 写入限速](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-sink-writer-disable-throttling)与有界样本池。并行录制时每次等待后重新读取压力信号。
+
+**预览与交付**　`OverlayBatch` 将暂停预览与导出共用的叠层绘制交给 D3D11 着色器，复用尺寸匹配的纹理。静止 1.6 秒后，暂停机位可释放多路解码资源，保留已画出的画面。`PlaybackBudget` 根据 [GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) 采样、可用内存和录制信号决定能否在播放时预建参考。只给同源且逐包内容、边界都一致的封闭 GOP 共享参考，普通相似画面不会混用。
+
+**长帧**　保存后只保留最近一次的数字和适配器名称。`VideoGaps` 读取当前连续主轨的 MP4 `stts` 与 `ctts`，最多重排 32 帧的显示时间，统计超过 50 ms 的真实时间差，保留最长 8 处。扫描不展开整段像素和时间戳数组，末帧没有下一帧，不用其容器时长推断卡顿。无法可靠还原的时序会退出分析。
+
+**手机**　仅用户打开手机来源时枚举窗口，程序名只影响候选列表。预览使用 [DWM 窗口缩略图](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw)，选源和录制时分别检查 HWND 与 PID。重新布局和关闭时释放缩略图。真实录制仍使用原来的 WGC 单窗口会话。录制投屏时停用指针和键盘采样，不降级到整机音频。采集设备分支在打开准备页时重新核对设备身份。仅查找本地 scrcpy，手选路径可记住。按需下载 [Windows x64 5.2](https://github.com/Genymobile/scrcpy/releases/tag/v5.2) 时先校验 ZIP，再按允许清单解包至独立目录，启动前重新校验。点连接才启动 ADB，过滤无线地址和模拟器，重新核对用户选择的设备序列号。默认禁用控制和声音，自动取景只接受子进程自己的窗口。停止录制与关闭投屏相互独立。
+
+**手机素材**　保留 [Windows 文件选择器](https://learn.microsoft.com/en-us/windows/uwp/files/quickstart-using-file-and-folder-pickers)返回的 `StorageFile`。即使源文件没有本机路径，也能按用户的选择逐份复制。校验文件长度、视频可读性和相对路径后，在同一父目录内将暂存目录改名。取消只清理本次暂存目录。
+
+**原声同步**　对主机位至多取 8 秒原声，在辅助机位附近最多前后各搜索 10 秒。复用 48 kHz 混音读取器，按 5 ms 累积能量，使用归一化相关性比较声音变化。排除静音、重叠过短和歧义峰值，用户确认后只写时间偏移。当前 Windows [MP4 源读取器](https://learn.microsoft.com/en-us/windows/win32/medfound/mpeg-4-file-source)在测例中从零交付 AAC 预留样本。按单条原速编辑表和采样时标校正读取时钟，交叉核对实际包数与时长，同一导出内按文件复用。录制和编码封装保持原样。
+
+**剪辑**　每次拖动固定一次吸附候选集并排序，支持双端、起始边排除、密集目标迟滞和实际可用范围。跨轨剪贴板只携带选中的编辑元数据和当前会话令牌。先在临时快照上检查合拢、插入、字幕冲突和最大数量，再一次写入撤销栈。区间导出使用独立快照，不改选中素材、原片或撤销历史。
+
 ## Alpha 26 · 内置多轨导出和读稿卡
 
 本节优先于下文的历史实现。[对照的 Mac 代码与平台差异](mac-parity.md#alpha-26)。

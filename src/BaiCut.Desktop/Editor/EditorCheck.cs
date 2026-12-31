@@ -20,6 +20,23 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"gaps.bench")))
+            {
+                await ImportMany([Path.Combine(folder,"sample.mp4")],false);
+                await WaitUntil(()=>Ready && !_opening && _player!=null,"VFR sample");
+                var before=Edit;
+                _tab=Inspector.Marks;
+                await InspectLongFrames();
+                if(!ReferenceEquals(Edit,before) || WorkRange!=new TimeSpan90(45000,247500) || _position!=45000)
+                    throw new InvalidDataException("Long-frame review range");
+                Program.Trace("Located 250 ms at 1.500 s, review 0.500 to 2.750 s, edit unchanged.");
+                return;
+            }
+            if(File.Exists(Path.Combine(folder,"sync.bench")))
+            {
+                await CheckAngleSync(folder,WaitUntil);
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"quickcut.bench")))
             {
                 _exerciseAutoSave = true;

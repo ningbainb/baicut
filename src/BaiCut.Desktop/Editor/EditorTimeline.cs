@@ -47,7 +47,6 @@ internal sealed partial class EditorWindow
     private readonly CancellationTokenSource _thumbCancel = new();
     private readonly HashSet<Guid> _thumbQueue = [];
     private readonly SemaphoreSlim _decodeSlots = new(1, 1);
-    private readonly List<EditorMark> _marks = [];
     private readonly Slider _zoom = new() { Width = 96, Minimum = 1, Maximum = 12, StepFrequency = .25, Value = 1, MinHeight = 0, Height = 29, IsThumbToolTipEnabled = false };
     private readonly TextBlock _timing = Copy("", 11, Sub);
     private Canvas? _cursor;
@@ -59,7 +58,6 @@ internal sealed partial class EditorWindow
     private long _trimTicks;
     private bool _continue;
     private enum EditOp { Split, Delete, Duplicate, MoveLeft, MoveRight, CutLeft, CutRight }
-    private sealed record EditorMark(Guid SourceId, long Ticks);
 
     private void BuildTimeline()
     {
@@ -226,7 +224,13 @@ internal sealed partial class EditorWindow
         {
             Seek(T(p.X)); _ = EditHintTimesAsync(); e.Handled = true; return;
         }
-        if (p.Y < 29) { AddPointAt(T(p.X)); return; }
+        if (p.Y < 29)
+        {
+            e.Handled=true;
+            if(HitMark(p.X,p.Y) is {} mark)_=NameMarker(new(mark.Stamp,mark.End),mark.Mark);
+            else AddPointAt(T(p.X));
+            return;
+        }
         SwitchTab(Inspector.Clip);
     }
 
@@ -244,6 +248,10 @@ internal sealed partial class EditorWindow
         }
         if(GroupActive && _group.Count>1 && Parts(p.X,p.X,p.Y,p.Y).Any(part=>part.Selection.Contains(part.Id)))
         {
+            Add($"复制已选 {_group.Count} 项    Ctrl+C",()=>CopyTimeline(false));
+            Add("剪切所选    Ctrl+X",()=>CopyTimeline(true));
+            Add("在后方复制一份    Ctrl+D",DuplicateTimeline);
+            if(_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
             Add($"删除已选 {_group.Count} 项    Delete", DeleteGroup);
             Add("取消选择    Esc", () => { ClearGroup();HighlightSelection(); });
             flyout.ShowAt(_timeline,p);e.Handled=true;return;
@@ -255,6 +263,7 @@ internal sealed partial class EditorWindow
             Add("与主画面互换",()=>_=TransferVideo(TrackAction.Swap,layer.Id,layer.Start),CanTransfer(TrackAction.Swap));
             Add("移到主轨并顺延后续片段",()=>_=TransferVideo(TrackAction.InsertMain,layer.Id,layer.Start),CanTransfer(TrackAction.InsertMain));
             flyout.Items.Add(new MenuFlyoutSeparator());
+            Add("机位同步…",()=>_=SyncDialog(layer,at));
             Add("编辑画中画",()=>{ Seek(at); SwitchTab(Inspector.Layers); });
             flyout.ShowAt(_timeline,p);e.Handled=true;return;
         }
@@ -273,9 +282,23 @@ internal sealed partial class EditorWindow
         }
         if (p.Y < 29)
         {
+            if(HitMark(p.X,p.Y) is {} marker)
+            {
+                Add("重命名标记",()=>_=NameMarker(new(marker.Stamp,marker.End),marker.Mark));
+                if(marker.End>marker.Stamp)
+                {
+                    Add("设为入点和出点",()=>SelectMark(marker));
+                    Add("还原为时间点",()=>SaveMarker(marker.Mark,new(marker.Stamp,marker.Stamp),marker.Mark.Name));
+                }
+                else Add("展开为范围    Alt+单击",()=>SaveMarker(marker.Mark,MarkerTrack.Expand(marker.Stamp,Edit.Duration),marker.Mark.Name));
+                Add("移除此标记",()=>DeleteMark(marker.Mark));
+                flyout.Items.Add(new MenuFlyoutSeparator());
+            }
+            foreach(var pair in RangeItems(at))Add(pair.Item1,pair.Item2);
+            flyout.Items.Add(new MenuFlyoutSeparator());
             Add("在此处添加标记", () => AddPointAt(at));
             if (_marks.Count > 0)
-                Add("清除全部标记", () => { _marks.Clear(); _metadataChange = true; UpdateEditor(); });
+                Add("清除全部标记",()=>DeleteMark(null));
             flyout.ShowAt(_timeline, p);
             e.Handled = true;
             return;
@@ -319,10 +342,12 @@ internal sealed partial class EditorWindow
             Add("移到画中画并合拢主轨",()=>_=TransferVideo(TrackAction.MoveInset,cut.Id,start),
                 CanTransfer(TrackAction.MoveInset) && cut.Length<=Edit.Duration-cut.Length);
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("复制片段    Ctrl+C", () => { _clipboardClip = _session.Selection; Notify("已复制选中片段。"); });
+            Add("复制片段    Ctrl+C", () => CopyTimeline(false,true));
+            Add("剪切片段    Ctrl+X", () => CopyTimeline(true,true),!_clipLocked);
+            if (_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
             if (_clipboardClip is { } copied)
             {
-                Add("粘贴片段    Ctrl+V", () => { if (_session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify("当前工程中没有这段素材。"); }, !_clipLocked);
+                Add("粘贴片段    Ctrl+V", () => { if (CanWrite(true,false) && _session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify("当前工程中没有这段素材。"); }, !_clipLocked);
                 Add("粘贴属性…    Ctrl+Shift+V", () => _ = PasteAttributesDialogAsync(), !_clipLocked);
                 Add("仅粘贴 → 音量", () => { if (_session.PasteAttributesRange(copied, rFrom, rTo, true, false, false)) Changed(_position); }, !_clipLocked);
                 if (copied.Pointer != null)
@@ -410,6 +435,7 @@ internal sealed partial class EditorWindow
         double low = Math.Max(0, _lastViewport - 345);
         double high = _lastViewport + Math.Max(200, _scroll.ActualWidth) + 345;
         _timeline.Children.Clear();
+        _snapLine=null;_indicated=null;
         _cursor = null;
         _trimMask = null;
         double space = Math.Max(160, _scroll.ActualWidth - 2 * Lead);
@@ -450,19 +476,8 @@ internal sealed partial class EditorWindow
                 Pin(_timeline, new Border { Width = 1, Height = k == 0 ? 6 : 3, Background = ColorOf(0xC3CAD3), IsHitTestVisible = false }, px, k == 0 ? 23 : 26);
             }
         }
-        foreach (var (_, spot) in VisibleMarks())
-        {
-            if (X(spot) < low || X(spot) > high) continue;
-            Pin(_timeline, new Border
-            {
-                Width = 7,
-                Height = 7,
-                CornerRadius = new CornerRadius(2),
-                Background = ColorOf(0xE58D2B),
-                RenderTransform = new RotateTransform { Angle = 45, CenterX = 3.5, CenterY = 3.5 },
-                IsHitTestVisible = false
-            }, X(spot) - 3.5, 20);
-        }
+        DrawMarkers(low,high);
+        DrawWork();
         int remaining = 180;
         int first = edit.Find(T(low)), last = edit.Find(T(high));
         // At this scale the smallest cuts are only a few pixels wide. Rasterize them
@@ -613,6 +628,8 @@ internal sealed partial class EditorWindow
         long at = T(p.X);
         _edge = 0;
         DismissGesture();
+        _snapPlayhead=_position;
+        if(_pointerMode!=2 && BeginMarker(p.X,p.Y)){e.Handled=true;return;}
         if(StartGroup(p)){e.Handled=true;return;}
         if(GroupActive){ClearGroup();HighlightSelection();}
         var beforeTab=_tab;
@@ -677,19 +694,6 @@ internal sealed partial class EditorWindow
             else if (Math.Abs(p.X - x2) <= 7) _edge = 1;
         }
         _trimTicks = 0;
-        if (p.Y < 29)
-        {
-            // Click near a ruler marker jumps right to it.
-            var hit = VisibleMarks().FirstOrDefault(m => Math.Abs(X(m.Stamp) - p.X) <= 8);
-            if (hit.Mark != null)
-            {
-                _scrubPointer = null;
-                _timeline.ReleasePointerCapture(e.Pointer);
-                Seek(hit.Stamp); FollowCursor(true);
-                e.Handled = true;
-                return;
-            }
-        }
         if (_edge == 0)
         {
             int targetClip = Edit.Find(at);
@@ -760,6 +764,7 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if(_edge==MarkerEdge){MoveMarker(pos.X);return;}
         if(_edge is BoxEdge or GroupEdge){DragGroup(pos,_edge);return;}
         if(_edge==0 && _liftCut!=null && pos.Y>=149){ShowTransfer(pos,false);return;}
         if(_edge==5 && _dragPart==0 && _dragLayer?.Kind==LayerType.Video && pos.Y is >=62 and <128 &&
@@ -778,9 +783,9 @@ internal sealed partial class EditorWindow
             if (i >= list.Count) return;
             long left = i == 0 ? 0 : list[i - 1].End;
             long right = i + 1 == list.Count ? Edit.Duration : list[i + 1].Start;
-            long point = Snap(T(pos.X), cue);
             long min = Math.Min(3000, cue.Length);
-            _newBoundary = _edge < 0 ? Math.Clamp(point, left, cue.End - min) : Math.Clamp(point, cue.Start + min, right);
+            _newBoundary = _edge < 0 ? Snap(T(pos.X),cue.Start,0,left,cue.End-min)
+                : Snap(T(pos.X),cue.End,0,cue.Start+min,right);
             if (_cueFaces.TryGetValue(cue.Id, out var face))
             {
                 Canvas.SetLeft(face, X(_edge < 0 ? _newBoundary : cue.Start));
@@ -788,7 +793,9 @@ internal sealed partial class EditorWindow
             }
             Seek(_edge < 0 ? _newBoundary : Math.Max(cue.Start, _newBoundary - 1)); return;
         }
-        long at = Math.Clamp(T(pos.X), start, end);
+        long minimum=Math.Min(end-start,EditSession.Minimum);
+        long at = _edge<0 ? Snap(T(pos.X),start,0,start,end-minimum)
+            : Snap(T(pos.X),end,0,start+minimum,end);
         _trimTicks = _edge < 0 ? at - start : end - at;
         if (_trimMask != null)
         {
@@ -809,6 +816,12 @@ internal sealed partial class EditorWindow
             p.Y>=_scroll.VerticalOffset && p.Y<=_scroll.VerticalOffset+_scroll.ActualHeight && p.Y<=_timeline.Height;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
+        if(edge==MarkerEdge)
+        {
+            FinishMarker(p.X);
+            if(_continue && Ready && !_opening)Play();
+            return;
+        }
         if(edge is BoxEdge or GroupEdge)
         {
             FinishGroup(p,edge);

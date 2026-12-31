@@ -21,17 +21,22 @@ public static partial class EditorMedia
     {
         if (request.Fps is not (30 or 60) || edit.Duration <= 0 || File.Exists(tmp)) return false;
         bool completed=false;
+        var trace=ExportTrace;
+        long started=trace==null?0:Stopwatch.GetTimestamp();
+        void Phase(string name) => trace?.Invoke($"{name} at {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1} ms");
         try
         {
             tracks??=new Dictionary<Guid,StudioTrack>();
             var scene=new PreviewScene(edit, tracks,size);
             if (scene.Items.Any(x=>x.Video!=null && !LocalFrames.CanRead(x.Video)) ||
                 edit.Clips.Any(c=>!LocalFrames.CanRead(videos[c.SourceId]))) return false;
+            Phase("Scene");
             await WarmLens(edit,videos,token);
             var keys=edit.Keys.Enabled && edit.Keys.Opacity>0
                 ? KeyboardHintTrack.Resolve(edit,id=>videos.TryGetValue(id,out var a)?a.Keys:null) : [];
             var sounds=await InteractionAudio.Soundtrack(edit,videos,token);
             var audio=ExportMixer.Prepare(edit,videos,tracks,sounds);
+            Phase("Tracks");
             var runs=new List<PreviewRun>();
             long start=0;
             foreach (var cut in Consecutive(edit))
@@ -46,9 +51,19 @@ public static partial class EditorMedia
             var grid=new ExportGrid(edit.Duration,request.Fps);
             var codec=request.Codec==ExportCodec.Hevc ? CaptureCodec.Hevc : CaptureCodec.H264;
 
-            await Task.Run(() =>
+            Phase("Timeline");
+            // SourceReader and sink calls may block. Keep the thread pool
+            // available for UI dispatch, decoding thumbnails and cancellation.
+            await Task.Factory.StartNew(() =>
             {
+                Phase("Dispatch");
+                Render();
+            },token,TaskCreationOptions.LongRunning|TaskCreationOptions.DenyChildAttach,TaskScheduler.Default);
+            void Render()
+            {
+                Phase("Plan");
                 using var gpu=GraphicsDevices.Open(codec);
+                Phase("Adapter");
                 using var context=gpu.ImmediateContext;
                 using var guard=context.QueryInterface<ID3D11Multithread>();
                 guard.SetMultithreadProtected(true);
@@ -61,31 +76,70 @@ public static partial class EditorMedia
                 HardwareVideo.Write(gpu,(uint)size.Width,(uint)size.Height,(uint)request.Fps,tmp,
                     audio.Length>0, false,encoder,(pool,send,sendAudio)=>
                 {
-                    using var canvas=new ExportCanvas(gpu,context,edit,scene,size,keys);
+                    Phase("Encoder");
+                    using var canvas=new ExportCanvas(gpu,context,edit,scene,size,keys,request.Fps);
                     using var output=new Nv12Converter(gpu,context,(uint)size.Width,(uint)size.Height,(uint)request.Fps);
                     using var mixer=new ExportMixer(audio);
                     var pacer=new ExportPacer(dxgi,label,status,(long)size.Width*size.Height);
                     int run=0;
                     long reportAt=0;
+                    long leaseTicks=0,renderTicks=0,outputTicks=0,writeTicks=0,mixTicks=0;
+                    bool time=ExportTrace!=null;
+                    IMFSample? reserved=null;
+                    IMFSample Reserve()
+                    {
+                        if(reserved!=null)return reserved;
+                        long start=time?Stopwatch.GetTimestamp():0;
+                        reserved=Lease(pool,token);
+                        if(time)leaseTicks+=Stopwatch.GetTimestamp()-start;
+                        return reserved;
+                    }
+                    Func<IMFSample> target=Reserve;
                     for (long i=0;i<grid.Frames;i++)
                     {
                         token.ThrowIfCancellationRequested();
                         pacer.Next(token);
                         var frame=grid.At(i);
                         while (run+1<runs.Count && runs[run+1].From<=frame.Start) run++;
-                        canvas.Render(runs[run],frame.Start,token);
-                        using var sample=Lease(pool,token);
-                        output.Convert(canvas.Image,sample);
+                        int after=run;
+                        while (after+1<runs.Count && runs[after+1].From<=frame.End) after++;
+                        long? next=frame.End<grid.End && runs[after].Source==runs[run].Source
+                            ? runs[after].SourceStart+frame.End-runs[after].From : null;
+                        long a=time?Stopwatch.GetTimestamp():0;
+                        long waited=leaseTicks;
+                        // Only clean NV12 copies need an output before rendering.
+                        // While the encoder is busy the GPU can prepare the next
+                        // decorated frame on the existing composition surface.
+                        bool native;
+                        try { native=canvas.Render(runs[run],frame.Start,next,target,token); }
+                        catch { reserved?.Dispose(); throw; }
+                        using var sample=Reserve();
+                        reserved=null;
+                        long b=time?Stopwatch.GetTimestamp():0;
+                        if(!native)output.Convert(canvas.Image,sample);
                         sample.SampleTime=EditSession.Time(frame.Start).Ticks;
                         sample.SampleDuration=EditSession.Time(frame.End).Ticks-sample.SampleTime;
+                        long c=time?Stopwatch.GetTimestamp():0;
                         send(sample);
+                        long d=time?Stopwatch.GetTimestamp():0;
                         if (sendAudio!=null) mixer.Through(frame.End,sendAudio,token);
+                        if(time)
+                        {
+                            renderTicks+=b-a-(leaseTicks-waited);outputTicks+=c-b;writeTicks+=d-c;mixTicks+=Stopwatch.GetTimestamp()-d;
+                        }
+                        if(time && i==0)Phase("First sample");
                         if (Environment.TickCount64>=reportAt)
                         {
                             progress?.Report((i+1)*99d/grid.Frames);
                             reportAt=Environment.TickCount64+75;
                         }
                     }
+                    Phase("Last sample");
+                    static long Ms(long ticks)=>ticks*1000/Stopwatch.Frequency;
+                    ExportTrace?.Invoke($"Worker ms: pool={Ms(leaseTicks)} scene={Ms(renderTicks)} (main={Ms(canvas.MainTicks)} pip={Ms(canvas.InsetTicks)} layers={Ms(canvas.BatchTicks)} submit={Ms(canvas.SubmitTicks)}) NV12={Ms(outputTicks)} writer={Ms(writeTicks)} mix={Ms(mixTicks)}.");
+                    ExportTrace?.Invoke($"In-place overlays {canvas.DirectOverlays}/{grid.Frames}. Shared angles {canvas.SharedAngles}.");
+                    if(canvas.BufferedAngles>0) ExportTrace?.Invoke($"Timestamp matched {canvas.BufferedAngles} inset frames.");
+                    if(canvas.NativeFrames>0) ExportTrace?.Invoke($"Native NV12 {canvas.NativeFrames}/{grid.Frames}.");
                     if (canvas.ReusedFrames>0) ExportTrace?.Invoke($"Reused {canvas.ReusedFrames} stable compositions.");
                     if (pacer.LimitedFrames>0)
                         ExportTrace?.Invoke($"Capture priority on {pacer.LimitedFrames}/{grid.Frames} frames.");
@@ -98,8 +152,10 @@ public static partial class EditorMedia
                     label="D3D11 合成 · "+adapter+"\n"+name;
                     status?.Report(label);
                 });
-            },token);
+                Phase("Finalized");
+            }
 
+            Phase("Released");
             token.ThrowIfCancellationRequested();
             var target=await StorageFile.GetFileFromPathAsync(tmp);
             var profile=await MediaEncodingProfile.CreateFromFileAsync(target).AsTask(token);
@@ -109,6 +165,7 @@ public static partial class EditorMedia
                 (profile.Audio!=null)!=(audio.Length>0) || video.FrameRate.Denominator==0 ||
                 Math.Abs((info.Duration-EditSession.Time(grid.End)).TotalSeconds)>Math.Max(.05,1.5/request.Fps))
                 throw new InvalidDataException("Unexpected encoded track format or duration.");
+            Phase("Verified");
             progress?.Report(100);
             completed=true;
             return true;
@@ -142,35 +199,34 @@ public static partial class EditorMedia
 
 internal sealed class ExportPacer(IDXGIDevice gpu,string label,IProgress<string>? status,long pixels)
 {
-    private long _refresh,_next;
+    private long _refresh;
     private bool _recording;
-    private int _interval;
+    private readonly ExportCadence _clock=new();
     internal long LimitedFrames { get; private set; }
     internal long WaitedMilliseconds { get; private set; }
 
     public void Next(CancellationToken token)
     {
         long now=Environment.TickCount64;
-        if (now>=_refresh)
+        if (!_recording && now<_refresh) return;
+        while(true)
         {
             bool active=CaptureActivity.Read(out bool pressure);
-            _interval=CaptureLoad.ExportInterval(active,pressure,pixels);
-            _refresh=now+60;
+            int delay=_clock.Delay(now,active,pressure,pixels);
             if (_recording!=active)
             {
                 _recording=active;
-                _=gpu.SetGPUThreadPriority(active?-4:0);
-                _next=0;
+                _=gpu.SetGPUThreadPriority(active?-5:0);
                 status?.Report(active?"录制优先 · 后台导出":label);
             }
+            if(!active){_refresh=now+50;return;}
+            if(delay==0)break;
+            if(token.WaitHandle.WaitOne(Math.Min(delay,80))) token.ThrowIfCancellationRequested();
+            long wake=Environment.TickCount64;
+            WaitedMilliseconds+=wake-now;
+            now=wake;
         }
-        if (!_recording) return;
+        _clock.Submitted(now);
         ++LimitedFrames;
-        if (now<_next)
-        {
-            if(token.WaitHandle.WaitOne((int)(_next-now))) token.ThrowIfCancellationRequested();
-            WaitedMilliseconds+=Environment.TickCount64-now;
-        }
-        _next=Environment.TickCount64+_interval;
     }
 }

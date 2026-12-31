@@ -1,0 +1,84 @@
+using BaiCut.Core;
+using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace BaiCut.Desktop;
+
+internal sealed partial class RecorderWindow
+{
+    // Retain only summary numbers while this bar is running. No file paths,
+    // window names, pointer data, audio, frame pixels or per-frame history.
+    private sealed record TakeMetrics(string Format,string Adapter,(string Key,string Value)[] Rows,string Details);
+    private TakeMetrics? _metrics;
+
+    private static TakeMetrics DescribeTake(RecordedClip clip)
+    {
+        static string Clock(long ticks)
+        {
+            var t=TimeSpan.FromTicks(Math.Max(0,ticks));
+            return $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}.{t.Milliseconds:000}";
+        }
+        string format=$"{clip.Size.Width} × {clip.Size.Height}   ·   {clip.Encoding.Label}   ·   {Clock(clip.Duration.Ticks)}";
+        var fps=clip.Submitted/Math.Max(.001,clip.Duration.TotalSeconds);
+        string start=clip.LongInterval is {} gap?Clock(gap.EndPts-gap.Interval):"无超过 50 ms 的间隔";
+        (string Key,string Value)[] rows=[
+            ("提交与平均帧率",$"{clip.Submitted:N0} 帧   ·   {fps:0.00} fps"),
+            ("节奏跳过 / 丢弃",$"{clip.Skipped:N0} / {clip.Dropped:N0} 帧"),
+            ("最长源间隔",$"{clip.MaxSourceGapMs:0.00} ms"),
+            ("超过 50 ms",$"{clip.SourceGaps:N0} 次"),
+            ("长间隔起点",start),
+            ("最长到达间隔",$"{clip.MaxArrivalGapMs:0.00} ms"),
+            ("转换 / 提交峰值",$"{clip.MaxConvertMs:0.00} / {clip.MaxWriteMs:0.00} ms"),
+            ("排队峰值",$"{clip.MaxBuffered:N0} 帧")];
+        string extra=$"接收 {clip.Received} 帧，池 / 队列 / 遮罩丢弃 {clip.PoolDrops} / {clip.QueueDrops} / {clip.MaskDrops} 帧";
+        if(clip.LongInterval is {} point)
+            extra+=$"\n最长源间隔结束时，交付延迟 {point.DelayMs:0.00} ms，等待锁 {point.LockWaitMs:0.00} ms，队列 {point.QueueDepth} 帧";
+        return new(format,clip.Adapter,rows,extra);
+    }
+
+    private void ShowReport()
+    {
+        if(_metrics==null || Phase is not (RecorderPhase.Idle or RecorderPhase.Review))return;
+        _toast=null;_sheet=Sheet.Report;Render(false);
+    }
+
+    private Canvas ReportCard(TakeMetrics data)
+    {
+        var card=Row(358,434);
+        TitleRow(card,"录制报告",()=>
+        {
+            _sheet=Phase==RecorderPhase.Review?Sheet.None:Sheet.Settings;
+            Render(false);
+        });
+        Place(card,TextSlot(data.Format,316,23,12.5,TextInk,600),20,52);
+        Place(card,TextSlot(data.Adapter,316,20,11.5,Secondary),20,76);
+        Divider(card,105);
+        int y=111;
+        foreach(var (name,value) in data.Rows)
+        {
+            Place(card,TextSlot(name,130,27,12,Secondary),20,y);
+            Place(card,TextSlot(value,182,27,12.5,TextInk,580,HorizontalAlignment.Right),156,y);
+            y+=27;
+        }
+        Divider(card,y+4);
+        Place(card,TextSlot("静止画面也可能产生长间隔。",318,20,11.5,Secondary),20,y+11);
+        Place(card,TextSlot("可到剪辑台「标记 → 检查长帧」定位回看。",318,20,11.5,Secondary),20,y+31);
+        var label=Label("复制性能数据",12.5,Accent,600);
+        Place(card,Key(label,318,33,"复制性能数据，不含路径和窗口标题",()=>
+        {
+            try
+            {
+                var package=new DataPackage();
+                package.SetText(string.Join("\n",new[]{"BaiCut · 录制报告",data.Format,data.Adapter}
+                    .Concat(data.Rows.Select(r=>r.Key+"  "+r.Value)).Append(data.Details)));
+                Clipboard.SetContent(package);
+                Clipboard.Flush();
+                label.Text="已复制";
+            }
+            catch(Exception){label.Text="复制失败，请重试";}
+        },Wash,Well,9,false),20,y+58);
+        return card;
+    }
+}

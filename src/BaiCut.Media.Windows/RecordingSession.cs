@@ -31,6 +31,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     public void HideDesktop(DesktopParts flags)=>Volatile.Read(ref _mask)?.Change(flags);
     private SessionAudio? _audio;
     public string? GraphicsAdapter {get;private set;}
+    private readonly bool _hevc=options.Codec==CaptureCodec.Hevc;
+    internal int EarlyMisses, Polls, PolledFrames;
+    internal FrameGapLog Gaps { get; }=new(options.GapHistory);
+    public double LongestSourceGapMs=>Gaps.Longest/(double)TimeSpan.TicksPerMillisecond;
     public long Written=>Interlocked.Read(ref _written);
     public float MicrophoneLevel=>Volatile.Read(ref _audio)?.Peak??0;
 
@@ -117,7 +121,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             mask?.Prepare(options.Hidden);
             Volatile.Write(ref _mask,mask);
             using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
-                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,RecordingBudget.For(size.Width,size.Height).CaptureFrames,initial);
+                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,SourceCadence.SurfaceCount(initial.Width,initial.Height,options.Fps,_hevc),initial);
             using var session = frames.CreateCaptureSession(target.Item);
             session.IsCursorCaptureEnabled = options.Cursor;
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
@@ -166,6 +170,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                         MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),
                         MaxSourceGapMs = Math.Round(mux.MaxSourceGapMs,2),
                         SourceGaps = mux.SourceGaps, ArrivalGaps = mux.ArrivalGaps,
+                        LongInterval = Gaps.Count==0 ? null : Gaps.Snapshot()[0],
                         SlowConversions = mux.SlowConversions, SlowWrites = mux.SlowWrites,
                         RecoveredUpdates = mux.RecoveredUpdates
                     };
@@ -235,13 +240,14 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             while (true)
             {
                 if (Stopping) bridge.Finish();
-                if (bridge.Ready.TryTake(out var next, 32))
+                if (bridge.Ready.TryTake(out var next, _hevc && options.Fps==60 ? 22 : 32))
                 {
                     var previous = pending;
                     pending = next;
                     if (previous is not null) Submit(previous, next.SampleTime);
                 }
                 else if (bridge.Ready.IsCompleted) break;
+                else if (_hevc && bridge.RecoverDelayedNotification(pool)) continue;
                 else if (bridge.FlushQuietUpdate()) continue;
                 else if (pending is null && startup.ElapsedMilliseconds > 8000)
                     throw new TimeoutException("没有收到画面，请还原窗口并确认允许录屏。");
@@ -269,7 +275,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
 
                 // Signal outside both the WGC callback and the GPU lock.
                 activity.Observe(Dropped + slowWrites + Volatile.Read(ref bridge.ArrivalGaps) +
-                    Volatile.Read(ref bridge.SlowConversions), bridge.Ready.Count);
+                    Volatile.Read(ref bridge.SlowConversions) + bridge.Cadence.Misses, bridge.Ready.Count);
                 if (pending is not null) audio.WriteThrough(Elapsed.Ticks, false, audioWriter);
                 if (startup.ElapsedMilliseconds >= nextDiskCheck)
                 {
@@ -298,6 +304,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             Submit(last, end);
             audio.WriteThrough(end, true, audioWriter);
             static double ToMs(long swTicks) => swTicks * 1000d / Stopwatch.Frequency;
+            EarlyMisses=bridge.Cadence.Misses;
             return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes,
                 ToMs(Volatile.Read(ref bridge.MaxArrivalGapTicks)),
                 ToMs(Volatile.Read(ref bridge.MaxConvertTicks)),
@@ -316,6 +323,27 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         IMFVideoSampleAllocatorEx allocator, CaptureSize canvas, SizeInt32 initial, int fps, FrameRect? crop,DesktopMask? mask) : IDisposable
     {
         private SizeInt32 _size = initial;
+        public readonly SourceCadence Cadence=new(fps);
+        private int _surfaces=SourceCadence.SurfaceCount(initial.Width,initial.Height,fps,owner._hevc);
+
+        // An already available frame may outlive a delayed FrameArrived
+        // notification. Check only during a brief missed motion deadline.
+        // Serialize TryGetNextFrame with resize/stop without waiting on them.
+        public bool RecoverDelayedNotification(Direct3D11CaptureFramePool pool)
+        {
+            if (!owner._gate.TryEnter()) return false;
+            try
+            {
+                if (_finished || owner.Stopping || _lastArrivalSw==0 ||
+                    !Cadence.Poll(Stopwatch.GetElapsedTime(_lastArrivalSw).Ticks)) return false;
+                ++owner.Polls;
+                long before=Received;
+                Arrive(pool,EventArgs.Empty);
+                owner.PolledFrames+=(int)(Received-before);
+                return Ready.Count>0;
+            }
+            finally { owner._gate.Exit(); }
+        }
         private readonly FramePacer _pacer = new(fps);
         private Nv12Converter? _converter;
         private bool _finished;
@@ -338,15 +366,17 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
 
         public void Arrive(Direct3D11CaptureFramePool pool, object args)
         {
+            long entry=Stopwatch.GetTimestamp();
             lock (owner._gate)
             {
                 if (_finished || owner.Stopping) return;
+                long lockTicks=Stopwatch.GetElapsedTime(entry).Ticks;
                 try
                 {
                     SizeInt32 resized=default;
                     // A callback can arrive late after the scheduler was busy.
                     // Drain at most one pool, and return every surface immediately.
-                    for (int n=0; n<_budget.CaptureFrames; ++n)
+                    for (int n=0; n<_surfaces; ++n)
                     using (var frame = pool.TryGetNextFrame())
                     {
                         if (frame is null) return;
@@ -354,8 +384,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                         if (resized.Width < 2 || resized.Height < 2) return;
                         if (resized.Width == _size.Width && resized.Height == _size.Height)
                         {
-                            Enqueue(frame);
-                            if (owner.Stopping || n+1==_budget.CaptureFrames) return;
+                            Enqueue(frame,lockTicks);
+                            if (owner.Stopping || n+1==_surfaces) return;
                             continue;
                         }
                         break;
@@ -371,7 +401,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     _converter = null;
                     using var dxgi = device.QueryInterface<IDXGIDevice>();
                     using var captureDevice = CaptureInterop.AsDevice(dxgi);
-                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,_budget.CaptureFrames,resized);
+                    _surfaces=SourceCadence.SurfaceCount(resized.Width,resized.Height,fps,owner._hevc);
+                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,_surfaces,resized);
                     _size = resized;
                     Resizes++;
                 }
@@ -394,7 +425,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             }
         }
 
-        private void Enqueue(Direct3D11CaptureFrame frame)
+        private void Enqueue(Direct3D11CaptureFrame frame, long lockTicks)
         {
             long arrivalSw = Stopwatch.GetTimestamp();
             if (_lastArrivalSw != 0)
@@ -416,9 +447,11 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 return;
             }
             if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
+            owner.Gaps.Add(pts,time,Stopwatch.GetElapsedTime(0,arrivalSw).Ticks,lockTicks,Ready.Count);
             if (_lastSource>=0)
             {
                 long gap=pts-_lastSource;
+                Cadence.Sample(gap);
                 if (gap>MaxSourceGap) MaxSourceGap=gap;
                 if (gap>TimeSpan.TicksPerSecond/20) SourceGaps++;
                 if (gap>2*TimeSpan.TicksPerSecond/fps) PublishTrailing();

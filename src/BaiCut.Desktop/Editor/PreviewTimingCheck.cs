@@ -135,9 +135,10 @@ internal sealed partial class EditorWindow
         }
         double playBegin=0,playEnd=0;
         double ratio,playbackCpu;
-        int builtDuringPlayback;
+        int builtDuringPlayback,initialReferences=_originalFrames?.ReferenceCount??0,extraReferences;
         object[]? cadence;
-        if(complex)
+        bool playWithoutCapture=complex && waitForIndex && File.Exists(Path.Combine(folder,"play-without-capture.bench"));
+        if(complex && !playWithoutCapture)
         {
             string directory=Directory.CreateDirectory(Path.Combine(folder,"motion")).FullName;
             (motion,motionFile)=await StartProbe(directory);
@@ -163,13 +164,22 @@ internal sealed partial class EditorWindow
         var end=player.PlaybackSession.Position;
         playEnd=motion?.Elapsed.TotalSeconds??0;
         builtDuringPlayback=_originalFrames?.Count??0;
+        extraReferences=(_originalFrames?.ReferenceCount??0)-initialReferences;
         playbackCpu=(process.TotalProcessorTime-cpu).TotalSeconds*100/playback.Elapsed.TotalSeconds/Environment.ProcessorCount;
         ratio=(end-start).TotalSeconds/playback.Elapsed.TotalSeconds;
         cadence=_angles?.Cadence();
         Snapshot("playback");
         PausePlayback();
         await Until(()=>!Playing,"Pause playback");
-        await Task.Delay(300);
+        if(playWithoutCapture)
+        {
+            // Ordinary editing: start WGC only after the playback phase.
+            // Timings still use visible pixels. This pass cannot report
+            // external playback cadence, unlike the concurrent recording pass.
+            var directory=Directory.CreateDirectory(Path.Combine(folder,"motion")).FullName;
+            (motion,motionFile)=await StartProbe(directory);
+        }
+        else await Task.Delay(300);
         if(waitForIndex && motion!=null)
         {
             // A separate pass during construction keeps cold cost visible.
@@ -272,8 +282,8 @@ internal sealed partial class EditorWindow
             pulseX=(origin.X+_canvas.ActualWidth*.062)/_root.ActualWidth,
             pulseY=(origin.Y+_canvas.ActualHeight*.054)/_root.ActualHeight};
         var stats=new{
-            longGop,six,loadWorkers,sharedReferenceBytes=_originalFrames?.SharedReferenceBytes,referenceCount=_originalFrames?.ReferenceCount,referenceBytes=_originalFrames?.ReferenceBytes,
-            afterIdle,sharedClock=cadence!=null,cadence,playBegin,playEnd,builtDuringPlayback,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
+            longGop,six,loadWorkers,repeatedGroups=_originalFrames?.RepeatedGroups,sharedReferenceBytes=_originalFrames?.SharedReferenceBytes,referenceCount=_originalFrames?.ReferenceCount,referenceBytes=_originalFrames?.ReferenceBytes,
+            afterIdle,sharedClock=cadence!=null,cadence,playBegin,playEnd,playWithoutCapture,builtDuringPlayback,extraReferences,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
             indexedAtPause,pages=_originalFrames?.Coverage().Length,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
@@ -290,6 +300,18 @@ internal sealed partial class EditorWindow
             peakMiB=Math.Round(process.PeakWorkingSet64/1048576d,2),phases};
         await File.WriteAllTextAsync(Path.Combine(folder,"preview.json"),JsonSerializer.Serialize(stats,JsonSerializerOptions.Web));
         if(ratio<.93 || ratio>1.07)throw new InvalidOperationException("Playback clock did not follow real time.");
+        if(six && _angles!=null && File.Exists(Path.Combine(folder,"check-resume.bench")))
+        {
+            await Until(()=>_angles?.Parked==true,"Paused angles trimmed");
+            var prior=_angles.Presented();
+            if(prior.Length!=6)throw new InvalidOperationException("Missing angle before resume.");
+            _position=3*90000;
+            Play();
+            await Until(()=>_angles!=null && !_angles.Parked && _angles.Presented().Zip(prior).Count(p=>p.First>=p.Second+3)==6,
+                "Six paused angles did not resume.");
+            PausePlayback();
+            Program.Trace("Six paused angle decoders resumed");
+        }
         }
         finally{diagnostic?.Stop();}
     }

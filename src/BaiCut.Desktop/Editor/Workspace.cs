@@ -145,7 +145,7 @@ internal sealed partial class EditorWindow
         PausePlayback();
         ++_revision; ReleasePlayer(); ResetThumbnails(); ClearPoster();
         _session = null; _savedState = null; _project = null; _position = 0; _name = "新建剪辑";
-        _assets.Clear(); _tracks.Clear(); _importedMedia.Clear(); _clicks.Clear(); _paths.Clear(); _marks.Clear(); _clipboardClip = null;
+        _assets.Clear(); _tracks.Clear(); _importedMedia.Clear(); _clicks.Clear(); _paths.Clear(); _clipboardClip = null;
         _compareOriginal = false;
         if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
         _compareBadge.Visibility = Visibility.Collapsed;

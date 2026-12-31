@@ -6,6 +6,66 @@ namespace BaiCut.Core.Tests;
 
 public class Mp4SampleTableTests
 {
+    private static byte[] GapFile(uint[] times,uint[]? order=null)
+    {
+        var stbl=Box("stbl",Box("stts",U(times)),order==null?[]:Box("ctts",U(order)));
+        var media=Box("mdia",Box("mdhd",U(0,0,0,60000,0)),Box("hdlr",U(0,0),"vide"u8.ToArray()),Box("minf",stbl));
+        return [..Box("mvhd",U(0,0,0,60000,0)),..Box("trak",media)];
+    }
+
+    [Fact]
+    public void LongFrameAnalysisIgnoresLastDurationAndRespectsTrim()
+    {
+        var movie=GapFile([0,5,60,1000,1,15000,1,3000,1,6000,1,90000]);
+        var all=VideoGaps.Read(movie,0,360000);
+        Assert.Equal(2,all.Count);
+        Assert.Equal(new TimeSpan90(90000,112500),all.Worst[0]);
+        Assert.Equal(new TimeSpan90(117000,126000),all.Worst[1]);
+        Assert.Single(VideoGaps.Read(movie,91000,360000).Worst);
+        Assert.Empty(VideoGaps.Read(movie,0,110000).Worst);
+    }
+
+    [Fact]
+    public void CompositionOrderAndBoundedHistory()
+    {
+        // PTS 0, 20000, 1000, 2000. Decode order alone has no long interval.
+        var movie=GapFile([0,1,4,1000],[0x01000000,3,1,0,1,19000,2,unchecked((uint)-1000)]);
+        Assert.Equal(new TimeSpan90(3000,30000),Assert.Single(VideoGaps.Read(movie,0,90000).Worst));
+        var many=VideoGaps.Read(GapFile([0,1,200000,6000]),0,90000L*20000);
+        Assert.Equal(199999,many.Count);
+        Assert.Equal(8,many.Worst.Count);
+        Assert.Equal(0,many.Worst[0].Start);
+        Assert.Throws<InvalidDataException>(()=>VideoGaps.Read(GapFile([0,1,30,1000],[0,1,29,0]),0,90000));
+    }
+
+    [Fact]
+    public void RepeatedGroupsRequireMatchingPacketBoundariesAndAllBytes()
+    {
+        byte[] Pairs(uint a,uint b)
+        {
+            var config=Box("avcC",[1,66,0,40,255,225,0,2,103,66,1,0,2,104,9]);
+            var sample=Box("avc1",U(0,1,0,0,0,0,3840u<<16|2160),new byte[50],config);
+            var stbl=Box("stbl",Box("stsd",U(0,1),sample),Box("stts",U(0,1,4,256)),
+                Box("stsc",U(0,1,1,1,1)),Box("stsz",U(0,0,4,5,7,a,b)),Box("stss",U(0,2,1,3)),
+                Box("stco",U(0,4,100,110,130,140)));
+            var data=Box("dinf",Box("dref",U(0,1),Box("url ",U(1))));
+            var media=Box("mdia",Box("mdhd",U(0,0,0,15360,1024)),Box("hdlr",U(0,0),Encoding.ASCII.GetBytes("vide")),
+                Box("minf",data,stbl));
+            return [..Box("mvhd",U(0,0,0,1000,67)),..Box("trak",media)];
+        }
+        var table=Mp4SampleTable.Parse(Pairs(5,7),100,148,3840,2160);
+        var bytes=new byte[148];
+        bytes[109]=71; // gap between samples is not part of the video
+        bool Compare(long a,long b,int count)=>bytes.AsSpan((int)a,count).SequenceEqual(bytes.AsSpan((int)b,count));
+        Assert.Equal(table.PacketLayout(0),table.PacketLayout(2));
+        Assert.True(table.SamePackets(0,2,12,Compare));
+        Assert.False(table.SamePackets(0,2,11,Compare));
+        bytes[146]=1;
+        Assert.False(table.SamePackets(0,2,12,Compare));
+        var different=Mp4SampleTable.Parse(Pairs(6,6),100,148,3840,2160);
+        Assert.False(different.SamePackets(0,2,12,(_,_,_)=>true));
+    }
+
     private static byte[] U(params uint[] values)
     {
         byte[] bytes=new byte[4*values.Length];

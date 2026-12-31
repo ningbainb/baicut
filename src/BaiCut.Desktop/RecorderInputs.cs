@@ -20,7 +20,7 @@ internal sealed partial class RecorderWindow
     private (string Id,string Label)[] _devices=[];
     // A window-only preference never expands to the system mix when the
     // user changes the capture source. The larger scope requires a new click.
-    private bool SystemOn=>_settings.SystemAudio && (!_settings.OnlyAppAudio || !_settings.Screen);
+    private bool SystemOn=>_phone?_phoneAudio:_settings.SystemAudio && (!_settings.OnlyAppAudio || !_settings.Screen);
 
     private async void OpenInput(InputSource source)
     {

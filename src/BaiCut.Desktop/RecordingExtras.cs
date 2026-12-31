@@ -21,7 +21,7 @@ internal sealed partial class RecorderWindow
         if(_session==null || _session.Stopping)throw new OperationCanceledException();
         _offset = 0;
         _stoppingCamera = null;
-        if (Program.Inspect != null) return;
+        if (Program.Inspect != null || _phone) return;
         if (_camera)
         {
             _cameraTake = new DeviceTake();

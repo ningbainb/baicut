@@ -136,6 +136,8 @@ internal sealed partial class RecorderWindow
                 "需要时再开启麦克风和摄像头。如果无法使用，请到 Windows 设置 → 隐私和安全性，允许桌面应用访问对应设备。"),
             "recorder.source" => ("window", "先选录制范围",
                 "点击或滚动切换模式。点蓝色键选择窗口、屏幕或划出区域。按住最右侧手柄拖动录制条，松手即停。"),
+            "recorder.inputs" when _phone => ("phone", "选好手机画面",
+                "点蓝色键，选择投屏窗口或采集设备。投屏声音单独开启，取景确认后才开始录制。"),
             "recorder.inputs" when _studioMode != 0 => ("camera", "选好声音和镜头",
                 "切到口播或设备后，点蓝色键打开准备窗口。先检查画面和声音，录好保存后进入剪辑台。"),
             "recorder.inputs" => ("mic", "选好声音和镜头",

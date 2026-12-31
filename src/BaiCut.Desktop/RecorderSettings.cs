@@ -19,6 +19,7 @@ internal sealed class RecorderSettings
     public bool EditablePointer => Cursor && Tracking != null;
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
+    public string? AndroidTool {get;set;}
     public CaptureCodec Codec {get;set;}
     public bool UseSystemGpu {get;set;}
     public bool CompactWindow {get;set;}

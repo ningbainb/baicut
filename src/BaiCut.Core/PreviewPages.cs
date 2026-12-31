@@ -109,6 +109,10 @@ public static class PreviewPages
                 if(current.Page<min || current.Page>max)continue;
                 if(current.Page<max)Add(current with {Page=current.Page+1});
                 if(current.Page>min)Add(current with {Page=current.Page-1});
+                // A predictive chain may cover the neighboring two-second
+                // page too. Reach the next playable section before the midpoint.
+                if(current.Page+2<=max)Add(current with {Page=current.Page+2});
+                if(current.Page-2>=min)Add(current with {Page=current.Page-2});
                 break;
             }
         }

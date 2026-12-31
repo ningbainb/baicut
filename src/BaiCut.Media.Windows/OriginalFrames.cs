@@ -32,6 +32,7 @@ public sealed class OriginalFrames : IDisposable
     internal SeekReferences References {get;}=new();
     public int ReferenceCount=>References.Count;
     public long ReferenceBytes=>References.Bytes;
+    public int RepeatedGroups=>References.RepeatedGroups;
     public long SharedReferenceBytes=>References.SharedBytes;
     public PreviewPage[] Accelerated(){lock(_gate)return _accelerated.ToArray();}
     public event Action<OriginalFrames>? CoverageChanged;
@@ -58,7 +59,53 @@ public sealed class OriginalFrames : IDisposable
     private bool _running;
     private readonly ManualResetEventSlim _stop=new(false);
     private volatile bool _paused;
-    public volatile bool PlaybackBusy;
+    private readonly PlaybackBudget _playbackBudget=new();
+    private volatile bool _playbackBusy,_played;
+    private long _sampledAt=-1;
+    private ulong _idle,_total;
+    private bool _spare;
+    public bool PlaybackBusy
+    {
+        get=>_playbackBusy;
+        set
+        {
+            if(_playbackBusy==value)return;
+            _playbackBudget.Reset();
+            if(value)_played=true;
+            _playbackBusy=value;
+        }
+    }
+
+    public void PlaybackTick(long position,double speed)
+    {
+        if(_playbackBusy)_playbackBudget.Tick(Environment.TickCount64,position,speed);
+    }
+
+    [DllImport("kernel32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemTimes(out ulong idle,out ulong kernel,out ulong user);
+
+    // Only the index worker samples load. The UI sends a timestamp, never
+    // waits for disk or for a system counter. A stalled UI lets the grant expire.
+    private bool YieldIndex
+    {
+        get
+        {
+            if(Parked || CaptureActivity.Active)return true;
+            if(!PlaybackBusy)return false;
+            long now=Environment.TickCount64;
+            if(!_playbackBudget.Allows(now) || Environment.ProcessorCount is <12 or >64)return true;
+            if(now-_sampledAt>=400 || _sampledAt<0)
+            {
+                if(!GetSystemTimes(out var idle,out var kernel,out var user))return true;
+                ulong total=kernel+user;
+                _spare=_sampledAt>=0 && now-_sampledAt<=1200 && idle>=_idle && total>=_total &&
+                    PlaybackBudget.Spare(Environment.ProcessorCount,idle-_idle,total-_total) && RoomForWorkspace();
+                _idle=idle;_total=total;_sampledAt=now;
+            }
+            return !_spare;
+        }
+    }
     public volatile bool Parked;
     private bool YieldDevice=>Parked || PlaybackBusy || CaptureActivity.Active;
     private readonly TaskCompletionSource<byte[]?>[] _strip=Enumerable.Range(0,5)
@@ -271,7 +318,7 @@ public sealed class OriginalFrames : IDisposable
             {
                 // Let recording have the device. Drop the reader and partial
                 // page, keep the plan, and resume without a second edit.
-                if(YieldDevice)
+                if(YieldIndex)
                 {
                     decoder?.Dispose();decoder=null;buffers=null;References.ReleaseScratch();
                     _paused=true;
@@ -294,6 +341,16 @@ public sealed class OriginalFrames : IDisposable
                 if(!Next(out var key,out var source))break;
                 try
                 {
+                    // Only an already recognized CPU reference stream may
+                    // run during playback. Never start a GPU page, probe a
+                    // new source or compete with an active recording.
+                    if(PlaybackBusy && (!_checked.Contains(source.Id) || _ordinaryOnly.Contains(source.Id) ||
+                       _systemOnly.Contains(source.Id) || !VideoSeekReader.Available || References.Count==0))
+                    {
+                        lock(_gate)if(!_closed)_order.Enqueue(key);
+                        _stop.Wait(200);
+                        continue;
+                    }
                     if(decoder?.Source!=source)
                     {
                         decoder?.Dispose(); decoder=null;
@@ -305,18 +362,23 @@ public sealed class OriginalFrames : IDisposable
                         }
                         if(!_systemOnly.Contains(source.Id) && VideoSeekReader.Available)
                         {
-                            try {decoder=new VideoSeekReader(source,background:true);}
+                            try {decoder=new VideoSeekReader(source,background:true,compact:_played);}
                             catch(Exception e) when(e is not OutOfMemoryException)
                             {
                                 _systemOnly.Add(source.Id);
                                 Debug.WriteLine("Background video reader unavailable: "+e.Message);
                             }
                         }
+                        if(decoder==null && PlaybackBusy)
+                        {
+                            lock(_gate)if(!_closed)_order.Enqueue(key);
+                            continue;
+                        }
                         decoder??=new Decoder(source);
                     }
                     bool? sparse=decoder is VideoSeekReader video && !_ordinaryOnly.Contains(source.Id)
                         ? PrepareReferences(video,key,drive):null;
-                    if(!(sparse??Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve)) && !_closed)
+                    if(!(sparse??(!PlaybackBusy && Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve))) && !_closed)
                     {
                         Discard(key);
                         lock(_gate)
@@ -382,8 +444,8 @@ public sealed class OriginalFrames : IDisposable
         long end=Math.Min(start+PageTicks,EditSession.Time(asset.Duration).Ticks);
         bool Abort()
         {
-            while(!_closed && ForegroundBusy && !YieldDevice)_stop.Wait(50);
-            return _closed || YieldDevice;
+            while(!_closed && ForegroundBusy && !YieldIndex)_stop.Wait(50);
+            return _closed || YieldIndex;
         }
         long Room()=>Math.Min(Math.Min(_budget/2-ReferenceBytes,_budget-Bytes),drive.AvailableFreeSpace-Reserve);
         int Slot(long stamp,long until)

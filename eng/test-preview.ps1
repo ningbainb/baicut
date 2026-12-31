@@ -1,9 +1,10 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([ValidateSet('hevc','h264')][string]$LongGop,[switch]$SixAngles,
+param([ValidateSet('hevc','h264')][string]$LongGop,[switch]$SixAngles,[switch]$PlaybackIndex,
     [ValidateRange(0,4)][int]$LoadWorkers=0,[ValidateRange(0,60000)][int]$MaxUnpreparedMs=0,[switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
     [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[switch]$Uncached,[switch]$VaryDepth,[switch]$AfterIdle,[string]$Fixture,
     [ValidateRange(0,10000)][int]$MaxOverlayGapMs=0,[ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($PlaybackIndex -and (!$LongGop -or $MaxOverlayGapMs -gt 0)){throw 'PlaybackIndex needs LongGop and measures seeks only. Test playback cadence separately.'}
 if($SixAngles){$Complex=$true}
 if($LongGop){
     if(!$Fixture -or $ShortGop -or $Uncached -or $Cycles -lt 3){throw 'Specify the original synthetic -Fixture and at least three cycles for this comparison.'}
@@ -36,6 +37,8 @@ try {
         New-Item -Path "$dest/check-pixels.bench" -ItemType File |Out-Null
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
+    if($PlaybackIndex){New-Item -Path "$dest/play-without-capture.bench" -ItemType File|Out-Null}
+    if($SixAngles -and $LongGop){New-Item -Path "$dest/check-resume.bench" -ItemType File|Out-Null}
     if($LongGop){$LongGop|Set-Content "$dest/longgop.bench"}
     if($LoadWorkers){$LoadWorkers|Set-Content "$dest/load.bench"}
     if($Original4K){New-Item -Path "$dest/original.bench" -ItemType File|Out-Null}
@@ -157,7 +160,7 @@ try {
         . "$PSScriptRoot/measure-preview.ps1"
         if($Complex){
             $early=Get-ChildItem -LiteralPath "$dest/motion" -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
-            $motion=Measure-BaiCutPreview $early $profile.uncovered 'unprepared' -Playback
+            $motion=Measure-BaiCutPreview $early $profile.uncovered 'unprepared' -Playback:(!$PlaybackIndex)
             $motion|ConvertTo-Json -Compress
         }
         $observed=Measure-BaiCutPreview $movie $profile.observed 'visible'

@@ -326,6 +326,7 @@ public sealed partial class PausedVideo : IDisposable
         _planes?.Dispose();_planes=null;_color?.Dispose();_color=null;
         _picture?.Dispose();_picture=null!;_processed?.Dispose();_processed=null;
         _mainSize=default;
+        ReleaseImages();
         _unpacked=null;_scratch=null;
         _context.ClearState();_context.Flush();
         using var device=_gpu.QueryInterfaceOrNull<IDXGIDevice3>();

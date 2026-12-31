@@ -116,9 +116,12 @@ internal sealed class UpdateClient(HttpClient http)
         }
     }
 
-    private async Task<HttpResponseMessage> OpenDownload(BaiCutRelease release, bool official, CancellationToken token)
+    private Task<HttpResponseMessage> OpenDownload(BaiCutRelease release,bool official,CancellationToken token) =>
+        OpenDownload(official?release.Official:release.Accelerated,official,token);
+
+    internal async Task<HttpResponseMessage> OpenDownload(string link,bool official,CancellationToken token)
     {
-        var response = await http.GetAsync(official ? release.Official : release.Accelerated,
+        var response = await http.GetAsync(link,
             HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.OK) return response;
         using (response)

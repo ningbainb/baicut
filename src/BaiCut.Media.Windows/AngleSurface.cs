@@ -24,6 +24,7 @@ public sealed class AngleSurface : IDisposable
     private Task? _presenter;
     private volatile bool _closed;
     private int _failed,_revision;
+    private bool _playing,_parked;
     private static double Now=>Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
 
     public AngleSurface(IReadOnlyList<Feed> feeds,Action fallback)
@@ -48,6 +49,8 @@ public sealed class AngleSurface : IDisposable
         catch{DisposeResources();throw;}
     }
 
+    public bool Parked {get{lock(_clockLock)return _parked;}}
+    public int[] Presented()=>_planes.Select(plane=>plane.Presented).ToArray();
     public object[] Cadence()=>_planes.Select(plane=>plane.Cadence()).ToArray();
     public nint Chain(int index)=>_planes[index].Chain.NativePointer;
     public void Resize(int index,double width,double height)=>_planes[index].Resize(width,height);
@@ -58,8 +61,10 @@ public sealed class AngleSurface : IDisposable
         lock(_clockLock)
         {
             bool jump=_clock.Sync(tick,Now,playing,speed);
-            if(jump || force)
+            _playing=playing;
+            if(jump || force || _parked && playing)
             {
+                _parked=false;
                 _revision++;
                 foreach(var plane in _planes)plane.Seek(tick,_revision);
             }
@@ -96,7 +101,22 @@ public sealed class AngleSurface : IDisposable
                 // Wake on producer publication, a clock update or the next
                 // display deadline. No spin loop when the user pauses.
                 if(rate>0)deadline.Until(until/(90d*rate)-(Now-submitted)*1000);
-                else _wake.WaitOne();
+                else
+                {
+                    bool idle;
+                    lock(_clockLock)idle=!_playing && !_parked;
+                    if(!idle){_wake.WaitOne();continue;}
+                    if(_wake.WaitOne(1600))continue;
+                    lock(_clockLock)
+                    {
+                        if(_closed || _playing || revision!=_revision ||
+                           _planes.Any(p=>!p.CanPark(tick,revision)))continue;
+                        // The display owns the presented frame. No need to
+                        // keep six predictive chains alive behind a paused seek.
+                        _parked=true;
+                        foreach(var plane in _planes)plane.Park();
+                    }
+                }
             }
         }
         catch(Exception){Fail();}
@@ -127,7 +147,9 @@ public sealed class AngleSurface : IDisposable
     {
         private sealed class Slot(int size)
         {
-            public readonly byte[] Bytes=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+            private byte[]? _bytes;
+            public byte[] Bytes=>_bytes??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+            public void Trim()=>_bytes=null;
             public long Start,End;
             public bool Hd,Full;
         }
@@ -140,11 +162,12 @@ public sealed class AngleSurface : IDisposable
         private Nv12Converter? _convert;
         private int _epoch;
         private long _requested=-1;
-        private bool _pending;
+        private bool _pending,_retire;
         private long _lastPresent,_lastPts,_maxInterval;
         private int _lastEpoch=-1;
         private double _submitted;
         private int _rendered,_late;
+        internal int Presented=>Volatile.Read(ref _rendered);
         internal object Cadence()=>new{displayed=_rendered,superseded=_late,
             longestIntervalMs=Math.Round(Interlocked.Read(ref _maxInterval)*1000d/Stopwatch.Frequency,2)};
         internal readonly IDXGISwapChain1 Chain;
@@ -187,10 +210,26 @@ public sealed class AngleSurface : IDisposable
             long frame=EditSession.Time(Math.Max(0,tick-layer.Start)+layer.Offset).Ticks;
             lock(_gate)
             {
-                _epoch=revision;_requested=frame;_pending=frame<_end;
+                _epoch=revision;_requested=frame;_pending=frame<_end;_retire=false;
                 while(_ready.TryDequeue(out var stale))_spare.Enqueue(stale);
                 if(Worker.IsCompleted && _pending)
                     Worker=Task.Factory.StartNew(Produce,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        internal bool CanPark(long tick,int revision) =>
+            tick<_feed.Layer.Start || EditSession.Time(tick-_feed.Layer.Start+_feed.Layer.Offset).Ticks>=_end || _lastEpoch==revision;
+
+        internal void Park()
+        {
+            lock(_gate)
+            {
+                _epoch++;
+                _pending=false;
+                _retire=true;
+                while(_ready.TryDequeue(out var stale))_spare.Enqueue(stale);
+                foreach(var slot in _spare)slot.Trim();
                 Monitor.PulseAll(_gate);
             }
         }
@@ -205,12 +244,19 @@ public sealed class AngleSurface : IDisposable
                 while(!_owner._closed)
                 {
                     long from;
+                    bool retire;
                     int epoch;
                     lock(_gate)
                     {
-                        while(!_pending && !_owner._closed)Monitor.Wait(_gate);
+                        while(!_pending && !_retire && !_owner._closed)Monitor.Wait(_gate);
                         if(_owner._closed)return;
+                        retire=_retire;_retire=false;
                         from=_requested;epoch=_epoch;_pending=false;
+                    }
+                    if(retire)
+                    {
+                        if(!reader.Park())throw new InvalidOperationException("Could not trim angle decoder.");
+                        continue;
                     }
                     bool Stale()=>_owner._closed || Volatile.Read(ref _epoch)!=epoch;
                     bool Publish(long pts,long end)

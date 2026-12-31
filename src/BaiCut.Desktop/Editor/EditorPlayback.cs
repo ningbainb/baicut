@@ -396,7 +396,7 @@ internal sealed partial class EditorWindow
             if (_closed || generation != _revision) return;
             _sequence = sequence;
             _loadedEdit = state;
-            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop, IsMuted = true, RealTimePlayback = true };
+            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop && WorkRange==null, IsMuted = true, RealTimePlayback = true };
             // A full continuous run needs no sample re-scheduling. Keep effects on
             // the GPU and keep the composition ready for accurate export/posters.
             _directPreview = !_directUnavailable && (!_bakedCanvas || separate!=null) &&
@@ -456,7 +456,8 @@ internal sealed partial class EditorWindow
             });
             player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
-                if (_closed || generation != _revision || _loop) return;
+                if (_closed || generation != _revision) return;
+                if(_loop){if(_clock.IsRunning)RepeatWork(Edit.Duration,true);return;}
                 PausePlayback();
                 _position = Edit.Duration;
                 PositionUI();
@@ -663,7 +664,9 @@ internal sealed partial class EditorWindow
            EditorMedia.Size(Edit,_assets,PlaybackLimit())!=_playbackPixels)
         { _=RebuildPreview(true);return; }
         if (_player == null || _session == null) return;
-        if (_position >= Edit.Duration - 100) _position = 0;
+        if (_loop && _take==null && WorkRange is {} span && (_position<span.Start || _position>=span.End))
+            _position=span.Start;
+        else if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
         // Even one UHD angle uses a large hardware decode pool. Keep all
         // speculative readers out of the playback path, regardless of layout.
@@ -728,7 +731,9 @@ internal sealed partial class EditorWindow
             _resumeFrameAt=null;
             _seekPresenter?.Clear();
         }
+        if(RepeatWork(tick))return;
         _position=tick;
+        _originalFrames?.PlaybackTick(_position,_speed);
         _angles?.Sync(_position,true,_speed);
         PositionUI();
         if (_take != null)
