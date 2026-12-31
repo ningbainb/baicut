@@ -235,13 +235,8 @@ internal sealed partial class RecorderWindow : Window
         if (_card != null)
         {
             double cardY = Pad + (below ? _barHeight + 9 : 0);
-            var plate=Plate(_card,(_windowWidth-_card.Width)/2,cardY,14);
-            if(presenting)
-            {
-                RecorderMotion.Spring(plate,.972f,morph:true,below:below);
-                RecorderMotion.Spring(_card,.972f,morph:true,below:below);
-                FadeIn(_card,180);
-            }
+            Plate(_card,(_windowWidth-_card.Width)/2,cardY,14);
+            if(presenting) FadeIn(_card,125);
         }
         _barPlate=Plate(_bar, (_windowWidth - _bar.Width) / 2, barY, _compact ? 12 : 14);
         _to = new RectInt32(x, y, w, h);

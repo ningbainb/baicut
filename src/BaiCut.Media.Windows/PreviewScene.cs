@@ -221,7 +221,7 @@ public sealed partial class PausedVideo
         finally {pin.Free();}
     }
 
-    private static async Task<byte[]> Pixels(string path,int width,int height)
+    internal static async Task<byte[]> Pixels(string path,int width,int height)
     {
         using var stream=await (await StorageFile.GetFileFromPathAsync(path)).OpenReadAsync();
         var decoder=await BitmapDecoder.CreateAsync(stream);

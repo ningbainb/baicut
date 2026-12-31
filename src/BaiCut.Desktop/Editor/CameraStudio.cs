@@ -14,19 +14,22 @@ internal sealed partial class EditorWindow
 
     private async Task RecordCamera(bool deviceMode = false,StudioRequest? initial=null)
     {
-        if (_dialog || _closed || _loading || Program.Inspect != null) return;
-        PausePlayback();
+        if (_dialog || _closed || _loading || Program.Inspect != null && Program.StudioMode==0) return;
+        if (!_studioOnly) PausePlayback();
         _dialog = true;
+        bool recording=false;
         string? result = null;
         try
         {
             string folder=RecorderSettings.Load().Folder;
             var plan=await PrepareStudio(deviceMode,initial??new StudioRequest(FullHd:deviceMode),null,true);
+            if (Program.Inspect!=null) return;
             while(!_closed && plan!=null)
             {
                 var request=plan.Settings;
                 string video=request.Camera!;
                 string? input=request.Input;
+                recording=true;
                 var take=await RecordStudioTake(folder,video,input,request.FullHd,deviceMode,
                     request.Mirror,plan.Follow,plan.Store,request.Codec,plan.Start);
                 if(take.Path==null)return;
@@ -40,6 +43,7 @@ internal sealed partial class EditorWindow
                         if(_closed)return;
                         // Discard returns to the original cue, with both devices off.
                         // A retake below instead keeps the exact original endpoints.
+                        recording=false;
                         plan=await PrepareStudio(deviceMode,request with {Audio=false},plan.Start,plan.AllowFollow);
                         continue;
                     }
@@ -62,9 +66,14 @@ internal sealed partial class EditorWindow
             }
         }
         catch (OperationCanceledException) { Notify("已取消摄像头录制。"); }
-        catch (Exception ex) { Notify("摄像头录制未完成，请检查设备和权限。" + ex.Message); }
+        catch (Exception ex)
+        {
+            Program.Trace(ex.ToString());
+            Notify(StudioError(ex,recording,deviceMode));
+        }
         finally { _dialog = false; _talking = null; }
-        if (result != null && !_closed) await ImportMany([result]);
+        if (_studioOnly) _studioResult=result;
+        else if (result != null && !_closed) await ImportMany([result]);
     }
 
     private async Task<(string? Path,TakeEnd Action)> RecordStudioTake(string folder,string video,string? input,

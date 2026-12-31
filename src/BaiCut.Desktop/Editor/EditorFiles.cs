@@ -555,11 +555,11 @@ internal sealed partial class EditorWindow
             from.SelectionChanged += (_, _) => { if (from.SelectedIndex > to.SelectedIndex) to.SelectedIndex = from.SelectedIndex; Describe(); };
             to.SelectionChanged += (_, _) => { if (to.SelectedIndex < from.SelectedIndex) from.SelectedIndex = to.SelectedIndex; Describe(); };
             panel.Children.Add(spec);
-            var acceleration=new CheckBox{Content="自动加速 · 原画直出与硬件优先",IsChecked=true};
+            var acceleration=new CheckBox{Content="自动加速 · 原画直出与高性能显卡优先",IsChecked=true};
             panel.Children.Add(acceleration);
-            var vendor=new CheckBox{Content="单片快剪可使用本机 FFmpeg 的显卡编码器",IsChecked=ClipRenderer.VendorToolsAvailable};
+            var vendor=new CheckBox{Content="单片快剪失败时允许调用本机 FFmpeg",IsChecked=false};
             panel.Children.Add(vendor);
-            var hint=Copy("原片直出会保留原文件元数据。关闭后使用兼容编码。",11.5,Sub);
+            var hint=Copy("内置 GPU 合成支持画中画和字幕，无需另装工具。原画直出保留源文件元数据。关闭自动加速可重新编码。",11.5,Sub);
             hint.TextWrapping=TextWrapping.Wrap;panel.Children.Add(hint);
             void SetAccelerationVisibility()
             {
@@ -598,10 +598,13 @@ internal sealed partial class EditorWindow
             if (_autoSave && Dirty) await AutoSaveNow();
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };
             var report = Copy("正在准备视频…", 13, Sub);
+            report.TextWrapping = TextWrapping.Wrap; report.MaxWidth=320;
             var content = Rail(16, true);
             content.Children.Add(report); content.Children.Add(progress);
             var running = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "正在导出", Content = content, CloseButtonText = "取消导出" };
             using var cancel = _exportCancel = new CancellationTokenSource();
+            // Avoid a second 4K seek graph and background indexing behind a modal.
+            ParkPreview(true);
             bool done = false;
             running.Closing += (_, args) =>
             {
@@ -636,7 +639,6 @@ internal sealed partial class EditorWindow
             var stage=new ExportStage(message=>
             {
                 if(done || cancel.IsCancellationRequested)return;
-                progress.Value = 0;
                 report.Text = message;
             });
             try
@@ -699,6 +701,13 @@ internal sealed partial class EditorWindow
         }
         catch (OperationCanceledException) { Notify("已取消导出。"); }
         catch (Exception ex) { Notify("导出失败。" + ex.Message); }
-        finally { _dialog = false; _exportCancel = null; }
+        finally
+        {
+            _dialog = false;
+            _exportCancel = null;
+            if (!_closed) ParkPreview(_catalogWindow!=null ||
+                AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                    { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized });
+        }
     }
 }

@@ -59,7 +59,7 @@ internal sealed partial class RecorderWindow
         private readonly RecorderWindow _owner;
         private readonly PrompterStore _store;
         private readonly nint _handle;
-        private readonly PanelShadow _shade=new();
+        private readonly Grid _page=new();
         private readonly Grid _root=new(){CornerRadius=new(16)};
         private readonly Grid _tools=new(){Height=44,Margin=new(6,0,6,0)};
         private readonly TextBox _text;
@@ -91,21 +91,26 @@ internal sealed partial class RecorderWindow
             AppWindow.SetPresenter(presenter);
             AppWindow.IsShownInSwitchers=false;
             SystemBackdrop=new TransparentBackdrop();
-            int noCorners=1;
-            Native.DwmSetWindowAttribute(_handle,33,ref noCorners,sizeof(int));
+            // One rounded surface only. The old shadow bitmap covered the sheet
+            // itself and leaked through the translucent background at every edge.
+            int off=1, noBorder=unchecked((int)0xfffffffe);
+            Native.DwmSetWindowAttribute(_handle,2,ref off,sizeof(int));
+            Native.DwmSetWindowAttribute(_handle,33,ref off,sizeof(int));
+            Native.DwmSetWindowAttribute(_handle,34,ref noBorder,sizeof(int));
             _tracking=DispatcherQueue.CreateTimer();
             _tracking.Interval=TimeSpan.FromMilliseconds(12);
             _tracking.Tick+=(_,_)=>TrackMouse();
-            _root.RowDefinitions.Add(new(){Height=new GridLength(45)});
+            _root.RowDefinitions.Add(new(){Height=new GridLength(44.5)});
             _root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
+            _root.RowDefinitions.Add(new(){Height=new GridLength(46)});
             _root.Children.Add(_tools);
-            _root.Children.Add(new Border{Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(14,0,14,0),Background=owner.Hairline});
+            _root.Children.Add(new Border{Height=.5,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(14,0,14,0),Background=owner.Hairline});
             _text=new TextBox
             {
                 Text=Draft.Text,FontSize=Draft.Font,MaxLength=PrompterDraft.TextLimit,
                 AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,IsSpellCheckEnabled=false,IsTextPredictionEnabled=false,
                 Background=Empty,BorderBrush=Empty,BorderThickness=new(0),CornerRadius=new(0),
-                Padding=new(14,10,14,19),VerticalContentAlignment=VerticalAlignment.Top,IsTextScaleFactorEnabled=false,
+                Padding=new(10,10,10,14),VerticalContentAlignment=VerticalAlignment.Top,IsTextScaleFactorEnabled=false,
                 PlaceholderText="写下或粘贴要讲的内容…"
             };
             foreach(var key in new[]{"TextControlBackground","TextControlBackgroundPointerOver","TextControlBackgroundFocused",
@@ -115,7 +120,7 @@ internal sealed partial class RecorderWindow
             ScrollViewer.SetVerticalScrollBarVisibility(_text,ScrollBarVisibility.Disabled);
             ScrollViewer.SetHorizontalScrollBarVisibility(_text,ScrollBarVisibility.Disabled);
             _view=new ScrollViewer{Content=_text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new(4,0,4,9)};
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new(6,0,6,5)};
             _view.SizeChanged+=(_,_)=>_text.MinHeight=Math.Max(0,_view.ActualHeight);
             Grid.SetRow(_readingLine,1);
             _root.Children.Add(_readingLine);
@@ -131,24 +136,38 @@ internal sealed partial class RecorderWindow
                 _scroll.Pause();
                 bool empty=Draft.Text.Length==0;
                 _store.Change(Draft with {Text=_text.Text});
-                if(empty!=(_text.Text.Length==0))UpdatePlay();
+                ++_layoutVersion;
+                if(empty!=(_text.Text.Length==0)){UpdatePlay();Footer();}
             };
-            _text.PreviewKeyDown+=(_,_)=>_scroll.Pause();
+            _text.PreviewKeyDown+=(_,e)=>
+            {
+                _scroll.Pause();
+                if (e.Key==Windows.System.VirtualKey.Enter &&
+                    (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control) &
+                     Windows.UI.Core.CoreVirtualKeyStates.Down)!=0)
+                {
+                    e.Handled=true;
+                    bool fromCaret=(Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down)!=0;
+                    _=BeginCard(fromCaret);
+                }
+            };
             _view.AddHandler(UIElement.PointerWheelChangedEvent,new PointerEventHandler((_,_)=>ManualScroll()),true);
             _text.AddHandler(UIElement.PointerPressedEvent,new PointerEventHandler((_,_)=>ManualScroll()),true);
-            var corner=new ResizeHandle{Width=20,Height=20,Background=Empty,HorizontalAlignment=HorizontalAlignment.Right,
+            var corner=new ResizeHandle{Width=18,Height=18,Background=Empty,HorizontalAlignment=HorizontalAlignment.Right,
                 VerticalAlignment=VerticalAlignment.Bottom};
-            Grid.SetRow(corner,1);
+            Grid.SetRow(corner,2);
             _root.Children.Add(corner);
             AttachGrip(corner,true);
+            _page.Children.Add(_root);
+            BuildCard();
             Style();
-            _root.AddHandler(UIElement.KeyDownEvent,new KeyEventHandler((_,e)=>
+            _page.AddHandler(UIElement.KeyDownEvent,new KeyEventHandler((_,e)=>
             {
                 if(e.Key!=Windows.System.VirtualKey.Escape || e.Handled || !IsShowing)return;
                 e.Handled=true;
                 _owner.TogglePrompt();
             }),true);
-            Content=_root;
+            Content=_page;
             AppWindow.Closing+=(_,e)=>
             {
                 if(_shutdown)return;
@@ -164,7 +183,7 @@ internal sealed partial class RecorderWindow
             AppWindow.Changed+=(_,e)=>
             {
                 if(!IsShowing || (!e.DidPositionChange && !e.DidSizeChange))return;
-                if(e.DidSizeChange)Shape();else _shade.Follow(AppWindow.Position.X,AppWindow.Position.Y);
+                if(e.DidSizeChange || Scale!=_lastShapeScale)Shape();
             };
         }
 
@@ -192,6 +211,50 @@ internal sealed partial class RecorderWindow
             _larger.IsEnabled=Draft.Font<40;
         }
 
+        // RecorderMemo uses the EditorSlider rail, with a native accessible
+        // slider for pointer capture, keyboard steps and assistive technology.
+        private Grid OpacityControl()
+        {
+            var host=new Grid{Width=58,Height=28,Margin=new(8,0,8,0),VerticalAlignment=VerticalAlignment.Center};
+            var pad=new Slider{Minimum=55,Maximum=100,StepFrequency=1,SmallChange=1,LargeChange=5,
+                Value=Math.Round(Draft.Opacity*100),MinWidth=0,Width=58,Height=28,
+                Opacity=0,IsThumbToolTipEnabled=false};
+            AutomationProperties.SetName(pad,"提词器背景不透明度");
+            var track=Row(58,28);
+            track.IsHitTestVisible=false;
+            Place(track,Box(58,3,1.5,Ink(_dark?0xffffffu:0x181c24u,36)),0,12.5);
+            var fill=Place(track,Box(7,3,1.5,_owner.Accent),0,12.5);
+            var thumb=Place(track,Box(14,14,7,Ink(0xffffff)),0,7);
+            thumb.BorderThickness=new(.5);
+            thumb.BorderBrush=Ink(0,36);
+            var readout=_owner.Label("",11,_owner.Secondary,580);
+            readout.HorizontalAlignment=HorizontalAlignment.Center;
+            readout.Visibility=Visibility.Collapsed;
+            _tools.Children.Add(readout);
+            void Paint()
+            {
+                double center=7+44*(pad.Value-55)/45;
+                Canvas.SetLeft(thumb,center-7);
+                fill.Width=center;
+                readout.Text=$"{pad.Value:0}%";
+            }
+            void Highlight(bool show)
+            {
+                readout.Visibility=show && _tools.ActualWidth>340?Visibility.Visible:Visibility.Collapsed;
+                thumb.BorderBrush=Ink(0,show?(byte)72:(byte)36);
+            }
+            pad.ValueChanged+=(_,e)=>{_store.Change(Draft with {Opacity=e.NewValue/100});Paint();BackgroundOnly();};
+            pad.PointerEntered+=(_,_)=>Highlight(true);
+            pad.PointerExited+=(_,_)=>Highlight(false);
+            pad.GotFocus+=(_,_)=>Highlight(true);
+            pad.LostFocus+=(_,_)=>Highlight(false);
+            pad.AddHandler(UIElement.DoubleTappedEvent,new DoubleTappedEventHandler((_,e)=>{pad.Value=92;e.Handled=true;}),true);
+            host.Children.Add(track);
+            host.Children.Add(pad);
+            Paint();
+            return host;
+        }
+
         private void Style()
         {
             var ui=_owner;
@@ -199,6 +262,7 @@ internal sealed partial class RecorderWindow
             _root.RequestedTheme=_dark?ElementTheme.Dark:ElementTheme.Light;
             _text.Foreground=ui.TextInk;
             _text.PlaceholderForeground=ui.Muted;
+            Footer();
             BackgroundOnly();
             _tools.Children.Clear();
             var handle=new DragHandle{Background=Empty};
@@ -214,6 +278,7 @@ internal sealed partial class RecorderWindow
             _play=ui.Key(ui.Icon("play",ui.Inverse,14),26,26,"开始滚动",()=>
             {
                 ManualScroll();
+                _resumeMemo=false;
                 if(_scroll.Running)_scroll.Pause();else _scroll.Play();
             },ui.Accent,ui.Accent,13,false);
             _play.Margin=new(5,0,5,0);
@@ -244,12 +309,7 @@ internal sealed partial class RecorderWindow
             right.Children.Add(_smaller);
             right.Children.Add(_larger);
             FontStep(0);
-            var opacity=new Slider{Minimum=55,Maximum=100,StepFrequency=1,Value=Math.Round(Draft.Opacity*100),
-                Margin=new(7,0,7,0),MinWidth=0,Width=60,VerticalAlignment=VerticalAlignment.Center,IsThumbToolTipEnabled=false};
-            AutomationProperties.SetName(opacity,"提词器背景不透明度");
-            opacity.ValueChanged+=(_,e)=>{_store.Change(Draft with {Opacity=e.NewValue/100});BackgroundOnly();};
-            opacity.DoubleTapped+=(_,_)=>opacity.Value=92;
-            right.Children.Add(opacity);
+            right.Children.Add(OpacityControl());
             right.Children.Add(ui.Key(ui.Icon("close",ui.Secondary,14),30,30,"收起提词器",ui.TogglePrompt));
         }
 
@@ -280,6 +340,7 @@ internal sealed partial class RecorderWindow
             _readingLine.Visibility=Visibility.Collapsed;
             Program.Trace($"Script excluded, saved, advanced {y:0.0} DIP");
             await EditorWindow.CameraPrompt.Check(_root,_store,folder);
+            if(File.Exists(Path.Combine(folder,"card.bench")))await CheckReadingCard(folder);
         }
 #endif
 
@@ -295,6 +356,8 @@ internal sealed partial class RecorderWindow
             }
             if(_text.Text!=Draft.Text)
             {
+                _cardMode=false; _savedLine=null;
+                _card.Visibility=Visibility.Collapsed; _root.Visibility=Visibility.Visible;
                 _loading=true;
                 _text.Text=Draft.Text;
                 _loading=false;
@@ -307,8 +370,9 @@ internal sealed partial class RecorderWindow
                 work=previous;
             else saved=false;
             int pad=Pixel(12);
-            int width=Math.Min(Pixel(Draft.Width),Math.Max(1,work.Width-2*pad));
-            int height=Math.Min(Pixel(Draft.Height),Math.Max(1,work.Height-2*pad));
+            var desired=DesiredSize();
+            int width=Math.Min(desired.Width,Math.Max(1,work.Width-2*pad));
+            int height=Math.Min(desired.Height,Math.Max(1,work.Height-2*pad));
             var bar=_owner._to;
             int x=saved?Draft.Left!.Value:bar.X+bar.Width-Pixel(Pad)-width;
             int y=saved?Draft.Top!.Value:bar.Y+Pixel(Pad-14)-height;
@@ -320,30 +384,50 @@ internal sealed partial class RecorderWindow
             Shape();
             AppWindow.Show(false);
             Shape();
-            if(_owner._motion)FadeIn(_root,180);
+            if(_cardMode)UpdateCard(false);
+            if(_owner._motion)FadeIn(_page,180);
             return true;
+        }
+
+        private double _lastShapeScale;
+        private SizeInt32 DesiredSize()
+        {
+            // The outer WinUI HWND may still include invisible resize insets.
+            int dx=0,dy=0;
+            if(Native.GetClientRect(_handle,out var rect) && rect.Width>0 && rect.Height>0)
+            {
+                dx=Math.Clamp(AppWindow.Size.Width-rect.Width,0,Pixel(24));
+                dy=Math.Clamp(AppWindow.Size.Height-rect.Height,0,Pixel(24));
+            }
+            int width=_cardMode?_layout.Width:Draft.Width;
+            int height=_cardMode?(_notice.Visibility==Visibility.Visible?_layout.WithNotice:_layout.Height):Draft.Height;
+            return new(Pixel(width)+dx,Pixel(height)+dy);
         }
 
         private void Shape()
         {
-            var point=AppWindow.Position;
             var size=AppWindow.Size;
-            if(size.Width<=0 || size.Height<=0)return;
-            var face=new PanelFace(0,0,size.Width,size.Height,Pixel(16));
-            var outline=new PanelShape(size.Width,size.Height,face,null,Pixel(15),_dark);
+            PointInt32 origin=new();
+            if(size.Width<=0 || size.Height<=0 || !Native.GetWindowRect(_handle,out var bounds) ||
+                !Native.GetClientRect(_handle,out var client) || !Native.ClientToScreen(_handle,ref origin) ||
+                client.Width<=0 || client.Height<=0)return;
+            int left=origin.X-bounds.Left,top=origin.Y-bounds.Top;
+            _lastShapeScale=Scale;
+            var face=new PanelFace(left,top,left+client.Width,top+client.Height,Pixel(_cardMode?12:16));
+            var outline=new PanelShape(size.Width,size.Height,face,null,0,_dark);
             if(_outline!=outline){outline.Apply(_handle);_outline=outline;}
-            if(!IsShowing || Program.Inspect!=null || _resize && _drag.Active)return;
-            _shade.Display(_handle,outline,new(point.X,point.Y,size.Width,size.Height),true);
         }
 
         internal void Suspend()
         {
+            ++_layoutVersion;
+            _autoLine.Stop();
+            _resumeMemo=_resumeTimed=false;
             StopSpeech();
             if(!Draft.Open)_voiceArmed=false;
             if(!IsShowing)return;
             _scroll.Pause();
             EndDrag();
-            _shade.Hide();
             AppWindow.Hide();
             _store.Flush();
         }
@@ -354,7 +438,6 @@ internal sealed partial class RecorderWindow
             Suspend();
             _shutdown=true;
             _tracking.Stop();
-            _shade.Dispose();
             Close();
         }
 
@@ -409,7 +492,6 @@ internal sealed partial class RecorderWindow
             if(!_resize){Native.SetWindowPos(_handle,0,x,y,0,0,0x0015);return;}
             var work=Native.WorkArea(_handle);
             var pos=AppWindow.Position;
-            _shade.Hide();
             AppWindow.Resize(new(Clamp(x,Pixel(300),Math.Min(work.Right-pos.X-Pixel(12),Pixel(760))),
                 Clamp(y,Pixel(280),Math.Min(work.Bottom-pos.Y-Pixel(12),Pixel(1000)))));
         }
@@ -429,7 +511,10 @@ internal sealed partial class RecorderWindow
             int top=Clamp(AppWindow.Position.Y,work.Top+margin,work.Bottom-margin-height);
             AppWindow.MoveAndResize(new(left,top,width,height));
             Shape();
-            _store.Change(Draft with {Left=left,Top=top,Width=(int)Math.Round(width/Scale),Height=(int)Math.Round(height/Scale)});
+            var next=Draft with {Left=left,Top=top};
+            if (_resize && !_cardMode && Native.GetClientRect(_handle,out var client))
+                next=next with {Width=(int)Math.Round(client.Width/Scale),Height=(int)Math.Round(client.Height/Scale)};
+            _store.Change(next.Normalize());
         }
     }
 }

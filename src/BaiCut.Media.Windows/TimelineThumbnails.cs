@@ -62,7 +62,7 @@ internal sealed class LocalFrames : IDisposable
         finally {MFShutdown();}
     }
 
-    public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null)
+    public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null,bool export=false)
     {
         MFStartup().CheckError();
         try
@@ -78,9 +78,12 @@ internal sealed class LocalFrames : IDisposable
                 config.Set(SourceReaderAttributeKeys.D3DManager,_manager).CheckError();
             }
             else config.Set(SourceReaderAttributeKeys.DisableDxva,true).CheckError();
-            config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
+            if(!export)config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
             _reader=MFCreateSourceReaderFromURL(asset.Path,config);
             using var native=_reader.GetNativeMediaType(Video,0);
+            if (export && ((native.GetUInt32(Keys.TransferFunction, out var transfer).Success && transfer >= 15) ||
+                (native.GetUInt64(Keys.PixelAspectRatio, out var aspect).Success && (uint)aspect != (uint)(aspect >> 32))))
+                throw new NotSupportedException("Use the system path for HDR or anamorphic video.");
             if (!CompressedVideo(native.GetGUID(Keys.Subtype)) ||
                 native.GetUInt32(Keys.VideoRotation,out var rotation).Success && rotation!=0)
                 throw new NotSupportedException("Expected an unrotated H.264 or HEVC source.");

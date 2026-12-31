@@ -22,15 +22,15 @@ internal static class HardwareVideo
     }
 
     internal static T Write<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
+        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump, bool export = false, Action<string>? describeEncoder = null)
     {
         MFStartup().CheckError();
-        try { return RecordCore(device, width, height, fps, destination, audio, strict, encoding, pump); }
+        try { return RecordCore(device, width, height, fps, destination, audio, strict, encoding, pump, export, describeEncoder); }
         finally { MFShutdown().CheckError(); }
     }
 
     private static T RecordCore<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
+        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump, bool export, Action<string>? describeEncoder)
     {
         using var manager = MFCreateDXGIDeviceManager();
         manager.ResetDevice(device).CheckError();
@@ -38,14 +38,16 @@ internal static class HardwareVideo
         settings.Set(SinkKeys.D3DManager, manager).CheckError();
         settings.Set(SinkKeys.ReadwriteEnableHardwareTransforms, true).CheckError();
         if (strict) settings.Set(HardwareOnly, true).CheckError();
-        settings.Set(SinkKeys.LowLatency, true).CheckError();
+        if (!export) settings.Set(SinkKeys.LowLatency, true).CheckError();
 
         using var output = MFCreateMediaType();
         bool hevc=encoding.Codec==CaptureCodec.Hevc;
         SetVideoType(output,hevc?VideoFormatGuids.Hevc:VideoFormatGuids.H264,width,height,fps);
         // eAVEncH265VProfile_Main_420_8 / eAVEncH264VProfile_High
         output.Set(Keys.Mpeg2Profile,hevc?1u:100u).CheckError();
-        output.Set(Keys.AvgBitrate,encoding.Bitrate(width,height,fps)).CheckError();
+        uint bitrate = export ? (uint)Math.Clamp((long)width * height * fps / 9, 1_500_000L, 56_000_000L)
+            : encoding.Bitrate(width,height,fps);
+        output.Set(Keys.AvgBitrate,bitrate).CheckError();
         using var input = MFCreateMediaType();
         SetVideoType(input, VideoFormatGuids.NV12, width, height, fps);
         input.Set(Keys.AllSamplesIndependent, true).CheckError();
@@ -65,7 +67,7 @@ internal static class HardwareVideo
         try
         {
             stream = writer.AddStream(output);
-            if ((long)width*height>2560*1440)
+            if (!export && (long)width*height>2560*1440)
             {
                 // CODECAPI_AVEncMPVGOPSize. Bound the dependency chain for new UHD
                 // recordings on encoders that accept the hint. Never require it.
@@ -80,8 +82,9 @@ internal static class HardwareVideo
         {
             throw new NotSupportedException("无法为当前画面创建 HEVC 编码器。请在「文件与画质」改用 H.264，或降低分辨率。",error);
         }
-        int audioStream = audio ? SessionAudio.AddStream(writer) : -1;
+        int audioStream = audio ? SessionAudio.AddStream(writer,export) : -1;
         writer.BeginWriting();
+        if (describeEncoder != null) describeEncoder(EncoderName(writer, stream));
         bool accepted=false;
         T report;
         try
@@ -98,6 +101,38 @@ internal static class HardwareVideo
         }
         writer.Finalize();
         return report;
+    }
+
+    private static string EncoderName(IMFSinkWriter writer, int stream)
+    {
+        // Query the actual transform chosen by the sink. A fast DXGI device by
+        // itself only proves where we rendered the canvas, not where we encoded.
+        try
+        {
+            using var chain = writer.QueryInterface<IMFSinkWriterEx>();
+            for (int i=0; i<8; i++)
+            {
+                chain.GetTransformForStream(stream,i,out var category,out var transform);
+                using (transform)
+                {
+                    if (category!=TransformCategoryGuids.VideoEncoder) continue;
+                    using var attributes=transform.Attributes;
+                    if (attributes==null) break;
+                    string Read(Guid key)
+                    {
+                        try { return attributes.GetString(key)?.Trim()??""; }
+                        catch (Exception) { return ""; }
+                    }
+                    string name=Read(TransformAttributeKeys.MftFriendlyNameAttribute);
+                    bool hardware=Read(TransformAttributeKeys.MftEnumHardwareUrlAttribute).Length!=0;
+                    if (name.Length is >0 and <=96 && !name.Any(char.IsControl) && name.IndexOfAny(['\\','/'])<0)
+                        return name;
+                    if (hardware) return "硬件编码";
+                }
+            }
+        }
+        catch (Exception) { /* Some drivers do not expose transform metadata. */ }
+        return "Windows 编码";
     }
 
     private static void SetVideoType(IMFMediaType type, Guid subtype, uint width, uint height, uint fps)

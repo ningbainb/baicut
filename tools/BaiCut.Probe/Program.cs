@@ -17,6 +17,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--layers-export",var path,var resolution,var variant] && int.TryParse(resolution,out int size))
+            return ExportChecks.Layers(Path.GetFullPath(path),size,variant).GetAwaiter().GetResult();
         if(args is ["--compare-export",var folder])return ExportChecks.Run(Path.GetFullPath(folder)).GetAwaiter().GetResult();
         if(args is ["--verify-live-preview","camera" or "microphone"])return InputChecks.Run(args[1]);
         if (args.Length == 3 && args[0] is "--endurance" or "--endurance-hevc" && int.TryParse(args[1], out int duration))

@@ -10,6 +10,7 @@ internal sealed partial class RecorderWindow
 
     private void Pick()
     {
+        if (_launchingStudio) return;
         LeaveRecorderGuide();
         if (Phase == RecorderPhase.Picking) { Dismiss(); return; }
         if (_studioMode > 0 && Phase == RecorderPhase.Idle) { OpenEditor(null, _studioMode); return; }
@@ -86,6 +87,7 @@ internal sealed partial class RecorderWindow
         _selection=selected;
         _activeSource = source;
         if (!_flow.Arm()) return;
+        _prompt?.MarkTakeStart();
         _sheet = Sheet.None;
         _sourceName = _crop is { } box ? $"区域 · {box.Width} × {box.Height}" : source.Name;
         _choices = [];

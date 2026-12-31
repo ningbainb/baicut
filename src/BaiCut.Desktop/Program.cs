@@ -14,6 +14,9 @@ internal static class Program
     internal static string? EditorCheck { get; private set; }
     internal static uint FixturePid { get; private set; }
     internal static bool SurfaceCheck { get; private set; }
+#if BAICUT_DIAGNOSTICS
+    internal static bool LiveStudioPreview { get; private set; }
+#endif
     private static RecorderApp? _app;
     internal static void Trace(string s)
     {
@@ -32,6 +35,16 @@ internal static class Program
         if (args.Length == 0 && BaiCut.Media.Windows.AppStorage.Portable &&
             string.Equals(Path.GetFileName(Environment.ProcessPath), "BaiCut.Editor.exe", StringComparison.OrdinalIgnoreCase))
             Editing = true;
+#if BAICUT_DIAGNOSTICS
+        if (args is ["--check-studio" or "--verify-studio-preview",var check] && Directory.Exists(check))
+        {
+            LiveStudioPreview=args[0]=="--verify-studio-preview";
+            Editing=true;
+            StudioMode=1;
+            Inspect=Path.GetFullPath(check);
+            Environment.SetEnvironmentVariable(StudioRequest.Variable,null);
+        }
+#endif
         if (args.Length > 0 && args[0] == "--check-editor")
         {
 #if BAICUT_DIAGNOSTICS
@@ -136,6 +149,13 @@ public sealed partial class RecorderApp : Application
         Program.Trace("Resources ready");
     }
 
+    private void OpenEditor(string? path)
+    {
+        var editor = new EditorWindow();
+        editor.ShowEditor(path);
+        _editor = editor;
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         try
@@ -143,8 +163,12 @@ public sealed partial class RecorderApp : Application
             Program.Trace("Launch");
             if (Program.Editing)
             {
-                _editor = new EditorWindow();
-                _editor.ShowEditor(Program.EditorPath);
+                if (Program.StudioMode != 0)
+                {
+                    _editor = new EditorWindow(studioOnly:true);
+                    _editor.ShowStudio(Program.StudioMode==2,StudioRequest.Take(),OpenEditor);
+                }
+                else OpenEditor(Program.EditorPath);
                 return;
             }
             _window = new RecorderWindow();

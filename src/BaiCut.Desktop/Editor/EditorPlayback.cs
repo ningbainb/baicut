@@ -43,6 +43,7 @@ internal sealed partial class EditorWindow
     // or in a minimized window. Keep only the inexpensive time mapping.
     private void ParkPreview(bool parked)
     {
+        parked |= _exportCancel != null;
         if(_closed || parked==_parked)return;
         _parked=parked;
         if(_originalFrames!=null)_originalFrames.Parked=parked;

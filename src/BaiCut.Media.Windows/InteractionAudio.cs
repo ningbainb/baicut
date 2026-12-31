@@ -21,7 +21,19 @@ public static class InteractionAudio
 
     public static async Task<bool> AttachAsync(MediaComposition sequence, EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CancellationToken token = default)
     {
-        if (!edit.Sounds.Enabled) return false;
+        string? path = await Soundtrack(edit, files, token).ConfigureAwait(false);
+        if(path == null) return false;
+        var file = await StorageFile.GetFileFromPathAsync(path);
+        var track = await BackgroundAudioTrack.CreateFromFileAsync(file);
+        track.Volume = 1.0;
+        sequence.BackgroundAudioTracks.Add(track);
+        return true;
+    }
+
+    internal static async Task<string?> Soundtrack(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
+        CancellationToken token)
+    {
+        if (!edit.Sounds.Enabled) return null;
         var cues = await Task.Run(() => InteractionSoundSynth.CollectCues(
             edit,
             id => files.TryGetValue(id, out var a) ? a.Pointer?.Samples : null,
@@ -30,15 +42,11 @@ public static class InteractionAudio
                 if (!files.TryGetValue(clip.SourceId, out var a) || a.Pointer is not { } ptr) return null;
                 return ptr.For(clip).Shots;
             })).ConfigureAwait(false);
-        if (cues.Count == 0) return false;
+        if (cues.Count == 0) return null;
 
         string path = await Task.Run(() => PrepareMix(edit,cues,token),token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        var file = await StorageFile.GetFileFromPathAsync(path);
-        var track = await BackgroundAudioTrack.CreateFromFileAsync(file);
-        track.Volume = 1.0;
-        sequence.BackgroundAudioTracks.Add(track);
-        return true;
+        return path;
     }
 
     // Cache by the render inputs. Revisiting an edit no longer synthesizes and hashes

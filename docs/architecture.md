@@ -1,5 +1,21 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 26 · 内置多轨导出和读稿卡
+
+本节优先于下文的历史实现。[对照的 Mac 代码与平台差异](mac-parity.md#alpha-26)。
+
+**口播启动**　从录制条启动时只创建准备页，等 WinUI 的 `Loaded` 事件和 `XamlRoot` 就绪后再挂载输入控件。取消后直接退出子窗口，保存后才创建带时间线的剪辑台。已有工程中的摄像头入口仍使用对话框。设备预览在开始录制前异步释放。`eng/check-ui.ps1` 使用模拟端点验证首次加载和退出。
+
+**导出顺序**　先检查未变更的成片和符合条件的原画直出，再走 `DirectExport`。使用 Windows 自带的 Media Foundation、D3D11 与 Direct2D，无新增运行时或外部程序依赖。已安装 FFmpeg 时可以明确勾选单片备用路径，默认关闭。其他降级顺序为系统硬件优先转码、精确时间线合成。每次写在目标文件夹独立的临时文件，检查尺寸、时长和音轨后才发布。取消时不发布部分输出。
+
+**设备和时钟**　`GraphicsDevices` 按系统高性能排序，核对视频编码能力后创建设备。各角度的 [DXVA 读取](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-source-reader-d3d-manager)、NV12 转换、GPU 合成和编码优先使用同一台设备。驱动返回普通内存时，仅对相应角度上传 NV12。写入端启用 [硬件转换](https://learn.microsoft.com/en-us/windows/win32/medfound/mf-readwrite-enable-hardware-transforms)。通过 [IMFSinkWriterEx 的实际转换链](https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsinkwriterex-gettransformforstream) 获取编码器名称或[硬件标志](https://learn.microsoft.com/en-us/windows/win32/medfound/mft-enum-hardware-url-attribute)。无法确认时仅反馈 Windows 编码。设备失效、HDR、非方形像素、不支持的旋转或解码格式可以回到系统合成。
+
+**资源上限**　90 kHz 时间线上的绝对边界直接换算为输出帧时间和 48 kHz 样本序号。主轨和每个活跃机位各保留最近一次转换结果。同源同时刻的画中画复用主图。最多同时 6 路独立叠加视频，独立机位像素和上限为三幅 4K。超限转兼容路径。字幕变形沿用预览的 `Timing`、`Reveal`、`Pose`。文字、贴图和按键提示使用带透明度的 GPU 位图，最多 24 项、目标预算 32 MiB，单幅超限允许独占。主帧、所有可见机位、标题、字幕和动画阶段一致时才复用合成，仍按输出帧率逐帧送入样本池。音频以不超过 2,048 个立体声帧的块混合，连续且等音量的主轨切点共用读流。
+
+**录制保护**　`CaptureActivity` 通过同一登录会话内的事件句柄表达录制存在与负载，不传画面、路径或声音。录制端在回调以外统计压力，事件计数上升或队列积压 3 帧时进入 1.5 秒恢复期。导出端按约 60 ms 间隔重新检查。录制并行期间降低导出设备优先级，普通分辨率与 4K 分别至少间隔 60、100 ms 送帧，繁忙时扩至 320 ms。输出时间戳独立计算，不丢输出帧。已经进入系统兼容编码的任务和第三方软件不受控制。
+
+**提词器**　保持单个排除录制的窗口。在实际客户区测量原生裁切，禁止额外的非客户区绘制和 [DWM 外框](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute)，去掉与稿纸同尺寸的阴影位图。普通稿纸与读稿卡在同一窗口切换。读稿卡按 UTF-16 光标还原起读句，长文稿后台排版并忽略旧请求。编辑、收起时停止翻行。手动翻行消耗当前语音前缀，重录重置识别上下文。仅开麦并启用跟行时订阅本机输入。
+
 ## Alpha 25 · 取景、剪辑与导出
 
 本节描述当前行为。参考 [DogSC v0.4.4 的交互与差异](mac-parity.md#alpha-25-交互对照)。工程格式沿用 14，无新增常驻服务。

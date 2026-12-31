@@ -150,7 +150,7 @@ internal sealed class SessionAudio : IDisposable
         }
     }
 
-    internal static int AddStream(IMFSinkWriter writer)
+    internal static int AddStream(IMFSinkWriter writer,bool export=false)
     {
         using var output = MFCreateMediaType();
         using var input = MFCreateMediaType();
@@ -162,7 +162,7 @@ internal sealed class SessionAudio : IDisposable
             type.Set(Keys.AudioBitsPerSample, 16U).CheckError();
         }
         output.Set(Keys.Subtype, AudioFormatGuids.Aac).CheckError();
-        output.Set(Keys.AudioAvgBytesPerSecond, 20_000U).CheckError();
+        output.Set(Keys.AudioAvgBytesPerSecond, export ? 24_000u : 20_000U).CheckError();
         output.Set(Keys.AacPayloadType, 0U).CheckError();
         input.Set(Keys.Subtype, AudioFormatGuids.Pcm).CheckError();
         input.Set(Keys.AudioBlockAlignment, 4U).CheckError();

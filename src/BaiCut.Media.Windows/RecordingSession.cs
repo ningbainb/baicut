@@ -127,7 +127,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 {
                     using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop,mask);
                     using var stems = audio.OpenStems(partial);
-                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory,reserve);
+                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory,reserve,activity);
                     stems?.Finish();
                     return report;
                 });
@@ -203,7 +203,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         int SourceGaps, int ArrivalGaps, int SlowConversions, int SlowWrites, int RecoveredUpdates);
 
     private Statistics Pump(VideoBridge bridge, Direct3D11CaptureFramePool pool, GraphicsCaptureSession session,
-        SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder,int reserve)
+        SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder,int reserve,CaptureActivity activity)
     {
         IMFSample? pending = null;
         long submitted = 0;
@@ -267,6 +267,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     if (next is not null) Submit(next, now);
                 }
 
+                // Signal outside both the WGC callback and the GPU lock.
+                activity.Observe(Dropped + slowWrites + Volatile.Read(ref bridge.ArrivalGaps) +
+                    Volatile.Read(ref bridge.SlowConversions), bridge.Ready.Count);
                 if (pending is not null) audio.WriteThrough(Elapsed.Ticks, false, audioWriter);
                 if (startup.ElapsedMilliseconds >= nextDiskCheck)
                 {
@@ -340,7 +343,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 if (_finished || owner.Stopping) return;
                 try
                 {
-                    SizeInt32 resized;
+                    SizeInt32 resized=default;
+                    // A callback can arrive late after the scheduler was busy.
+                    // Drain at most one pool, and return every surface immediately.
+                    for (int n=0; n<_budget.CaptureFrames; ++n)
                     using (var frame = pool.TryGetNextFrame())
                     {
                         if (frame is null) return;
@@ -349,8 +355,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                         if (resized.Width == _size.Width && resized.Height == _size.Height)
                         {
                             Enqueue(frame);
-                            return;
+                            if (owner.Stopping || n+1==_budget.CaptureFrames) return;
+                            continue;
                         }
+                        break;
                     }
                     if (crop != null || mask!=null)
                     {

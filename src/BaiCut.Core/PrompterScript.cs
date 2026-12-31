@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BaiCut.Core;
 
-// Reading cues and local speech alignment adapted from DogSC v0.4.4
+// Reading cues and local speech alignment adapted from DogSC v0.4.5
 // StudioPrompterScript.swift. See third_party/dogsc/LICENSE (MIT).
 public sealed class PrompterScript
 {
@@ -89,13 +89,29 @@ public sealed class PrompterScript
         Seek(nearest);
     }
 
+    // Seeking to a saved position starts a new reading, even on the same line.
     public void Seek(int index)
     {
+        NewUtterance();
+        CorrectLine(index);
+    }
+
+    public void CorrectLine(int index)
+    {
         Index=Math.Clamp(index,0,Math.Max(0,Count-1));
+        // A hand correction consumes the recognizer's current prefix. The
+        // same partial result must not immediately move the cursor back.
+        _consumed=_previous.Length;
+        OffScript=false;
+    }
+
+    public void NewUtterance()
+    {
         _previous="";
         _consumed=0;
         OffScript=false;
     }
+
     public void SeekOffset(int offset)
     {
         int lo=0,hi=Count;

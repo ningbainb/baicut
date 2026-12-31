@@ -20,6 +20,7 @@ try {
         if ($LASTEXITCODE) {throw "Cannot create the test video."}
     }
     if ($IncludeSpeech) { $null=New-Item -ItemType File -Path (Join-Path $dest.FullName 'full.bench') }
+    if($PromptSpeech){ $null=New-Item -ItemType File -Path (Join-Path $dest.FullName 'card.bench') }
     if($PromptSpeech -or $IncludeSpeech){
         # Synthesize directly into this isolated folder. No live audio input.
         $voice=New-Object -ComObject SAPI.SpVoice
@@ -47,7 +48,10 @@ try {
         if($trace -notmatch 'Synthetic recognition .*, next line 1' -or $trace -notmatch 'Completed prompt checks'){
             throw 'Local prompter did not advance.'
         }
-        foreach($name in 'prompter','camera-prompt','settings','live'){
+        if ($trace -notmatch 'Card edit, 1/2/3 rows' -or $trace -notmatch 'Rounded prompter edges verified'){
+            throw 'Reading card or clip check failed.'
+        }
+        foreach($name in 'prompter','camera-prompt','settings','live','cue-card','cue-one'){
             if((Get-Item -LiteralPath (Join-Path $dest.FullName "$name.png")).Length -lt 800){throw "Missing render $name"}
         }
         Write-Host "Prompt checks passed in $($dest.FullName)"
@@ -87,6 +91,17 @@ try {
             }
             if ($contrast -lt 35){throw "No artwork in $name"}
         } finally {$frame.Dispose()}
+    }
+    # The recorder's standalone camera entry must wait for Loaded and must
+    # not mount a timeline. --check-studio uses synthetic endpoints only.
+    $studio = New-Item -ItemType Directory -Path (Join-Path $dest.FullName 'studio')
+    $entry = Start-Process -FilePath $binary -ArgumentList ('--check-studio "'+$studio.FullName+'"') -WindowStyle Hidden -PassThru
+    if (!$entry.WaitForExit(15000)) { throw 'Camera setup did not return.' }
+    $log=Get-Content -LiteralPath (Join-Path $studio.FullName 'trace.txt') -Raw
+    if ($entry.ExitCode -or $log -notmatch 'Studio setup ready; attached root, no editor' -or
+        $log -notmatch 'Simulated camera and waveform mounted without acquiring devices' -or
+        (Test-Path -LiteralPath (Join-Path $studio.FullName 'failure.txt'))) {
+        throw 'Standalone camera setup regression.'
     }
     Write-Host "Visual checks passed in $($dest.FullName)"
 } finally { Pop-Location }

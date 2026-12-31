@@ -73,8 +73,16 @@ public sealed class VideoAsset
         result.TrimTimeFromStart = begin;
         result.TrimTimeFromEnd = result.OriginalDuration - end;
         result.Volume = edit.Volume;
+        if (video && Effect(edit,timelineStart,look,prepared) is { } effect)
+            result.VideoEffectDefinitions.Add(effect);
+        return result;
+    }
+
+    internal global::Windows.Media.Effects.VideoEffectDefinition? Effect(EditClip edit,long timelineStart,
+        CanvasLook look,FollowTrack? prepared)
+    {
         look = look.ForClip(edit);
-        if (video && (edit.Regions != null || edit.Spatial != null || edit.Pointer != null || look.GpuFx))
+        if (edit.Regions != null || edit.Spatial != null || edit.Pointer != null || look.GpuFx)
         {
             FollowTrack plan;
             if (edit.Pointer is { } settings)
@@ -87,11 +95,11 @@ public sealed class VideoAsset
             {
                 plan = new FollowTrack([], edit.Start, edit.Length, new PointerLook(LensMode.CursorOnly, Visible: false, Rings: false));
             }
-            result.VideoEffectDefinitions.Add(EffectBridge.Create(plan, timelineStart,
+            return EffectBridge.Create(plan, timelineStart,
                 look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
-                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background, edit.Regions));
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background, edit.Regions);
         }
-        return result;
+        return null;
     }
 
     public MediaComposition Original(EditClip? cut = null, CanvasLook look = default, FollowTrack? prepared = null)
@@ -344,7 +352,7 @@ public static partial class EditorMedia
 
     public static async Task<string> Export(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
         int resolution, int fps, string directory, string title, IProgress<double>? progress, CancellationToken token,
-        IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264,bool accelerate=true,IProgress<string>? status=null,bool vendor=true,
+        IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264,bool accelerate=true,IProgress<string>? status=null,bool vendor=false,
         Func<Task>? beforeEncoding=null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
@@ -397,17 +405,20 @@ public static partial class EditorMedia
         if (codec != ExportCodec.Audio && beforeEncoding != null && RecordingActive)
             await beforeEncoding();
         token.ThrowIfCancellationRequested();
-        if(accelerate && vendor && codec!=ExportCodec.Audio && ClipRenderer.Available)
+        if(accelerate && codec!=ExportCodec.Audio)
         {
             try
             {
-                bool encoded;
-                try
+                bool encoded=await DirectExport(edit,files,tracks,size,request,tmp,progress,status,token);
+                if (!encoded && vendor && ClipRenderer.VendorToolsAvailable && !RecordingActive)
                 {
-                    encoded=await Task.Run(()=>VendorCut(first,edit,size,request,tmp,progress,status,token),token);
+                    try
+                    {
+                        encoded=await Task.Run(()=>VendorCut(first,edit,size,request,tmp,progress,status,token),token);
+                    }
+                    catch(Exception e)when(!token.IsCancellationRequested && e is not (OutOfMemoryException or OperationCanceledException))
+                    {encoded=false;}
                 }
-                catch(Exception e)when(!token.IsCancellationRequested && e is not (OutOfMemoryException or OperationCanceledException))
-                {encoded=false;}
                 token.ThrowIfCancellationRequested();
                 if(encoded)
                 {

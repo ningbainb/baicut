@@ -65,12 +65,15 @@ internal sealed partial class RecorderWindow
         };
         if (stopping)
             backing.Children.Add(Box(side / 3d, side / 3d, 2.6, Inverse));
+        else if (_launchingStudio)
+            backing.Children.Add(new ProgressRing { Width=19,Height=19,IsActive=true,Foreground=Inverse });
         else
         {
             backing.Children.Add(new Ellipse { Width = 19, Height = 19, Stroke = Inverse, StrokeThickness = 1.55 });
             backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
         }
         string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
+            : _launchingStudio ? "正在打开准备窗口"
             : _studioMode == 1 ? "打开摄像头口播" : _studioMode == 2 ? "选择视频采集设备" : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
@@ -143,6 +146,7 @@ internal sealed partial class RecorderWindow
             _sheet is Sheet.Settings or Sheet.Files ? Wash : null), 236, 6);
         _brandAnchor = Place(bar, TakeKey(false, 38), 288, 6);
         Grip(bar, 334);
+        bar.IsHitTestVisible=!_launchingStudio;
         return bar;
     }
 
@@ -150,7 +154,7 @@ internal sealed partial class RecorderWindow
     private bool _studioMirror,_studioBeauty;
     private void SwitchMode(int direction)
     {
-        if (Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
+        if (_launchingStudio || Phase is not (RecorderPhase.Idle or RecorderPhase.Picking)) return;
         _wheelDirection = direction;
         if(_sheet==Sheet.Input)_sheet=Sheet.None;
         int current = _studioMode > 0 ? 2 + _studioMode : _settings.Region ? 2 : _settings.Screen ? 1 : 0;

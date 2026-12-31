@@ -496,9 +496,9 @@ internal sealed partial class RecorderWindow
             _launchingStudio=true;
             _inputRevision++;
             _sheet=Sheet.None;
+            _toast=null;
             Render(false);
-            try{await _preview.Stop().WaitAsync(TimeSpan.FromSeconds(5));}
-            finally{_launchingStudio=false;}
+            await _preview.Stop().WaitAsync(TimeSpan.FromSeconds(5));
             if(_closing || _session!=null || _sheet!=Sheet.None)return;
             var args = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             args.Environment[AppUpdates.ParentVariable] = Environment.ProcessId.ToString();
@@ -512,8 +512,16 @@ internal sealed partial class RecorderWindow
             else if (path != null) args.ArgumentList.Add(path);
             _prompt?.Suspend();
             _script.Flush();
-            using var editor = Process.Start(args);
-            if (editor == null) {SyncPrompt();return;}
+            using var editor = Process.Start(args) ?? throw new InvalidOperationException("启动进程失败。");
+            if (studio>0)
+            {
+                // Keep the busy indicator visible during a cold start without blocking WinUI.
+                try { await Task.Run(()=>editor.WaitForInputIdle(1500)); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+                { /* A child that has already exited no longer has a message queue. */ }
+            }
+            _launchingStudio=false;
+            if (_closing) return;
             _sheet = Sheet.None;
             _shadow.Hide();
             AppWindow.Hide();
@@ -534,8 +542,20 @@ internal sealed partial class RecorderWindow
         }
         catch (Exception ex)
         {
+            _launchingStudio=false;
+            if (_closing) return;
             AppWindow.Show();
-            ShowError("无法打开剪辑台。" + ex.Message);
+            SyncPrompt();
+            string target=studio switch {1=>"口播设置",2=>"设备设置",_=>"剪辑台"};
+            ShowError("无法打开"+target+"。" + ex.Message);
+        }
+        finally
+        {
+            if (_launchingStudio)
+            {
+                _launchingStudio=false;
+                if (!_closing) Render(false);
+            }
         }
     }
 

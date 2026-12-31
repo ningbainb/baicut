@@ -53,7 +53,7 @@ internal sealed partial class EditorWindow : Window
     private EditSnapshot Edit => _session!.Current;
     private bool Ready => !_closed && _session != null && !_loading;
 
-    internal EditorWindow()
+    internal EditorWindow(bool studioOnly=false)
     {
         Title = "BaiCut · 剪辑";
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -61,6 +61,14 @@ internal sealed partial class EditorWindow : Window
         _root.Background = ColorOf(Chrome);
         _root.RequestedTheme = ElementTheme.Light;
         Content = _root;
+        _clock = DispatcherQueue.CreateTimer();
+        _studioOnly = studioOnly;
+        if (studioOnly)
+        {
+            _root.RowDefinitions.Clear();
+            _root.Background = ColorOf(Paper);
+            return;
+        }
         if (AppWindow.Presenter is OverlappedPresenter frame) frame.SetBorderAndTitleBar(true, false);
         Put(_root, _body, 0, 1);
         ReadPreferences();
@@ -86,7 +94,6 @@ internal sealed partial class EditorWindow : Window
         _toastBox.IsHitTestVisible = false;
         _toastText.TextWrapping = TextWrapping.Wrap;
         Put(_root, _toastBox, 0, 1);
-        _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromMilliseconds(20);
         _clock.Tick += (_, _) => PlaybackTick();
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnEditorKey), true);
@@ -222,8 +229,7 @@ internal sealed partial class EditorWindow : Window
                 RefreshCatalog();
                 Notify("发现新版本，可在项目库或剪辑设置中更新。");
             }, () => _closed);
-        if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2,StudioRequest.Take()));
-        else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
+        if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
         else
         {
             OpenCatalog();
@@ -270,6 +276,7 @@ internal sealed partial class EditorWindow : Window
     private async void Notify(string text)
     {
         if (_closed || string.IsNullOrEmpty(text)) return;
+        if (_studioOnly) { _studioNotice=text; return; }
         int id = ++_noticeId;
         _toastText.Text = text;
         _toastBox.Visibility = Visibility.Visible;

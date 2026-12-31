@@ -80,6 +80,8 @@ internal sealed partial class EditorWindow
             var grip=Put(bar,new Grid{Background=ColorOf(0,0)},2);
             grip.Children.Add(new Border{Background=ColorOf(White,95),Width=26,Height=3,CornerRadius=new(2),Margin=new(0,0,26,0)});
             AttachDrag(grip);
+            _card.PointerEntered+=(_,_)=>{_hoverCard=true;Update();};
+            _card.PointerExited+=(_,_)=>{_hoverCard=false;Update();};
             _host.SizeChanged+=(_,_)=>Position();
             _card.SizeChanged+=(_,_)=>Position();
             _continuous=Copy("",_font,White,540);
@@ -220,6 +222,7 @@ internal sealed partial class EditorWindow
         private double ReadingFont(int size,int rows)=>
             Math.Min(size,Math.Max(12,Math.Floor((_stageWidth*9/16-72)/(rows*1.32))));
 
+        private bool _hoverCard;
         private void SetRows(int rows)
         {
             _store.Change(_store.Draft with {Lines=rows});
@@ -264,6 +267,7 @@ internal sealed partial class EditorWindow
             _status.Visibility=_status.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
             _up.IsEnabled=Current>0;
             _down.IsEnabled=Current+1<_script.Count;
+            _up.Opacity=_down.Opacity=_hoverCard || !_listening || _notice!=null?1:.45;
             if(_timed)return;
             int rows=_store.Draft.Lines,first=_script.VisibleStart(rows);
             for(int i=0;i<rows;i++)
@@ -271,7 +275,8 @@ internal sealed partial class EditorWindow
                 var line=_glyphs[i];
                 bool current=first+i==_script.Index;
                 string next=_script.TextAt(first+i);
-                line.Opacity=current?1:.64;
+                line.Opacity=current?1:.68;
+                line.FontWeight=new Windows.UI.Text.FontWeight{Weight=current?(ushort)620:(ushort)400};
                 if(line.Text!=next)
                 {
                     line.Text=next;
@@ -283,7 +288,7 @@ internal sealed partial class EditorWindow
         private void Seek(int index)
         {
             Interlocked.Increment(ref _epoch);
-            _script.Seek(index);
+            _script.CorrectLine(index);
             if(_timed)
             {
                 _clock.Pause();
@@ -362,8 +367,14 @@ internal sealed partial class EditorWindow
             if(_editor.Text!=_store.Draft.Text)_editor.Text=_store.Draft.Text;
             _editor.Select(Math.Min(_script.Offset,_editor.Text.Length),0);
             _read.IsEnabled=_script.Count>0;
-            _editor.Focus(FocusState.Programmatic);
+            if (_editor.IsLoaded) _editor.Focus(FocusState.Programmatic);
+            else _editor.Loaded+=FocusDraft;
             Update();
+            void FocusDraft(object sender,RoutedEventArgs args)
+            {
+                _editor.Loaded-=FocusDraft;
+                if(!_ended && Editing && Showing) _editor.Focus(FocusState.Programmatic);
+            }
         }
         internal void Commit(){if(Editing)FinishEdit(false);}
         private void FinishEdit(bool fromCaret)
@@ -414,7 +425,7 @@ internal sealed partial class EditorWindow
 
         internal void Start(DeviceTake camera)
         {
-            if(!_ended && _voice)_listener=Listen(camera);
+            if(!_ended && _voice){_script.NewUtterance();_listener=Listen(camera);}
         }
         private async Task Listen(DeviceTake camera)
         {

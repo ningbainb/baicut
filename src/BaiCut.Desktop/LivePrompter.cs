@@ -23,10 +23,23 @@ internal sealed partial class RecorderWindow
         {
             if(_voiceButton==null)return;
             string name=!_voiceArmed?"开启语音跟行":_hearing?"关闭语音跟行":"关闭语音跟行（等待麦克风录制）";
-            _voiceButton.Content=_owner.Icon("mic",_voiceArmed?_owner.Accent:_owner.Secondary,15);
-            _voiceButton.Background=_voiceArmed?_owner.Wash:Empty;
-            AutomationProperties.SetName(_voiceButton,name);
-            ToolTipService.SetToolTip(_voiceButton,name);
+            if(AutomationProperties.GetName(_voiceButton)!=name)
+            {
+                _voiceButton.Content=_owner.Icon("mic",_voiceArmed?_owner.Accent:_owner.Secondary,15);
+                _voiceButton.Background=_voiceArmed?_owner.Wash:Empty;
+                AutomationProperties.SetName(_voiceButton,name);
+                ToolTipService.SetToolTip(_voiceButton,name);
+            }
+            if(_cardMode)
+            {
+                if(AutomationProperties.GetName(_listen)!=name)
+                {
+                    _listen.Content=_owner.Icon("mic",_voiceArmed?Ink(0x8ED0FF):Ink(0xffffff),14);
+                    AutomationProperties.SetName(_listen,name);
+                    ToolTipService.SetToolTip(_listen,name);
+                }
+                ControlAlpha();
+            }
         }
 
         private void ToggleVoice()
@@ -36,17 +49,20 @@ internal sealed partial class RecorderWindow
             if(!_owner._microphone){_owner.Toast("先开启录制麦克风，提词器不会自行开启设备");return;}
             if(!SpeechReader.Available){_owner.Toast("请在剪辑台的字幕设置准备本机语音模型");return;}
             _scroll.Pause();
-            _startOffset=_readOffset=_text.SelectionStart;
+            _resumeTimed=_resumeMemo=false;
+            _resumeVoice=false;
+            _startOffset=_readOffset=_cardMode?_script.Offset:_text.SelectionStart;
             _voiceArmed=true;
             SyncSpeech();
-            if(!_hearing)_owner.Toast("录制开始后按语音跟行，点稿件恢复手动");
+            if(!_hearing)_owner.Toast("录制开始后按语音跟行，再点麦克风恢复手动");
         }
 
         internal void RestartReading()
         {
-            if (!_voiceArmed) return;
+            if (!_voiceArmed && !_cardMode) return;
             StopSpeech();
             _readOffset = _startOffset;
+            if(_cardMode){_script.SeekOffset(_startOffset);UpdateCard(false);}
         }
 
         private void ManualScroll()
@@ -68,7 +84,9 @@ internal sealed partial class RecorderWindow
 
         internal void SyncSpeech()
         {
-            if(!_voiceArmed || _shutdown || !IsShowing)return;
+            if(_shutdown || !IsShowing)return;
+            SyncReadingClock();
+            if(!_voiceArmed)return;
             if(!_owner._microphone){ManualScroll();return;}
             var session=_owner._session;
             bool active=session is {IsLive:true,Stopping:false} && !_owner._muted && _owner.Phase==RecorderPhase.Live;
@@ -86,10 +104,12 @@ internal sealed partial class RecorderWindow
             {
                 await previous;
                 lifetime.Token.ThrowIfCancellationRequested();
-                string text=_text.Text;
+                string text=_text.Text.ReplaceLineEndings("\r");
                 bool chinese=text.Take(1200).Any(c=>c is >= '\u3400' and <= '\u9fff');
-                var script=await Task.Run(()=>new PrompterScript(text,16),lifetime.Token);
+                int columns=PromptCardLayout.Measure(Draft.Width,Draft.Font,Draft.Lines).Columns;
+                var script=_cardMode?_script:await Task.Run(()=>new PrompterScript(text,columns),lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
+                script.NewUtterance();
                 script.SeekOffset(_readOffset);
                 Reveal(script);
                 await session.FollowPrompt(chinese,Epoch,phrase=>
@@ -102,8 +122,9 @@ internal sealed partial class RecorderWindow
                         try
                         {
                             int previousLine=script.Index;
+                            bool off=script.OffScript;
                             script.Hear(phrase);
-                            if(script.Index!=previousLine)Reveal(script);
+                            if(script.Index!=previousLine || off!=script.OffScript)Reveal(script);
                         }
                         catch(Exception){ManualScroll();}
                     });
@@ -125,6 +146,7 @@ internal sealed partial class RecorderWindow
 
         private void Reveal(PrompterScript script)
         {
+            if(_cardMode){if(ReferenceEquals(script,_script))UpdateCard(true);return;}
             if(script.Count==0 || _view.ViewportHeight<1)return;
             _readOffset=script.Offset;
             var box=_text.GetRectFromCharacterIndex(_readOffset,false);

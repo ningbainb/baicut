@@ -1,6 +1,19 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.25 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.26 本地预览版**，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+
+## Alpha 26
+
+从录制条点蓝色键进入独立口播准备窗口，保存后才加载剪辑台。录制条保留选项滑动和颜色反馈，去掉按钮及弹出面板的缩放，面板只淡入 125 ms。
+
+| 参考代码 | Windows 落地 | 保留的差异 |
+| --- | --- | --- |
+| [DirectExportPipeline](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/DirectExportPipeline.swift) | 不可变快照、独立视频时钟、按活跃区间分配解码器、静帧合成复用、GPU 样本池。保留主轨效果，按顺序合成画中画、标题、动效卡片、双语字幕和按键提示 | 采用 D3D11、Direct2D 和 Media Foundation。仍缺少 Mac 的分段后台预渲染与跨版本成片片段缓存 |
+| [ExportPreparationPacer](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/ExportPreparationPacer.swift) | 录屏与导出共享活动、繁忙信号。按帧限速。剪辑台导出期间暂停原画准备 | Windows 对录制负载让步，系统兼容转码器无法逐帧控制 |
+| [RecorderMemo](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderMemo.swift) 与 [EditorSlider](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/EditorControls.swift#L42) | 390 × 420 编辑浮窗、16 DIP 圆角，8 档速度、16–40 字号、只调背景、双击复位。按客户区应用原生裁切 | 去掉在透明边缘容易穿透的独立阴影层。Windows 的窗口裁切和字形抗锯齿与 AppKit 不同 |
+| [StudioPrompter](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/StudioPrompter.swift) 和 [StudioPrompterScript](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/StudioPrompterScript.swift) | 1–3 行、当前句强调、改稿保留句子、从光标读、重录回位、定速与语音跟行、偏稿提醒 | 录屏浮窗也可切到口播式卡片。WinUI 使用 UTF-16 偏移和估算字宽，本机 Whisper 处理短滑窗，分行与语音结果可能存在差异 |
+
+[使用与截图](guide.md#alpha-26-多轨导出与读稿卡) · [实测](performance.md#alpha-26-多轨导出和长录)
 
 ## Alpha 25 交互对照
 
@@ -26,7 +39,7 @@
 | 输入设备 | 摄像头面板有实时取景、镜像、720p / 1080p。麦克风面板有 44 柱音量历史。关闭面板释放预览 | 本机摄像头帧和输入电平回调已验证。Alpha 25 已加入录制中的独立取景。热插拔和多设备兼容性仍需验证 |
 | 应用声音 | 窗口模式 → 扬声器 → 仅录所选窗口的应用。WASAPI 按进程树采集。切到屏幕后不自动扩大范围 | 同进程多窗口无法各自分离，独立的音频服务可能漏音。只验证了测试进程的静音通道，真实多应用隔离未验证 |
 | 录制状态 | 常态 300×48，紧凑 162×40。音量、组合键反馈、丢帧提醒和写入统计。时间、提词器、暂停、更多、停止与拖动手柄 | Windows 仍有独立静音和录制信息，字体、展开过渡和焦点逻辑存在差别。组合键仅使用现有的安全子集 |
-| 口播与设备 | 取景和电平预览、镜像、轻柔肤、暂停、重录与丢弃。保留起读位置，设备 ID 失效时中止重录 | 口播仍在剪辑器对话框内。镜像用 Windows 视频效果，柔肤依赖 FFmpeg。未用私人音视频测试成片 |
+| 口播与设备 | 取景和电平预览、镜像、轻柔肤、暂停、重录与丢弃。保留起读位置，设备 ID 失效时中止重录 | Alpha 26 从录制条进入独立口播窗口，在已有工程中调用时保留对话框。镜像用 Windows 视频效果，柔肤依赖 FFmpeg。未用私人音视频测试成片 |
 | 提词器、找回中断录制、帮助和更新 | 已核对菜单入口，提词器在录制态位于暂停左侧。新版标记功能收进「…」 | 提词器的语音跟行仍为试验功能。录制中断恢复和主动丢弃的回收站彼此独立 |
 
 **动效与读稿**　[窗口收放](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderIslandLayout.swift)按右侧固定、左侧裁剪实现。窗口尺寸使用同样的 225 ms 插值，浮窗淡入 180 ms，提示卡换行 150 ms。具体帧节奏由 WinUI 与桌面合成器决定。[口播提示卡](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompter.swift)和独立讲稿的交互已分开。Windows 按字宽估算分行，过宽时缩放单行，字体度量与 CoreText 仍有差别。

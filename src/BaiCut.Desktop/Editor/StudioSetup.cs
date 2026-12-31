@@ -14,18 +14,30 @@ internal sealed partial class EditorWindow
     private async Task<StudioPlan?> PrepareStudio(bool deviceMode,StudioRequest request,
         PrompterScript.Position? prior,bool allowFollow)
     {
+        Program.Trace($"Prepare studio loaded={_root.IsLoaded} root={_root.XamlRoot!=null}");
         var panel = Rail(10, true);
         panel.Width = 404;
         // Device enumeration starts only after the user explicitly opens this sheet.
-        var cameras = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-        if (_closed) return null;
-        if (cameras.Count == 0) { Notify(deviceMode ? "未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。" : "未检测到摄像头。"); return null; }
-        var inputs = await DeviceInformation.FindAllAsync(DeviceClass.AudioCapture);
-        int cameraIndex=Array.FindIndex(cameras.ToArray(),x=>x.Id==request.Camera);
-        int audioIndex=Array.FindIndex(inputs.ToArray(),x=>x.Id==request.Input);
+        static async Task<(string Id,string Name)[]> Sources(DeviceClass kind)
+        {
+#if BAICUT_DIAGNOSTICS
+            if (Program.Inspect!=null && !Program.LiveStudioPreview)
+                return [(kind.ToString(), "模拟输入")];
+#endif
+            var devices=await DeviceInformation.FindAllAsync(kind);
+            return devices.Select(x=>(x.Id,x.Name)).ToArray();
+        }
+        var cameras = await Sources(DeviceClass.VideoCapture);
+        if (_closed || _leavingStudio) return null;
+        if (cameras.Length == 0) { Notify(deviceMode ? "未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。" : "未检测到摄像头。"); return null; }
+        var inputs = await Sources(DeviceClass.AudioCapture);
+        if (_closed || _leavingStudio) return null;
+        _studioNotice=null;
+        int cameraIndex=Array.FindIndex(cameras,x=>x.Id==request.Camera);
+        int audioIndex=Array.FindIndex(inputs,x=>x.Id==request.Input);
         if((request.Camera!=null && cameraIndex<0) || (request.Audio && request.Input!=null && audioIndex<0))
         {
-            Notify("已选设备不在线，请在录制条重新选择。");
+            Notify("已选设备不在线，请重新检测或在录制条选择其他设备。");
             return null;
         }
         var choose = SelectBox(deviceMode ? "视频输入 · 摄像头或 UVC 采集卡" : "摄像头", cameras.Select(x => x.Name).ToArray(),Math.Max(0,cameraIndex));
@@ -67,7 +79,7 @@ internal sealed partial class EditorWindow
         Put(quality,resolution);Put(quality,format,2);
         panel.Children.Add(quality);
         var tip=Copy(deviceMode?"预览不保存，选择设备后再开始采集。":
-            "讲稿仅保存在本机，不进入画面。开启麦克风可看电平；勾选语音跟行后，试读和录制时均在本机识别。",12,Sub);
+            "讲稿仅保存在本机，不进入画面。开启麦克风可看电平。勾选语音跟行后，试读和录制时均在本机识别。",12,Sub);
         tip.TextWrapping=TextWrapping.Wrap;panel.Children.Add(tip);
 
         string? Input()=>microphone.IsChecked!=true?null:channels.SelectedIndex>0?inputs[channels.SelectedIndex-1].Id:
@@ -119,17 +131,62 @@ internal sealed partial class EditorWindow
         microphone.Click+=(_,_)=>Refresh();
         follow.Click+=(_,_)=>Refresh();
         usePrompt.Click+=(_,_)=>Refresh();
-        var prompt=new ContentDialog
-        {
-            XamlRoot=_root.XamlRoot,Title=deviceMode?"录制外接设备":"摄像头口播",
-            Content=new ScrollViewer{Content=panel,MaxHeight=Math.Min(656,Math.Max(285,_root.ActualHeight-210))},
-            PrimaryButtonText=deviceMode?"开始采集":"开始录制",CloseButtonText="取消"
-        };
-        prompt.Opened+=(_,_)=>{active=true;Refresh();};
-        prompt.Closing+=(_,_)=>{active=false;_=cameraPreview.Stop();_=levelPreview.Stop();};
+        string actionName=deviceMode?"开始采集":"开始录制";
         ContentDialogResult action;
-        _talking=prompt;
-        try {action=await prompt.ShowAsync();}
+        void ReadyForPreview()
+        {
+#if BAICUT_DIAGNOSTICS
+            if (Program.Inspect!=null)
+            {
+                usePrompt.IsChecked=false;
+                follow.IsChecked=false;
+                if(!Program.LiveStudioPreview)channels.SelectedIndex=1;
+                microphone.IsChecked=true;
+                show.IsChecked=true;
+            }
+#endif
+            active=true;
+            Refresh();
+#if BAICUT_DIAGNOSTICS
+            if (Program.Inspect!=null) _=InspectSetup();
+#endif
+        }
+#if BAICUT_DIAGNOSTICS
+        async Task InspectSetup()
+        {
+            try
+            {
+                if (Program.LiveStudioPreview) await Task.Delay(2900);
+                else
+                {
+                    await Task.Delay(180);
+                    if(_root.Children.Count!=1 || !cameraPreview.IsAttached || !levelPreview.IsAttached)
+                        throw new InvalidOperationException("Camera page controls not attached.");
+                    Program.Trace("Simulated camera and waveform mounted without acquiring devices.");
+                }
+            }
+            catch (Exception ex) { Program.Failure(ex); }
+            finally { _studioChoice?.TrySetResult(ContentDialogResult.None); }
+        }
+#endif
+        try
+        {
+            if(_studioOnly)
+                action=await StudioPage(panel, actionName, ReadyForPreview);
+            else
+            {
+                var prompt=new ContentDialog
+                {
+                    XamlRoot=_root.XamlRoot,Title=deviceMode?"录制外接设备":"摄像头口播",
+                    Content=new ScrollViewer{Content=panel,MaxHeight=Math.Min(656,Math.Max(285,_root.ActualHeight-210))},
+                    PrimaryButtonText=actionName,CloseButtonText="取消"
+                };
+                prompt.Opened+=(_,_)=>ReadyForPreview();
+                prompt.Closing+=(_,_)=>{active=false;_=cameraPreview.Stop();_=levelPreview.Stop();};
+                _talking=prompt;
+                action=await prompt.ShowAsync();
+            }
+        }
         finally
         {
             active=false;
@@ -137,7 +194,16 @@ internal sealed partial class EditorWindow
             cues?.Commit();
             cues?.Stop();
             await Task.WhenAll(cameraPreview.Stop(),levelPreview.Stop()).WaitAsync(TimeSpan.FromSeconds(6));
+#if BAICUT_DIAGNOSTICS
+            if (Program.LiveStudioPreview)
+            {
+                int frames=cameraPreview.Callbacks, levels=levelPreview.Callbacks;
+                await Task.Delay(125);
+                Program.Trace($"Live preview frames={frames}, meterCallbacks={levels}, released={cameraPreview.Callbacks==frames && levelPreview.Callbacks==levels}.");
+            }
+#endif
         }
+        if(Program.Inspect!=null || _leavingStudio)return null;
         if(!deviceMode)
         {
             store.Change(store.Draft with {CameraEnabled=usePrompt.IsChecked==true});

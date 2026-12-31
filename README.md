@@ -123,6 +123,10 @@
 <details>
 <summary>4K 原画跳转有多快？查看实测条件与逐组数据</summary>
 
+**Alpha 26 本地预览**　[画中画、字幕和读稿卡](docs/guide.md#alpha-26-多轨导出与读稿卡)。[摄像头口播](docs/guide.md#只拍口播)可以直接打开独立取景窗口，录好再剪。在时间线上叠两路画中画和动态双语字幕，直接用 Windows 显卡合成，无需单独安装 FFmpeg。录屏时，先写下讲稿，再从光标所在句切到三行读稿卡。[同素材对照与长录数据](docs/performance.md#alpha-26-多轨导出和长录)
+
+<img src="docs/images/alpha26-cue-card.png" width="390" alt="BaiCut 三行读稿卡，当前句居中，显示上下文、翻行、跟读和编辑按钮">
+
 **Alpha 25 本地预览**　[看图学快剪与录制](docs/guide.md#alpha-25-快剪与录制)。按 `Q`、`W` 去掉播放头一侧，剪辑时自动保存。录屏可悬浮取景、随声音翻稿，导出会显示实际路径和耗时。[30 分钟 HEVC 与导出实测](docs/performance.md#alpha-25-录制与导出)
 
 <img src="docs/images/alpha25-quick-trim.png" width="540" alt="时间线工具栏，撤销和重做右边依次为分割、裁去左侧、裁去右侧">

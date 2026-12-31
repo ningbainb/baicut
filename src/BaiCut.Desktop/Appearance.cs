@@ -107,30 +107,18 @@ internal sealed partial class RecorderWindow
             Width = width,
             Height = height,
             Background = rest,
-            CornerRadius = new CornerRadius(radius),
-            RenderTransformOrigin = new Windows.Foundation.Point(.5, .5),
-            RenderTransform = new ScaleTransform()
+            CornerRadius = new CornerRadius(radius)
         };
         AutomationProperties.SetName(b, title);
         if (hint) ToolTipService.SetToolTip(b, title);
         b.PointerEntered += (_, _) => b.Background = hot;
         b.PointerExited += (_, _) => b.Background = rest;
         b.Click += (_, _) => action();
-        if (_motion)
-        {
-            b.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(
-                (_, _) => Press(b, .94)), true);
-            b.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(
-                (_, _) => Press(b, 1)), true);
-            b.PointerCaptureLost += (_, _) => Press(b, 1);
-        }
+        // Keep text and glyphs on their original pixel grid. The button's
+        // background transition supplies feedback without a scale spring.
         return b;
     }
 
-    private static void Press(Button button, double scale)
-    {
-        if(button.IsLoaded)RecorderMotion.Spring(button,null,(float)scale);
-    }
 
     private static void Pulse(FrameworkElement ring)
     {
@@ -265,6 +253,12 @@ internal sealed partial class RecorderWindow
             case "folder":
                 const string f = "M2.2 6Q2.2 4.2 4 4.2H8L10 6.5H16Q17.8 6.5 17.8 8.3V14Q17.8 15.8 16 15.8H4Q2.2 15.8 2.2 14Z";
                 Line(f, true, .13); Line(f); break;
+            case "memo-up": Line("M4.5 12.5L10 7 15.5 12.5"); break;
+            case "memo-down": Line("M4.5 7.5L10 13 15.5 7.5"); break;
+            case "memo-edit": Line("M3 17L4 12.8 13.7 3.1Q14.8 2 16 3L17 4Q18 5.2 16.9 6.3L7.2 16Z M12.1 4.8L15.2 7.9"); break;
+            case "memo-settings":
+                Line("M3 6H6 M10 6H17 M3 14H10 M14 14H17");
+                Dot(8,6,2.4); Dot(12,14,2.4); break;
             case "script":
                 Rect(2.5,2,15,16,3);
                 Line("M5.8 6.1H14.2 M5.8 9.7H14.2 M5.8 13.3H10.5");

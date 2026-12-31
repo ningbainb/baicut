@@ -19,6 +19,12 @@ internal sealed class InputPreview
     private Task _released=Task.CompletedTask;
     private Preview? _current;
     private Panel? _attached;
+#if BAICUT_DIAGNOSTICS
+    private readonly Counter _metrics=new();
+    private sealed class Counter { public int Count; }
+    internal int Callbacks=>Volatile.Read(ref _metrics.Count);
+    internal bool IsAttached=>_current?.View.XamlRoot!=null;
+#endif
 
     // WinUI can report a null Parent after a card has been removed from the
     // visual tree while the old Canvas still owns its Children collection.
@@ -62,6 +68,14 @@ internal sealed class InputPreview
             await before;
             // Let the initial panel measure and coalesce rapid device changes.
             await Task.Delay(65,source.Token);
+#if BAICUT_DIAGNOSTICS
+            if (Program.LiveStudioPreview)
+            {
+                source.CancelAfter(TimeSpan.FromMilliseconds(2930));
+                view.Metrics=_metrics;
+            }
+            else
+#endif
             if(Program.Inspect!=null)
             {
                 view.Demonstrate();
@@ -114,6 +128,7 @@ internal sealed class InputPreview
         private readonly MediaPlayerElement? _image;
 #if BAICUT_DIAGNOSTICS
         public uint VideoWidth {get;private set;}
+        internal Counter? Metrics;
 #endif
         private readonly Border[] _bars;
         private readonly InputWave _wave=new();
@@ -176,6 +191,13 @@ internal sealed class InputPreview
             var failed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var player=new MediaPlayer{IsMuted=true,AutoPlay=false,RealTimePlayback=true};
             player.CommandManager.IsEnabled=false;
+#if BAICUT_DIAGNOSTICS
+            if(Metrics is { } metrics)
+            {
+                player.IsVideoFrameServerEnabled=true;
+                player.VideoFrameAvailable+=(_,_)=>Interlocked.Increment(ref metrics.Count);
+            }
+#endif
             player.MediaFailed+=(_,_)=>failed.TrySetResult();
             player.MediaOpened+=(_,_)=>ready.TrySetResult();
             try
@@ -220,6 +242,9 @@ internal sealed class InputPreview
             {
                 void Publish(float value)
                 {
+#if BAICUT_DIAGNOSTICS
+                    if(Metrics is { } metrics && float.IsFinite(value))Interlocked.Increment(ref metrics.Count);
+#endif
                     Volatile.Write(ref _level,value);
                     Interlocked.Exchange(ref _sampleAt,Environment.TickCount64);
                 }

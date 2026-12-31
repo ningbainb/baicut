@@ -7,6 +7,68 @@ namespace BaiCut.Probe;
 
 internal static class ExportChecks
 {
+    // Synthetic fixtures only. The caller sets PATH to system directories
+    // before launching the probe so that optional command-line tools cannot help.
+    internal static async Task<int> Layers(string folder, int height, string variant)
+    {
+        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse")) return 2;
+        EditorMedia.ExportTrace = Console.Error.WriteLine;
+        var source = await VideoAsset.Load(Path.Combine(folder, variant=="reuse"?"slow.mp4":height + ".mp4"));
+        var tracks = new Dictionary<Guid, StudioTrack>();
+        var assets = new Dictionary<Guid, VideoAsset>{{source.Id, source}};
+        var session = new EditSession(source.Id, source.Duration);
+        if (!session.Trim(18000,18000)) throw new InvalidOperationException();
+        long span = session.Current.Duration;
+        if (variant != "trim")
+        {
+            session.SetText(new("双机位演示"));
+            var cam = await StudioTrack.Load(Path.Combine(folder, "540.mp4"), LayerType.Video);
+            Guid left = Guid.NewGuid(), right = Guid.NewGuid();
+            tracks[left] = cam;
+            tracks[right] = cam;
+            session.SetLayer(new(left,LayerType.Video,0,span,9000,.30,32,4,78));
+            session.SetLayer(new(right,LayerType.Video,36000,span-54000,27000,0,27,96,4,82));
+            session.SetDialogue(new CaptionTrack([
+                new(Guid.NewGuid(),0,99000,"第一句，切入画中画","A second angle"),
+                new(Guid.NewGuid(),99000,205000,"把字幕叠到时间线上","Subtitles in motion"),
+                new(Guid.NewGuid(),205000,span,"最后定格在这一帧","Watch the final frame")
+            ],new SubtitleLook(Motion:SubtitleMotion.Rise)));
+            if(variant=="fx") session.SetPointerLook(new(LensMode.Fixed,145));
+            if(variant=="reuse")
+            {
+                if (!session.Split(120000)) throw new InvalidOperationException("Split");
+                session.Select(1);
+                session.SetText(new("切点后"));
+                if (ExportMixer.Prepare(session.Current,assets,tracks,null).Length!=3)
+                    throw new InvalidOperationException("Audio decoder split by text.");
+            }
+            if (session.Current.Layers.Count != 2 || session.Current.Dialogue.Cues.Count != 3)
+                throw new InvalidOperationException("Expected two overlays and three cues.");
+        }
+        string name=$"layers-{height}-{variant}";
+        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var progress=new Status();
+        var watch=Stopwatch.StartNew();
+        if(variant=="cancel")stop.CancelAfter(350);
+        try
+        {
+            var output=await EditorMedia.Export(session.Current,assets,height,height==1080?60:30,folder,name,null,
+                stop.Token,tracks,variant=="hevc"?ExportCodec.Hevc:ExportCodec.H264,variant!="compat",progress);
+            if(variant=="cancel")throw new InvalidOperationException("Cancelled job produced a file.");
+            if (variant is "reuse" && !progress.Mode.Contains("D3D11"))
+                throw new InvalidOperationException("GPU composition was not used.");
+            Console.WriteLine(JsonSerializer.Serialize(new {name=Path.GetFileName(output),ms=watch.ElapsedMilliseconds,
+                mode=progress.Mode,peakMiB=Process.GetCurrentProcess().PeakWorkingSet64/1048576,frames=span*(height==1080?60:30)/90000,
+                externalTools=ClipRenderer.Available}));
+        }
+        catch(OperationCanceledException) when(variant=="cancel")
+        {
+            if(Directory.EnumerateFiles(folder,".baicut-*.partial.mp4").Any())throw;
+            Console.WriteLine("Cancelled, no partial file.");
+        }
+        return 0;
+    }
+
     internal static async Task<int> Run(string folder)
     {
         var source=await VideoAsset.Load(Path.Combine(folder,"sample.mp4")).ConfigureAwait(false);
