@@ -8,6 +8,8 @@ namespace BaiCut.Media.Windows;
 public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolution = 1080,
     bool Cursor = true, bool SystemAudio = false, bool Microphone = false)
 {
+    public CaptureCodec Codec {get;init;}
+    public bool CompactWindow {get;init;}
     public FrameRect? Crop { get; init; }
     public bool KeepStems { get; init; }
     public string Title {get;init;}="";
@@ -22,6 +24,7 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
 public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Size, bool Audio,
     long Received, long Submitted, long Skipped, long Dropped, int Resizes, string? Warning, string Adapter)
 {
+    public CaptureEncoding Encoding {get;init;}
     public TakeEnd EndAction {get;init;}
     public double MaxArrivalGapMs { get; init; }
     public double MaxConvertMs { get; init; }

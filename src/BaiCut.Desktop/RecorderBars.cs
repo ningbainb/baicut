@@ -123,9 +123,9 @@ internal sealed partial class RecorderWindow
             Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
             void Effect(bool mirror)
             {
-                if(!BaiCut.Media.Windows.ClipRenderer.Available)
+                if(!mirror && !BaiCut.Media.Windows.ClipRenderer.Available)
                 {
-                    DispatcherQueue.TryEnqueue(()=>Toast("镜像与柔肤需要本机 FFmpeg"));
+                    DispatcherQueue.TryEnqueue(()=>Toast("柔肤需要本机 FFmpeg"));
                     return;
                 }
                 if(mirror)_studioMirror=!_studioMirror;
@@ -186,7 +186,10 @@ internal sealed partial class RecorderWindow
     {
         bool paused = Phase == RecorderPhase.Paused;
         int height = _compact ? 40 : 48;
-        var bar = Row((_compact?162:300)+(_settings.KeyboardHints?22:0)+(_qualityWarning?24:0),height);
+        var shell=Row((_compact?162:300)+(_settings.KeyboardHints?22:0)+(_qualityWarning?24:0),height);
+        int fixedWidth=_compact?58:67;
+        var bar=_liveLeading=Place(shell,Row(shell.Width-fixedWidth,height),0,0);
+        _liveTrailing=Place(shell,Row(fixedWidth,height),bar.Width,0);
         var time = Row(_compact ? 70 : 90, height - 8);
         double center = (height - 8) / 2d;
         double dotX = _compact ? 11 : 18;
@@ -257,9 +260,9 @@ internal sealed partial class RecorderWindow
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
             _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
             (_compact?76:163)+extra, (height - 32) / 2);
-        Place(bar, TakeKey(true, _compact ? 28 : 36), (_compact?104:233)+extra, 3);
-        Grip(bar, (_compact?138:274)+extra);
-        return bar;
+        Place(_liveTrailing,TakeKey(true,_compact?28:36),0,3);
+        Grip(_liveTrailing,_compact?34:41);
+        return shell;
     }
 
     private void ToggleCompact()

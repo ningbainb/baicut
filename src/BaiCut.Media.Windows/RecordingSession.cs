@@ -105,8 +105,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             session.IsCursorCaptureEnabled = options.Cursor;
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
                 session.MinUpdateInterval = TimeSpan.Zero;
-            var mux = HardwareH264.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
-                partial, audio.Enabled, false, (allocator, send, sendAudio) =>
+            var encoding=CaptureEncoding.Plan(options.Codec,target.IsDisplay,options.CompactWindow);
+            var mux = HardwareVideo.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
+                partial, audio.Enabled, false, encoding, (allocator, send, sendAudio) =>
                 {
                     using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop,mask);
                     using var stems = audio.OpenStems(partial);
@@ -142,7 +143,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
                         mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description)
                     {
-                        EndAction=action,
+                        Encoding=encoding,EndAction=action,
                         MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
                         MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
                         MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),

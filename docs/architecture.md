@@ -1,6 +1,18 @@
 # BaiCut Windows 架构决策 0001
 
-## Alpha 23 · 录制条与采集
+## Alpha 24 · 设备预览、编码与提词
+
+本轮继续参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。下文优先于 Alpha 22 和 Alpha 23 对输入设备与提词器的历史说明。
+
+**输入预览**　录制条上先枚举设备，只有选中且启用的当前输入才进入预览。切换设备会取消前一个任务，新任务等待释放。重新排版时先解除旧面板对控件的引用，同一设备不重开。口播准备界面把摄像头预览与开始录制分开。启动正式采集前等待预览退出，超时就报错。取景通过 [WinUI 相机预览](https://learn.microsoft.com/en-us/windows/apps/develop/camera/camera-quickstart-winui3) 的彩色帧源交给静音播放器，优先 VideoPreview，只有 VideoRecord 的驱动可退到该源。预览不建立输出文件。单独的输入电平使用共享 WASAPI 端点，音频回调发布单个标量。界面按 20 Hz 更新 44 柱，复用形状与画刷，关面板后不保留时钟。
+
+**编码**　[CaptureStreamCadence.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CaptureStreamCadence.swift) 中节省空间只用于 HEVC 单窗口。Windows 沿用 D3D11 设备、独立 NV12 样本、时间戳和有界队列。[Media Foundation HEVC](https://learn.microsoft.com/en-us/windows/win32/medfound/h-265---hevc-video-encoder) 选 Main 8 位。1080p60 下 H.264、HEVC 与单窗节省模式的码率请求分别为 12、9、6 Mbps，按画面面积和帧率调整。硬件可采用不同实际码率。分轨和独立口播使用 [CreateHevc](https://learn.microsoft.com/en-us/uwp/api/windows.media.mediaproperties.mediaencodingprofile.createhevc?view=winrt-26100)。镜像通过录像流的 Windows 视频效果写入，轻柔肤仍由可选的 FFmpeg 处理。编码器拒绝配置时要求用户改选或降分辨率，保留已采集的原片。默认 H.264，工程格式仍为 14。
+
+**提词**　录屏浮窗只做手动控制的定速滚动。口播卡片在预览阶段与录制阶段复用同一个视图类。按 WinUI 单字符换行建立 UTF-16 偏移，完成编辑时在同名句中选最近的位置，从光标处读时以光标为准。每次开录单独保留起读位置，重录和丢弃沿用该位置。选定麦克风和本地跟行时，试读电平与语音共用一个端点，正式口播在录音设备上使用同端点共享流。有效语音到达后才加载本地模型。暂停、手动跳转、隐藏和编辑使前一轮识别结果失效。普通录屏和提示卡均不把稿件传给编码器。
+
+**动画**　收放只在 225 ms 过渡期订阅 WinUI 渲染事件。左侧裁剪，右侧停止键与手柄保持原尺寸。325 ms 到时强制结束未完成的过渡。弹出与按钮按压由合成器负责，系统关闭动画时直接使用最终布局。对应[录制条布局](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderIslandLayout.swift)与[浮层样式](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/DesignSystem/RecorderSurfaceStyle.swift)。
+
+## Alpha 23 · 录制条与采集（历史实现）
 
 **结束意图**　`RecorderFlow` 给每次选择分配独立序号，确认框持有原序号。写入会话用一次原子操作接受保存、重录或丢弃。晚到的快捷键和上一条的确认不能结束下一条。参考 [DogSC 的录制生命周期](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/App/AppModel+CaptureLifecycle.swift)，先结束采集、封装主片并等待分轨和相机结束，再释放设备并决定是否启动下一次录制。旧窗口、显示器或物理选区改变时不切换到其他录制对象。口播重录沿用之前的摄像头和音频输入标识。
 

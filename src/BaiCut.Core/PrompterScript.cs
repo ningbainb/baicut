@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace BaiCut.Core;
 
@@ -10,6 +11,10 @@ public sealed class PrompterScript
     private readonly record struct Cue(int Offset,string Display,string Spoken);
     private readonly List<Cue> _cues=[];
     private string _previous="";
+    private int _consumed;
+    private static readonly Regex Quantity=new(
+        @"[0-9０-９]+(?:[.,][0-9０-９]+)*(?:[ \t]*[十百千万亿萬億]+)?(?:[ \t]*[%％]|[ \t]+[A-Za-z]+)?",
+        RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
     public int Count=>_cues.Count;
     public int Index {get;private set;}
     public bool OffScript {get;private set;}
@@ -21,8 +26,11 @@ public sealed class PrompterScript
         // Use UTF-16 offsets for the WinUI caret. A text element may contain
         // multiple code units, including joined emoji or a CR/LF pair.
         int limit=Math.Clamp(columns,5,20)*2;
+        var quantities=Quantity.EnumerateMatches(text);
+        bool number=quantities.MoveNext();
         for(int at=0;at<text.Length;)
         {
+            while(number && quantities.Current.Index<=at)number=quantities.MoveNext();
             int end=at,clause=-1,word=-1,width=0;
             while(end<text.Length)
             {
@@ -33,12 +41,25 @@ public sealed class PrompterScript
                 {
                     if(clause>at)end=clause;
                     else if(word>at && ch<128 && char.IsLetterOrDigit(ch))end=word;
+                    while(number && quantities.Current.Index+quantities.Current.Length<=end)
+                        number=quantities.MoveNext();
+                    if(number && quantities.Current.Index>at && quantities.Current.Index<end)end=quantities.Current.Index;
                     break;
                 }
                 end+=n;
                 width+=units;
-                if("。！？!?；;\r\n…".Contains(ch) || ch=='.' && (end==text.Length || char.IsWhiteSpace(text[end])))break;
-                if("，：:".Contains(ch) || ch==',' && (end==text.Length || !char.IsDigit(text[end])))clause=end;
+                if("。！？!?；;\r\n…".Contains(ch) || ch=='.' && (end==text.Length || char.IsWhiteSpace(text[end])))
+                {
+                    while(end<text.Length && "”’」』）)\"！？!?…".Contains(text[end]))
+                    {
+                        width+=text[end]<=127?1:2;
+                        if(width>limit)break;
+                        end++;
+                    }
+                    break;
+                }
+                if("，：:".Contains(ch) || ch==',' && (end<2 || !char.IsDigit(text[end-2]) ||
+                    end==text.Length || !char.IsDigit(text[end])))clause=end;
                 if(char.IsWhiteSpace(ch))word=end;
             }
             string line=text[at..end].Trim();
@@ -47,10 +68,32 @@ public sealed class PrompterScript
         }
     }
 
+    public readonly record struct Position(int Offset,string Line);
+    public Position Bookmark=>new(Offset,TextAt(Index));
+    public int VisibleStart(int rows)=>Index-(rows>=3?1:0);
+
+    // Studio edits and retakes follow the closest matching line. An explicit
+    // "read from caret" always takes precedence, including offset zero.
+    public void Restore(Position prior,int? requested=null)
+    {
+        SeekOffset(requested??prior.Offset);
+        if(requested.HasValue || string.IsNullOrEmpty(prior.Line) || TextAt(Index)==prior.Line)return;
+        int nearest=Index;
+        long distance=long.MaxValue;
+        for(int i=0;i<Count;i++)
+        {
+            if(TextAt(i)!=prior.Line)continue;
+            long gap=Math.Abs((long)_cues[i].Offset-prior.Offset);
+            if(gap<distance){nearest=i;distance=gap;}
+        }
+        Seek(nearest);
+    }
+
     public void Seek(int index)
     {
         Index=Math.Clamp(index,0,Math.Max(0,Count-1));
         _previous="";
+        _consumed=0;
         OffScript=false;
     }
     public void SeekOffset(int offset)
@@ -78,26 +121,46 @@ public sealed class PrompterScript
         if(Count==0)return;
         string heard=Normalize(fragment);
         if(heard.Length==0 || heard==_previous)return;
+        // Speech on Windows is a rolling window: a fresh, shorter transcript
+        // can also be a retake. Carry the consumed prefix across partial updates
+        // and migrate it only when the previous suffix belongs to the new text.
+        int shared=0;
+        while(shared<Math.Min(heard.Length,_previous.Length) && heard[shared]==_previous[shared])shared++;
+        if(shared<_consumed || _previous.Length-heard.Length>=4)
+        {
+            int carried=0;
+            for(int n=Math.Min(64,Math.Min(heard.Length,_previous.Length));n>=4;n--)
+            {
+                if(!_previous.AsSpan(_previous.Length-n).SequenceEqual(heard.AsSpan(0,n)))continue;
+                carried=Math.Max(0,_consumed-(_previous.Length-n));break;
+            }
+            _consumed=carried;
+        }
         _previous=heard;
-        var tail=heard.AsSpan(Math.Max(0,heard.Length-64));
+        int start=Math.Max(_consumed,heard.Length-64);
+        if(start>=heard.Length)return;
+        var tail=heard.AsSpan(start);
+        int used=_consumed;
         int best=0,position=Index;
         for(int step=0;step<=5;step++)
         {
             int i=step<5?Index+step:Index-1;
             if(i<0 || i>=Count)continue;
-            var (rank,finished)=Match(_cues[i].Spoken,tail,Math.Abs(i-Index));
+            var (rank,finished,first,last)=Match(_cues[i].Spoken,tail,Math.Abs(i-Index));
             if(rank<=best)continue;
             best=rank;
+            used=start+(finished?last:first);
             position=Math.Min(Count-1,finished?i+1:i);
         }
-        OffScript=best==0 && Index+1<Count && heard.Length>_cues[Index].Spoken.Length+8;
+        OffScript=best==0 && Index+1<Count && heard.Length-_consumed>_cues[Index].Spoken.Length+8;
         if(best==0)return;
         Index=position;
+        _consumed=used;
         while(Index+1<Count && _cues[Index].Spoken.Length==0)Index++;
     }
 
     private readonly record struct Cell(int Score,int Hits,int Start);
-    private static (int Rank,bool End) Match(string cue,ReadOnlySpan<char> heard,int distance)
+    private static (int Rank,bool End,int First,int Last) Match(string cue,ReadOnlySpan<char> heard,int distance)
     {
         bool wide=cue.Any(c=>c>127);
         int needed=distance==0?Math.Min(cue.Length,wide?4:7):wide?(distance==1?4:5):8;
@@ -105,7 +168,7 @@ public sealed class PrompterScript
         Span<Cell> prior=stackalloc Cell[cue.Length+1],row=stackalloc Cell[cue.Length+1];
         prior.Clear();
         row[0]=default;
-        int best=0;
+        int best=0,first=0,end=0;
         bool completed=false;
         for(int i=0;i<heard.Length;i++)
         {
@@ -119,7 +182,7 @@ public sealed class PrompterScript
                 {
                     bool last=j==cue.Length-1;
                     int score=next.Score-lag*3+(last?1:0);
-                    if(score>best){best=score;completed=last;}
+                    if(score>best){best=score;completed=last;first=next.Start;end=i+1;}
                 }
                 var skip=prior[j+1].Score>row[j].Score?prior[j+1]:row[j];
                 if(skip.Score-2>next.Score)next=skip with {Score=skip.Score-2};
@@ -127,6 +190,6 @@ public sealed class PrompterScript
             }
             var swap=prior;prior=row;row=swap;
         }
-        return (best,completed);
+        return (best,completed,first,end);
     }
 }

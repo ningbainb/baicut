@@ -141,6 +141,8 @@ internal sealed partial class RecorderWindow
         else ShowError(note);
     }
 
+    private CaptureEncoding EncodingChoice=>CaptureEncoding.Plan(_settings.Codec,_settings.Screen || _studioMode!=0,_settings.CompactWindow);
+
     private Canvas SettingsCard()
     {
         var card=Row(312,_studioMode==0?492:327);
@@ -157,10 +159,10 @@ internal sealed partial class RecorderWindow
             Place(row,Icon("arrow",Muted,13),264,13);
             Place(card,Key(row,288,40,name,open),12,y);
         }
-        Setting(50,"folder","文件与画质","MP4 · H.264",false,()=>{_sheet=Sheet.Files;Render(false);});
+        Setting(50,"folder","文件与画质","MP4 · "+EncodingChoice.Label,false,()=>{_sheet=Sheet.Files;Render(false);});
         if(_studioMode==1)
         {
-            bool enabled=_script.Draft.CameraEnabled;
+            bool enabled=_script.Draft.StudioOpen;
             void ChangeCameraPrompt()
             {
                 _script.Change(_script.Draft with {CameraEnabled=!enabled});
@@ -207,7 +209,7 @@ internal sealed partial class RecorderWindow
                     if (_settings.Cursor) _settings.Tracking ??= LensMode.Clicks;
                     _settings.Save(); Render(false);
                 }), 256, 283);
-                Place(card, TextSlot($"MP4 · H.264    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 357);
+                Place(card, TextSlot($"MP4 · {EncodingChoice.Label}    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 357);
             }
             Place(card, TextSlot("录完直接进入剪辑台", 228, 34, 12.5), 20, desktop?351:319);
             Place(card, Toggle("录完直接进入剪辑台", _settings.OpenAfterTake, () =>
@@ -234,7 +236,9 @@ internal sealed partial class RecorderWindow
 
     private Canvas FilesCard()
     {
-        var card=Row(312,294);
+        bool compactOption=_studioMode==0 && !_settings.Screen && _settings.Codec==CaptureCodec.Hevc;
+        int extra=compactOption?46:0;
+        var card=Row(312,338+extra);
         TitleRow(card,"文件与画质",Dismiss);
         Place(card,Key(Label("‹  返回",12.5,Accent,600),62,27,"返回录制设置",()=>{_sheet=Sheet.Settings; Render(false);},Wash),182,15);
         var path = Row(288, 41);
@@ -263,13 +267,26 @@ internal sealed partial class RecorderWindow
             Segment(card, 161, "分辨率", 78, ["720p", "1080p", "1440p", "原始"], Array.IndexOf(resolutions, _settings.Resolution),
                 n => _settings.Resolution = resolutions[n]);
         }
-        Place(card,TextSlot("MP4 · H.264    重名时自动编号",274,26,12,Secondary),20,203);
-        Divider(card,236);
+        Segment(card,204,"编码格式",110,["H.264","HEVC"],_settings.Codec==CaptureCodec.Hevc?1:0,
+            n=>_settings.Codec=n==1?CaptureCodec.Hevc:CaptureCodec.H264);
+        if(compactOption)
+        {
+            Place(card,TextSlot("窗口录制节省空间",203,34,13),20,246);
+            Place(card,Toggle("窗口录制节省空间",_settings.CompactWindow,()=>
+            {
+                _settings.CompactWindow=!_settings.CompactWindow;
+                _settings.Save();Render(false);
+            }),256,252);
+        }
+        string tip=EncodingChoice.Compact?"保持分辨率和帧率，细节可能略有损失。":
+            _settings.Codec==CaptureCodec.Hevc?"MP4 · 需要设备支持 HEVC 编解码。":"MP4 · H.264    重名时自动编号";
+        Place(card,TextSlot(tip,274,26,12,Secondary),20,247+extra);
+        Divider(card,280+extra);
         var archive=Row(288,36);
         Place(archive,Icon("bin",Secondary,16),8,10);
         Place(archive,TextSlot("BaiCut 回收站",169,36),32,0);
         Place(archive,Icon("arrow",Muted,13),264,11);
-        Place(card,Key(archive,288,36,"打开 BaiCut 回收站",OpenBin),12,244);
+        Place(card,Key(archive,288,36,"打开 BaiCut 回收站",OpenBin),12,288+extra);
         return card;
     }
 
@@ -344,7 +361,7 @@ internal sealed partial class RecorderWindow
         var card = Row(312, _qualityWarning?286:248);
         TitleRow(card, "录制信息", Dismiss);
         Place(card, TextSlot(_sourceName ?? "BaiCut", 274, 30, 13, TextInk, 600), 20, 51);
-        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  MP4" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
+        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  {EncodingChoice.Label}" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
         Divider(card, 115);
         var take=_session;
         string caption=$"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧";
@@ -446,22 +463,28 @@ internal sealed partial class RecorderWindow
 
     private async void OpenEditor(string? path, int studio = 0)
     {
-        if (Program.Inspect != null || _session != null) return;
+        if (Program.Inspect != null || _session != null || _launchingStudio) return;
         try
         {
+            _launchingStudio=true;
+            _inputRevision++;
+            _sheet=Sheet.None;
+            Render(false);
+            try{await _preview.Stop().WaitAsync(TimeSpan.FromSeconds(5));}
+            finally{_launchingStudio=false;}
+            if(_closing || _session!=null || _sheet!=Sheet.None)return;
             var args = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             args.Environment[AppUpdates.ParentVariable] = Environment.ProcessId.ToString();
             args.ArgumentList.Add("--editor");
             if(studio>0)
             {
                 args.ArgumentList.Add(studio==1?"--camera-studio":"--camera-device");
-                args.Environment[StudioRequest.Variable]=new StudioRequest(_microphone,studio==1 && _studioMirror,
-                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),_audioEndpoint,_videoEndpoint,StudioHd).Encode();
+                args.Environment[StudioRequest.Variable]=new StudioRequest(_microphone,studio==1 && (_studioMode==1?_studioMirror:_inputMirror),
+                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),_audioEndpoint,_videoEndpoint,StudioHd,_settings.Codec).Encode();
             }
             else if (path != null) args.ArgumentList.Add(path);
             _prompt?.Suspend();
             _script.Flush();
-            _inputRevision++;
             using var editor = Process.Start(args);
             if (editor == null) {SyncPrompt();return;}
             _sheet = Sheet.None;

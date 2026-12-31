@@ -11,7 +11,10 @@ public sealed record PrompterDraft
     public double Opacity {get;init;}=.92;
     public int Lines {get;init;}=3;
     public bool Open {get;init;}
-    public bool CameraEnabled {get;init;}
+    public bool? CameraEnabled {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool StudioOpen=>CameraEnabled??Open;
+    public bool WarnOffScript {get;init;}
     public double CameraX {get;init;}=.5;
     public double CameraY {get;init;}=.04;
     public int? Left {get;init;}

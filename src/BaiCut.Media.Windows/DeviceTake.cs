@@ -1,4 +1,6 @@
+using BaiCut.Core;
 using Windows.Media.Capture;
+using Windows.Media.Effects;
 using Windows.Media.Devices;
 using Windows.Media.MediaProperties;
 using Windows.Storage;
@@ -15,7 +17,7 @@ public sealed class DeviceTake : IAsyncDisposable
     public string? Failure { get; private set; }
 
     public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null,
-        string? videoId = null, string? audioId = null, bool fullHd = false)
+        string? videoId = null, string? audioId = null, bool fullHd = false, CaptureCodec codec=CaptureCodec.H264, bool mirror=false)
     {
         if (!camera && !microphone) throw new ArgumentException("需要选择输入设备。");
         if (_disposed || _path != null) throw new InvalidOperationException();
@@ -31,15 +33,26 @@ public sealed class DeviceTake : IAsyncDisposable
         await _device.InitializeAsync(request);
         if (_disposed) throw new ObjectDisposedException(nameof(DeviceTake));
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        if(camera && mirror)
+        {
+            var effect=new VideoTransformEffectDefinition{Mirror=MediaMirroringOptions.Horizontal};
+            await _device.AddVideoEffectAsync(effect,MediaStreamType.VideoRecord);
+        }
         string tag = camera ? "摄像头" : "旁白";
         string extension = camera ? ".mp4" : ".m4a";
         _path = Path.Combine(folder, $"BaiCut {tag} {DateTime.Now:yyyy-MM-dd HH-mm-ss}-{Guid.NewGuid().ToString("N")[..8]}{extension}");
         using (File.Open(_path, FileMode.CreateNew, FileAccess.Write)) { _created = true; }
         var file = await StorageFile.GetFileFromPathAsync(_path);
-        var profile = camera ? MediaEncodingProfile.CreateMp4(fullHd ? VideoEncodingQuality.HD1080p : VideoEncodingQuality.HD720p) : MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
+        var quality=fullHd?VideoEncodingQuality.HD1080p:VideoEncodingQuality.HD720p;
+        var profile=!camera?MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High):
+            codec==CaptureCodec.Hevc?MediaEncodingProfile.CreateHevc(quality):MediaEncodingProfile.CreateMp4(quality);
         if (!microphone) profile.Audio = null;
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
-        await _device.StartRecordToStorageFileAsync(profile, file);
+        try {await _device.StartRecordToStorageFileAsync(profile,file);}
+        catch(Exception error) when(camera && codec==CaptureCodec.Hevc && error is not (UnauthorizedAccessException or IOException or OperationCanceledException))
+        {
+            throw new NotSupportedException("设备无法开始 HEVC 录制，请尝试 H.264 或较低分辨率。",error);
+        }
         _withMicrophone=microphone;
         _recording = true;
     }
@@ -54,10 +67,7 @@ public sealed class DeviceTake : IAsyncDisposable
     public global::Windows.Media.Core.MediaSource? Preview()
     {
         if (!_recording || _disposed) return null;
-        var source = _device.FrameSources.Values.FirstOrDefault(x =>
-            x.Info.SourceKind == global::Windows.Media.Capture.Frames.MediaFrameSourceKind.Color &&
-            x.Info.MediaStreamType == MediaStreamType.VideoPreview);
-        return source == null ? null : global::Windows.Media.Core.MediaSource.CreateFromMediaFrameSource(source);
+        return DevicePreview.ColorSource(_device);
     }
 
     public async Task SetPaused(bool paused)

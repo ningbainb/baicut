@@ -209,12 +209,13 @@ internal sealed partial class RecorderWindow
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
                 _settings.Cursor && !_settings.EditablePointer, SystemOn, _microphone)
             {
+                Codec=_settings.Codec,CompactWindow=_settings.CompactWindow,
                 Crop=_crop,KeepStems=SystemOn && _microphone,Title=_takeTitle,
                 Hidden=selected.IsDisplay?HiddenParts:DesktopParts.None,
                 SelectedApplicationOnly=SystemOn && _settings.OnlyAppAudio,MicrophoneId=_audioEndpoint
             };
             if (Program.Inspect != null)
-                options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false){Title=_takeTitle};
+                options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false){Title=_takeTitle,Codec=_settings.Codec,CompactWindow=_settings.CompactWindow};
             var capture = _session = new RecordingSession(selected, options);
             await StartExtras();
             var clip = await capture.RunAsync();

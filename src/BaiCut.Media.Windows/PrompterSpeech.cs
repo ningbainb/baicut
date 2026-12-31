@@ -9,10 +9,20 @@ namespace BaiCut.Media.Windows;
 
 public static partial class SpeechReader
 {
+    // Studio rehearsal consumes the same chosen endpoint as the level meter.
+    // It never records, opens a default input on failure or sends audio away.
+    public static Task FollowPreview(string endpoint,bool chinese,Func<int> revision,Action<string> heard,
+        Action<float> level,CancellationToken token)=>
+        Task.Run(()=>FollowPrompt(PrompterAudio.Read(endpoint,revision,level),chinese,heard,token,revision),token);
+
     // One optional recognizer per take, mutually exclusive with subtitle
     // transcription. Only a single rolling buffer can be pending.
     public static async Task FollowPrompt(IAsyncEnumerable<float[]> fragments,bool chinese,Action<string> heard,CancellationToken token,Func<int>? revision=null)
     {
+        // Quiet rehearsal and editing must not load Whisper or block subtitles.
+        await using var input=fragments.GetAsyncEnumerator(token);
+        if(!await input.MoveNextAsync().ConfigureAwait(false))return;
+        int generation=revision?.Invoke()??0;
         if(!Exclusive.Wait(0))throw new InvalidOperationException("语音模型正在使用");
         try
         {
@@ -23,11 +33,14 @@ public static partial class SpeechReader
                 .WithTemperature(0).WithTemperatureInc(0).WithNoContext().WithAudioContextSize(384).WithThreads(2);
             if(chinese)builder.WithPrompt("以下是简体中文的录音，带有标点符号。");
             using var reader=builder.Build();
-            await foreach(var frame in fragments.WithCancellation(token).ConfigureAwait(false))
+            bool first=true;
+            do
             {
                 token.ThrowIfCancellationRequested();
-                int generation=revision?.Invoke()??0;
-                if(generation<0)continue;
+                if(!first)generation=revision?.Invoke()??0;
+                first=false;
+                if(generation<0 || generation!=(revision?.Invoke()??0))continue;
+                var frame=input.Current;
                 var text=new StringBuilder();
                 await reader.ProcessWithUtf8HandlerAsync(frame,s=>
                 {
@@ -36,17 +49,16 @@ public static partial class SpeechReader
                 string result=text.ToString().Trim();
                 if(!token.IsCancellationRequested && result.Length>0 && generation==(revision?.Invoke()??0))
                     heard(chinese?Simplified(result):result);
-            }
+            } while(await input.MoveNextAsync().ConfigureAwait(false));
         }
         finally {Exclusive.Release();}
     }
 }
 
-// Only requested from an active camera take with both microphone and
-// local following enabled. Never fall back to an unrelated default input.
+// Only requested with both microphone and local following enabled. Never fall back to an unrelated default input.
 internal static class PrompterAudio
 {
-    internal static async IAsyncEnumerable<float[]> Read(string deviceId,Func<int> revision,
+    internal static async IAsyncEnumerable<float[]> Read(string deviceId,Func<int> revision,Action<float>? level=null,
         [EnumeratorCancellation]CancellationToken token=default)
     {
         const int hz=16000, capacity=hz*4;
@@ -61,8 +73,10 @@ internal static class PrompterAudio
         input.DataAvailable+=(_,e)=>
         {
             int current=revision();
-            if(current<0 || token.IsCancellationRequested)return;
+            if(token.IsCancellationRequested)return;
             var source=MemoryMarshal.Cast<byte,short>(e.Buffer.AsSpan(0,e.BytesRecorded));
+            level?.Invoke(BaiCut.Core.InputWave.Sample(source));
+            if(current<0)return;
             if(source.Length>capacity)source=source[^capacity..];
             lock(ring)
             {

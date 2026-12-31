@@ -9,8 +9,12 @@ internal sealed partial class RecorderWindow
 {
     private enum InputSource { Microphone,Camera,System }
     private InputSource _input;
+    private readonly InputPreview _preview=new();
+    private bool _launchingStudio;
+    private bool InputVisible=>_sheet==Sheet.Input && !_loadingDevices && _devices.Length>0 &&
+        (_input==InputSource.Camera && _camera || _input==InputSource.Microphone && _microphone);
     private int _inputRevision;
-    private bool _loadingDevices,_cameraHd,_deviceHd=true;
+    private bool _loadingDevices,_cameraHd,_deviceHd=true,_inputMirror;
     private bool StudioHd=>_studioMode==2?_deviceHd:_cameraHd;
     private string? _audioEndpoint,_videoEndpoint;
     private (string Id,string Label)[] _devices=[];
@@ -32,8 +36,8 @@ internal sealed partial class RecorderWindow
         if(!_loadingDevices)return;
         try
         {
-            // Only enumerate names. Opening a settings panel does not start
-            // a microphone/camera or create a capture device.
+            // Enumeration alone never opens a disabled input. The visible
+            // panel can preview only the input the user has turned on.
             var rows=Program.Inspect!=null?
                 new[]{("fake-primary",source==InputSource.Camera?"演示摄像头":"演示麦克风"),("fake-other","USB 设备")}:
                 (await DeviceInformation.FindAllAsync(source==InputSource.Camera?DeviceClass.VideoCapture:DeviceClass.AudioCapture))
@@ -52,7 +56,11 @@ internal sealed partial class RecorderWindow
         string label=sound?"系统声音":camera?"摄像头":_studioMode==2?"设备声音":"麦克风";
         bool enabled=sound?SystemOn:camera?_camera:_microphone;
         int rows=sound?(_settings.Screen?1:2):1+Math.Max(_devices.Length,1);
-        var card=Row(290,60+rows*38+(camera?98:sound?46:36));
+        var selected=camera?_videoEndpoint:_audioEndpoint;
+        bool missing=selected!=null && !_loadingDevices && !_devices.Any(x=>x.Id==selected);
+        bool preview=InputVisible && !missing;
+        if(!preview)_=_preview.Stop();
+        var card=Row(290,60+rows*38+(camera?98:sound?46:36)+(preview?camera?190:52:0));
         TitleRow(card,label,Dismiss);
         void Set(bool value)
         {
@@ -89,7 +97,6 @@ internal sealed partial class RecorderWindow
         }
         else
         {
-            var selected=camera?_videoEndpoint:_audioEndpoint;
             void Select(string? next)
             {
                 if(camera)_videoEndpoint=next;else _audioEndpoint=next;
@@ -105,6 +112,15 @@ internal sealed partial class RecorderWindow
             }
             if(camera)
             {
+                if(preview)
+                {
+                    Place(card,_preview.Show(true,selected,254,_inputMirror,container:card),18,y+4);
+                    y+=151;
+                    Place(card,Icon("mirror",Secondary,16),20,y+11);
+                    Place(card,TextSlot("镜像",180,38,13),46,y);
+                    Place(card,Toggle("摄像头镜像",_inputMirror,()=>{_inputMirror=!_inputMirror;Render(false);}),233,y+9);
+                    y+=39;
+                }
                 Divider(card,y+3);
                 Segment(card,y+14,"采集分辨率",110,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);
                 Place(card,Key(Label("单独录制摄像头…",12.5,Accent,580),250,31,"单独录制摄像头",
@@ -112,8 +128,12 @@ internal sealed partial class RecorderWindow
             }
             else
             {
-                string note=selected!=null && !_loadingDevices && !_devices.Any(x=>x.Id==selected)?
-                    "已选设备断开，请重新选择。":"开始录制后再接入，电平显示在录制条上。";
+                if(preview)
+                {
+                    Place(card,_preview.Show(false,selected,250,container:card),20,y+6);
+                    y+=52;
+                }
+                string note=missing?"已选设备断开，请重新选择。":preview?"只显示音量，关闭面板即停止预览。":"开启麦克风后，在这里检查输入电平。";
                 Place(card,TextSlot(note,253,24,11.5,Secondary),20,y+1);
             }
         }

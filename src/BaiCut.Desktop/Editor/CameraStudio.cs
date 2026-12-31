@@ -20,111 +20,29 @@ internal sealed partial class EditorWindow
         string? result = null;
         try
         {
-            var request=initial??new StudioRequest();
-            var panel = Rail(10, true);
-            panel.Width = 404;
-            // Device enumeration starts only after the user explicitly opens this sheet.
-            var cameras = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-            if (_closed) return;
-            if (cameras.Count == 0) { Notify(deviceMode ? "未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。" : "未检测到摄像头。"); return; }
-            var inputs = await DeviceInformation.FindAllAsync(DeviceClass.AudioCapture);
-            int cameraIndex=Array.FindIndex(cameras.ToArray(),x=>x.Id==request.Camera);
-            int audioIndex=Array.FindIndex(inputs.ToArray(),x=>x.Id==request.Input);
-            if((request.Camera!=null && cameraIndex<0) || (request.Audio && request.Input!=null && audioIndex<0))
-            {
-                Notify("已选设备不在线，请在录制条重新选择。");
-                return;
-            }
-            var choose = SelectBox(deviceMode ? "视频输入 · 摄像头或 UVC 采集卡" : "摄像头", cameras.Select(x => x.Name).ToArray(),Math.Max(0,cameraIndex));
-            var resolution = SelectBox("录制清晰度", ["720p", "1080p"],request.FullHd || (deviceMode && initial==null)?1:0);
-            var channels = SelectBox("音频输入", ["默认麦克风", .. inputs.Select(x => x.Name)],audioIndex+1);
-            channels.Visibility = request.Audio?Visibility.Visible:Visibility.Collapsed;
-            panel.Children.Add(choose); panel.Children.Add(resolution);
-            var store=new PrompterStore(DispatcherQueue);
-            store.SaveFailed+=()=>{if(!_closed)Notify("提词器文稿未保存，请检查数据目录。");};
-            var script = new TextBox
-            {
-                Text = deviceMode?"":store.Draft.Text,
-                Height = 110,
-                MaxLength = PrompterDraft.TextLimit,
-                AcceptsReturn = true,
-                TextWrapping = TextWrapping.Wrap,
-                Header = "提词器文稿 · 与录制条共用，保存在本机",
-                PlaceholderText = "输入讲稿，录制时自动滚动。文稿不进入成片。"
-            };
-            var microphone = new CheckBox { Content = "同时录制麦克风或采集卡音频", IsChecked = request.Audio };
-            microphone.Click += (_, _) => channels.Visibility = microphone.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            var mirror = new CheckBox { Content = "镜像", IsChecked=!deviceMode && request.Mirror && ClipRenderer.Available,IsEnabled = ClipRenderer.Available };
-            var beauty = new CheckBox { Content = "轻柔肤", IsChecked=!deviceMode && request.Beauty && ClipRenderer.Available,IsEnabled = ClipRenderer.Available };
-            var options = Rail(12); options.Children.Add(mirror); options.Children.Add(beauty);
-            var cameraOptions = deviceMode ? Visibility.Collapsed : Visibility.Visible;
-            var usePrompt=new CheckBox{Content="使用提词器",IsChecked=store.Draft.CameraEnabled};
-            var speed=SelectBox("滚动速度",PrompterDraft.Rates.Select(x=>$"{x:0.##}×").ToArray(),
-                PrompterDraft.Rates.ToList().IndexOf(store.Draft.Speed));
-            var lines=SelectBox("显示行数",["1 行","2 行","3 行"],store.Draft.Lines-1);
-            var fonts=Enumerable.Range(16,25).ToArray();
-            var font=SelectBox("字号",fonts.Select(x=>x.ToString()).ToArray(),store.Draft.Font-16);
-            var choices=Matrix([-1,8,-1,8,-1]);
-            Put(choices,speed);Put(choices,lines,2);Put(choices,font,4);
-            options.Visibility=usePrompt.Visibility=cameraOptions;
-            bool modelReady=!deviceMode && SpeechReader.Available;
-            var follow=new CheckBox{IsChecked=false};
-            void ShowScript()
-            {
-                bool allowed=!deviceMode && usePrompt.IsChecked==true;
-                script.Visibility=choices.Visibility=follow.Visibility=allowed?Visibility.Visible:Visibility.Collapsed;
-                follow.IsEnabled=allowed && modelReady && microphone.IsChecked==true;
-                if(!follow.IsEnabled)follow.IsChecked=false;
-                follow.Content=!modelReady?"语音跟行 · 需先在字幕中准备本机模型":
-                    microphone.IsChecked!=true?"语音跟行 · 需勾选录制麦克风":"语音跟行 · 本机识别所选录音输入（试验）";
-            }
-            microphone.Click+=(_,_)=>ShowScript();
-            follow.Click+=(_,_)=>speed.IsEnabled=follow.IsChecked!=true;
-            follow.Unchecked+=(_,_)=>speed.IsEnabled=true;
-            usePrompt.Click+=(_,_)=>ShowScript();
-            ShowScript();
-            panel.Children.Add(usePrompt); panel.Children.Add(script); panel.Children.Add(choices);
-            panel.Children.Add(microphone); panel.Children.Add(channels); panel.Children.Add(follow); panel.Children.Add(options);
-            var tip = Copy(deviceMode ? "选择 Windows 识别的视频输入。手机或平板可以经采集卡接入，也可切到窗口模式录制投屏窗口。" :
-                ClipRenderer.Available ? "提词不会录入。镜像和柔肤在停止后处理，保留原片。" : "提词不会录入。镜像与柔肤需要本机 FFmpeg。", 12, Sub);
-            tip.TextWrapping = TextWrapping.Wrap;
-            panel.Children.Add(tip);
-            var prompt = new ContentDialog
-            {
-                XamlRoot = _root.XamlRoot,
-                Title = deviceMode ? "录制外接设备" : "录制口播",
-                Content = new ScrollViewer { Content = panel, MaxHeight = Math.Min(490, Math.Max(280, _root.ActualHeight - 205)) },
-                PrimaryButtonText = deviceMode ? "开始采集" : "开启摄像头并录制",
-                CloseButtonText = "取消"
-            };
-            var action = await prompt.ShowAsync();
-            if(!deviceMode)
-            {
-                store.Change(store.Draft with {Text=script.Text,CameraEnabled=usePrompt.IsChecked==true,
-                    Font=fonts[Math.Max(0,font.SelectedIndex)],Speed=PrompterDraft.Rates[Math.Max(0,speed.SelectedIndex)],
-                    Lines=Math.Max(1,lines.SelectedIndex+1)});
-                store.Flush();
-            }
-            if (action != ContentDialogResult.Primary) return;
-
-            // The source selectors are immutable throughout a retake. Resolve the
-            // default microphone once so a device switch cannot silently change it.
             string folder=RecorderSettings.Load().Folder;
-            string video=cameras[choose.SelectedIndex].Id;
-            bool audioEnabled=microphone.IsChecked==true;
-            string? input=!audioEnabled?null:channels.SelectedIndex>0?inputs[channels.SelectedIndex-1].Id:
-                Windows.Media.Devices.MediaDevice.GetDefaultAudioCaptureId(Windows.Media.Devices.AudioDeviceRole.Default);
-            if(audioEnabled && string.IsNullOrWhiteSpace(input)){Notify("没有找到录音输入，请重新选择。");return;}
-            while(!_closed)
+            var plan=await PrepareStudio(deviceMode,initial??new StudioRequest(FullHd:deviceMode),null,true);
+            while(!_closed && plan!=null)
             {
-                var take=await RecordStudioTake(folder,video,input,resolution.SelectedIndex==1,deviceMode,
-                    mirror.IsChecked==true,follow.IsChecked==true,store);
+                var request=plan.Settings;
+                string video=request.Camera!;
+                string? input=request.Input;
+                var take=await RecordStudioTake(folder,video,input,request.FullHd,deviceMode,
+                    request.Mirror,plan.Follow,plan.Store,request.Codec,plan.Start);
                 if(take.Path==null)return;
                 if(take.Action!=TakeEnd.Save)
                 {
                     try {await Task.Run(()=>TakeArchive.ArchiveCamera(take.Path));}
                     catch(Exception){Notify("无法移入 BaiCut 回收站，原片保留在保存目录。");return;}
-                    if(take.Action==TakeEnd.Discard){Notify("本次录制已移入 BaiCut 回收站。");return;}
+                    if(take.Action==TakeEnd.Discard)
+                    {
+                        Notify("本次录制已移入 BaiCut 回收站。");
+                        if(_closed)return;
+                        // Discard returns to the original cue, with both devices off.
+                        // A retake below instead keeps the exact original endpoints.
+                        plan=await PrepareStudio(deviceMode,request with {Audio=false},plan.Start,plan.AllowFollow);
+                        continue;
+                    }
                     if(_closed)return;
                     var current=await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
                     if(!current.Any(x=>x.Id==video) || input!=null &&
@@ -138,8 +56,8 @@ internal sealed partial class EditorWindow
                     try {result=await Task.Run(()=>TakeArchive.NameCamera(take.Path,request.Title));}
                     catch(Exception){Notify("自定义名称不可用，已保留录制原名。");}
                 }
-                if(!_closed && (mirror.IsChecked==true || beauty.IsChecked==true))
-                    result=await FinishPortrait(result,mirror.IsChecked==true,beauty.IsChecked==true);
+                if(!_closed && request.Beauty)
+                    result=await FinishPortrait(result,request.Codec);
                 break;
             }
         }
@@ -150,14 +68,14 @@ internal sealed partial class EditorWindow
     }
 
     private async Task<(string? Path,TakeEnd Action)> RecordStudioTake(string folder,string video,string? input,
-        bool fullHd,bool deviceMode,bool mirror,bool follow,PrompterStore store)
+        bool fullHd,bool deviceMode,bool mirror,bool follow,PrompterStore store,CaptureCodec codec,PrompterScript.Position? anchor)
     {
         var view = Rail(10, true);
         view.Width = 404;
         var label = Copy("正在开启摄像头…", 13, 0xB5353C, 600);
         var top = Matrix([-1],[30,224]);
         Put(top,label);
-        var preview=Put(top,new MediaPlayerElement { AreTransportControlsEnabled=false,Width=396,Height=222,IsHitTestVisible=false },0,1);
+        var preview=Put(top,new MediaPlayerElement { AreTransportControlsEnabled=false,Width=396,Height=222,IsHitTestVisible=false,Stretch=Microsoft.UI.Xaml.Media.Stretch.Uniform },0,1);
         if(mirror)
         {
             preview.RenderTransformOrigin=new Windows.Foundation.Point(.5,.5);
@@ -165,8 +83,15 @@ internal sealed partial class EditorWindow
         }
         view.Children.Add(top);
         CameraPrompt? read=null;
-        if((deviceMode?store.Draft.Open:store.Draft.CameraEnabled) && !string.IsNullOrWhiteSpace(store.Draft.Text))
-            read=new CameraPrompt(top,view,store,!deviceMode && follow && input!=null);
+        if(!deviceMode || store.Draft.Open)
+        {
+            read=new CameraPrompt(top,view,store,!deviceMode && follow && input!=null,
+                visible:deviceMode || store.Draft.StudioOpen,start:anchor);
+            if(!deviceMode)read.VisibilityChanged+=on=>store.Change(store.Draft with {CameraEnabled=on});
+        }
+        var pause=Word("暂停录制","暂停录制",()=>{},0,fill:Paper);
+        pause.IsEnabled=false;
+        view.Children.Add(pause);
         var dialog=new ContentDialog
         {
             XamlRoot=_root.XamlRoot,Title=deviceMode?"外接设备":"摄像头口播",CloseButtonText="停止并保存",
@@ -177,7 +102,8 @@ internal sealed partial class EditorWindow
         var actions=StudioTakeActions(view,dialog,next=>outcome=next);
         _talking = dialog;
         var visible = dialog.ShowAsync();
-        using var devicePreview = new MediaPlayer { AutoPlay = false, IsMuted = true };
+        using var devicePreview = new MediaPlayer { AutoPlay = false, IsMuted = true, RealTimePlayback=true };
+        devicePreview.CommandManager.IsEnabled=false;
         using var timer = new TimerScope(DispatcherQueue.CreateTimer());
         await using var camera = new DeviceTake();
         Windows.Media.Core.MediaSource? liveSource = null;
@@ -185,10 +111,29 @@ internal sealed partial class EditorWindow
         dialog.Closing += (_, _) => {stopped=true;read?.Stop();};
         try
         {
-            await camera.Start(folder,true,input!=null,()=>stopped,video,input,fullHd);
+            await camera.Start(folder,true,input!=null,()=>stopped,video,input,fullHd,codec,mirror);
             var elapsed = Stopwatch.StartNew();
             if (!stopped)
             {
+                bool paused=false;
+                pause.IsEnabled=true;
+                pause.Click+=async (_,_) =>
+                {
+                    if(stopped || !pause.IsEnabled)return;
+                    pause.IsEnabled=false;
+                    if(!paused)read?.RecordingPaused(true);
+                    await camera.SetPaused(!paused);
+                    if(stopped)return;
+                    if(camera.Failure!=null){dialog.Hide();return;}
+                    paused=!paused;
+                    if(paused)elapsed.Stop();else elapsed.Start();
+                    read?.RecordingPaused(paused);
+                    string caption=paused?"继续录制":"暂停录制";
+                    pause.Content=Copy(caption,12.5,Text,580);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause,caption);
+                    ToolTipService.SetToolTip(pause,caption);
+                    pause.IsEnabled=true;
+                };
                 try
                 {
                     liveSource = camera.Preview();
@@ -209,7 +154,7 @@ internal sealed partial class EditorWindow
                 timer.Clock.Tick += (_, _) =>
                 {
                     if (stopped) return;
-                    label.Text = (deviceMode ? "● 设备   " : input!=null ? "● 摄像头与麦克风  " : "● 摄像头  ") + Stamp(EditSession.Ticks(elapsed.Elapsed));
+                    label.Text = (paused?"Ⅱ 已暂停   ":deviceMode ? "● 设备   " : input!=null ? "● 摄像头与麦克风  " : "● 摄像头  ") + Stamp(EditSession.Ticks(elapsed.Elapsed));
                     if (camera.Failure != null) { dialog.Hide(); return; }
                 };
                 timer.Clock.Start();
@@ -220,6 +165,7 @@ internal sealed partial class EditorWindow
             devicePreview.Source = null;
             preview.SetMediaPlayer(null);
             var path=await camera.Stop(true);
+            if(read!=null)await read.Released;
             if(camera.Failure!=null)
             {
                 Notify("摄像头录制中断，请核对已保存的内容。");
@@ -271,7 +217,7 @@ internal sealed partial class EditorWindow
         return bar;
     }
 
-    private async Task<string> FinishPortrait(string original, bool mirror, bool beauty)
+    private async Task<string> FinishPortrait(string original,CaptureCodec codec)
     {
         using var stop = new CancellationTokenSource();
         _exportCancel = stop;
@@ -286,8 +232,8 @@ internal sealed partial class EditorWindow
             {
                 var raw = await VideoAsset.Load(original);
                 var clip = new EditClip(Guid.NewGuid(), raw.Id, 0, raw.Duration);
-                return await ClipRenderer.Render(raw, clip, new(beauty ? ClipEffect.Beauty : ClipEffect.Mirror, Flip: mirror),
-                    Path.GetDirectoryName(original)!, new Progress<double>(v => meter.Value = v), stop.Token);
+                return await ClipRenderer.Render(raw, clip, new(ClipEffect.Beauty),
+                    Path.GetDirectoryName(original)!, new Progress<double>(v => meter.Value = v), stop.Token,codec);
             }
             finally { done = true; dialog.Hide(); await shown; }
         }

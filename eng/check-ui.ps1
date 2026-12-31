@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch] $NoBuild, [switch] $MeasureOpening, [switch] $PromptSpeech)
+param([switch] $NoBuild, [switch] $MeasureOpening, [switch] $PromptSpeech, [switch] $IncludeSpeech)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -19,7 +19,8 @@ try {
         ffmpeg -nostdin -n -v error -f lavfi -i 'testsrc2=size=640x360:rate=5' -an -t 6 -c:v libx264 -preset ultrafast (Join-Path $dest.FullName 'BaiCut.mp4')
         if ($LASTEXITCODE) {throw "Cannot create the test video."}
     }
-    if($PromptSpeech){
+    if ($IncludeSpeech) { $null=New-Item -ItemType File -Path (Join-Path $dest.FullName 'full.bench') }
+    if($PromptSpeech -or $IncludeSpeech){
         # Synthesize directly into this isolated folder. No live audio input.
         $voice=New-Object -ComObject SAPI.SpVoice
         $voice.Voice=$voice.GetVoices('Language=804').Item(0)
@@ -41,7 +42,8 @@ try {
     if (Test-Path (Join-Path $dest.FullName 'failure.txt')) { Get-Content (Join-Path $dest.FullName 'failure.txt') -Raw | Write-Host }
     if ($runner.ExitCode) { throw "UI diagnostic failed with exit $($runner.ExitCode)." }
     $trace=Get-Content -LiteralPath (Join-Path $dest.FullName 'trace.txt') -Raw
-    if($PromptSpeech){
+    if ($IncludeSpeech -and $trace -notmatch 'Synthetic recognition .*, next line 1') {throw 'Local prompter did not advance.'}
+    if($PromptSpeech -and !$IncludeSpeech){
         if($trace -notmatch 'Synthetic recognition .*, next line 1' -or $trace -notmatch 'Completed prompt checks'){
             throw 'Local prompter did not advance.'
         }
@@ -52,7 +54,7 @@ try {
         return
     }
     if ($trace -notmatch 'Thumbnail ready' -or $trace -notmatch 'Completed') {throw 'Missing decoded thumbnail or incomplete UI run.'}
-    foreach ($name in 'intro','intro-signature','intro-dark','updates','privacy','guide','help','dark-guide','window','microphone-input','camera-input','audio-input','studio','studio-settings','recording-warning','screen','region','settings','files','prompter','camera-prompt','pointer','targets','countdown','live','live-menu','restart','discard','paused','mini','review','dark','dark-settings') {
+    foreach ($name in 'intro','intro-signature','intro-dark','updates','privacy','guide','help','dark-guide','window','microphone-input','camera-input','hevc','prompt-edit','audio-input','studio','studio-settings','recording-warning','screen','region','settings','files','prompter','camera-prompt','pointer','targets','countdown','live','live-menu','restart','discard','paused','mini','review','dark','dark-settings') {
         $path=Join-Path $dest.FullName "$name.png"
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
     }

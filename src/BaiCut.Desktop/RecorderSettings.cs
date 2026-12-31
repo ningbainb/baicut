@@ -17,6 +17,8 @@ internal sealed class RecorderSettings
     public bool EditablePointer => Cursor && Tracking != null;
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
+    public CaptureCodec Codec {get;set;}
+    public bool CompactWindow {get;set;}
     public bool OnlyAppAudio {get;set;}
     public bool KeyboardHints { get; set; }
     public int Fps { get; set; } = 60;
@@ -41,6 +43,7 @@ internal sealed class RecorderSettings
             if (!File.Exists(SettingsFile) || new FileInfo(SettingsFile).Length > 64 * 1024) return new();
             var result = JsonSerializer.Deserialize<RecorderSettings>(File.ReadAllText(SettingsFile), JsonSerializerOptions.Web) ?? new();
             if (result.Tracking is not (LensMode.Clicks or LensMode.Continuous or LensMode.CursorOnly or null)) result.Tracking = LensMode.Clicks;
+            if(result.Codec is not (CaptureCodec.H264 or CaptureCodec.Hevc))result.Codec=CaptureCodec.H264;
             if (result.Region) result.Screen = true;
             if (result.Fps is not (30 or 60)) result.Fps = 60;
             if (result.Countdown is not (0 or 3 or 5)) result.Countdown = 3;

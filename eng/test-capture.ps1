@@ -4,6 +4,7 @@ param(
     [ValidateRange(2, 120)][int] $Seconds = 6,
     [ValidateSet('1080p', '1440p', '2160p')][string] $Size = '1080p',
     [ValidateSet(30, 60)][int] $Fps = 60,
+    [ValidateSet('h264','hevc','hevc-compact')][string] $Codec = 'h264',
     [switch] $NoBuild,
     [switch] $RequireRealtime
 )
@@ -24,7 +25,9 @@ try {
         dotnet build tools/BaiCut.Probe -c Release --nologo
         if ($LASTEXITCODE) { throw 'Capture probe build failed.' }
     }
-    $raw = dotnet run --no-build -c Release --project tools/BaiCut.Probe -- --synthetic $Seconds $height $Fps $movie
+    $mode = if ($Codec -eq 'h264') { '--synthetic' } else { "--$Codec" }
+    $expected = $Codec.Split('-')[0]
+    $raw = dotnet run --no-build -c Release --project tools/BaiCut.Probe -- $mode $Seconds $height $Fps $movie
     if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $movie -PathType Leaf)) {
         throw 'The synthetic window did not produce a recording.'
     }
@@ -34,8 +37,8 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot decode synthetic recording.' }
     $info = $meta | ConvertFrom-Json
     $video = $info.streams[0]
-    if ($info.streams.Count -ne 1 -or $video.codec_type -ne 'video' -or $video.codec_name -ne 'h264' -or
-        $video.width -ne $width -or $video.height -ne $height) { throw 'Expected one silent H.264 stream at the requested resolution.' }
+    if ($info.streams.Count -ne 1 -or $video.codec_type -ne 'video' -or $video.codec_name -ne $expected -or
+        $video.width -ne $width -or $video.height -ne $height) { throw "Expected one silent $expected stream at the requested resolution." }
     if ($video.color_space -ne 'bt709') { throw 'The SDR stream must carry a BT.709 color tag.' }
     if ([Math]::Abs([double]$video.duration - $Seconds) -gt 0.25) { throw "Unexpected output duration: $($video.duration)" }
     $pts = @($info.frames | ForEach-Object { [double]$_.pts_time })
@@ -63,6 +66,7 @@ try {
     $result = [ordered]@{
         probe = $stats
         decodedFrames = $pts.Count
+        codec = $video.codec_name
         targetFps = $Fps
         bitrateMbps = [Math]::Round([double]$video.bit_rate / 1000000, 2)
         markerTravelPixels = $high - $low

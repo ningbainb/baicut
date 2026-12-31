@@ -129,8 +129,7 @@ internal sealed partial class RecorderWindow
 
     private static void Press(Button button, double scale)
     {
-        if (button.RenderTransform is ScaleTransform transform)
-            transform.ScaleX = transform.ScaleY = scale;
+        if(button.IsLoaded)RecorderMotion.Spring(button,null,(float)scale);
     }
 
     private static void Pulse(FrameworkElement ring)

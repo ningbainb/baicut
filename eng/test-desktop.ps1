@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild, [ValidateRange(1,120)][int]$Seconds=2)
+param([switch]$NoBuild, [switch]$Hevc, [ValidateRange(1,120)][int]$Seconds=2)
 # Interact with the WinUI controls through UI Automation. No keystrokes or pointer events
 # are sent to the desktop. This build can only record the named, generated test fixture.
 $ErrorActionPreference='Stop'
@@ -28,7 +28,11 @@ try {
     Invoke-BarControl '麦克风 已开启'
     Invoke-BarControl '关闭'
     Invoke-BarControl '摄像头 · 已关闭'
+    Invoke-BarControl '演示摄像头'
+    Invoke-BarControl '摄像头镜像 已关闭'
+    Invoke-BarControl '摄像头镜像 已开启'
     Invoke-BarControl '采集分辨率 1080p'
+    Invoke-BarControl '摄像头 已开启'
     $null=Wait-BarControl '单独录制摄像头'
     Invoke-BarControl '关闭'
     Invoke-BarControl '系统声音 · 已关闭'
@@ -39,6 +43,11 @@ try {
     Invoke-BarControl '录制设置'
     Invoke-BarControl '文件与画质'
     $null=Wait-BarControl '分辨率 1080p'
+    Invoke-BarControl '编码格式 HEVC'
+    Invoke-BarControl '窗口录制节省空间 已关闭'
+    $null=Wait-BarControl '窗口录制节省空间 已开启'
+    if(!$Hevc){Invoke-BarControl '编码格式 H.264'}
+    $expectedCodec=if($Hevc){'hevc'}else{'h264'}
     $window=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'文件名')
     $field=$window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
@@ -156,6 +165,8 @@ public static class BaiCutBarRecovery {
        @(Get-ChildItem -LiteralPath $dir -File -Filter '*.mp4').Count -ne 1 -or
        (Get-FileHash -LiteralPath $files[0].FullName).Hash -ne $savedHash){throw 'Retake boundaries failed'}
     foreach($retiredClip in $retired){
+        $actualCodec=ffprobe -v error -select_streams 'v:0' -show_entries stream=codec_name -of csv=p=0 $retiredClip.FullName
+        if($actualCodec -ne $expectedCodec){throw 'Retake lost the chosen codec.'}
         $count=ffprobe -v error -select_streams 'v:0' -show_entries stream=nb_frames -of csv=p=0 $retiredClip.FullName
         if($LASTEXITCODE -or [int]$count -lt 1){throw 'Empty recoverable recording'}
     }
@@ -166,7 +177,7 @@ public static class BaiCutBarRecovery {
     $info=ffprobe -v error -show_entries 'stream=codec_name,codec_type,width,height,duration,nb_frames,color_space:frame=pts_time' -of json $files[0].FullName | ConvertFrom-Json
     if ($LASTEXITCODE) {throw 'Cannot read recording.'}
     $v=$info.streams[0]
-    if ($info.streams.Count -ne 1 -or $v.codec_name -ne 'h264' -or $v.width -ne 1920 -or $v.height -ne 1080) {throw 'Wrong streams or video size.'}
+    if ($info.streams.Count -ne 1 -or $v.codec_name -ne $expectedCodec -or $v.width -ne 1920 -or $v.height -ne 1080) {throw 'Wrong streams or video size.'}
     $trace=Get-Content -LiteralPath "$dir/trace.txt"
     $paused=($trace | Where-Object { $_ -like 'Toggle Paused *' }|Select-Object -First 1).Split(' ')
     $resumed=($trace | Where-Object { $_ -like 'Toggle Live *' }).Split(' ')

@@ -1,3 +1,4 @@
+using BaiCut.Core;
 using Vortice.Direct3D11;
 using Vortice.MediaFoundation;
 using static Vortice.MediaFoundation.MediaFactory;
@@ -7,29 +8,29 @@ using SinkKeys = Vortice.MediaFoundation.SinkWriterAttributeKeys;
 namespace BaiCut.Media.Windows;
 
 /// <summary>Own the Media Foundation session. The benchmark explicitly requires device-matched hardware.</summary>
-internal static class HardwareH264
+internal static class HardwareVideo
 {
     // MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS, mfreadwrite.h (not projected by Vortice 3.9).
     private static readonly Guid HardwareOnly = new("f9074427-bf8b-4f69-bbaf-524969056fb6");
 
     internal static CaptureReport Record(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, CaptureReport> pump)
+        CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, CaptureReport> pump)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26200))
             throw new PlatformNotSupportedException("The hardware-only probe requires Windows 11 25H2 or later.");
-        return Write(device, width, height, fps, destination, false, true, (pool, video, _) => pump(pool, video));
+        return Write(device, width, height, fps, destination, false, true, encoding, (pool, video, _) => pump(pool, video));
     }
 
     internal static T Write<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        bool audio, bool strict, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
+        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
     {
         MFStartup().CheckError();
-        try { return RecordCore(device, width, height, fps, destination, audio, strict, pump); }
+        try { return RecordCore(device, width, height, fps, destination, audio, strict, encoding, pump); }
         finally { MFShutdown().CheckError(); }
     }
 
     private static T RecordCore<T>(ID3D11Device device, uint width, uint height, uint fps, string destination,
-        bool audio, bool strict, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
+        bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump)
     {
         using var manager = MFCreateDXGIDeviceManager();
         manager.ResetDevice(device).CheckError();
@@ -40,10 +41,11 @@ internal static class HardwareH264
         settings.Set(SinkKeys.LowLatency, true).CheckError();
 
         using var output = MFCreateMediaType();
-        SetVideoType(output, VideoFormatGuids.H264, width, height, fps);
-        output.Set(Keys.Mpeg2Profile, 100U).CheckError(); // H.264 High Profile
-        uint bitrate = checked((uint)(12_000_000L * width * height * fps / (1920 * 1080 * 60)));
-        output.Set(Keys.AvgBitrate, bitrate).CheckError();
+        bool hevc=encoding.Codec==CaptureCodec.Hevc;
+        SetVideoType(output,hevc?VideoFormatGuids.Hevc:VideoFormatGuids.H264,width,height,fps);
+        // eAVEncH265VProfile_Main_420_8 / eAVEncH264VProfile_High
+        output.Set(Keys.Mpeg2Profile,hevc?1u:100u).CheckError();
+        output.Set(Keys.AvgBitrate,encoding.Bitrate(width,height,fps)).CheckError();
         using var input = MFCreateMediaType();
         SetVideoType(input, VideoFormatGuids.NV12, width, height, fps);
         input.Set(Keys.AllSamplesIndependent, true).CheckError();
@@ -58,17 +60,25 @@ internal static class HardwareH264
         using var file = MFCreateFile(FileAccessMode.MfAccessModeReadwrite, FileOpenMode.MfOpenModeFailIfExist,
             FileFlags.None, destination);
         using var writer = MFCreateSinkWriterFromURL(destination, file, settings);
-        int stream = writer.AddStream(output);
-        if ((long)width*height>2560*1440)
+        int stream;
+        try
         {
-            // CODECAPI_AVEncMPVGOPSize. Bound the dependency chain for new UHD
-            // recordings on encoders that accept the hint. Never require it.
-            using var codec=MFCreateAttributes(1);
-            codec.Set(new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"),8u).CheckError();
-            try {writer.SetInputMediaType(stream,input,codec);}
-            catch(SharpGen.Runtime.SharpGenException){writer.SetInputMediaType(stream,input,null);}
+            stream = writer.AddStream(output);
+            if ((long)width*height>2560*1440)
+            {
+                // CODECAPI_AVEncMPVGOPSize. Bound the dependency chain for new UHD
+                // recordings on encoders that accept the hint. Never require it.
+                using var codec=MFCreateAttributes(1);
+                codec.Set(new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"),8u).CheckError();
+                try {writer.SetInputMediaType(stream,input,codec);}
+                catch(SharpGen.Runtime.SharpGenException){writer.SetInputMediaType(stream,input,null);}
+            }
+            else writer.SetInputMediaType(stream, input, null);
         }
-        else writer.SetInputMediaType(stream, input, null);
+        catch(SharpGen.Runtime.SharpGenException error) when(hevc)
+        {
+            throw new NotSupportedException("无法为当前画面创建 HEVC 编码器。请在「文件与画质」改用 H.264，或降低分辨率。",error);
+        }
         int audioStream = audio ? SessionAudio.AddStream(writer) : -1;
         writer.BeginWriting();
         bool accepted=false;

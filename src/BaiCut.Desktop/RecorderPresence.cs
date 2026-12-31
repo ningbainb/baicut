@@ -55,7 +55,7 @@ internal sealed partial class RecorderWindow
             Native.SetWindowPos(_hwnd,-1,0,0,0,0,0x0253);
             if(hidden || minimized)
             {
-                _morph.Stop();
+                CancelMorph();
                 _root.RenderTransform=null;
                 AppWindow.MoveAndResize(_to);
                 _outline=null;

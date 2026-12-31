@@ -17,7 +17,7 @@ internal sealed partial class RecorderWindow
                 await Inspection.SaveAsync(_root, folder, name);
             }
 
-            if(File.Exists(Path.Combine(folder,"prompt.zh.pcm")))
+            if(File.Exists(Path.Combine(folder,"prompt.zh.pcm")) && !File.Exists(Path.Combine(folder,"full.bench")))
             {
                 _sheet=Sheet.Settings;
                 await Save("settings");
@@ -78,10 +78,18 @@ internal sealed partial class RecorderWindow
             StepGuide(true);
             if (_sheet != Sheet.None || _tour != null) throw new InvalidOperationException("Replay did not finish.");
             await Save("window");
+            _microphone=true;
             OpenInput(InputSource.Microphone);
             await Save("microphone-input");
+            _microphone=false;_camera=true;
             OpenInput(InputSource.Camera);
             await Save("camera-input");
+            await _preview.CheckStream(folder);
+            _camera=false;
+            _settings.Codec=CaptureCodec.Hevc;_settings.CompactWindow=true;
+            _sheet=Sheet.Files;
+            await Save("hevc");
+            _settings.Codec=CaptureCodec.H264;_settings.CompactWindow=false;
             _settings.SystemAudio=true;
             _settings.OnlyAppAudio=true;
             OpenInput(InputSource.System);

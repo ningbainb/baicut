@@ -6,7 +6,7 @@ namespace BaiCut.Desktop;
 // One hand-off to the camera setup dialog. No microphone authorization is
 // persisted, and opening the dialog never starts recording automatically.
 internal sealed record StudioRequest(bool Audio=false,bool Mirror=false,bool Beauty=false,string Title="",
-    string? Input=null,string? Camera=null,bool FullHd=false)
+    string? Input=null,string? Camera=null,bool FullHd=false,CaptureCodec Codec=CaptureCodec.H264)
 {
     internal const string Variable="BAICUT_STUDIO_REQUEST";
     internal string Encode()=>JsonSerializer.Serialize(this,JsonSerializerOptions.Web);

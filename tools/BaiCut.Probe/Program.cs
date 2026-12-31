@@ -1,3 +1,4 @@
+using BaiCut.Core;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -16,6 +17,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--verify-live-preview","camera" or "microphone"])return InputChecks.Run(args[1]);
         if (args.Length == 3 && args[0] == "--endurance" && int.TryParse(args[1], out int duration))
             return EnduranceChecks.Run(Path.GetFullPath(args[2]), duration);
         if (args.Length == 2 && args[0] == "--follow")
@@ -32,7 +34,7 @@ internal static class Program
             return SessionChecks.ShowFixture(Path.GetFullPath(args[1]));
         if (args.Length == 2 && args[0] == "--exercise")
             return SessionChecks.Run(Path.GetFullPath(args[1]));
-        if (args.Length != 5 || args[0] != "--synthetic" ||
+        if (args.Length != 5 || args[0] is not ("--synthetic" or "--hevc" or "--hevc-compact") ||
             !int.TryParse(args[1], out int seconds) || seconds is < 2 or > 120 ||
             !int.TryParse(args[2], out int height) || height is not (1080 or 1440 or 2160) ||
             !int.TryParse(args[3], out int fps) || fps is not (30 or 60) ||
@@ -60,7 +62,8 @@ internal static class Program
                 try
                 {
                     var recording = Task.Run(() => WindowCapture.Measure(
-                        window, TimeSpan.FromSeconds(seconds), fps, Path.GetFullPath(args[4]), timeout.Token));
+                        window, TimeSpan.FromSeconds(seconds), fps, Path.GetFullPath(args[4]), timeout.Token,
+                        CaptureEncoding.Plan(args[0]=="--synthetic"?CaptureCodec.H264:CaptureCodec.Hevc,false,args[0]=="--hevc-compact")));
                     if (await Task.WhenAny(drawing, recording) == drawing)
                         await drawing;
                     capture = await recording;

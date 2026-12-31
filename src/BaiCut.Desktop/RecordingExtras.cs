@@ -17,6 +17,8 @@ internal sealed partial class RecorderWindow
 
     private async Task StartExtras()
     {
+        await _preview.Stop().WaitAsync(TimeSpan.FromSeconds(5));
+        if(_session==null || _session.Stopping)throw new OperationCanceledException();
         _offset = 0;
         _stoppingCamera = null;
         if (Program.Inspect != null) return;
@@ -25,7 +27,7 @@ internal sealed partial class RecorderWindow
             _cameraTake = new DeviceTake();
             try
             {
-                await _cameraTake.Start(_settings.Folder,true,false,()=>_session==null || _session.Stopping,_videoEndpoint,fullHd:_cameraHd);
+                await _cameraTake.Start(_settings.Folder,true,false,()=>_session==null || _session.Stopping,_videoEndpoint,fullHd:_cameraHd,codec:_settings.Codec,mirror:_inputMirror);
                 _startedCamera = Stopwatch.GetTimestamp();
             }
             catch (OperationCanceledException) { throw; }

@@ -27,7 +27,7 @@
 
 ## 版本和发布
 
-- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.23`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
+- 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次内测后缀为 `alpha.24`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
 - Windows 开发构建可直接使用系统解码。加速版本先运行 `pwsh -NoProfile -File eng/build-avc.ps1`，在已安装 Python 3 和 FFmpeg 命令行工具的环境中执行 `python eng/test-avc.py`。打包时必须保留独立的 `BaiCut-<version>-avc-source.zip` 和校验文件，与程序一起提供。见[组件说明](third_party/ffmpeg/README.md)。
 - 用 GitHub Milestone 追踪版本和未关闭的 P0。发布前更新 [CHANGELOG.md](CHANGELOG.md)，记录用户可见变化、兼容范围、升级步骤和已知限制。标签应指向通过验收的提交。
 - 先完成本地验收，核对许可、签名状态和公开文件范围，再按确认的范围创建 GitHub Release。把已验证的附件链接、校验文件和 SHA-256 同步到官网、README 与 `docs/release-check.md`。用未登录请求下载，确认与本地通过验收的包一致。`node eng/check-site.mjs` 会检查两个下载按钮、版本、文件名和校验值的对应关系。

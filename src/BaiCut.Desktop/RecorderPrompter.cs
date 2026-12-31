@@ -137,6 +137,12 @@ internal sealed partial class RecorderWindow
             _root.Children.Add(corner);
             AttachGrip(corner,true);
             Style();
+            _root.AddHandler(UIElement.KeyDownEvent,new KeyEventHandler((_,e)=>
+            {
+                if(e.Key!=Windows.System.VirtualKey.Escape || e.Handled || !IsShowing)return;
+                e.Handled=true;
+                _owner.TogglePrompt();
+            }),true);
             Content=_root;
             AppWindow.Closing+=(_,e)=>
             {
@@ -300,7 +306,7 @@ internal sealed partial class RecorderWindow
             Shape();
             AppWindow.Show(false);
             Shape();
-            if(_owner._motion)FadeIn(_root,150);
+            if(_owner._motion)FadeIn(_root,180);
             return true;
         }
 
