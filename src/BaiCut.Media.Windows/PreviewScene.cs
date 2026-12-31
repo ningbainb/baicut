@@ -77,6 +77,8 @@ public sealed partial class PausedVideo
     private sealed class LayerPlane(VideoAsset asset,int width,int height) : IDisposable
     {
         private LocalFrames? _frames;
+        private AvcSeekReader? _avc;
+        private bool _systemOnly;
         private Nv12Converter? _processor;
         private ID3D11Texture2D? _buffer,_rgb;
         private byte[]? _data,_scratch;
@@ -85,8 +87,10 @@ public sealed partial class PausedVideo
         internal ID3D11Texture2D Image=>_rgb!;
         internal bool Fits(PreviewScene.Item item)=>asset.Id==item.Video?.Id &&
             width==item.Rect.Width && height==item.Rect.Height;
+        internal bool KeepConverter=>_avc!=null && (long)asset.Width*asset.Height<=1920*1080;
         private void ReleaseReader()
         {
+            _avc?.Dispose();_avc=null;
             _frames?.Dispose();_frames=null;
             _data=null;_scratch=null;
         }
@@ -98,6 +102,20 @@ public sealed partial class PausedVideo
                 ref _data,ref _scratch,(ptr,pitch,rows,hd,full)=>{_pitch=pitch;_rows=rows;_hd=hd;_full=full;}))
                 return true;
             if(cancelled())return false;
+            if(!_systemOnly && cache!=null && (_avc!=null || AvcSeekReader.Available))
+            {
+                try
+                {
+                    _avc??=new AvcSeekReader(asset,plane:(long)asset.Width*asset.Height<=1920*1080,
+                        background:true);
+                    if(_avc.Read(target,cancelled,ref _data,
+                        (ptr,pitch,rows,hd,full)=>{_pitch=pitch;_rows=rows;_hd=hd;_full=full;}))return true;
+                }
+                catch(Exception e) when(e is not OutOfMemoryException)
+                {System.Diagnostics.Debug.WriteLine("Inset fallback: "+e.Message);}
+                if(cancelled())return false;
+                _avc?.Dispose();_avc=null;_systemOnly=true;
+            }
             _frames??=new LocalFrames(asset);
             return _frames.Read(target,cancelled,(bytes,pitch,rows)=>
             {
@@ -178,8 +196,16 @@ public sealed partial class PausedVideo
         return success;
     }
 
+    private bool ConvertLayers(Func<bool> cancelled)
+    {
+        int count=_tasks;
+        if(!JoinLayers() || cancelled())return false;
+        for(int i=0;i<count;i++)_overlays[i]!.Convert(this);
+        return true;
+    }
+
     private static ColorSpaceType Space(LocalFrames reader)=>Space(reader.Hd,reader.FullRange);
-    private static ColorSpaceType Space(bool hd,bool full)=>hd
+    internal static ColorSpaceType Space(bool hd,bool full)=>hd
         ? (full ? ColorSpaceType.YcbcrFullG22LeftP709 : ColorSpaceType.YcbcrStudioG22LeftP709)
         : (full ? ColorSpaceType.YcbcrFullG22LeftP601 : ColorSpaceType.YcbcrStudioG22LeftP601);
 
@@ -231,9 +257,7 @@ public sealed partial class PausedVideo
             _decoration=Upload(Pixels(path,w,h).GetAwaiter().GetResult(),w,h,true);
             _decoratedFrame=rect;
         }
-        int count=_tasks;
-        if(!JoinLayers() || cancelled())return false;
-        for(int i=0;i<count;i++)_overlays[i]!.Convert(this);
+        if(!ConvertLayers(cancelled))return false;
         var dc=_draw;
         void Paint(ID2D1Bitmap1 picture,FrameRect box,int opacity=100,VideoFraming? crop=null)
         {

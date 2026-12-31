@@ -37,6 +37,7 @@ internal sealed partial class EditorWindow
     private void ResetProxies()
     {
         _originalFrames?.Dispose();_originalFrames=null;
+        _angleUnavailable=false;
         _proxyLifetime.Cancel();_proxyLifetime.Dispose();
         if(!_closed)_proxyLifetime=new();
         _conversions.Clear();_bypassProxyWait=_awaitingUhd=false;

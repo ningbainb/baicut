@@ -6,6 +6,14 @@ using Vortice.DXGI;
 
 namespace BaiCut.Media.Windows;
 
+internal interface IOriginalRangeReader : IDisposable
+{
+    VideoAsset Source {get;}
+    bool Hd {get;}
+    bool FullRange {get;}
+    bool Range(long start,long end,Action<MappedSubresource,int,long,long> save,Func<bool> abort);
+}
+
 // A project shares one producer, one disk budget and one source reader.
 // Build independent two-second ranges in media (not timeline) time. A
 // shuffled timeline never duplicates the underlying recording in memory.
@@ -17,21 +25,21 @@ public sealed class OriginalFrames : IDisposable
     private readonly object _gate=new();
     private readonly Dictionary<Guid,VideoAsset> _media=[];
     private readonly Dictionary<PreviewPage,OriginalFramePage> _pages=[];
-    private readonly HashSet<Guid> _short=[],_checked=[],_unavailable=[];
+    private readonly HashSet<Guid> _short=[],_checked=[],_unavailable=[],_systemOnly=[];
     private readonly HashSet<PreviewPage> _failed=[],_ready=[];
     public event Action<OriginalFrames>? CoverageChanged;
     public PreviewPage[] Coverage(){lock(_gate)return _ready.ToArray();}
     // When decoding a cold target, avoid contending for the same GPU with
     // speculative work. Keep the decoder warm on brief pointer movements.
     private long _foregroundUntil;
-    // Requests retire the reader after 1.25 s. Avoid overlapping new
+    // Paused readers retire after 1.25–2.1 s. Avoid overlapping new
     // hardware pools. A decoder that is already open can resume earlier.
     private long _nextReader;
     public void PrioritizeSeek()
     {
         long now=Environment.TickCount64;
-        Interlocked.Exchange(ref _foregroundUntil,now+280);
-        Interlocked.Exchange(ref _nextReader,now+1450);
+        Interlocked.Exchange(ref _foregroundUntil,now+515);
+        Interlocked.Exchange(ref _nextReader,now+2290);
     }
     private bool ForegroundBusy=>Environment.TickCount64<Interlocked.Read(ref _foregroundUntil);
     private Queue<PreviewPage> _order=[];
@@ -63,6 +71,17 @@ public sealed class OriginalFrames : IDisposable
         Path.IsPathFullyQualified(source.Path) && !source.Path.StartsWith(@"\\",StringComparison.Ordinal);
 
     public OriginalFrames(VideoAsset source) { Source=source; }
+
+    internal bool Complete(VideoAsset asset)
+    {
+        long pages=(EditSession.Time(asset.Duration).Ticks-1)/PageTicks+1;
+        lock(_gate)
+        {
+            if(pages>_ready.Count)return false;
+            for(long n=0;n<pages;n++)if(!_ready.Contains(new(asset.Id,n)))return false;
+            return true;
+        }
+    }
 
     public void Plan(EditSnapshot edit,IReadOnlyDictionary<Guid,VideoAsset> assets,long position,
         IReadOnlyDictionary<Guid,StudioTrack> tracks)
@@ -206,7 +225,7 @@ public sealed class OriginalFrames : IDisposable
     private void Build()
     {
         var clock=Stopwatch.StartNew();
-        Decoder? decoder=null;
+        IOriginalRangeReader? decoder=null;
         try
         {
             Thread.CurrentThread.Priority=ThreadPriority.BelowNormal;
@@ -246,7 +265,16 @@ public sealed class OriginalFrames : IDisposable
                             if(source==Source)CompleteStrip();
                             continue;
                         }
-                        decoder=new Decoder(source);
+                        if(!_systemOnly.Contains(source.Id) && AvcSeekReader.Available)
+                        {
+                            try {decoder=new AvcSeekReader(source,background:true);}
+                            catch(Exception e) when(e is not OutOfMemoryException)
+                            {
+                                _systemOnly.Add(source.Id);
+                                Debug.WriteLine("Background AVC reader unavailable: "+e.Message);
+                            }
+                        }
+                        decoder??=new Decoder(source);
                     }
                     if(!Fill(decoder,key,buffers??=new OriginalFramePage.PackBuffers(),drive.AvailableFreeSpace-Reserve) && !_closed)
                     {
@@ -269,6 +297,13 @@ public sealed class OriginalFrames : IDisposable
                         // rest of a long source repeatedly against a full disk.
                         lock(_gate){_order.Clear();_priority=null;}
                         break;
+                    }
+                    if(decoder is AvcSeekReader && e is not OutOfMemoryException)
+                    {
+                        _systemOnly.Add(source.Id);
+                        decoder.Dispose();decoder=null;
+                        lock(_gate)if(!_closed)_order.Enqueue(key);
+                        continue;
                     }
                     Debug.WriteLine($"Preview range skipped: {e.Message}");
                     lock(_gate)
@@ -298,7 +333,7 @@ public sealed class OriginalFrames : IDisposable
 
     private void CompleteStrip(){foreach(var tile in _strip)tile.TrySetResult(null);}
 
-    private bool Fill(Decoder decoder,PreviewPage key,OriginalFramePage.PackBuffers buffers,long free)
+    private bool Fill(IOriginalRangeReader decoder,PreviewPage key,OriginalFramePage.PackBuffers buffers,long free)
     {
         var source=decoder.Source;
         long begin=checked(key.Page*PageTicks),end=Math.Min(begin+PageTicks,EditSession.Time(source.Duration).Ticks);
@@ -314,7 +349,7 @@ public sealed class OriginalFrames : IDisposable
             if(_closed)return;
             if(page==null)
             {
-                page=new(info,pitch,rows,decoder.Reader.Hd,decoder.Reader.FullRange);
+                page=new(info,pitch,rows,decoder.Hd,decoder.FullRange);
                 lock(_gate)
                 {
                     if(_closed){page.Dispose();return;}
@@ -330,7 +365,7 @@ public sealed class OriginalFrames : IDisposable
                     long sample=EditSession.Time(source.Duration*i/_strip.Length).Ticks;
                     if(sample<stamp-50 || sample>=until)continue;
                     _strip[i].TrySetResult(TimelineThumbnails.Downsample(map.DataPointer,source.Width,source.Height,
-                        pitch,rows,160,ThumbHeight,decoder.Reader.Hd,decoder.Reader.FullRange));
+                        pitch,rows,160,ThumbHeight,decoder.Hd,decoder.FullRange));
                 }
             }
             int before=page.Bytes;
@@ -358,10 +393,12 @@ public sealed class OriginalFrames : IDisposable
         return true;
     }
 
-    private sealed class Decoder : IDisposable
+    private sealed class Decoder : IOriginalRangeReader
     {
-        internal readonly VideoAsset Source;
-        internal readonly LocalFrames Reader;
+        public VideoAsset Source {get;}
+        private readonly LocalFrames Reader;
+        public bool Hd=>Reader.Hd;
+        public bool FullRange=>Reader.FullRange;
         private readonly ID3D11Device _gpu;
         private readonly ID3D11DeviceContext _context;
         private readonly (ID3D11Texture2D? Plane,long Start,long End)[] _ring=new (ID3D11Texture2D?,long,long)[2];
@@ -383,7 +420,7 @@ public sealed class OriginalFrames : IDisposable
             catch{_context.Dispose();_gpu.Dispose();throw;}
         }
 
-        internal bool Range(long start,long end,Action<MappedSubresource,int,long,long> save,Func<bool> abort)
+        public bool Range(long start,long end,Action<MappedSubresource,int,long,long> save,Func<bool> abort)
         {
             int queued=0,removed=0;
             void Drain()

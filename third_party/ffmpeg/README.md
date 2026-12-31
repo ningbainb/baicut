@@ -1,0 +1,11 @@
+# BaiCut.Avc
+
+BaiCut optionally uses FFmpeg 9.1 (libavcodec and libavutil) under the GNU Lesser General Public License, version 2.1 or later. Copyright © the FFmpeg contributors. The linked component is a separate, replaceable Windows x64 library. The BaiCut host application is MIT-licensed.
+
+- [FFmpeg project](https://ffmpeg.org/) · [Release source](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) · [LGPL 2.1](COPYING.LGPLv2.1) · [Upstream licensing information](LICENSE.md)
+- The accompanying `BaiCut-<version>-avc-source.zip` is the complete corresponding source package. It includes the original tarball, the BaiCut adapter, modifications, build script and options. Keep this source archive available alongside the Windows download.
+- The H.264 decoder includes a zero-motion CAVLC P-skip optimization in `libavcodec/h264_slice.c`. Only skipped blocks whose full prediction and reference conditions are known can use the optimized copy. A private frame allocator tracks identical regions and releases picture pages while idle. SSE2 compares prediction-table rows with zero before writing, without trusting previous picture state. In `libavcodec/h264dec.c`, a seek on compatible progressive streams clears all reference pictures while retaining the initialized H.264 scratch tables. Normal format-change and shutdown paths free the tables. File access, timestamp selection and composition remain in the host. This component contains no FFmpeg command-line program or protocol handler.
+- To rebuild, extract the source ZIP and run `pwsh -NoProfile -File eng/build-avc.ps1 -Cache .` on Windows x64 with Git for Windows and PowerShell 7. The script verifies the source and downloads pinned build tools if they are absent. To use the unmodified FFmpeg decoder, add `-WithoutSkipRuns`. To use only local archives, add `-Offline` after supplying the listed tool versions. The library is produced in `artifacts/native/avc/win-x64`.
+- To replace the component, exit BaiCut and replace `App/BaiCut.Avc.dll` with an ABI-compatible library. To use the Windows-only fallback, close the application and move that file outside the application directory. Modification and reverse engineering for debugging modifications to this library are permitted.
+
+原画加速组件可以独立替换。对应源码压缩包与程序同目录分发。关闭 BaiCut 后可换入兼容的 DLL，移开此 DLL 则使用系统解码与合成。可选离线特效仍需另装 FFmpeg 命令行程序。

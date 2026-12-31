@@ -84,6 +84,32 @@ try {
 
     Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY_NOTICES.md' -Destination $folder
     $licenses=(New-Item -Path (Join-Path $folder 'third_party') -ItemType Directory -Force).FullName
+    $sourceBundle=$sourceHash=$null
+    if(Test-Path -LiteralPath "$folder/BaiCut.Avc.dll"){
+        Copy-Item -LiteralPath 'third_party/ffmpeg' -Destination $licenses -Recurse
+        $native=Join-Path $PWD 'artifacts/native/avc/win-x64'
+        if((Get-FileHash "$native/ffmpeg-9.1.tar.xz").Hash -ne '1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433' -or
+            (Get-FileHash "$folder/BaiCut.Avc.dll").Hash -ne (Get-FileHash "$native/BaiCut.Avc.dll").Hash){
+            throw 'Refresh the matching release and component source with eng/build-avc.ps1.'
+        }
+        $sourceBundle=Join-Path $root "BaiCut-$version-avc-source.zip"
+        $sourceZip=[IO.Compression.ZipFile]::Open($sourceBundle,[IO.Compression.ZipArchiveMode]::Create)
+        try{
+            $sourceItems=@('LICENSE','eng/build-avc.ps1','eng/test-avc.py','third_party/ffmpeg/README.md',
+                'third_party/ffmpeg/LICENSE.md','third_party/ffmpeg/COPYING.LGPLv2.1')
+            $sourceItems+=Get-ChildItem 'src/BaiCut.Media.Windows/Native/avc' -File |
+                Where-Object Extension -in '.c','.h','.inc' | ForEach-Object {'src/BaiCut.Media.Windows/Native/avc/'+$_.Name}
+            foreach($item in $sourceItems){
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($sourceZip,(Resolve-Path $item).Path,$item) |Out-Null
+            }
+            foreach($item in @('recipe.txt','ffmpeg-9.1.tar.xz')){
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($sourceZip,(Join-Path $native $item),$item,[IO.Compression.CompressionLevel]::NoCompression) |Out-Null
+            }
+        }finally{$sourceZip.Dispose()}
+        $sourceHash=(Get-FileHash -LiteralPath $sourceBundle).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText("$sourceBundle.sha256","$sourceHash  $([IO.Path]::GetFileName($sourceBundle))`n",[Text.Encoding]::ASCII)
+        Write-Host "AVC component source: $sourceBundle"
+    }
     foreach($lib in 'dogsc','whisper.cpp','Whisper','LLamaSharp','llama.cpp','Qwen3') {
         Copy-Item -LiteralPath (Join-Path 'third_party' $lib) -Destination $licenses -Recurse
     }
@@ -127,6 +153,8 @@ try {
         Folder=$folder
         Archive=$zip
         SHA256=$hash
+        AvcSource=$sourceBundle
+        AvcSourceSHA256=$sourceHash
         FileCount=(Get-ChildItem -LiteralPath $folder -Recurse -File -Force).Count
         UncompressedMiB=[Math]::Round($rawBytes/1MB,2)
         ZipMiB=[Math]::Round((Get-Item $zip).Length/1MB,2)

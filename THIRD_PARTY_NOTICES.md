@@ -2,6 +2,10 @@
 
 BaiCut 自有源码以根目录 LICENSE 中的 MIT 许可证发布。项目灵感来自 macOS 上的 [DogSC](https://github.com/laogou717/dogsc)，参考与改写内容保留原作者的 MIT 声明，见 [third_party/dogsc/LICENSE](third_party/dogsc/LICENSE)。依赖、可选模型与外部工具分别遵循各自的许可。
 
+## 可选原画解码组件
+
+含 `BaiCut.Avc.dll` 的版本使用 [FFmpeg 9.1](https://ffmpeg.org/) 的 libavcodec 与 libavutil。该独立动态库依照 LGPL 2.1 或更高版本提供。见[许可、修改内容与替换方法](third_party/ffmpeg/README.md)。对应源码包 `BaiCut-<版本>-avc-source.zip` 随程序提供，内含上游原始源码、适配代码、补丁与构建脚本。应用不要求系统安装此组件。
+
 ## 设计参考
 
 官网示例《雪线之上》使用本项目制作的演示页面、合成指针轨迹及 AI 生成的雪山插画素材，由 BaiCut 导出无声成片。网站使用 BaiCut 的标志、字标与合成工程截图。网站演示素材未嵌入 Windows 应用。
@@ -12,7 +16,7 @@ Alpha 16 参考 DogSC 0.4.4（81b45fb3）的 FirstUseTour.swift、FirstLaunchInt
 
 Alpha 15 参考同一 MIT 版本的 `FrameScene.swift` 的开场飞行轨迹、缩放和旋转参数，采用 Windows 投影实现。
 
-Alpha 14 根据同一 MIT 版本的 `ScreenMotion.swift`、`ElementMotion.swift`、`FrameScene.swift` 和 `OverlayTimeline.swift` 改写了缩放与倾斜衔接、贴图曲线和方向。可选的本机 FFmpeg 由用户安装，不随程序分发。
+Alpha 14 根据同一 MIT 版本的 `ScreenMotion.swift`、`ElementMotion.swift`、`FrameScene.swift` 和 `OverlayTimeline.swift` 改写了缩放与倾斜衔接、贴图曲线和方向。可选的 FFmpeg 命令行工具由用户安装。
 
 Alpha 13 还参考了 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469) 的项目库布局与分组色板、`ScreenMotion.swift` 的镜头衔接、`ZoomAnimation.swift` 的曲线、`FrameScene.swift` 的时间包络和 `SharedFrameOverlayRenderer.swift` 的柔化半径。Windows 使用 WinUI 3、Media Foundation 和 Direct2D 实现。
 
@@ -70,4 +74,4 @@ SOFTWARE.
 
 - 便携包内附 .NET 运行时、Windows App SDK、WinUI 3 以及传递依赖 WebView2 SDK 文件。各运行时自带的许可与声明复制在 `third_party/` 下，`third_party/packages.txt` 列出本次编译的依赖版本。WinUI 界面使用原生 XAML 控件。
 - Microsoft.Windows.SDK.NET.Ref 的 Windows SDK 投影和 WinRT.Runtime 随应用发布，© Microsoft Corporation. All rights reserved. [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL)。
-- 系统媒体组件由 Windows 提供。便携包不捆绑 FFmpeg 或 ffprobe。可选的片段效果通过独立进程调用用户 PATH 里的 [FFmpeg](https://ffmpeg.org/) 可执行文件，优先尝试 h264_mf，可回退到该外部构建的 libx264。ffprobe 仅作开发验证。公开分发前需按实际清单复核组件、编解码器和素材授权。
+- 系统媒体组件由 Windows 提供。便携包不捆绑 ffmpeg.exe 或 ffprobe.exe。可选的片段效果通过独立进程调用用户 PATH 里的 [FFmpeg](https://ffmpeg.org/) 可执行文件，优先尝试 h264_mf，可回退到该外部构建的 libx264。ffprobe 仅作开发验证。公开分发前需按实际清单复核组件、编解码器和素材授权。

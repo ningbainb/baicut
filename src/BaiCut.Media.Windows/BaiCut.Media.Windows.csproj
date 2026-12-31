@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="WindowCadence.cs;PausedVideoProbe.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
+    <Content Include="../../artifacts/native/avc/win-x64/BaiCut.Avc.dll" Condition="Exists('../../artifacts/native/avc/win-x64/BaiCut.Avc.dll')" Link="BaiCut.Avc.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />

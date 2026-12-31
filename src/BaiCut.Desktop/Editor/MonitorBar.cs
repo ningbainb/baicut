@@ -289,6 +289,8 @@ internal sealed partial class EditorWindow
                 dialog?.Hide();
             }, 0, height: 27, fill: AppUpdates.Available ? Tint : Well), 2);
             panel.Children.Add(updates);
+            if(File.Exists(Path.Combine(AppContext.BaseDirectory,"BaiCut.Avc.dll")))
+                panel.Children.Add(Copy("原画解码使用 FFmpeg 9.1 · LGPL 2.1 或更高版本",11.5,Sub,530));
             var whisperReady = SpeechReader.Available;
             var qwenReady = BaiCut.Intelligence.LocalLanguageModel.Available;
             var modelRow = Matrix([-1, 6, 98]);

@@ -14,8 +14,8 @@ namespace BaiCut.Desktop;
 internal sealed class SeekPresenter : IDisposable
 {
     [ComImport, Guid("63aad0b8-7c24-40ff-85a8-640d944cc325"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPanel { void SetSwapChain(nint chain); }
-    private enum Mode { Prepare, Exact, Scrub, Hover, Opening }
+    internal interface IPanel { void SetSwapChain(nint chain); }
+    private enum Mode { Prepare, Exact, Scrub, Hover, Opening, Freeze }
     private sealed record Request(PreviewRun Run,long Tick,long Since,Action? Ready,Mode Mode,double Width,double Height)
     {
         // Only touched on the dispatcher thread.
@@ -29,7 +29,8 @@ internal sealed class SeekPresenter : IDisposable
     public bool Displayed { get; private set; }
     private long _lastUse;
     private bool _waitingForIdle;
-    private bool _retire;
+    private bool _retire,_keepWorkspace;
+    private System.Threading.Timer? _workspaceTimer;
     private volatile bool _trimmed;
     private readonly IReadOnlyList<PreviewRun> _runs;
     private readonly CaptureSize _size;
@@ -46,6 +47,7 @@ internal sealed class SeekPresenter : IDisposable
 #if BAICUT_DIAGNOSTICS
     public int Offered, Presented;
     public bool MeasureGpu;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<object> Decisions=new();
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Drained = new(), VisibleUI = new();
     public bool HardwareFrames=>_video?.HardwareFrames==true;
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Latencies = new();
@@ -65,7 +67,7 @@ internal sealed class SeekPresenter : IDisposable
         catch (Exception) { _failed=true; Dispose(); }
     }
 
-    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false)
+    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false,bool freeze=false)
     {
         if (_failed || _closed || (prepare && (_video!=null && !_trimmed || _wanted!=null))) return false;
         int lo=0, hi=_runs.Count;
@@ -77,7 +79,7 @@ internal sealed class SeekPresenter : IDisposable
         }
         var run=_runs[lo];
         if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id) || _scene?.Supported(tick)==false) return false;
-        Mode mode=opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
+        Mode mode=freeze ? Mode.Freeze : opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
         // A single drag can generate hover, press and release for the
         // very same frame. Preserve the request and its GPU work throughout.
         if(mode is Mode.Scrub or Mode.Exact && _wanted is {Mode:Mode.Scrub or Mode.Hover} active &&
@@ -105,9 +107,31 @@ internal sealed class SeekPresenter : IDisposable
                 _=RetireWhenIdle();
             }
             _pending=_wanted=request;
-            _worker ??= Task.Run(Work);
+            WakeLocked();
         }
         return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        internal uint Length,Load;
+        internal ulong TotalPhysical,AvailablePhysical,TotalCommit,AvailableCommit;
+        internal ulong TotalVirtual,AvailableVirtual,ExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+    private static bool RoomForWorkspace()
+    {
+        // GCMemoryInfo describes the last GC, which can predate unloading
+        // several video devices. Check current physical/commit headroom
+        // only at a trim boundary, never once per frame or per input.
+        MemoryStatus status=new(){Length=(uint)Marshal.SizeOf<MemoryStatus>()};
+        return GlobalMemoryStatusEx(ref status) && status.Load<90 &&
+            status.AvailablePhysical>=(1536UL<<20) && status.AvailableCommit>=(768UL<<20);
     }
 
     private async Task RetireWhenIdle()
@@ -120,12 +144,37 @@ internal sealed class SeekPresenter : IDisposable
             {
                 if(_closed || _failed)return;
                 long elapsed=Environment.TickCount64-_lastUse;
+                // The native AVC pool is far smaller than DXVA's 4K surface
+                // allocation. Preserve it for a short editing burst. Trim all
+                // readers promptly under memory pressure or on parking.
                 if(elapsed<1250){wait=(int)(1250-elapsed);continue;}
+                int grace=_video?.UsingAvc==true && RoomForWorkspace()?2100:1250;
+                if(elapsed<grace){wait=(int)(grace-elapsed);continue;}
+                // Return full-size pixel pools first. A second idle pass
+                // releases all tables and small converters. No timer polling
+                // is needed between passes or in a parked editor.
+                _keepWorkspace=grace>1250 && !_trimmed && elapsed<25_000;
                 _waitingForIdle=false;
                 _retire=true;
-                _worker??=Task.Run(Work);
+                WakeLocked();
+                if(_keepWorkspace)
+                {
+                    _workspaceTimer??=new System.Threading.Timer(ReleaseWorkspace);
+                    _workspaceTimer.Change(23_000,Timeout.Infinite);
+                }
                 return;
             }
+        }
+    }
+
+    private void ReleaseWorkspace(object? state)
+    {
+        lock(_gate)
+        {
+            if(_closed || _failed || Environment.TickCount64-_lastUse<25_000 || !_trimmed)return;
+            _retire=true;
+            _keepWorkspace=false;
+            WakeLocked();
         }
     }
 
@@ -145,26 +194,44 @@ internal sealed class SeekPresenter : IDisposable
         return request.Mode!=target.Mode || request.Mode is not (Mode.Scrub or Mode.Hover);
     }
 
+    // Keep Media Foundation and D3D work on one MTA worker for a burst.
+    // Sleep when idle rather than waiting behind thumbnail pool work on
+    // each click. Retiring the readers also retires the thread.
+    private void WakeLocked()
+    {
+        _worker??=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+        Monitor.PulseAll(_gate);
+    }
+
     private void Work()
     {
+        Thread.CurrentThread.Priority=ThreadPriority.AboveNormal;
         while(!_closed && !_failed)
         {
             Request? request;
+            bool keepWorkspace;
             lock(_gate)
             {
+                while(_pending==null && !_retire && _waitingForIdle && !_closed && !_failed)
+                    Monitor.Wait(_gate);
+                if(_closed || _failed)return;
                 if (_pending==null && !_retire) { _worker=null;return; }
                 request=_pending; _pending=null; _retire=false;
+                keepWorkspace=_keepWorkspace;_keepWorkspace=false;
             }
             if(request==null)
             {
                 _trimmed=true;
-                try{_video?.ReleaseReaders();}
+                try{_video?.ReleaseReaders(keepWorkspace);}
                 catch(Exception e){Program.Trace("Preview trim "+e.Message);}
                 continue;
             }
             if(Obsolete(request)) continue;
             try
             {
+#if BAICUT_DIAGNOSTICS
+                bool wasTrimmed=_trimmed;
+#endif
                 _trimmed=false;
                 if(_video==null)
                 {
@@ -175,6 +242,7 @@ internal sealed class SeekPresenter : IDisposable
                     video.Resize(request.Width,request.Height);
                 }
 #if BAICUT_DIAGNOSTICS
+                bool readyBefore=_video.UsingAvc;
                 if(request.Mode==Mode.Exact) Interlocked.Increment(ref Offered);
 #endif
                 if(request.Mode==Mode.Opening)_original?.WaitForCover(request.Run.Source,
@@ -187,9 +255,17 @@ internal sealed class SeekPresenter : IDisposable
                 bool ok=_video.TryRender(request.Run,request.Tick,_scene,()=>Obsolete(request),prime);
                 if(Obsolete(request)) continue;
 #if BAICUT_DIAGNOSTICS
-                if(ok && request.Mode==Mode.Exact) Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
+                if(ok && request.Mode==Mode.Exact)
+                {
+                    Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
+                    Decisions.Enqueue(new{target=EditSession.Time(request.Run.SourceStart+request.Tick-request.Run.From).Ticks,
+                        stamp=_video.DecodedStamp,end=_video.DecodedEnd,readMs=Math.Round(_video.ReadMs,2),
+                        wasTrimmed,readyBefore,directPackets=_video.DirectPackets,indexed=_video.Indexed,hardware=_video.HardwareFrames});
+                }
 #endif
                 _queue.TryEnqueue(()=>Show(request,ok));
+                if(ok && request.Mode is Mode.Prepare or Mode.Freeze)
+                    _video.PrimeOnPartialHit(()=>Obsolete(request));
 #if BAICUT_DIAGNOSTICS
                 if (MeasureGpu && ok && request.Mode == Mode.Exact)
                 {
@@ -232,7 +308,7 @@ internal sealed class SeekPresenter : IDisposable
                 _video.Resize(_panel.ActualWidth,_panel.ActualHeight);
             }
             if(request.Mode==Mode.Prepare) return;
-            _panel.Opacity=1;
+            if(_panel.Opacity!=1)_panel.Opacity=1;
             Displayed=true;
             if(!Indexed && (request.Mode==Mode.Exact || request.Promoted) && _original!=null)_=PrepareNearby(request);
 #if BAICUT_DIAGNOSTICS
@@ -259,7 +335,12 @@ internal sealed class SeekPresenter : IDisposable
         _panel.SizeChanged-=Resize;
         try { _host?.SetSwapChain(0); } catch(COMException) { }
         Task? worker;
-        lock(_gate) { worker=_worker; _pending=null; }
+        lock(_gate)
+        {
+            _workspaceTimer?.Dispose();_workspaceTimer=null;
+            worker=_worker;_pending=null;
+            Monitor.PulseAll(_gate);
+        }
         // Teardown can overlap the next composition. Always release even if a
         // driver failed, and never let an old presenter detach a newer host.
         _=Task.Run(async () =>

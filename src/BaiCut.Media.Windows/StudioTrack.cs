@@ -18,6 +18,9 @@ public sealed class StudioTrack
     public LayerType Kind { get; }
     public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
     private readonly int _width, _height;
+    public long SourcePixels=>(long)_width*_height;
+    public bool CanPlayPlane=>_video!=null && Path.GetExtension(Source).Equals(".mp4",StringComparison.OrdinalIgnoreCase);
+    public VideoAsset AngleSource(Guid id)=>PreviewAsset(id)??throw new InvalidDataException("需要视频素材。");
     internal bool HighResolution=>_video!=null && (long)_width*_height>2560*1440;
     internal VideoAsset? PreviewAsset(Guid id) => _video==null ? null:new VideoAsset(id,Source,_video);
 
@@ -79,10 +82,11 @@ public sealed class StudioTrack
     }
 
     public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size,
-        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false)
+        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false,bool separateVideo=false)
     {
         foreach (var item in LayerLanes.PlaybackRuns(edit.Layers))
         {
+            if(separateVideo && item.Kind==LayerType.Video)continue;
             if (assets == null || !assets.TryGetValue(item.MediaId, out var asset) || asset.Kind != item.Kind)
                 throw new InvalidDataException("找不到工程使用的音频或画中画文件。");
             if (audioOnly && (!asset.HasAudio || item.Volume == 0)) continue;

@@ -41,6 +41,9 @@ internal sealed partial class EditorWindow
         bool multi=File.Exists(Path.Combine(folder,"pip.mp4"));
         bool original=multi && File.Exists(Path.Combine(folder,"original.bench"));
         bool complex=File.Exists(Path.Combine(folder,"complex.bench"));
+        bool cold=File.Exists(Path.Combine(folder,"cold.bench"));
+        bool varied=File.Exists(Path.Combine(folder,"vary.bench"));
+        bool afterIdle=File.Exists(Path.Combine(folder,"idle.bench"));
         bool waitForIndex=File.Exists(Path.Combine(folder,"wait-for-index.bench"));
         _quality=multi && !original?720:2160;
         await Task.Delay(650);
@@ -72,6 +75,7 @@ internal sealed partial class EditorWindow
             Changed(0);
             await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
         }
+        if(cold && _angles==null)throw new InvalidOperationException("Shared clock unavailable. See trace.");
         await Task.Delay(1000);
         Snapshot("source-ready");
         var player=_player!;
@@ -112,12 +116,15 @@ internal sealed partial class EditorWindow
         long Target(int n)
         {
             int slot=(n*7+1)%24;
-            int step=cycles%3==0?cycles-1:3;
-            return (slot+24L*(slot*step%cycles))*90000L+40500;
+            int groups=cold?cycles-1:cycles;
+            int step=groups%3==0?groups-1:3;
+            long depth=varied?(27+n*19)%60:27;
+            return (slot+24L*((cold?1:0)+slot*step%groups))*90000L+1500*depth;
         }
         double playBegin=0,playEnd=0;
         double ratio,playbackCpu;
         int builtDuringPlayback;
+        object[]? cadence;
         if(complex)
         {
             string directory=Directory.CreateDirectory(Path.Combine(folder,"motion")).FullName;
@@ -137,6 +144,7 @@ internal sealed partial class EditorWindow
         builtDuringPlayback=_originalFrames?.Count??0;
         playbackCpu=(process.TotalProcessorTime-cpu).TotalSeconds*100/playback.Elapsed.TotalSeconds/Environment.ProcessorCount;
         ratio=(end-start).TotalSeconds/playback.Elapsed.TotalSeconds;
+        cadence=_angles?.Cadence();
         Snapshot("playback");
         PausePlayback();
         await Until(()=>!Playing,"Pause playback");
@@ -160,6 +168,13 @@ internal sealed partial class EditorWindow
         {
             motion?.Stop();
             if(motionFile!=null)await motionFile;
+        }
+        if(afterIdle)
+        {
+            // Exercise the user's first distant click after the quiet-time
+            // trim. Never wait for the requested frames to be indexed.
+            await Task.Delay(3500);
+            Snapshot("pause-idle");
         }
         long waitMs=0;
         if(waitForIndex && _originalFrames!=null)
@@ -226,7 +241,7 @@ internal sealed partial class EditorWindow
             pulseX=(origin.X+_canvas.ActualWidth*.062)/_root.ActualWidth,
             pulseY=(origin.Y+_canvas.ActualHeight*.054)/_root.ActualHeight};
         var stats=new{
-            playBegin,playEnd,builtDuringPlayback,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
+            afterIdle,sharedClock=cadence!=null,cadence,playBegin,playEnd,builtDuringPlayback,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,
             indexedAtPause,pages=_originalFrames?.Coverage().Length,shortGop=_originalFrames?.ShortGop,indexed=_originalFrames?.Count,hits=_originalFrames?.Hits-initialHits,indexBytes=_originalFrames?.Bytes,indexMs=_originalFrames?.BuildMs,
@@ -236,7 +251,7 @@ internal sealed partial class EditorWindow
             playbackCpu=Math.Round(playbackCpu,2),mediaClockRate=Math.Round(ratio,4),
             totalSeeks=posters.Count,acknowledged=seeks.Count,seekMedianMs=Quantile(seeks,.5),seekP95Ms=Quantile(seeks,.95),
             offeredFrames=_seekPresenter?.Offered, fastFrames=_seekPresenter?.Presented,
-            cpuSeeks,drained=_seekPresenter?.Drained.Select(t=>Math.Round(t,2)).ToArray(),
+            decisions=_seekPresenter?.Decisions.ToArray(),cpuSeeks,drained=_seekPresenter?.Drained.Select(t=>Math.Round(t,2)).ToArray(),
             dispatch=_seekPresenter?.VisibleUI.Select(t=>Math.Round(t,2)).ToArray(),
             gpuReadyMs=_seekPresenter?.Latencies.Select(t=>Math.Round(t,2)).ToArray(),
             fallback, observed,ackUiMedianMs=Quantile(posters,.5),ackUiP95Ms=Quantile(posters,.95),

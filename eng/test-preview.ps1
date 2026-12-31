@@ -1,8 +1,14 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param([switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
-    [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[string]$Fixture,
-    [ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+    [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[switch]$Uncached,[switch]$VaryDepth,[switch]$AfterIdle,[string]$Fixture,
+    [ValidateRange(0,10000)][int]$MaxOverlayGapMs=0,[ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
+if($VaryDepth -or $AfterIdle){$Uncached=$true}
+if($Uncached){
+    if($ShortGop -or $WaitForIndex -or $Cycles -lt 3){throw 'Uncached requires at least three long-GOP cycles and no index wait.'}
+    $Complex=$true
+}
+if($MaxOverlayGapMs -gt 0){$Complex=$true}
 if($Complex -or $Fixture -or $Cycles -gt 1){$Dynamic4K=$true}
 if($ShortGop -or $Dynamic4K -or $WaitForIndex){$Original4K=$true}
 $seconds=$Cycles*24
@@ -26,6 +32,9 @@ try {
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
     if($Original4K){New-Item -Path "$dest/original.bench" -ItemType File|Out-Null}
+    if($AfterIdle){New-Item -Path "$dest/idle.bench" -ItemType File|Out-Null}
+    if($VaryDepth){New-Item -Path "$dest/vary.bench" -ItemType File|Out-Null}
+    if($Uncached){New-Item -Path "$dest/cold.bench" -ItemType File|Out-Null}
     if($WaitForIndex){New-Item -Path "$dest/wait-for-index.bench" -ItemType File|Out-Null}
     if($Complex){
         New-Item -Path "$dest/complex.bench" -ItemType File|Out-Null
@@ -101,6 +110,15 @@ try {
         if($Original4K -and ($profile.width -ne 3840 -or $profile.height -ne 2160 -or $profile.proxies -ne 0)){
             throw 'Full resolution was not preserved.'
         }
+        if($Uncached){
+            if($profile.hits -ne 0 -or $profile.proxies -or $profile.waitMs -or $profile.decisions.Count -ne 24){throw 'Cold run used cached pixels, a proxy, an index wait or a fallback.'}
+            foreach($decision in $profile.decisions){
+                $at=$decision.target+50
+                if($decision.indexed -or $decision.stamp -lt 0 -or $decision.stamp -gt $at -or $decision.end -le $at){
+                    throw 'Unverified or incorrect primary PTS.'
+                }
+            }
+        }
         if($ShortGop -and (!$profile.shortGop -or $profile.hits -or $profile.indexBytes)){
             throw 'Short GOP should read directly from the source.'
         }
@@ -110,10 +128,14 @@ try {
         . "$PSScriptRoot/measure-preview.ps1"
         if($Complex){
             $early=Get-ChildItem -LiteralPath "$dest/motion" -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
-            Measure-BaiCutPreview $early $profile.uncovered 'unprepared' -Playback |ConvertTo-Json -Compress
+            $motion=Measure-BaiCutPreview $early $profile.uncovered 'unprepared' -Playback
+            $motion|ConvertTo-Json -Compress
         }
         $observed=Measure-BaiCutPreview $movie $profile.observed 'visible'
         $observed|ConvertTo-Json -Compress
+        if($MaxOverlayGapMs -gt 0 -and ($motion.longestPulseMs -ge $MaxOverlayGapMs -or $motion.pulseRate -lt 28.5)){
+            throw "PiP cadence $($motion.pulseRate) Hz, maximum gap $($motion.longestPulseMs) ms."
+        }
         if($MaxVisibleMs -gt 0 -and $observed.maximum -ge $MaxVisibleMs){
             throw "Slowest visible frame $($observed.maximum) ms exceeded the target (< $MaxVisibleMs ms)."
         }

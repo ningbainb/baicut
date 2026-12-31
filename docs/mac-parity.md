@@ -1,6 +1,6 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.20 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.21 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
 
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
@@ -12,8 +12,15 @@
 | 自动字幕 | 本机 Whisper（轻量包按需下载/离线 `.bin` 导入，完整包内置）、低置信度提示、逐词定位、快捷按语音校准、术语提示、逐句双语圆角底框、字幕动效、SRT | 与 Apple 的识别模型和分词不同。未覆盖原版所有声学分析、短语跨切点归属和更细的置信度复核。词级索引只在本次识别及相同音轨期间有效 |
 | 助手 | Codex CLI、Claude Code、Antigravity、兼容 API、本机 Qwen3。流式响应、按工程保存对话、附件、排队与打断、草稿预览、审阅区间提示。加入黑场、音视频放置、贴图、音效、素材导入及音频导出 | 校验过本机工具协议和部分合成素材流程。真实 Codex Luna 试验来自 Alpha 7。没有对所有模型、远程下载或全部参数做端到端测试 |
 | 动效 | 可导入、改字、调整样式、拖动和导出步骤卡模板 | 未执行通用网页脚本、复杂 CSS 时间轴和动态网页素材。没有完整的分段预渲染缓存 |
-| 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。原画索引覆盖的复杂样片和短 GOP 长文件通过本机 100 ms 定位测试，未覆盖的长 GOP 跳转仍超标 |
+| 导出 | H.264、HEVC、M4A、选段、4K60 小样。复用未变的最近成片和相同字幕图层，操作音效分块合成 | 缺少原版后台预渲染和跨编辑的局部视频片段复用。未命中索引的长 GOP H.264 已增加专用路径。详见[按场景实测](performance.md)，其他码流和设备仍需验证 |
 | 工程与发行 | 工程格式 1 至 14、项目库与分组、追加工程与一次撤销、收集关联素材、未保存剪辑草稿恢复、Mac 工程只读迁移。安装程序、轻量便携和完整离线包 | 当前内测包未签名，只可找回可读的中断主片。支持软件内检查更新，安装需要用户确认。双向工程兼容性仍有限 |
+
+## Alpha 21 预览引擎
+
+- [EditorPlaybackScrubbing](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Editor/Playback/EditorPlaybackScrubbing.swift) 在拖动中合并定位请求并允许时间容差，松手精确定位。Windows 也合并连续请求，松手后校验原片显示时间。预热得到的近似画面不会显示为精确结果。
+- [PreviewPlaybackRuntime](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/PreviewPlaybackRuntime.swift) 让预览跟随一条播放时钟。Windows 以主播放器和音频为准，用单个送帧线程同步兼容的小窗，暂停、循环和显式定位都会重新对时。
+- [VideoOverlayDecoder](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/MediaEngine/VideoOverlayDecoder.swift) 复用每段的顺读器。Windows 在支持的 H.264 小窗上复用解码器和有界队列，定位时取消旧批次。带独立音轨混音、图片和特殊裁切的组合仍使用系统合成。
+- Windows 为长 GOP 增加可替换的本地解码库，源文件由 Media Foundation 读取。测试方法和限制见[性能记录](performance.md)。以上参考的是 DogSC 的调用路径，没有把 Mac 测速当作 Windows 实测。
 
 ## Alpha 20 的对照依据
 

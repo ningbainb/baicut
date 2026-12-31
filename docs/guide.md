@@ -162,6 +162,8 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
 
 两种角色分别保存样式。主轨的标题、指针与镜头移到小窗时暂不显示，返回主轨时恢复。含局部效果的片段需先导出成新素材，避免意外露出遮挡区域。含跨轨样式的工程使用格式 14，建议先用 **Ctrl + Shift + S** 另存，保留旧工程。
 
+在 Alpha 21 里，长 GOP 视频的首次定位可使用随包的 H.264 解码组件，不用等绿色进度条填满。多路无声小窗会沿主片时间播放。暂停时保留一帧原画，播放时按预览窗口大小合成。原画模式不创建低清代理，导出直接读源文件。
+
 选择「原画」后，时间尺下方的绿色细线标出已缓存的主轨区间。录制或播放时优先保障前台画面。首次定位、缓存外片段和不支持的编码仍可能超过 100 ms。详见[实测条件](performance.md)。
 
 ### 新版剪辑操作
@@ -209,7 +211,7 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
 - 使用原生 WinUI 3。录制条有 358 × 56、300 × 48、162 × 40 三种逻辑尺寸，提供浅色和深色。摄像头作为独立视频保存，导出剪辑时合成。按屏幕缩放调整物理像素。
 - 默认等比限制在 1080p、目标 60 fps，不放大小窗口。支持 30 fps、720p、1440p 和原始尺寸（最大 4K 边界）。图像静止时减少编码帧数。输出为本地 SDR H.264 MP4。硬件编码优先，应用允许系统回退，独立探针可强制硬件编码。
 - 系统声音为默认输出设备的全局声音，即使只录窗口也包含其他应用。麦克风使用默认输入，每次重启后关闭。两路同时开启时保留混音，并用相同采样时钟另存两条 M4A。真实设备需先试录确认。
-- 「效果」面板通过本机 PATH 中的 FFmpeg 离线处理所选片段。本地构建的三种包均未附带 FFmpeg。录制、普通剪切、图层、字幕及导出使用系统接口。变速只改变主轨和原声，独立音轨和视频不会跟着变速。
+- 「效果」面板通过本机 PATH 中的 FFmpeg 离线处理所选片段。便携包里的可选原画解码组件不能替代 `ffmpeg.exe`。录制、普通剪切、图层、字幕及导出使用系统接口。变速只改变主轨和原声，独立音轨和视频不会跟着变速。
 - 摄像头、麦克风初始关闭。独立轨迹只保留有效录制范围内的鼠标事件，排除本进程，不保存键入文字。点击位置和字幕可能含敏感内容。
 - 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。当前安装程序未签名，适合试用和反馈。
 
@@ -260,6 +262,10 @@ pwsh -File ./eng/test-preview.ps1 -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -Multi4K -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -Original4K -MaxVisibleMs 100
 pwsh -File ./eng/test-preview.ps1 -ShortGop -MaxVisibleMs 100
+# 验证可选解码库和长 GOP 定位
+pwsh -File ./eng/build-avc.ps1
+python eng/test-avc.py
+pwsh -File ./eng/test-preview.ps1 -Cycles 5 -VaryDepth -AfterIdle -MaxVisibleMs 100 -MaxOverlayGapMs 100
 pwsh -File ./eng/test-editing.ps1 -Scenario Camera
 pwsh -File ./eng/test-editing.ps1 -Scenario Regions
 pwsh -File ./eng/test-editing.ps1 -Scenario Library -NoBuild
