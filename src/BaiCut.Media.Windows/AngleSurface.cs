@@ -29,8 +29,7 @@ public sealed class AngleSurface : IDisposable
     public AngleSurface(IReadOnlyList<Feed> feeds,Action fallback)
     {
         _fallback=fallback;
-        _device=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport |
-            DeviceCreationFlags.VideoSupport,[FeatureLevel.Level_11_0]);
+        _device=GraphicsDevices.Open();
         _context=_device.ImmediateContext;
         try
         {

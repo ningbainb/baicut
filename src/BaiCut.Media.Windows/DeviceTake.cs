@@ -11,6 +11,7 @@ namespace BaiCut.Media.Windows;
 public sealed class DeviceTake : IAsyncDisposable
 {
     private readonly MediaCapture _device = new();
+    private EventWaitHandle? _captureMarker;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _path;
     private bool _recording, _paused, _disposed, _created,_withMicrophone;
@@ -53,6 +54,7 @@ public sealed class DeviceTake : IAsyncDisposable
         {
             throw new NotSupportedException("设备无法开始 HEVC 录制，请尝试 H.264 或较低分辨率。",error);
         }
+        if(camera)_captureMarker=CaptureActivity.Announce();
         _withMicrophone=microphone;
         _recording = true;
     }
@@ -97,6 +99,7 @@ public sealed class DeviceTake : IAsyncDisposable
             finally
             {
                 _disposed = true;
+                _captureMarker?.Dispose();
                 _device.Dispose();
             }
             if (!_created || string.IsNullOrEmpty(_path)) return null;

@@ -232,14 +232,14 @@ public static partial class EditorMedia
         return sequence;
     }
 
-    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null,CaptureSize? previewSize=null)
+    public static async Task<MediaComposition> Compose(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, CaptureSize size, List<PreviewRun>? preview=null,CaptureSize? previewSize=null,bool flatten=true)
     {
         // Plain already applies the pointer effect to the primary clip.
         // In a full-bleed preview it covers the entire canvas. Avoid a
         // backdrop decoder and an extra 4K overlay on every playback frame.
-        // Keep the established export path and true framing cases intact.
+        // A full-bleed export can use the same single effect pass.
         bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 ||
-            (preview==null && edit.Clips.Any(clip => clip.Pointer != null)) || edit.Clips.Any(clip =>
+            (!flatten && preview==null && edit.Clips.Any(clip => clip.Pointer != null)) || edit.Clips.Any(clip =>
         {
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;
@@ -340,9 +340,12 @@ public static partial class EditorMedia
         return pixels;
     }
 
+    public static bool RecordingActive => CaptureActivity.Active;
+
     public static async Task<string> Export(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
         int resolution, int fps, string directory, string title, IProgress<double>? progress, CancellationToken token,
-        IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264)
+        IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264,bool accelerate=true,IProgress<string>? status=null,bool vendor=true,
+        Func<Task>? beforeEncoding=null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
         token.ThrowIfCancellationRequested();
@@ -355,12 +358,14 @@ public static partial class EditorMedia
         var receipt = ExportReceipts.GetValue(edit,static _ => new ExportReceipt());
         var request = new ExportSettings(resolution,fps,codec);
         var previous = Volatile.Read(ref receipt.Last);
-        if (previous != null && previous.Matches(request,files,tracks) &&
+        if(accelerate && previous!=null)status?.Report("核对上次成片");
+        if (accelerate && previous != null && previous.Matches(request,files,tracks) &&
             await previous.CopyToAsync(tmp,progress,token))
         {
             try
             {
                 token.ThrowIfCancellationRequested();
+                status?.Report("复用成片");
                 var copy = Publish(tmp,directory,title,extension);
                 Volatile.Write(ref receipt.Last,previous.WithOutput(copy));
                 return copy;
@@ -369,8 +374,53 @@ public static partial class EditorMedia
         }
         var inputs = CaptureInputs(edit,files,tracks);
         var size = Size(edit, files, resolution);
+        var first=files[edit.Clips[0].SourceId];
+        if(accelerate && codec!=ExportCodec.Audio && inputs is {Length:1} &&
+            ExportPlan.Identity(edit,first.Id,first.Duration) &&
+            await Task.Run(()=>MatchesOriginal(first,size,request),token))
+        {
+            status?.Report("原画直出");
+            var original=new CompletedExport(request,inputs,inputs[0].File);
+            if(await original.CopyToAsync(tmp,progress,token))
+            {
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var output=Publish(tmp,directory,title,extension);
+                    Volatile.Write(ref receipt.Last,original.WithOutput(output));
+                    return output;
+                }
+                finally{if(File.Exists(tmp))File.Delete(tmp);}
+            }
+        }
+        // Copies never compete for the video engine. Defer only actual encodes.
+        if (codec != ExportCodec.Audio && beforeEncoding != null && RecordingActive)
+            await beforeEncoding();
+        token.ThrowIfCancellationRequested();
+        if(accelerate && vendor && codec!=ExportCodec.Audio && ClipRenderer.Available)
+        {
+            try
+            {
+                bool encoded;
+                try
+                {
+                    encoded=await Task.Run(()=>VendorCut(first,edit,size,request,tmp,progress,status,token),token);
+                }
+                catch(Exception e)when(!token.IsCancellationRequested && e is not (OutOfMemoryException or OperationCanceledException))
+                {encoded=false;}
+                token.ThrowIfCancellationRequested();
+                if(encoded)
+                {
+                    var cutOutput=Publish(tmp,directory,title,extension);
+                    if(inputs!=null && FileVersion.Read(cutOutput) is { } fresh)
+                        Volatile.Write(ref receipt.Last,new CompletedExport(request,inputs,fresh));
+                    return cutOutput;
+                }
+            }
+            finally{if(File.Exists(tmp))File.Delete(tmp);}
+        }
         if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
-        var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size);
+        var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size,flatten:accelerate);
         await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);
         bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files, token);
         bool audio = hasSfx || edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
@@ -399,11 +449,17 @@ public static partial class EditorMedia
                 await CaptionRenderer.AttachDialogue(sequence, edit, size, cueAssets, token);
                 await KeyboardHintRenderer.Attach(sequence, edit, files, size, cueAssets, token);
             }
-            using (File.Open(tmp, FileMode.CreateNew)) { }
-            var target = await StorageFile.GetFileFromPathAsync(tmp);
-            var render = sequence.RenderToFileAsync(target, MediaTrimmingPreference.Precise, profile);
-            var outcome = await render.AsTask(token, progress);
-            if (outcome != TranscodeFailureReason.None) throw new InvalidOperationException($"无法完成视频编码，原因 {outcome}。");
+            if(!accelerate || codec==ExportCodec.Audio ||
+                !await Accelerate(sequence,profile,tmp,edit,first,progress,token,status))
+            {
+                token.ThrowIfCancellationRequested();
+                status?.Report(codec==ExportCodec.Audio?"导出音频":"系统兼容编码");
+                using (File.Open(tmp, FileMode.CreateNew)) { }
+                var target = await StorageFile.GetFileFromPathAsync(tmp);
+                var render = sequence.RenderToFileAsync(target, MediaTrimmingPreference.Precise, profile);
+                var outcome = await render.AsTask(token, progress);
+                if (outcome != TranscodeFailureReason.None) throw new InvalidOperationException($"无法完成视频编码，原因 {outcome}。");
+            }
             if (new FileInfo(tmp).Length < 256) throw new IOException("导出文件内容无效。");
             token.ThrowIfCancellationRequested();
             var output = Publish(tmp,directory,title,extension);

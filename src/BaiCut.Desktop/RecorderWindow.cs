@@ -110,6 +110,7 @@ internal sealed partial class RecorderWindow : Window
             CancelMorph();
             _recovering?.Cancel();
             _=_preview.Stop();
+            EndBubble();
             _prompt?.Shutdown();
             _script.Flush();
             _shadow.Dispose();
@@ -268,6 +269,8 @@ internal sealed partial class RecorderWindow : Window
         }
         SyncPrompt();
         if(_card!=null && _prompt?.IsShowing==true)Native.SetWindowPos(_hwnd,-1,0,0,0,0,0x0013);
+        _slidingSegment = null;
+        _slidingToggle = null;
         _wheelDirection = 0;
         if (Phase is RecorderPhase.Countdown or RecorderPhase.Starting or RecorderPhase.Saving or RecorderPhase.Live or RecorderPhase.Paused || _toast != null)
             _tick.Start();

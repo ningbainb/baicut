@@ -17,6 +17,35 @@ internal sealed partial class RecorderWindow
                 await Inspection.SaveAsync(_root, folder, name);
             }
 
+            if(File.Exists(Path.Combine(folder,"bubble.bench")))
+            {
+                _camera=true;
+                _devices=[("fake","模拟输入")];_input=InputSource.Camera;_sheet=Sheet.Input;
+                await Save("bubble-settings");
+                _sheet=Sheet.None;
+                Render(false);
+                var input=await Windows.Storage.StorageFile.GetFileFromPathAsync(Path.Combine(folder,"BaiCut.mp4"));
+                for(int round=0;round<2;round++)
+                {
+                    var camera=_bubble=new LiveCameraWindow(this);
+                    try
+                    {
+                        camera.Present(Windows.Media.Core.MediaSource.CreateFromStorageFile(input),true);
+                        await Task.Delay(520);
+                        if(!camera.Protected || camera!=_bubble)throw new InvalidOperationException("Preview exclusion failed.");
+                        for(int shape=0;shape<3;shape++)
+                        {
+                            _settings.CameraShape=shape;
+                            camera.LayoutBubble();
+                            if(camera.AppWindow.Size.Width<=0 || !camera.AppWindow.IsVisible)
+                                throw new InvalidOperationException("Hidden bubble.");
+                        }
+                    }
+                    finally{EndBubble();}
+                }
+                _camera=false;
+                Program.Trace("Floating preview attached, excluded, reshaped and released twice.");
+            }
             if(File.Exists(Path.Combine(folder,"prompt.zh.pcm")) && !File.Exists(Path.Combine(folder,"full.bench")))
             {
                 _sheet=Sheet.Settings;

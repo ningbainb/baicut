@@ -500,8 +500,7 @@ public sealed class OriginalFrames : IDisposable
         internal Decoder(VideoAsset source)
         {
             Source=source;
-            _gpu=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport|DeviceCreationFlags.VideoSupport,
-                [FeatureLevel.Level_11_0]);
+            _gpu=GraphicsDevices.Open();
             _context=_gpu.ImmediateContext;
             try
             {

@@ -251,7 +251,7 @@ internal sealed partial class EditorWindow : Window
         if (!_loading) QueueRecovery();
         _title.Text = _name;
         Title = $"{_name} · BaiCut 剪辑";
-        _status.Text = _loading ? "正在读取…" : _session == null ? "" : Dirty ? "有未保存的更改" : _project == null ? "原片" : "已保存";
+        UpdateSaveLabel();
         _welcome.Visibility = _session == null ? Visibility.Visible : Visibility.Collapsed;
         _canvas.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
         _busy.Visibility = _loading ? Visibility.Visible : Visibility.Collapsed;
@@ -468,9 +468,7 @@ internal sealed partial class EditorWindow : Window
             finally
             {
                 dlg.RemoveHandler(UIElement.KeyDownEvent, capture);
-                string tip = $"在播放头分割  {KeyLabel(KeyFor("split"))}";
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_splitButton, tip);
-                ToolTipService.SetToolTip(_splitButton, tip);
+                UpdateCutLabels();
             }
         }
         finally { _dialog = false; }

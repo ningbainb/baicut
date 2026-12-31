@@ -15,10 +15,17 @@ internal sealed class CaptureActivity : IDisposable
     [DllImport("avrt.dll",EntryPoint="AvRevertMmThreadCharacteristics",ExactSpelling=true)]
     private static extern bool Revert(nint handle);
 
+    // A device-only take also participates in scheduling, but its callbacks
+    // move between threads and must not register the UI thread with MMCSS.
+    internal static EventWaitHandle? Announce()
+    {
+        try {return new EventWaitHandle(false,EventResetMode.ManualReset,Marker);}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException){return null;}
+    }
+
     public CaptureActivity()
     {
-        try {_marker=new EventWaitHandle(false,EventResetMode.ManualReset,Marker);}
-        catch(Exception e)when(e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException){}
+        _marker=Announce();
         uint index=0;
         try {_mmcss=Register("Capture",ref index);}
         catch(Exception e)when(e is DllNotFoundException or EntryPointNotFoundException){}

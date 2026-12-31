@@ -178,7 +178,7 @@ internal sealed partial class EditorWindow
             {
                 if (!Ready) return;
                 var point = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
-                if (point is { } p) { _marks.Add(new(p.SourceId, p.Ticks)); _metadataChange = true; DrawTimeline(); }
+                if (point is { } p) { _marks.Add(new(p.SourceId, p.Ticks)); _metadataChange = true; QueueRecovery(); DrawTimeline(); }
             },
             Analyze = async (state, words, token) =>
             {

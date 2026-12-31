@@ -20,10 +20,17 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     private volatile bool _live;
     public void SetMuted(bool muted) => _clock.SetMuted(muted, Now);
     private volatile string? _warning;
-    private long _dropped,_written;
+    private long _dropped,_written,_poolDrops,_queueDrops,_maskDrops;
+    private int _maxBuffered;
+    private void Drop(ref long reason)
+    {
+        Interlocked.Increment(ref reason);
+        Interlocked.Increment(ref _dropped);
+    }
     private DesktopMask? _mask;
     public void HideDesktop(DesktopParts flags)=>Volatile.Read(ref _mask)?.Change(flags);
     private SessionAudio? _audio;
+    public string? GraphicsAdapter {get;private set;}
     public long Written=>Interlocked.Read(ref _written);
     public float MicrophoneLevel=>Volatile.Read(ref _audio)?.Peak??0;
 
@@ -35,6 +42,14 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     public TimeSpan Elapsed => TimeSpan.FromTicks(_clock.Elapsed(Now));
     public long? PointerTime() => IsLive && !Stopping && _clock.Map(Now, out long time)
         ? EditSession.Ticks(TimeSpan.FromTicks(time)) : null;
+    public Task FollowPrompt(bool chinese,Func<int> epoch,Action<string> heard,CancellationToken token)
+    {
+        var audio=Volatile.Read(ref _audio);
+        if(!_live || Stopping || audio==null || !options.Microphone)
+            throw new InvalidOperationException("录音未开启。");
+        return Task.Run(()=>audio.Follow(chinese,epoch,heard,token),token);
+    }
+
     public bool Pause() => _clock.Pause(Now);
     public bool Resume() => _clock.Resume(Now);
 
@@ -76,15 +91,16 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         string name = $"BaiCut {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
         string partial = Path.Combine(directory, $".{name}-{Guid.NewGuid():N}.partial.mp4");
         if (Stopping) throw new OperationCanceledException();
-        CheckSpace(directory, 100);
+        var encoding=CaptureEncoding.Plan(options.Codec,target.IsDisplay,options.CompactWindow);
+        int reserve=RecordingBudget.ReserveMiB(encoding.Bitrate((uint)size.Width,(uint)size.Height,(uint)options.Fps));
+        CheckSpace(directory,reserve+4);
         var previousPriority = Thread.CurrentThread.Priority;
         try { Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; } catch { }
         target.Item.Closed += Closed;
         try
         {
             using var activity = new CaptureActivity();
-            using var device = D3D11.D3D11CreateDevice(DriverType.Hardware,
-                DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, [FeatureLevel.Level_11_0]);
+            using var device=GraphicsDevices.Open(options.Codec,options.UseSystemGpu);
             using var context = device.ImmediateContext;
             using var guard = context.QueryInterface<ID3D11Multithread>();
             guard.SetMultithreadProtected(true);
@@ -92,6 +108,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             // Device-local scheduling only. A driver can decline this hint.
             _ = dxgi.SetGPUThreadPriority(2);
             using var adapter = dxgi.GetAdapter();
+            GraphicsAdapter=adapter.Description.Description;
             using var captureDevice = CaptureInterop.AsDevice(dxgi);
             using var audio = new SessionAudio(_clock, options, Warn, target.ProcessId);
             Volatile.Write(ref _audio,audio);
@@ -100,18 +117,17 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             mask?.Prepare(options.Hidden);
             Volatile.Write(ref _mask,mask);
             using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
-                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, initial);
+                captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,RecordingBudget.For(size.Width,size.Height).CaptureFrames,initial);
             using var session = frames.CreateCaptureSession(target.Item);
             session.IsCursorCaptureEnabled = options.Cursor;
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
                 session.MinUpdateInterval = TimeSpan.Zero;
-            var encoding=CaptureEncoding.Plan(options.Codec,target.IsDisplay,options.CompactWindow);
             var mux = HardwareVideo.Write(device, (uint)size.Width, (uint)size.Height, (uint)options.Fps,
                 partial, audio.Enabled, false, encoding, (allocator, send, sendAudio) =>
                 {
                     using var converter = new VideoBridge(this, device, context, allocator, size, initial, options.Fps, options.Crop,mask);
                     using var stems = audio.OpenStems(partial);
-                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory);
+                    var report = Pump(converter, frames, session, audio, send, sendAudio, directory,reserve);
                     stems?.Finish();
                     return report;
                 });
@@ -143,6 +159,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     return new RecordedClip(path, mux.Duration, size, audio.Enabled, mux.Received, mux.Submitted,
                         mux.Skipped, Dropped, mux.Resizes, Warning, adapter.Description.Description)
                     {
+                        PoolDrops=_poolDrops,QueueDrops=_queueDrops,MaskDrops=_maskDrops,MaxBuffered=_maxBuffered,
                         Encoding=encoding,EndAction=action,
                         MaxArrivalGapMs = Math.Round(mux.MaxArrivalGapMs, 2),
                         MaxConvertMs = Math.Round(mux.MaxConvertMs, 2),
@@ -186,7 +203,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         int SourceGaps, int ArrivalGaps, int SlowConversions, int SlowWrites, int RecoveredUpdates);
 
     private Statistics Pump(VideoBridge bridge, Direct3D11CaptureFramePool pool, GraphicsCaptureSession session,
-        SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder)
+        SessionAudio audio, Action<IMFSample> videoWriter, Action<IMFSample>? audioWriter, string folder,int reserve)
     {
         IMFSample? pending = null;
         long submitted = 0;
@@ -258,7 +275,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     {
                         _ = Task.Run(() =>
                         {
-                            try { CheckSpace(folder, 96); }
+                            try { CheckSpace(folder,reserve); }
                             catch (IOException) { Warn("磁盘空间不足，已提前停止录制。"); Stop(); }
                             finally { Volatile.Write(ref diskCheckRunning, 0); }
                         });
@@ -299,7 +316,14 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         private readonly FramePacer _pacer = new(fps);
         private Nv12Converter? _converter;
         private bool _finished;
-        public readonly BlockingCollection<IMFSample> Ready = new(10);
+        private readonly RecordingBudget _budget=RecordingBudget.For(canvas.Width,canvas.Height);
+        public readonly BlockingCollection<IMFSample> Ready = new(RecordingBudget.For(canvas.Width,canvas.Height).Queue);
+        private bool Offer(IMFSample frame)
+        {
+            if(!Ready.TryAdd(frame))return false;
+            owner._maxBuffered=Math.Max(owner._maxBuffered,Ready.Count);
+            return true;
+        }
         public long Received, Skipped, LastPts = -1;
         public long MaxArrivalGapTicks, MaxConvertTicks;
         private long _lastArrivalSw, _lastSource=-1;
@@ -339,7 +363,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     _converter = null;
                     using var dxgi = device.QueryInterface<IDXGIDevice>();
                     using var captureDevice = CaptureInterop.AsDevice(dxgi);
-                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 4, resized);
+                    pool.Recreate(captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized,_budget.CaptureFrames,resized);
                     _size = resized;
                     Resizes++;
                 }
@@ -357,7 +381,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             try { return allocator.AllocateSample(); }
             catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode == Vortice.MediaFoundation.ResultCode.SampleallocatorEmpty)
             {
-                Interlocked.Increment(ref owner._dropped);
+                owner.Drop(ref owner._poolDrops);
                 return null;
             }
         }
@@ -380,7 +404,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             if(mask!=null && !mask.TryRead(out plan))
             {
                 // Suppress newly unmasked frames during a live setting change.
-                Interlocked.Increment(ref owner._dropped);
+                owner.Drop(ref owner._maskDrops);
                 return;
             }
             if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
@@ -399,7 +423,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             if (_trailing!=null) Skipped++;
             var sample=_trailing;
             _trailing=null;
-            if(!accepted && Ready.Count>=5)
+            if(!accepted && Ready.Count>=_budget.Backpressure)
             {
                 sample?.Dispose();
                 Skipped++;
@@ -422,13 +446,13 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                     _trailing=sample;
                     sample=null;
                 }
-                else if (Ready.TryAdd(sample))
+                else if (Offer(sample))
                 {
                     sample = null;
                     LastPts = pts;
                     owner._live = true;
                 }
-                else Interlocked.Increment(ref owner._dropped);
+                else owner.Drop(ref owner._queueDrops);
             }
             finally { sample?.Dispose(); }
         }
@@ -441,10 +465,10 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             var pts=sample.SampleTime;
             _trailing=null;
             if(pts<=LastPts){Skipped++;sample.Dispose();return false;}
-            if(!Ready.TryAdd(sample))
+            if(!Offer(sample))
             {
                 sample.Dispose();
-                Interlocked.Increment(ref owner._dropped);
+                owner.Drop(ref owner._queueDrops);
                 return false;
             }
             LastPts=pts;

@@ -23,7 +23,7 @@ internal sealed partial class EditorWindow
     private static string PreferenceFile => Path.Combine(ProjectHome, "editor.json");
     private sealed record Preferences(bool Dark, int Quality, int ExportKind, int ExportSize, int ExportRate,
         bool Snap, bool AutoSubtitles, int Language, bool Accurate, int GapMs, string Vocabulary = "", bool PreferMic = true,
-        Dictionary<string, int>? Shortcuts = null, double? LibraryWidth = null, double? InspectorWidth = null, double? TimelineHeight = null);
+        Dictionary<string, int>? Shortcuts = null, double? LibraryWidth = null, double? InspectorWidth = null, double? TimelineHeight = null,bool AutoSave=true);
     private readonly Dictionary<string, Windows.System.VirtualKey> _customKeys = [];
 
     private void ReadPreferences()
@@ -52,6 +52,7 @@ internal sealed partial class EditorWindow
             _dark = p.Dark;
             _libraryWidth = p.LibraryWidth is >= 220 and <= 480 ? p.LibraryWidth : null;
             _inspectorWidth = p.InspectorWidth is >= 240 and <= 480 ? p.InspectorWidth : null;
+            _autoSave=p.AutoSave;
             _customTimeline = p.TimelineHeight is >= 150 and <= 4096 ? p.TimelineHeight : null;
         }
         catch (Exception) { }
@@ -65,7 +66,7 @@ internal sealed partial class EditorWindow
             Directory.CreateDirectory(ProjectHome);
             string file = Path.Combine(ProjectHome, "." + Guid.NewGuid().ToString("N") + ".tmp");
             var map = _customKeys.Count == 0 ? null : _customKeys.ToDictionary(kv => kv.Key, kv => (int)kv.Value);
-            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic, map, _libraryWidth, _inspectorWidth, _customTimeline);
+            var p = new Preferences(_dark, _quality, _exportKind, _exportSize, _exportRate, _snapping, _autoSubtitles, _languageChoice, _accurate, _gapMs, _vocabulary, _preferMic, map, _libraryWidth, _inspectorWidth, _customTimeline,_autoSave);
             File.WriteAllText(file, JsonSerializer.Serialize(p, JsonSerializerOptions.Web)); File.Move(file, PreferenceFile, true);
         }
         catch (Exception) { Notify("当前设置生效，但无法写入本机。"); }
@@ -276,6 +277,7 @@ internal sealed partial class EditorWindow
             var hints = new TextBox { Header = "识别提示词 · 本地翻译可填 原文=译文", Text = _vocabulary, MaxLength = 240, PlaceholderText = "例如 白剪辑=BaiCut，更多词用逗号隔开" };
             var auto = new CheckBox { Content = "打开有声视频后自动识别字幕", IsChecked = _autoSubtitles };
             var silence = new Slider { Header = "保留短停顿，压缩超过此毫秒数的停顿", Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
+            var save=new CheckBox{Content="自动保存工程到项目库或当前文件",IsChecked=_autoSave};
             var snap = new CheckBox { Content = "时间线自动吸附", IsChecked = _snapping };
             bool openUpdates = false;
             bool openWhisperDialog = false;
@@ -309,7 +311,7 @@ internal sealed partial class EditorWindow
                 openQwenDialog = true;
                 dialog?.Hide();
             }, 0, height: 26, fill: qwenReady ? Well : Tint), 2);
-            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap); panel.Children.Add(modelRow); panel.Children.Add(qwenRow);
+            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap); panel.Children.Add(save); panel.Children.Add(modelRow); panel.Children.Add(qwenRow);
             dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "剪辑设置", Content = new ScrollViewer { Content = panel, MaxHeight = 470 }, PrimaryButtonText = "保存", SecondaryButtonText = "AI 设置", CloseButtonText = "取消" };
             var result = await dialog.ShowAsync();
             if (openUpdates) { _dialog = false; OpenUpdates(); return; }
@@ -322,6 +324,8 @@ internal sealed partial class EditorWindow
             _vocabulary = hints.Text.Trim();
             _autoSubtitles = auto.IsChecked == true; _accurate = quality.SelectedIndex == 1; _languageChoice = lang.SelectedIndex;
             _snapping = snap.IsChecked == true; _gapMs = (int)silence.Value;
+            _autoSave=save.IsChecked==true;
+            QueueRecovery();
             SavePreferences(); DrawTimeline();
         }
         finally { _dialog = false; }

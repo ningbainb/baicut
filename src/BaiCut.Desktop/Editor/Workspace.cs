@@ -128,6 +128,8 @@ internal sealed partial class EditorWindow
         {
             yield return ("保存     Ctrl+S", () => _ = SaveProject());
             yield return ("另存工程     Ctrl+Shift+S", () => _ = SaveProject(true));
+            if(_project is { } project)
+                yield return ("打开工程所在目录",()=>{try{Process.Start(new ProcessStartInfo(Path.GetDirectoryName(project)!){UseShellExecute=true});}catch(Exception error){Notify(error.Message);}});
             yield return ("整理工程与素材到文件夹…", () => _ = CollectProjectDialog());
             yield return ("导出选中范围     Alt+X", () => _ = ExportDialog(true));
             yield return ("打开所在目录", () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });

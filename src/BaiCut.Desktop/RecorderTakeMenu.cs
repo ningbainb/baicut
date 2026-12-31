@@ -74,7 +74,7 @@ internal sealed partial class RecorderWindow
     private Canvas LiveMenu()
     {
         bool screen=_screenCapture;
-        var panel=Row(290,screen?300:212);
+        var panel=Row(290,(screen?300:212)+(_camera?38:0));
         Place(panel,TextSlot("录制操作",180,23,12,Secondary,560),20,10);
         Place(panel,Key(Icon("close",Secondary,13),23,23,"关闭",Dismiss,Well,Wash,12),252,10);
         int y=39;
@@ -92,6 +92,7 @@ internal sealed partial class RecorderWindow
         void Rule(){Divider(panel,y+4);y+=12;}
         ActionRow("添加录制标记","flag",AddMarker,_markerKey);
         ActionRow("录制信息","info",ShowRecordingInfo,_camera?"摄像头 · 已开":$"{_settings.Fps} fps");
+        if(_camera)ActionRow(_bubble==null?"显示摄像头预览":"隐藏摄像头预览","camera",()=>SetCameraFloat(_bubble==null));
         Rule();
         if(screen)
         {

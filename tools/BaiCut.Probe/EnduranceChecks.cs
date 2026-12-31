@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BaiCut.Core;
 using System.Text.Json;
 using BaiCut.Media.Windows;
 
@@ -10,7 +11,7 @@ internal static class EnduranceChecks
 {
     private sealed record Sample(double Second, double WorkingMiB, double PrivateMiB, double ManagedMiB, double Cpu, long Drops, int Handles);
 
-    public static int Run(string folder, int seconds)
+    public static int Run(string folder, int seconds,bool hevc)
     {
         if (!Directory.Exists(folder) || !Guid.TryParseExact(Path.GetFileName(folder), "N", out _) ||
             seconds is < 5 or > 3600 || Directory.EnumerateFiles(folder, "*.mp4").Any()) return 2;
@@ -32,7 +33,7 @@ internal static class EnduranceChecks
                     Math.Max(.001, watch.Elapsed.TotalSeconds) / Environment.ProcessorCount, 3);
                 var seen = new List<Sample>();
                 var recording = new RecordingSession(RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut test window"),
-                    new RecordingOptions(folder, 60, 1080, false, false, false));
+                    new RecordingOptions(folder,60,1080,false){Codec=hevc?CaptureCodec.Hevc:CaptureCodec.H264});
                 var result = recording.RunAsync();
                 try
                 {
@@ -73,6 +74,7 @@ internal static class EnduranceChecks
                 double? last = seconds >= 660 ? Mid(late.Select(s => s.WorkingMiB)) : null;
                 var stats = new
                 {
+                    codec=clip.Encoding.Label,
                     targetSeconds = seconds,
                     captureSeconds = Math.Round(clip.Duration.TotalSeconds, 6),
                     clip.Adapter,
@@ -81,7 +83,7 @@ internal static class EnduranceChecks
                     clip.Audio,
                     clip.Received,
                     clip.Submitted,
-                    clip.Dropped,
+                    clip.Dropped,clip.PoolDrops,clip.QueueDrops,clip.MaskDrops,clip.MaxBuffered,
                     clip.Skipped,
                     clip.Resizes,
                     clip.Warning,

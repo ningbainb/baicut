@@ -27,6 +27,32 @@ internal sealed class SessionAudio : IDisposable
     private volatile bool _disposing;
     private ApplicationAudio? _application;
     private MMDevice? _selected;
+    private sealed class SpeechTap(Func<int> epoch)
+    {
+        internal readonly SpeechWindow Samples=new();
+        internal void Feed(ReadOnlySpan<short> input)=>Samples.PushStereo48(input,epoch());
+    }
+    private SpeechTap? _tap;
+
+    internal async Task Follow(bool chinese,Func<int> epoch,Action<string> heard,CancellationToken token)
+    {
+        if(_microphone==null)throw new InvalidOperationException("未接入录制麦克风。");
+        var tap=new SpeechTap(epoch);
+        async IAsyncEnumerable<float[]> Samples([System.Runtime.CompilerServices.EnumeratorCancellation]CancellationToken cancel=default)
+        {
+            var buffer=new float[SpeechWindow.Capacity];
+            while(!_disposing)
+            {
+                await Task.Delay(500,cancel).ConfigureAwait(false);
+                int current=epoch();
+                if(current>=0 && tap.Samples.Take(buffer,current) && current==epoch())yield return buffer;
+            }
+        }
+        Interlocked.Exchange(ref _tap,tap);
+        try{await SpeechReader.FollowPrompt(Samples(),chinese,heard,token,epoch).ConfigureAwait(false);}
+        finally{Interlocked.CompareExchange(ref _tap,null,tap);}
+    }
+
     private float _peak;
     private long _sampleAt;
     internal float Peak=>Environment.TickCount64-Interlocked.Read(ref _sampleAt)<300?Volatile.Read(ref _peak):0;
@@ -99,6 +125,7 @@ internal sealed class SessionAudio : IDisposable
                 var pcm=MemoryMarshal.Cast<byte,short>(data.Buffer.AsSpan(trim*4,frames*4));
                 if(!loopback)
                 {
+                    Volatile.Read(ref _tap)?.Feed(pcm);
                     int peak=0;
                     for(int i=0;i<pcm.Length;i+=4)peak=Math.Max(peak,Math.Abs((int)pcm[i]));
                     Volatile.Write(ref _peak,Math.Max(peak/32768f,_peak*.94f));

@@ -76,8 +76,7 @@ public sealed partial class PausedVideo : IDisposable
         _size=size;
         try
         {
-            _gpu=D3D11.D3D11CreateDevice(DriverType.Hardware,DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
-                [FeatureLevel.Level_11_0]);
+            _gpu=GraphicsDevices.Open();
             _context=_gpu.ImmediateContext;
             using var guard=_context.QueryInterface<ID3D11Multithread>();
             guard.SetMultithreadProtected(true);

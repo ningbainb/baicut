@@ -350,15 +350,44 @@ public sealed partial class EditSession
         return Apply(clips, index + 1);
     }
 
-    public bool Trim(long left, long right)
+    // Ripple only the occurrence under the playhead. A selected timed object
+    // owns its edit, even if the pointer has since left its extent.
+    public bool QuickTrim(long point,bool left,out long cursor,Guid? layer=null,Guid? cue=null)
     {
-        var cut = Selection;
+        cursor=point;
+        if(point<=0 || point>=Current.Duration || layer!=null && cue!=null)return false;
+        bool Within(long start,long end)=>point>start && point<end &&
+            (left?end-point:point-start)>=Minimum;
+        if(layer.HasValue)
+        {
+            var item=Current.Layers.FirstOrDefault(x=>x.Id==layer);
+            if(item==null || !Within(item.Start,item.Start+item.Length))return false;
+            var slice=item.Intersect(left?point:item.Start,left?item.Start+item.Length:point);
+            return slice!=null && SetLayer(slice with {Start=left?point:item.Start});
+        }
+        if(cue.HasValue)
+        {
+            var row=Current.Dialogue.At(point);
+            if(row==null || row.Id!=cue || !Within(row.Start,row.End))return false;
+            return SetDialogue(Current.Dialogue.With(left?row with {Start=point}:row with {End=point}));
+        }
+        int index=Current.Find(point);
+        long begin=Current.At(index),end=begin+Current.Clips[index].Length;
+        if(!Within(begin,end) || !TrimClip(index,left?point-begin:0,left?0:end-point))return false;
+        cursor=left?begin:point;
+        return true;
+    }
+
+    public bool Trim(long left,long right)=>TrimClip(Selected,left,right);
+    private bool TrimClip(int index,long left,long right)
+    {
+        var cut=Current.Clips[index];
         if (left < 0 || right < 0 || left > cut.Length - Minimum || right > cut.Length - Minimum - left || left + right == 0)
             return false;
-        long at = Current.At(Selected), end = at + cut.Length;
-        var clips = Current.Clips.ToArray();
-        clips[Selected] = cut with { Start = cut.Start + left, Length = cut.Length - left - right };
-        return Rearrange(clips, Selected, (0, at), (at + left, end - right), (end, Current.Duration));
+        long at=Current.At(index),end=at+cut.Length;
+        var clips=Current.Clips.ToArray();
+        clips[index]=cut with {Start=cut.Start+left,Length=cut.Length-left-right};
+        return Rearrange(clips,index,(0,at),(at+left,end-right),(end,Current.Duration));
     }
 
     public bool Delete()

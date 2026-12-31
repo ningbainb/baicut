@@ -1,5 +1,21 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 25 · 取景、剪辑与导出
+
+本节描述当前行为。参考 [DogSC v0.4.4 的交互与差异](mac-parity.md#alpha-25-交互对照)。工程格式沿用 14，无新增常驻服务。
+
+**取景与语音**　录制期间 `LiveCameraWindow` 从 `DeviceTake` 复用帧源，播放器静音，不额外启动相机采集。关闭窗口先释放渲染端，再停止录像。屏幕和区域录制显示前检查排除状态。录屏讲稿按需向 `SessionAudio` 订阅已选麦克风，使用 4 秒、16 kHz 单声道环与一份识别工作区。生产端尝试加锁，繁忙时放弃本次跟行样本，录音继续。后台只对新增声音做能量检测，保留整个窗口作为上下文。静音和暂停切换代次，旧回调不能推动新讲稿。口播预览沿用专用输入逻辑。
+
+**保存与裁剪**　`EditSession.QuickTrim` 在播放头查找发生位置，主轨裁剪沿用 `Rearrange` 的素材映射。独立字幕与图层保留原时间线长度。自动保存和手动保存共用单写入门，约 1.8 秒合并一批。序列化和刷新在后台进行，完成后检查所属会话、修改时间、重新解析点和编辑版本。同目录临时文件原子替换完成后才推进保存标记。外部冲突不静默覆盖。储存路径仍由 `AppStorage` 解析。
+
+**设备选择与资源**　录制使用 [DXGI 高性能枚举](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_6/nf-dxgi1_6-idxgifactory6-enumadapterbygpupreference) 并用 [MFTEnum2](https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mftenum2) 按适配器 LUID 核对 NV12 和请求的视频编码。枚举、驱动或建卡失败时回到系统默认。根据分辨率设置池和队列上限，采集线程不等待编码写盘。屏幕录制和摄像头录制共享会话级活动标志。复制原片、复用成片与纯音频不等待。发起新的重编码时，编辑器允许等录制结束或主动并行。
+
+**导出**　在同一不可变快照上先核对已完成成片。全长连续、无效果且规格一致的单一 MP4 可以直接复制，保留元数据。可选的 FFmpeg 路径严格限制为无需缩放、单片、无效果、没有额外轨道的普通 SDR 视频，输出再次由 ffprobe 检查时长、帧数、声道和尺寸。显卡调用失败后转 Windows。全幅效果可以避开冗余背景和覆盖层。[MediaTranscoder 硬件优先](https://learn.microsoft.com/en-us/uwp/api/windows.media.transcoding.mediatranscoder.hardwareaccelerationenabled?view=winrt-26100) 完成后检查容器、尺寸、时长和音轨，异常转精确合成。编码器由系统决定。用户可以关闭自动加速。导出性能信息不包含内容、工程名或路径。
+
+**助手识别**　参考 [Microsoft APM 的工具目标表](https://microsoft.github.io/apm/reference/targets-matrix/)，本地用一个静态命令表管理六个客户端。按进程、用户、机器 PATH、常用安装点、App Paths、npm 清单定位，最后用 [当前用户指定应用包](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager.findpackagesforuser?view=winrt-26100) 补查 Codex。缓存 45 秒，用户可主动刷新。识别过程不启动命令、读取凭据或联网。显式路径按设备保存到本机 LocalAppData。npm 用 Node 和入口参数启动，社区版 dsh 仅在已知的内置 CLI 目录与包装标志同时存在时使用其宿主。不会把未知 cmd 文件交给 shell。
+
+Codex 和 [Claude Code](https://code.claude.com/docs/en/cli-reference) 可直连 MCP。[Antigravity](https://antigravity.google/docs/cli/headless/)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md)、[Gemini CLI](https://geminicli.com/docs/cli/plan-mode/) 和 [OpenCode](https://opencode.ai/docs/permissions/) 通过结构化消息与编辑器工具交互。CLI 权限、可用模型和登录由对应客户端决定。检测到命令仅说明本机有候选入口。
+
 ## Alpha 24 · 设备预览、编码与提词
 
 本轮继续参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。下文优先于 Alpha 22 和 Alpha 23 对输入设备与提词器的历史说明。
@@ -8,7 +24,7 @@
 
 **编码**　[CaptureStreamCadence.swift](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CaptureStreamCadence.swift) 中节省空间只用于 HEVC 单窗口。Windows 沿用 D3D11 设备、独立 NV12 样本、时间戳和有界队列。[Media Foundation HEVC](https://learn.microsoft.com/en-us/windows/win32/medfound/h-265---hevc-video-encoder) 选 Main 8 位。1080p60 下 H.264、HEVC 与单窗节省模式的码率请求分别为 12、9、6 Mbps，按画面面积和帧率调整。硬件可采用不同实际码率。分轨和独立口播使用 [CreateHevc](https://learn.microsoft.com/en-us/uwp/api/windows.media.mediaproperties.mediaencodingprofile.createhevc?view=winrt-26100)。镜像通过录像流的 Windows 视频效果写入，轻柔肤仍由可选的 FFmpeg 处理。编码器拒绝配置时要求用户改选或降分辨率，保留已采集的原片。默认 H.264，工程格式仍为 14。
 
-**提词**　录屏浮窗只做手动控制的定速滚动。口播卡片在预览阶段与录制阶段复用同一个视图类。按 WinUI 单字符换行建立 UTF-16 偏移，完成编辑时在同名句中选最近的位置，从光标处读时以光标为准。每次开录单独保留起读位置，重录和丢弃沿用该位置。选定麦克风和本地跟行时，试读电平与语音共用一个端点，正式口播在录音设备上使用同端点共享流。有效语音到达后才加载本地模型。暂停、手动跳转、隐藏和编辑使前一轮识别结果失效。普通录屏和提示卡均不把稿件传给编码器。
+**提词**　Alpha 24 的录屏浮窗提供定速滚动，Alpha 25 新增按需语音跟行。口播卡片在预览阶段与录制阶段复用同一个视图类。按 WinUI 单字符换行建立 UTF-16 偏移，完成编辑时在同名句中选最近的位置，从光标处读时以光标为准。每次开录单独保留起读位置，重录和丢弃沿用该位置。选定麦克风和本地跟行时，试读电平与语音共用一个端点，正式口播在录音设备上使用同端点共享流。有效语音到达后才加载本地模型。暂停、手动跳转、隐藏和编辑使前一轮识别结果失效。普通录屏和提示卡均不把稿件传给编码器。
 
 **动画**　收放只在 225 ms 过渡期订阅 WinUI 渲染事件。左侧裁剪，右侧停止键与手柄保持原尺寸。325 ms 到时强制结束未完成的过渡。弹出与按钮按压由合成器负责，系统关闭动画时直接使用最终布局。对应[录制条布局](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderIslandLayout.swift)与[浮层样式](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/DesignSystem/RecorderSurfaceStyle.swift)。
 

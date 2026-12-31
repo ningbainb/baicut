@@ -109,6 +109,7 @@ internal sealed partial class RecorderWindow
             _=previous.Open();
             if(!_flow.Begin())return;
             _camera=camera;
+            _prompt?.RestartReading();
             ArmTarget(previous,selected);
         }
         catch(Exception)
@@ -147,6 +148,7 @@ internal sealed partial class RecorderWindow
                 _offset = Math.Max(0, EditSession.Ticks(Stopwatch.GetElapsedTime(_startedCamera) - capture.Elapsed));
             Render(false);
             EnsureRecordingBar(true);
+            ShowBubble();
             if (Program.Inspect == null && (_stopHotKey != DefaultStopKey || _pauseHotKey != DefaultPauseKey))
                 Toast($"暂停  {_pauseHotKey ?? "用按钮"}   ·   停止  {_stopHotKey ?? "用按钮"}");
         }
@@ -162,6 +164,7 @@ internal sealed partial class RecorderWindow
             }
             if (_cameraTake?.Failure != null && _stoppingCamera == null)
             {
+                EndBubble();
                 _stoppingCamera = _cameraTake.Stop(true);
                 Toast("摄像头已中断，屏幕仍在录制。");
             }
@@ -209,7 +212,7 @@ internal sealed partial class RecorderWindow
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
                 _settings.Cursor && !_settings.EditablePointer, SystemOn, _microphone)
             {
-                Codec=_settings.Codec,CompactWindow=_settings.CompactWindow,
+                Codec=_settings.Codec,UseSystemGpu=_settings.UseSystemGpu,CompactWindow=_settings.CompactWindow,
                 Crop=_crop,KeepStems=SystemOn && _microphone,Title=_takeTitle,
                 Hidden=selected.IsDisplay?HiddenParts:DesktopParts.None,
                 SelectedApplicationOnly=SystemOn && _settings.OnlyAppAudio,MicrophoneId=_audioEndpoint

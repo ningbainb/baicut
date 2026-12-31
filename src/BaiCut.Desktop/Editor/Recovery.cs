@@ -6,7 +6,43 @@ internal sealed partial class EditorWindow
 {
     // One small, atomically replaced manifest per live editor, never a copy of the recording.
     private readonly string _recoveryId = $"{Environment.ProcessId}-{Guid.NewGuid():N}.baicut.json";
+    private bool _autoSave=true,_autoSaved;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _saveDelay;
+    private string? _saveError;
     private string? _restoreSource;
+
+    private string AutomaticPath()
+    {
+        string stem=SafeName(_name);
+        if(stem.Length>72)stem=stem[..72];
+        return Path.Combine(Program.EditorCheck??ProjectHome,"Projects",
+            $"{stem} {DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.baicut.json");
+    }
+
+    private void UpdateSaveLabel()
+    {
+        _status.Text=_loading?"正在读取…":_session==null?"":Dirty?
+            _saveError??(_autoSave?"等待自动保存":"有未保存的更改"):
+            _project==null?"原片":_autoSaved?"已自动保存":"已保存";
+    }
+
+    private async Task<bool> AutoSaveNow()
+    {
+        _saveDelay?.Stop();
+        if(!Ready || !_autoSave || !Dirty)return !Dirty;
+        try {return await SaveSnapshot(null,true);}
+        catch(Exception error)
+        {
+            if(!_closed)
+            {
+                bool announce=_saveError==null;
+                _saveError="自动保存失败，请另存";
+                UpdateSaveLabel();
+                if(announce && Program.Inspect==null)Notify("自动保存失败。"+error.Message);
+            }
+            return false;
+        }
+    }
     private int _recoverySerial;
     private bool _pendingRecovery;
     private static string RecoveryFolder => Path.Combine(ProjectHome,"Recovery");
@@ -42,6 +78,8 @@ internal sealed partial class EditorWindow
     private void ClearRecovery()
     {
         ++_recoverySerial;
+        _saveDelay?.Stop();
+        _saveError=null;
         if(Program.Inspect != null) return;
         if(_pendingRecovery) RemoveRecovery(RecoveryPath);
         _pendingRecovery=false;
@@ -51,15 +89,33 @@ internal sealed partial class EditorWindow
 
     private void QueueRecovery()
     {
-        if(Program.Inspect != null) return;
+#if BAICUT_DIAGNOSTICS
+        if (Program.Inspect != null && !_exerciseAutoSave) return;
+#else
+        if (Program.Inspect != null) return;
+#endif
         if(!Dirty) { if (_pendingRecovery || _restoreSource != null) ClearRecovery(); return; }
-        _pendingRecovery = true;
-        _ = WriteRecovery(++_recoverySerial);
+        _pendingRecovery=true;
+        ++_recoverySerial;
+        if(_saveDelay==null)
+        {
+            _saveDelay=DispatcherQueue.CreateTimer();
+            _saveDelay.IsRepeating=false;
+            _saveDelay.Interval=TimeSpan.FromMilliseconds(1800);
+            _saveDelay.Tick+=async (_,_) =>
+            {
+                if(!Ready || !Dirty)return;
+                if(_dialog || _writeGate.CurrentCount==0){_saveDelay.Start();return;}
+                if(_autoSave && await AutoSaveNow())return;
+                if(Program.Inspect == null && Ready && Dirty)await WriteRecovery(_recoverySerial);
+            };
+        }
+        // Every burst gets a bounded deadline, including uninterrupted typing.
+        if(!_saveDelay.IsRunning)_saveDelay.Start();
     }
 
     private async Task WriteRecovery(int serial)
     {
-        await Task.Delay(1800);
         if (_closed || !Ready || !Dirty || serial != _recoverySerial) return;
         string temp = RecoveryPath + "." + serial + ".tmp";
         try

@@ -306,6 +306,8 @@ internal sealed partial class EditorWindow
             if (clicked < rFrom || clicked > rTo) { _rangeAnchor = null; _session!.Select(clicked); HighlightSelection(); DrawInspector(); }
             (rFrom, rTo) = SelectedRange();
             Add("在鼠标处分割", () => { Seek(at); Change(EditOp.Split); }, !_clipLocked);
+            Add("从此处裁去左侧",()=>QuickTrim(true,at,true),!_clipLocked);
+            Add("从此处裁去右侧",()=>QuickTrim(false,at,true),!_clipLocked);
             if (_session!.CanMergeWithNext(clicked - 1))
                 Add("合并与左侧切口", () => { if (_session.MergeWithNext(clicked - 1)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             if (_session.CanMergeWithNext(clicked))
@@ -719,7 +721,7 @@ internal sealed partial class EditorWindow
                 _tab = _soundView ? Inspector.Audio : _editSpatial || zoom ? Inspector.Effects : Inspector.Pointer;
                 _framingClip = _session.Selection.Pointer is { Mode: not LensMode.CursorOnly } ? _session.Selection.Id : null;
             }
-            else if (p.Y >= 62 && p.Y < 129 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
+            else if (p.Y >= 62 && p.Y < 129 && _tab is Inspector.Captions or Inspector.Layers or Inspector.Motion) _tab = Inspector.Canvas;
             Seek(at);
             // Ruler clicks change the playhead and selection, never the filmstrip.
             // Only an actual lane/tab change needs a complete visual rebuild.

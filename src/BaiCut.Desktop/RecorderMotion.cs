@@ -28,6 +28,21 @@ internal static class RecorderMotion
         visual.StartAnimation("Scale",spring);
     }
 
+    // DogSC EditorDesignTokens.SpringMotion.snappy. Move the pill only.
+    // Labels, accessibility targets and pointer hit boxes remain stationary.
+    public static void Slide(FrameworkElement element, double offset)
+    {
+        if (!Allowed || offset == 0) return;
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        var spring = visual.Compositor.CreateSpringVector3Animation();
+        spring.Period = TimeSpan.FromMilliseconds(245);
+        spring.DampingRatio = .815f;
+        spring.InitialValue = new Vector3((float)offset, 0, 0);
+        spring.FinalValue = Vector3.Zero;
+        visual.StartAnimation("Translation", spring);
+    }
+
     public static void Cue(FrameworkElement element)
     {
         if(!Allowed)return;

@@ -241,6 +241,7 @@ internal sealed partial class RecorderWindow
                 if(!audio){Toast("本次未开启录音");return;}
                 _muted=!_muted;
                 _session?.SetMuted(_muted);
+                _prompt?.SyncSpeech();
                 Toast(_muted?"已静音":"已恢复录音");
             }),offset,6);
             if(_qualityWarning)

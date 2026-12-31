@@ -3,6 +3,7 @@
 param(
     [ValidateRange(5,3600)][int] $Seconds=1800,
     [switch] $NoBuild,
+    [switch] $Hevc,
     [string] $CheckExisting,
     [switch] $RemoveTestVideo
 )
@@ -25,15 +26,17 @@ try {
         if([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).AvailableFreeSpace -lt $need){throw "Insufficient disk space for this test."}
         $dir=(New-Item -ItemType Directory -Path (Join-Path $root ([guid]::NewGuid().ToString('N')))).FullName
         Write-Host "Endurance run $dir"
-        dotnet run --no-build -c Release --project tools/BaiCut.Probe -- --endurance $Seconds $dir
+        $mode=if($Hevc){'--endurance-hevc'}else{'--endurance'}
+        dotnet run --no-build -c Release --project tools/BaiCut.Probe -- $mode $Seconds $dir
         if($LASTEXITCODE){throw 'Endurance capture failed.'}
     }
     $log=Get-Content -LiteralPath "$dir/capture.json" -Raw|ConvertFrom-Json
     $list=@(Get-ChildItem -LiteralPath $dir -Filter 'BaiCut *.mp4' -File)
     if($list.Count -ne 1 -or $list[0].Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)){throw 'Single synthetic video required.'}
     $file=$list[0].FullName
+    $codec=if($Hevc){'hevc'}else{'h264'}
     $stream=(ffprobe -v error -show_entries 'stream=codec_type,codec_name,width,height,duration' -of json $file|ConvertFrom-Json).streams
-    if($LASTEXITCODE -or $stream.Count -ne 1 -or $stream[0].width -ne 1920 -or $stream[0].height -ne 1080 -or $stream[0].codec_name -ne 'h264' -or $log.audio){throw 'Expected a silent 1080p H.264 file.'}
+    if($LASTEXITCODE -or $stream.Count -ne 1 -or $stream[0].width -ne 1920 -or $stream[0].height -ne 1080 -or $stream[0].codec_name -ne $codec -or $log.audio){throw "Expected a silent 1080p $codec file."}
     $duration=[double]$stream[0].duration
     if([Math]::Abs($duration-$log.targetSeconds) -gt .5){throw "Unexpected recording duration $duration."}
     # Packet PTS are in decode order if B-frames are present. Calculate presentation

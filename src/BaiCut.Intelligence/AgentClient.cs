@@ -34,7 +34,7 @@ public static partial class ModelClient
             return await RequestStream(options, new(Instructions, prompt, 3500, false), token, bridge.Id, onActivity, onBlock, imagePaths).ConfigureAwait(false);
         }
         if (options.Engine == Engine.Compatible) return await HttpAgent(options, prompt, invoke, token, onActivity).ConfigureAwait(false);
-        if (options.Engine == Engine.Antigravity) return await JsonAgent(options, prompt, invoke, token, onActivity).ConfigureAwait(false);
+        if (options.Engine is Engine.Antigravity or Engine.Gemini or Engine.Dsh or Engine.OpenCode) return await JsonAgent(options, prompt, invoke, token, onActivity).ConfigureAwait(false);
         throw new InvalidOperationException("请选择可连接的助手。");
     }
 

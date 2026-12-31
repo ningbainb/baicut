@@ -4,6 +4,7 @@ using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using EditorPicker = Windows.Storage.Pickers.FileOpenPicker;
@@ -20,7 +21,24 @@ internal sealed partial class EditorWindow
         EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null, CaptionCue[]? Dialogue = null,
         SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null, LibraryItem[]? Library = null);
     private CancellationTokenSource? _exportCancel;
-    private bool _metadataChange;
+    private sealed class ExportStage(Action<string> show) : IProgress<string>
+    {
+        private string _name = "准备合成";
+        private readonly IProgress<string> _ui = new Progress<string>(show);
+        public string Name => Volatile.Read(ref _name);
+        public void Report(string value)
+        {
+            Volatile.Write(ref _name, value);
+            _ui.Report(value);
+        }
+    }
+    private long _metadataRevision;
+    private bool _editedMetadata;
+    private bool _metadataChange
+    {
+        get=>_editedMetadata;
+        set{if(value)_metadataRevision++;_editedMetadata=value;}
+    }
     private int _schema;
     private DateTime _lastWrite;
     private static string[] Formats => [".mp4", ".mov", ".m4v", ".wmv", ".mkv", ".avi", ".webm"];
@@ -103,7 +121,8 @@ internal sealed partial class EditorWindow
                     {
                         _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default);
                         if (source.Pointer?.HasPath == true) _tab = Inspector.Pointer;
-                        _savedState = _session.Current;
+                        _savedState=_autoSave && Program.Inspect==null?null:_session.Current;
+                        _autoSaved=false;
                     }
                     else
                     {
@@ -217,40 +236,76 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
+    private readonly SemaphoreSlim _writeGate=new(1,1);
+
     private async Task Persist(string path)
     {
-        if (_session == null) return;
-        string folder = Path.GetDirectoryName(path)!;
-        string tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
-        var snapshot = Edit;
-        bool same = string.Equals(path, _project, StringComparison.OrdinalIgnoreCase);
-        var file = DescribeProject(folder, same ? _schema : 1);
-        int schema = file.Schema;
+        if(!await SaveSnapshot(path,false))throw new IOException("工程在保存期间发生变化，请重试。");
+    }
+
+    // Manual save, autosave and a final flush all commit through this gate.
+    // The serializer sees a detached manifest, never the live editor collections.
+    private async Task<bool> SaveSnapshot(string? destination,bool automatic)
+    {
+        var owner=_session;
+        if(owner==null || _closed)return false;
+        await _writeGate.WaitAsync();
         try
         {
-            var bytes = EncodeProject(file);
-            await File.WriteAllBytesAsync(tmp, bytes);
-            if (same && File.Exists(path))
+            if(!ReferenceEquals(owner,_session) || _closed || _loading)return false;
+            if(automatic && !Dirty)return true;
+            var snapshot=Edit;
+            long metadata=_metadataRevision;
+            bool first=automatic && _project==null;
+            string path=destination??_project??AutomaticPath();
+            string folder=Path.GetDirectoryName(path)!;
+            string tmp=Path.Combine(folder,$".{Guid.NewGuid():N}.tmp");
+            bool same=string.Equals(path,_project,StringComparison.OrdinalIgnoreCase);
+            int previous=same?_schema:0;
+            DateTime expected=_lastWrite;
+            var file=DescribeProject(folder,Math.Max(1,previous));
+            if(automatic)_status.Text="正在自动保存…";
+            try
             {
-                if (File.GetLastWriteTimeUtc(path) != _lastWrite)
-                    throw new IOException("工程已在其他窗口更新，请按 Ctrl+Shift+S 另存。");
-                if (_schema != 0 && _schema < schema)
+                await Task.Run(()=>
                 {
-                    var backup = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + $".v{_schema}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json");
-                    File.Copy(path, backup, false);
+                    if(first)Directory.CreateDirectory(folder);
+                    var bytes=EncodeProject(file);
+                    using var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                    output.Write(bytes);
+                    output.Flush(true);
+                });
+                if(_closed || !ReferenceEquals(_session,owner) || _loading)return false;
+                if(automatic && (!_autoSave || !Dirty))return !Dirty;
+                if(same)
+                {
+                    var info=new FileInfo(path);
+                    if(!info.Exists || info.LastWriteTimeUtc!=expected || info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))
+                        throw new IOException("工程已移动或被其他窗口修改，请按 Ctrl+Shift+S 另存。");
+                    string? backup=previous!=0 && previous<file.Schema?
+                        Path.Combine(folder,Path.GetFileNameWithoutExtension(path)+$".v{previous}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json"):null;
+                    File.Replace(tmp,path,backup);
                 }
+                else File.Move(tmp,path,!first);
+                _project=path;
+                _schema=file.Schema;
+                _lastWrite=File.GetLastWriteTimeUtc(path);
+                _savedState=snapshot;
+                if(metadata==_metadataRevision)_metadataChange=false;
+                if(!Dirty)ClearRecovery();
+                _autoSaved=automatic;
+                if(!automatic || first)SaveRecent(path);
+                if(automatic)
+                {
+                    UpdateSaveLabel();
+                    if(Dirty)QueueRecovery();
+                }
+                else UpdateEditor();
+                return !Dirty;
             }
-            File.Move(tmp, path, true);
-            _project = path;
-            _schema = schema;
-            _lastWrite = File.GetLastWriteTimeUtc(path);
-            _savedState = snapshot;
-            _metadataChange = false;
-            ClearRecovery();
-            SaveRecent(path);
-            UpdateEditor();
+            finally{RemoveRecovery(tmp);}
         }
-        finally { if (File.Exists(tmp)) File.Delete(tmp); }
+        finally{_writeGate.Release();}
     }
 
     private void SaveRecent(string path)
@@ -380,6 +435,7 @@ internal sealed partial class EditorWindow
         _compareBadge.Visibility = Visibility.Collapsed;
         ResetConversation();
         _session = session;
+        _autoSaved=false;
         _savedState = session.Current;
         _metadataChange = false;
         _project = info.FullName;
@@ -404,8 +460,14 @@ internal sealed partial class EditorWindow
 
     private async Task<bool> CanLeave()
     {
-        if (!Dirty) return true;
-        if (_dialog) return false;
+        if(!Dirty)return true;
+        if(_dialog)return false;
+        if(_autoSave && Program.Inspect==null)
+        {
+            _dialog=true;
+            try{if(await AutoSaveNow())return true;}
+            finally{_dialog=false;}
+        }
         PausePlayback();
         _dialog = true;
         ContentDialogResult response;
@@ -493,6 +555,21 @@ internal sealed partial class EditorWindow
             from.SelectionChanged += (_, _) => { if (from.SelectedIndex > to.SelectedIndex) to.SelectedIndex = from.SelectedIndex; Describe(); };
             to.SelectionChanged += (_, _) => { if (to.SelectedIndex < from.SelectedIndex) from.SelectedIndex = to.SelectedIndex; Describe(); };
             panel.Children.Add(spec);
+            var acceleration=new CheckBox{Content="自动加速 · 原画直出与硬件优先",IsChecked=true};
+            panel.Children.Add(acceleration);
+            var vendor=new CheckBox{Content="单片快剪可使用本机 FFmpeg 的显卡编码器",IsChecked=ClipRenderer.VendorToolsAvailable};
+            panel.Children.Add(vendor);
+            var hint=Copy("原片直出会保留原文件元数据。关闭后使用兼容编码。",11.5,Sub);
+            hint.TextWrapping=TextWrapping.Wrap;panel.Children.Add(hint);
+            void SetAccelerationVisibility()
+            {
+                acceleration.Visibility=hint.Visibility=codec.SelectedIndex==2?Visibility.Collapsed:Visibility.Visible;
+                vendor.Visibility=ClipRenderer.VendorToolsAvailable && codec.SelectedIndex!=2 && acceleration.IsChecked==true?
+                    Visibility.Visible:Visibility.Collapsed;
+            }
+            acceleration.Click+=(_,_)=>SetAccelerationVisibility();
+            codec.SelectionChanged+=(_,_)=>SetAccelerationVisibility();
+            SetAccelerationVisibility();
             var folder = Copy(_folder, 12, Sub);
             folder.MaxWidth = 335;
             panel.Children.Add(Word("更改保存目录", "选择导出文件夹", async () =>
@@ -512,12 +589,13 @@ internal sealed partial class EditorWindow
             {
                 XamlRoot = _root.XamlRoot,
                 Title = "导出视频",
-                Content = panel,
+                Content = new ScrollViewer{MaxHeight=Math.Max(238,_root.ActualHeight-204),Content=panel},
                 PrimaryButtonText = "开始导出",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (_autoSave && Dirty) await AutoSaveNow();
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };
             var report = Copy("正在准备视频…", 13, Sub);
             var content = Rail(16, true);
@@ -531,14 +609,45 @@ internal sealed partial class EditorWindow
             };
             var visible = running.ShowAsync();
             string output;
+            var range = Range();
+            var timer = Stopwatch.StartNew();
+            async Task HoldForRecorder()
+            {
+                timer.Stop();
+                bool now = false;
+                var skip = Word("立即并行导出", "录制和导出同时使用显卡时可能卡顿", () => now = true, 126);
+                content.Children.Add(skip);
+                progress.IsIndeterminate = true;
+                try
+                {
+                    while (!now && EditorMedia.RecordingActive)
+                    {
+                        report.Text = "录制中，结束后自动导出。可选择立即并行。";
+                        await Task.Delay(450, cancel.Token);
+                    }
+                }
+                finally
+                {
+                    progress.IsIndeterminate = false;
+                    content.Children.Remove(skip);
+                    timer.Start();
+                }
+            }
+            var stage=new ExportStage(message=>
+            {
+                if(done || cancel.IsCancellationRequested)return;
+                progress.Value = 0;
+                report.Text = message;
+            });
             try
             {
                 var monitor = new Progress<double>(percent =>
                 {
-                    if (!done && !cancel.IsCancellationRequested) { progress.Value = Math.Clamp(percent, 0, 100); report.Text = $"正在编码   {percent:F0}%"; }
+                    if (!done && !cancel.IsCancellationRequested) { progress.Value = Math.Clamp(percent, 0, 100); report.Text = $"{stage.Name}   {percent:F0}%"; }
                 });
-                output = await EditorMedia.Export(Range(), _assets, limits[resolution.SelectedIndex], fps.SelectedIndex == 0 ? 30 : 60,
-                    _folder, title.Text, monitor, cancel.Token, _tracks, (ExportCodec)codec.SelectedIndex);
+                output = await EditorMedia.Export(range, _assets, limits[resolution.SelectedIndex], fps.SelectedIndex == 0 ? 30 : 60,
+                    _folder, title.Text, monitor, cancel.Token, _tracks, (ExportCodec)codec.SelectedIndex,acceleration.IsChecked==true,stage,vendor.IsChecked==true,HoldForRecorder);
+                timer.Stop();
             }
             finally
             {
@@ -547,11 +656,40 @@ internal sealed partial class EditorWindow
                 running.Hide();
                 await visible;
             }
+            double elapsed = Math.Max(.001, timer.Elapsed.TotalSeconds);
+            double duration = EditSession.Time(range.Duration).TotalSeconds;
+            var summary = $"{stage.Name}  ·  {elapsed:0.00} 秒  ·  {duration / elapsed:0.##}× 实时";
+            var info = Rail(8, true);
+            var name = Copy(Path.GetFileName(output), 14, Text);
+            name.TextWrapping = TextWrapping.Wrap;
+            info.Children.Add(name);
+            var timing = Copy(summary, 12, Sub);
+            timing.TextWrapping = TextWrapping.Wrap;
+            info.Children.Add(timing);
+            // Keep the clipboard report useful for a different machine without
+            // including a title, personal path, subtitles or a media sample.
+            var tools = !ClipRenderer.VendorToolsAvailable ? "未检出" : vendor.IsChecked == true ? "允许" : "关闭";
+            string diagnostic = $"BaiCut · {spec.Text} · {fps.SelectedItem}\n{summary}\n" +
+                $"主轨 {range.Clips.Count} 段 · 叠加 {range.Layers.Count} 段 · 字幕 {range.Dialogue.Cues.Count} 条\n" +
+                $"自动加速 {(acceleration.IsChecked == true ? "开" : "关")} · FFmpeg 显卡编码 {tools}";
+            Button copy = null!;
+            copy = Word("复制性能信息", "只复制导出参数和计时，不含文件名或路径", () =>
+            {
+                try
+                {
+                    var data = new DataPackage();
+                    data.SetText(diagnostic);
+                    Clipboard.SetContent(data);
+                    copy.Content = Copy("已复制", 12, Text);
+                }
+                catch (Exception) { copy.Content = Copy("剪贴板忙，请重试", 12, Text); }
+            }, 146, height: 32, fill: Well);
+            if (codec.SelectedIndex != 2) info.Children.Add(copy);
             var result = await new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
                 Title = "导出完成",
-                Content = Path.GetFileName(output),
+                Content = info,
                 PrimaryButtonText = "播放视频",
                 SecondaryButtonText = "在文件夹中显示",
                 CloseButtonText = "完成"

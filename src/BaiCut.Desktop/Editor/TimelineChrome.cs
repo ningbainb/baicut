@@ -27,6 +27,19 @@ internal sealed partial class EditorWindow
         IsHitTestVisible = false
     };
     private readonly Border _mapHead = Tile(Blue);
+    private Button _quickLeft=null!,_quickRight=null!;
+    private string QuickTip(bool left)=>(left?"裁去左侧  ":"裁去右侧  ")+KeyLabel(KeyFor(left?"cutLeft":"cutRight"));
+
+    private void UpdateCutLabels()
+    {
+        foreach(var (control,label) in new[]{(_splitButton,$"在播放头分割  {KeyLabel(KeyFor("split"))}"),
+            (_quickLeft,QuickTip(true)),(_quickRight,QuickTip(false))})
+        {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control,label);
+            ToolTipService.SetToolTip(control,label);
+        }
+    }
+
     private Button _snapKey = null!, _visibilityKey = null!;
 
     private void BuildEditTools(Grid panel)
@@ -41,6 +54,8 @@ internal sealed partial class EditorWindow
         _redoKey = Glyph("redo", "重做  Ctrl+Y", () => History(true), 15, 26, Sub);
         tools.Children.Add(_undoKey); tools.Children.Add(_redoKey); tools.Children.Add(Line(true));
         Media(_splitButton = Glyph("split", $"在播放头分割  {KeyLabel(KeyFor("split"))}", () => Change(EditOp.Split), 14, 26));
+        Media(_quickLeft=Glyph("trimLeft",QuickTip(true),()=>Change(EditOp.CutLeft),17,26));
+        Media(_quickRight=Glyph("trimRight",QuickTip(false),()=>Change(EditOp.CutRight),17,26));
         Media(Glyph("copy", "复制片段  Ctrl+D", () => Change(EditOp.Duplicate), 14, 26));
         Media(Glyph("trash", "删除选中项  Delete", DeleteFocused, 16, 26));
         Media(Glyph("bookmark", "在当前位置添加标记", AddPoint, 16, 26));

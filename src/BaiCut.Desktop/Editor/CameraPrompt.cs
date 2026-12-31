@@ -467,8 +467,16 @@ internal sealed partial class EditorWindow
                 {
                     var data=File.ReadAllBytes(fixture);
                     if(data.Length==0 || data.Length>128000)throw new InvalidDataException("Expected a short synthetic phrase.");
-                    var sample=new float[64000];
-                    for(int i=0;i<data.Length/2;i++)sample[sample.Length-data.Length/2+i]=BitConverter.ToInt16(data,2*i)/32768f;
+                    // Exercise the live 48 kHz stereo tap with this same synthetic
+                    // 16 kHz phrase before sending it to the actual local model.
+                    var tap = new SpeechWindow();
+                    var input = new short[SpeechWindow.Capacity * 6];
+                    for (int i = 0; i < data.Length / 2; i++)
+                        input.AsSpan(input.Length - 6 * (data.Length / 2 - i), 6).Fill(BitConverter.ToInt16(data, 2 * i));
+                    for (int start = 0; start < input.Length; start += 960)
+                        tap.PushStereo48(input.AsSpan(start, 960), 1);
+                    var sample = new float[SpeechWindow.Capacity];
+                    if (!tap.Take(sample, 1)) throw new InvalidDataException("Live microphone window was silent.");
                     async IAsyncEnumerable<float[]> Phrase(){await Task.Yield();yield return sample;}
                     string recognized="";
                     await Task.Run(()=>SpeechReader.FollowPrompt(Phrase(),true,text=>recognized=text,CancellationToken.None));

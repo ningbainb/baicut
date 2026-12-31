@@ -38,25 +38,38 @@ internal sealed partial class RecorderWindow
         return grid;
     }
 
+    private (string Caption, int From)? _slidingSegment;
+    private (string Title, bool From)? _slidingToggle;
+
     private void Segment(Canvas card, int top, string caption, int left, string[] labels, int selected, Action<int> change)
     {
         Place(card, TextSlot(caption, left - 20, 34), 20, top);
         int width = (int)card.Width - left - 20;
         Place(card, Box(width, 33, 10, Well), left, top);
         double stride = (width - 5d) / labels.Length;
+        if ((uint)selected < labels.Length)
+        {
+            var pill = Row(stride, 30);
+            pill.IsHitTestVisible = false;
+            Place(pill, Box(stride, 28.5, 8, Ink(0x000000, 20)), 0, 1);
+            Place(pill, Box(stride, 28, 8, Surface), 0, 0);
+            Place(card, pill, left + 2.5 + stride * selected, top + 2.5);
+            if (_slidingSegment is { } slide && slide.Caption == caption && (uint)slide.From < labels.Length)
+                RecorderMotion.Slide(pill, (slide.From - selected) * stride);
+        }
         for (int index = 0; index < labels.Length; index++)
         {
             int n = index;
             bool active = n == selected;
             double x = left + 2.5 + stride * n;
-            if (active) Place(card, Box(stride, 28.5, 8, Ink(0x000000, 20)), x, top + 3.5);
             var button = Key(Label(labels[n], 12.5, active ? TextInk : Secondary, active ? 650 : 550), stride, 28,
                 caption + " " + labels[n], () =>
                 {
+                    _slidingSegment = (caption, selected);
                     change(n);
                     _settings.Save();
                     Render(false);
-                }, active ? Surface : Empty, active ? Surface : Wash, 8, false);
+                }, Empty, active ? Empty : Wash, 8, false);
             Place(card, button, x, top + 2.5);
         }
     }
@@ -65,9 +78,17 @@ internal sealed partial class RecorderWindow
     {
         var face = Row(34, 21);
         Place(face, Box(34, 21, 10.5, on ? Accent : Ink(Dark ? 0x525257u : 0xDBDBDEu)), 0, 0);
-        Place(face, Box(17, 17, 8.5, Ink(0x000000, 35)), on ? 15 : 2, 3);
-        Place(face, Box(17, 17, 8.5, Ink(0xFFFFFF)), on ? 15 : 2, 2);
-        return Key(face, 38, 30, title + (on ? " 已开启" : " 已关闭"), change, Empty, Empty, 10, false);
+        var thumb = Row(17, 18);
+        Place(thumb, Box(17, 17, 8.5, Ink(0x000000, 35)), 0, 1);
+        Place(thumb, Box(17, 17, 8.5, Ink(0xFFFFFF)), 0, 0);
+        Place(face, thumb, on ? 15 : 2, 2);
+        if (_slidingToggle is { } slide && slide.Title == title && slide.From != on)
+            RecorderMotion.Slide(thumb, on ? -13 : 13);
+        return Key(face, 38, 30, title + (on ? " 已开启" : " 已关闭"), () =>
+        {
+            _slidingToggle = (title, on);
+            change();
+        }, Empty, Empty, 10, false);
     }
 
     private string PointerLabel => _settings.EditablePointer ? _settings.Tracking switch
@@ -238,7 +259,7 @@ internal sealed partial class RecorderWindow
     {
         bool compactOption=_studioMode==0 && !_settings.Screen && _settings.Codec==CaptureCodec.Hevc;
         int extra=compactOption?46:0;
-        var card=Row(312,338+extra);
+        var card=Row(312,338+extra+(_studioMode==0?42:0));
         TitleRow(card,"文件与画质",Dismiss);
         Place(card,Key(Label("‹  返回",12.5,Accent,600),62,27,"返回录制设置",()=>{_sheet=Sheet.Settings; Render(false);},Wash),182,15);
         var path = Row(288, 41);
@@ -277,6 +298,11 @@ internal sealed partial class RecorderWindow
                 _settings.CompactWindow=!_settings.CompactWindow;
                 _settings.Save();Render(false);
             }),256,252);
+        }
+        if(_studioMode==0)
+        {
+            Segment(card,247+extra,"录制显卡",110,["高性能优先","系统默认"],_settings.UseSystemGpu?1:0,n=>_settings.UseSystemGpu=n==1);
+            extra+=42;
         }
         string tip=EncodingChoice.Compact?"保持分辨率和帧率，细节可能略有损失。":
             _settings.Codec==CaptureCodec.Hevc?"MP4 · 需要设备支持 HEVC 编解码。":"MP4 · H.264    重名时自动编号";
@@ -358,7 +384,7 @@ internal sealed partial class RecorderWindow
 
     private Canvas DetailsCard()
     {
-        var card = Row(312, _qualityWarning?286:248);
+        var card = Row(312, _qualityWarning?316:278);
         TitleRow(card, "录制信息", Dismiss);
         Place(card, TextSlot(_sourceName ?? "BaiCut", 274, 30, 13, TextInk, 600), 20, 51);
         Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  {EncodingChoice.Label}" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
@@ -366,10 +392,11 @@ internal sealed partial class RecorderWindow
         var take=_session;
         string caption=$"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧";
         Place(card,TextSlot(caption,276,28,12,_qualityWarning?Danger:Secondary,550),20,203);
+        Place(card,TextSlot(take?.GraphicsAdapter??"正在连接显卡…",276,24,11,Secondary,500),20,234);
         if(_qualityWarning)
         {
             var stat=_health.Current;
-            Place(card,TextSlot($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质",278,26,12,Danger,520),20,237);
+            Place(card,TextSlot($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质",278,26,12,Danger,520),20,267);
         }
         Place(card, TextSlot("暂停 / 继续", 110, 32), 20, 126);
         Place(card, TextSlot(_pauseHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,

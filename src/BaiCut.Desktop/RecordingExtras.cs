@@ -44,6 +44,7 @@ internal sealed partial class RecorderWindow
 
     private void StopExtras(bool keep)
     {
+        EndBubble();
         _pointerCapture?.Stop();
         if (_cameraTake != null && _startedCamera != 0)
             _stoppingCamera ??= _cameraTake.Stop(keep);

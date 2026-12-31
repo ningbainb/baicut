@@ -37,6 +37,7 @@ internal sealed partial class RecorderWindow
         long now=Environment.TickCount64;
         if(!force && now<_checkBarAt)return;
         _checkBarAt=now+450;
+        if(_screenCapture && _bubble is {Protected:false})BubbleFailed();
         if(_screenCapture && _prompt is {IsShowing:true} helper && !helper.Protected())
         {
             helper.Suspend();

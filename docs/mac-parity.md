@@ -1,6 +1,18 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.24 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+对应 BaiCut **0.1.0-alpha.25 本地预览版**，本轮参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+
+## Alpha 25 交互对照
+
+| Mac 源码 | Windows 入口与行为 | 差异与边界 |
+| --- | --- | --- |
+| [CameraPreviewWindow](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CameraPreviewWindow.swift) | 开启摄像头 → 录制时悬浮预览。圆形和圆角均为 240 DIP，圆角半径 42 DIP。原比例长边 288 DIP，沿右侧居中，拖动保留中心 | 复用 Windows 正在录制的彩色帧源。预览关闭后不停止摄像头分轨。当前验证了合成取景与排除标志，具体驱动能否同时提供预览需要实机确认 |
+| [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift) 和 [StudioPrompterScript](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterScript.swift) | 录屏浮窗独立开关、起读光标、语音高亮、暂停恢复、手动接管。口播提示卡保持独立 | 在 Mac 口播跟行逻辑基础上，Windows 额外为普通浮动讲稿开放跟行。音源来自已开启的录制麦克风，本机识别 |
+| [RecorderMotion](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/DesignSystem/RecorderSurfaceStyle.swift) 与 [SpringMotion](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/DesignSystem/EditorDesignTokens.swift#L149) | 选项底板与开关滑块使用 245 ms、阻尼比 0.815 的弹簧。浮窗淡入 180 ms，行高亮 150 ms | 使用 Windows 合成器，遵循系统动画偏好。跨屏 DPI、视频蒙版边缘和字体尚不能保证逐像素相同 |
+| [EditorTimelineZoomTransport](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Editor/Timeline/EditorTimelineZoomTransport.swift#L999) | Q、W 修剪当前片段一侧。主轨合拢，字幕和叠加素材可以独立修剪。补充三个相邻工具和主轨右键入口 | 使用 90 kHz 时间轴与现有最短片段限制。成组选择时须先退出组操作 |
+| [ProjectSessionPersistenceController](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Persistence/ProjectSessionPersistenceController.swift) | 合并编辑后定时写入，切换、退出和导出前尝试提交，手动保存共用写锁 | Windows 保留相对路径 JSON 清单及恢复草稿，检测外部修改，媒体独立存放 |
+
+[图文操作](guide.md#alpha-25-快剪与录制) · [性能对照](performance.md#alpha-25-录制与导出)
 
 ## Alpha 24 录制条入口核对
 
@@ -11,7 +23,7 @@
 | 隐藏桌面文件、Dock | 屏幕或区域模式「…」及录制中的「…」。Dock 对应任务栏。两个开关可以独立修改，原桌面不变 | [Mac 的过滤器](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CaptureSurfaceFilter.swift)可直接排除指定表面。Windows 按可见矩形合成静态背景。透明窗口、动画、异形窗口、快速移动和第三方桌面有偏差，不能保证敏感信息安全 |
 | 标记、重录、丢弃 | 录制或暂停 →「…」。标记快捷键保留。重录与丢弃均需确认，支持取消。重新验证录制对象与选区 | [Mac](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/App/AppModel+CaptureLifecycle.swift) 使用系统废纸篓。Windows 选择保存目录内的 BaiCut 回收站，便于处理跨盘、大文件和恢复分轨，需自行清理 |
 | 文件与画质 | 文件名、保存位置、分辨率、H.264 / HEVC、回收站。HEVC 单窗口可勾选「窗口录制节省空间」 | 仅 SDR，暂不支持 ProRes 录制。目标码率由 Windows 驱动执行，不能把两端的质量参数直接换算 |
-| 输入设备 | 摄像头面板有实时取景、镜像、720p / 1080p。麦克风面板有 44 柱音量历史。关闭面板释放预览 | 本机摄像头帧和输入电平回调已验证。录制中的独立相机悬浮预览、热插拔和多设备兼容性尚有差距 |
+| 输入设备 | 摄像头面板有实时取景、镜像、720p / 1080p。麦克风面板有 44 柱音量历史。关闭面板释放预览 | 本机摄像头帧和输入电平回调已验证。Alpha 25 已加入录制中的独立取景。热插拔和多设备兼容性仍需验证 |
 | 应用声音 | 窗口模式 → 扬声器 → 仅录所选窗口的应用。WASAPI 按进程树采集。切到屏幕后不自动扩大范围 | 同进程多窗口无法各自分离，独立的音频服务可能漏音。只验证了测试进程的静音通道，真实多应用隔离未验证 |
 | 录制状态 | 常态 300×48，紧凑 162×40。音量、组合键反馈、丢帧提醒和写入统计。时间、提词器、暂停、更多、停止与拖动手柄 | Windows 仍有独立静音和录制信息，字体、展开过渡和焦点逻辑存在差别。组合键仅使用现有的安全子集 |
 | 口播与设备 | 取景和电平预览、镜像、轻柔肤、暂停、重录与丢弃。保留起读位置，设备 ID 失效时中止重录 | 口播仍在剪辑器对话框内。镜像用 Windows 视频效果，柔肤依赖 FFmpeg。未用私人音视频测试成片 |
@@ -30,7 +42,7 @@
 | 使用场景 | Windows 已经能用 | 距 Mac 还差的部分 |
 | --- | --- | --- |
 | 录屏 | 窗口、屏幕、区域，倒计时、暂停、标记、系统声、麦克风、摄像头分轨 | Skydive 专用排除，苹果手机和平板专用直连。Windows 可用 UVC 或投屏窗口。实物设备与多屏仍需验证 |
-| 提词器 | 「… → 提词器」打开独立讲稿，录制中有文稿按钮。自动滚动、速度、字号、背景透明度、位置和本机草稿。相机口播可共用讲稿并显示 1–3 行，支持拖动、翻行、改稿、本机语音跟行与偏稿提示试验 | 实物摄像头、跨屏缩放和其他录屏工具的可见性需要单独检查 |
+| 提词器 | 「… → 提词器」打开独立讲稿，录制中有文稿按钮。可选本机跟行、自动滚动、速度、字号、背景透明度、位置和本机草稿。相机口播可共用讲稿并显示 1–3 行，支持拖动、翻行、改稿、本机语音跟行与偏稿提示试验 | 实物摄像头、跨屏缩放和其他录屏工具的可见性需要单独检查 |
 | 鼠标跟随 | 点击前推近、移动跟随、稳定区、四种运镜手感、四种缓动曲线、相邻镜头过渡、独立指针、点击动画和手动焦点。同源跳切两边共享一条以点击时刻为约束的三次 Hermite 曲线 | Mac 插画光标资源、部分 3D 运动仍有差异。Windows 采样方式和长录抖动待跨机验证 |
 | 键盘和音效 | 窗口和选区范围校验、录制控制快捷键、独立按键轨道（添加、拖动、修剪、分割、删除、恢复）、**隐私安全 `Ctrl` 组合键屏幕提示胶囊**（默认关闭可选开启，不采集输入文本/密码，导出自动避让字幕）、配音、配乐、纯 C# 合成操作音效（运镜 `低沉推拉`/`轻柔气感` + 点击 `轻柔微动`/`清脆机械`/`触控板`，带 `WasapiOut` 试听与双击衰减）、可搜索可改键快捷键速查（`Ctrl+/`，8 项自定义与恢复默认）及 Mac 习惯快捷键 | 尚无打字状态提示与打字音效（Windows 隐私设计不监听普通按键） |
 | 工作区 | 侧栏与时间线可拖动、记忆、双击复位。双列素材、音频波形选段与试听、视频选段追加、画中画框内取景、快捷键、画中画和贴图直拖、裁切、时间线多选及粘贴属性。配乐、话筒、旁白、画中画等重叠片段按类型分行并可直接修剪。支持跨轨框选、整组移动与删除、主轨和画中画互移及定时互换 | Windows 字体和控件指标不同。命名轨道组、按键提示独立框选和完整英文界面仍有差距 |

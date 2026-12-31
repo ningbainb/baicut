@@ -17,9 +17,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--compare-export",var folder])return ExportChecks.Run(Path.GetFullPath(folder)).GetAwaiter().GetResult();
         if(args is ["--verify-live-preview","camera" or "microphone"])return InputChecks.Run(args[1]);
-        if (args.Length == 3 && args[0] == "--endurance" && int.TryParse(args[1], out int duration))
-            return EnduranceChecks.Run(Path.GetFullPath(args[2]), duration);
+        if (args.Length == 3 && args[0] is "--endurance" or "--endurance-hevc" && int.TryParse(args[1], out int duration))
+            return EnduranceChecks.Run(Path.GetFullPath(args[2]), duration,args[0]=="--endurance-hevc");
         if (args.Length == 2 && args[0] == "--follow")
         {
             try { return FollowChecks.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult(); }

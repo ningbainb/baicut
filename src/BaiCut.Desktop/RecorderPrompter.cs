@@ -40,7 +40,7 @@ internal sealed partial class RecorderWindow
         try
         {
             _prompt??=new ScriptWindow(this);
-            if(_prompt.Present(_screenCapture))return;
+            if(_prompt.Present(_screenCapture)){_prompt.SyncSpeech();return;}
         }
         catch(Exception ex){Program.Trace("Prompter unavailable "+ex.GetType().Name);}
         _promptBlocked=true;
@@ -117,6 +117,8 @@ internal sealed partial class RecorderWindow
             _view=new ScrollViewer{Content=_text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new(4,0,4,9)};
             _view.SizeChanged+=(_,_)=>_text.MinHeight=Math.Max(0,_view.ActualHeight);
+            Grid.SetRow(_readingLine,1);
+            _root.Children.Add(_readingLine);
             Grid.SetRow(_view,1);
             _root.Children.Add(_view);
             _scroll=new(_view,_store);
@@ -125,12 +127,15 @@ internal sealed partial class RecorderWindow
             _text.TextChanged+=(_,_) =>
             {
                 if(_loading || Draft.Text==_text.Text)return;
+                ManualScroll();
                 _scroll.Pause();
                 bool empty=Draft.Text.Length==0;
                 _store.Change(Draft with {Text=_text.Text});
                 if(empty!=(_text.Text.Length==0))UpdatePlay();
             };
             _text.PreviewKeyDown+=(_,_)=>_scroll.Pause();
+            _view.AddHandler(UIElement.PointerWheelChangedEvent,new PointerEventHandler((_,_)=>ManualScroll()),true);
+            _text.AddHandler(UIElement.PointerPressedEvent,new PointerEventHandler((_,_)=>ManualScroll()),true);
             var corner=new ResizeHandle{Width=20,Height=20,Background=Empty,HorizontalAlignment=HorizontalAlignment.Right,
                 VerticalAlignment=VerticalAlignment.Bottom};
             Grid.SetRow(corner,1);
@@ -208,6 +213,7 @@ internal sealed partial class RecorderWindow
             var left=Group(HorizontalAlignment.Left);
             _play=ui.Key(ui.Icon("play",ui.Inverse,14),26,26,"开始滚动",()=>
             {
+                ManualScroll();
                 if(_scroll.Running)_scroll.Pause();else _scroll.Play();
             },ui.Accent,ui.Accent,13,false);
             _play.Margin=new(5,0,5,0);
@@ -229,6 +235,9 @@ internal sealed partial class RecorderWindow
             }
             speed.Flyout=menu;
             left.Children.Add(speed);
+            _voiceButton=ui.Key(ui.Icon("mic",ui.Secondary,15),30,30,"开启语音跟行",ToggleVoice);
+            left.Children.Add(_voiceButton);
+            UpdateVoiceButton();
             var right=Group(HorizontalAlignment.Right);
             _smaller=ui.Key(ui.Label("A",13,ui.Secondary,600),30,30,"缩小提词器字号",()=>FontStep(-2));
             _larger=ui.Key(ui.Label("A",19,ui.Secondary,580),30,30,"放大提词器字号",()=>FontStep(2));
@@ -264,6 +273,11 @@ internal sealed partial class RecorderWindow
             _store.Flush();
             var copy=new PrompterStore(DispatcherQueue);
             if(copy.Draft.Text!=_text.Text || copy.Draft.Font!=24 || !copy.Draft.Open)throw new InvalidOperationException("Script preferences lost.");
+            var script=new PrompterScript(_text.Text,16);
+            script.Seek(script.Count-1);
+            Reveal(script);
+            if(_readingLine.Visibility!=Visibility.Visible)throw new InvalidOperationException("No live prompt indicator.");
+            _readingLine.Visibility=Visibility.Collapsed;
             Program.Trace($"Script excluded, saved, advanced {y:0.0} DIP");
             await EditorWindow.CameraPrompt.Check(_root,_store,folder);
         }
@@ -324,6 +338,8 @@ internal sealed partial class RecorderWindow
 
         internal void Suspend()
         {
+            StopSpeech();
+            if(!Draft.Open)_voiceArmed=false;
             if(!IsShowing)return;
             _scroll.Pause();
             EndDrag();

@@ -9,6 +9,7 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
     bool Cursor = true, bool SystemAudio = false, bool Microphone = false)
 {
     public CaptureCodec Codec {get;init;}
+    public bool UseSystemGpu {get;init;}
     public bool CompactWindow {get;init;}
     public FrameRect? Crop { get; init; }
     public bool KeepStems { get; init; }
@@ -24,6 +25,10 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
 public sealed record RecordedClip(string Path, TimeSpan Duration, CaptureSize Size, bool Audio,
     long Received, long Submitted, long Skipped, long Dropped, int Resizes, string? Warning, string Adapter)
 {
+    public long PoolDrops {get;init;}
+    public long QueueDrops {get;init;}
+    public long MaskDrops {get;init;}
+    public int MaxBuffered {get;init;}
     public CaptureEncoding Encoding {get;init;}
     public TakeEnd EndAction {get;init;}
     public double MaxArrivalGapMs { get; init; }

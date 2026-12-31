@@ -8,6 +8,8 @@ internal sealed class RecorderSettings
 {
     public bool Dark { get; set; }
     public bool Screen { get; set; }
+    public bool PreviewCamera {get;set;}=true;
+    public int CameraShape {get;set;}
     public bool HideDesktopFiles {get;set;}
     public bool HideTaskbar {get;set;}
     public bool Region { get; set; }
@@ -18,6 +20,7 @@ internal sealed class RecorderSettings
     public bool Cursor { get; set; } = true;
     public bool SystemAudio { get; set; }
     public CaptureCodec Codec {get;set;}
+    public bool UseSystemGpu {get;set;}
     public bool CompactWindow {get;set;}
     public bool OnlyAppAudio {get;set;}
     public bool KeyboardHints { get; set; }
@@ -43,6 +46,7 @@ internal sealed class RecorderSettings
             if (!File.Exists(SettingsFile) || new FileInfo(SettingsFile).Length > 64 * 1024) return new();
             var result = JsonSerializer.Deserialize<RecorderSettings>(File.ReadAllText(SettingsFile), JsonSerializerOptions.Web) ?? new();
             if (result.Tracking is not (LensMode.Clicks or LensMode.Continuous or LensMode.CursorOnly or null)) result.Tracking = LensMode.Clicks;
+            result.CameraShape=Math.Clamp(result.CameraShape,0,2);
             if(result.Codec is not (CaptureCodec.H264 or CaptureCodec.Hevc))result.Codec=CaptureCodec.H264;
             if (result.Region) result.Screen = true;
             if (result.Fps is not (30 or 60)) result.Fps = 60;

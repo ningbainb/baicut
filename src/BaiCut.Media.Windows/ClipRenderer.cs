@@ -20,6 +20,8 @@ public static class ClipRenderer
 
     internal static readonly string? Tool = FindTool();
     public static bool Available => Tool != null;
+    public static bool VendorToolsAvailable => Tool is { } path &&
+        File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "ffprobe.exe"));
 
     private static string? FindTool()
     {
