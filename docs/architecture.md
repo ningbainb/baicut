@@ -1,6 +1,6 @@
 # BaiCut Windows 架构决策 0001
 
-## Alpha 28 · 原画跳转与并发导出
+## Alpha 28 原画跳转与并发导出
 
 **上游依据**　对照 DogSC 提交 `648c2d7` 的 [原片读取](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/TimelinePreviewReader.swift#L134-L173)、[暂停帧](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Playback/EditorPlaybackPausedFrames.swift#L40-L80)、[合成队列](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/DirectExportPipeline.swift#L137-L151) 和 [录制时钟](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/ScreenCaptureOutput.swift#L302-L334)。沿用按时间戳核验、独立解码多轨、有限排队和显示前丢弃过期请求的思路。上游的三帧上限约束 Metal 提交。Windows 还要为编码器保留样本，两个数字不能直接互换。
 

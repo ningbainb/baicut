@@ -4,14 +4,17 @@ import worker, { route } from '../edge/worker.mjs';
 
 const host = 'https://baicut.1521003.xyz';
 const origin = 'https://ningbainb.github.io/baicut';
-const path = '/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe';
+const page = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+const path = new URL(page.match(/<a class="button solid download" href="([^"]+)"/)[1]).pathname;
+assert(route('/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe')?.download);
+assert(!route(path.replace('-Setup-win-x64.exe', '-Check-win-x64.zip')));
 const url = host + path;
 assert.equal(route('/')?.url, origin + '/');
 for (const name of readdirSync(new URL('../site/assets/', import.meta.url))) {
   assert.equal(route('/assets/' + name)?.url, origin + '/assets/' + name);
 }
 assert.equal(route(path + '.sha256')?.url, 'https://github.com/ningbainb/baicut' + path + '.sha256');
-for (const bad of ['/releases/latest', path.replace('v0','v1'), path + '.zip',
+for (const bad of ['/releases/latest', path.replace('/v', '/v9'), path + '.zip',
   '/assets/a.js', '/assets/%2E%2E/a.webp', '/assets//a.svg', '//example.org', '/robots/abc']) {
   assert(!route(bad), bad);
 }
