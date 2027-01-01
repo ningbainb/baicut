@@ -56,6 +56,47 @@ internal sealed partial class EditorWindow
             double fx=view.X*.01,fy=view.Y*.01,rangeX=0,rangeY=0;
             int zoom=view.Zoom;
             var controls=Rail(2,true);
+            var treatment=new Grid();
+            body.Children.Add(treatment);
+            using var snapshot=new PortraitStill();
+            bool closing=false,matteReady=true;
+            Task rendering=Task.CompletedTask;
+            int revision=0;
+            var lastShown=PortraitBackground.Original;
+            void RefreshMatte()
+            {
+                int request=++revision;
+                var next=style;
+                bool active=masked&&style.Background!=PortraitBackground.Original;
+                bool hadImage=matteReady && face.Visual.Visibility==Visibility.Visible;
+                matteReady=!active;
+                if(!active){lastShown=PortraitBackground.Original;face.Picture(bitmap);face.Visual.Visibility=Visibility.Visible;return;}
+                if(!hadImage||next.Background==PortraitBackground.Cutout||next.Background!=lastShown)
+                    face.Visual.Visibility=Visibility.Collapsed;
+                rendering=ShowMatte(rendering);
+                async Task ShowMatte(Task prior)
+                {
+                    try
+                    {
+                        await Task.Delay(65);
+                        await prior;
+                        if(closing||request!=revision)return;
+                        var image=await snapshot.Render(thumb,next);
+                        if(closing||request!=revision)return;
+                        lastShown=next.Background;
+                        face.Picture(image);face.Visual.Visibility=Visibility.Visible;
+                        matteReady=true;
+                    }
+                    catch(Exception ex)
+                    {
+                        if(!closing&&request==revision)
+                        {
+                            face.Visual.Visibility=Visibility.Collapsed;
+                            Notify("人像处理失败。"+ex.Message);
+                        }
+                    }
+                }
+            }
             var tools=Matrix([-1,82,64,64]);
             var hint=Copy("拖动取景，滚轮缩放",12,Sub);
             Put(tools,hint);
@@ -125,7 +166,7 @@ internal sealed partial class EditorWindow
                 context.Content=Copy(compose?"看人像":"看构图",12,Blue,590);
                 hint.Text=compose?"主画面与当前人像":"拖动取景，滚轮缩放";
                 double uw=1/(zoom*.01),vh=uw;
-                if(masked)
+                if(masked&&style.Shape!=PortraitShape.Frameless)
                 {
                     double scale=Math.Max(w/media.Width,h/media.Height)*1.01*zoom*.01;
                     uw=w/(media.Width*scale);vh=h/(media.Height*scale);
@@ -134,7 +175,7 @@ internal sealed partial class EditorWindow
                 double u=(1-uw)*fx,v=(1-vh)*fy;
                 bool flip=masked&&style.Mirror;
                 var pose=new PortraitFrame(0,0,w,h,masked?Math.Min(w,h)*style.Corner:0,
-                    masked?style.Border*unit:0,14*unit,8*unit,masked?style.Shadow*.01:0,
+                    masked?style.VisibleBorder*unit:0,14*unit,8*unit,masked?style.VisibleShadow*.01:0,
                     flip?1-u:u,v,flip?-uw:uw,vh,0,0);
                 face.Draw(pose);
                 Canvas.SetLeft(face.Visual,x0);
@@ -169,16 +210,31 @@ internal sealed partial class EditorWindow
             Knob(controls,"圆角",0,100,style.Roundness,"%",v=>style=style with {Roundness=v});
             Knob(controls,"白色描边",0,18,style.Border," px",v=>style=style with {Border=v});
             Knob(controls,"阴影",0,100,style.Shadow,"%",v=>style=style with {Shadow=v});
-            Knob(controls,"主画面放大时",10,200,style.DuringZoom,"%",v=>style=style with {DuringZoom=v});
+            var linkKnob=Knob(controls,"主画面放大时",10,200,style.DuringZoom,"%",v=>style=style with {DuringZoom=v});
+            Knob(controls,"虚化强度",1,100,style.BlurAmount,"%",v=>{
+                style=style with{BlurAmount=v};RefreshMatte();
+            });
             void Choices()
             {
                 shapes.Children.Clear();
                 shapes.Children.Add(PortraitChoices(masked?style.Shape:null,choice=>{
-                    masked=choice.HasValue;
-                    if(choice is {} selected)style=style with{Shape=selected};
+                    masked=choice.HasValue||style.Background!=PortraitBackground.Original;
+                    if(masked)style=style with{Shape=choice??PortraitShape.Frameless};
                     Choices();Redraw();
                 },false));
-                controls.Children[0].Visibility=style.Shape==PortraitShape.Circle?Visibility.Collapsed:Visibility.Visible;
+                treatment.Children.Clear();
+                treatment.Children.Add(BackgroundPicker(masked?style.Background:PortraitBackground.Original,mode=>{
+                    if(!masked)style=style with{Shape=PortraitShape.Frameless,DuringZoom=100};
+                    masked=mode!=PortraitBackground.Original||style.Shape!=PortraitShape.Frameless;
+                    style=style with{Background=mode};
+                    linkKnob.Value=style.DuringZoom;
+                    Choices();Redraw();
+                }));
+                controls.Children[0].Visibility=style.Shape is PortraitShape.Circle or PortraitShape.Frameless?Visibility.Collapsed:Visibility.Visible;
+                controls.Children[1].Visibility=controls.Children[2].Visibility=
+                    style.Background==PortraitBackground.Cutout||style.Shape==PortraitShape.Frameless?Visibility.Collapsed:Visibility.Visible;
+                controls.Children[4].Visibility=style.Background==PortraitBackground.Blur?Visibility.Visible:Visibility.Collapsed;
+                RefreshMatte();
             }
             Choices();
             viewport.PointerWheelChanged+=(_,e)=>{
@@ -215,6 +271,8 @@ internal sealed partial class EditorWindow
             {
                 try
                 {
+                    await rendering;
+                    if(!matteReady)throw new InvalidOperationException("No portrait matte for inspector.");
                     await Task.Delay(330);await Inspection.SaveAsync(body,folder,"portrait-dialog",832);
                     await ToggleScene();
                     if(!compose)throw new InvalidOperationException("Cannot compose the portrait preview.");
@@ -223,7 +281,21 @@ internal sealed partial class EditorWindow
                 finally{dialog.Hide();}
             }
 #endif
-            if(await shown!=ContentDialogResult.Primary||!Ready||Edit!=initial)return;
+            ContentDialogResult choice;
+            try{choice=await shown;}
+            finally
+            {
+                closing=true;
+                await rendering;
+            }
+            if(choice!=ContentDialogResult.Primary||!Ready||Edit!=initial)return;
+            if(!matteReady && masked && style.Background!=PortraitBackground.Original)
+            {
+                // Applying immediately after a slider change should still
+                // validate the selected local model before committing.
+                await snapshot.Render(thumb,style);
+                if(!Ready||Edit!=initial)return;
+            }
             int x=(int)Math.Round(fx*100),y=(int)Math.Round(fy*100);
             VideoFraming? result=zoom==100&&(!masked||x==50&&y==50)?null:new(zoom,x,y);
             if(_session!.SetLayer(layer with{Framing=result,Portrait=masked?style:null}))Changed(_position);

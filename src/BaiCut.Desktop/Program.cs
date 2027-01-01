@@ -16,6 +16,7 @@ internal static class Program
     internal static uint FixturePid { get; private set; }
     internal static bool SurfaceCheck { get; private set; }
 #if BAICUT_DIAGNOSTICS
+    internal static bool LivePortraitPreview {get;private set;}
     internal static bool LiveStudioPreview { get; private set; }
 #endif
     private static RecorderApp? _app;
@@ -45,6 +46,11 @@ internal static class Program
             string.Equals(Path.GetFileName(Environment.ProcessPath), "BaiCut.Editor.exe", StringComparison.OrdinalIgnoreCase))
             Editing = true;
 #if BAICUT_DIAGNOSTICS
+        if(args is ["--verify-portrait-camera",var preview] && Directory.Exists(preview))
+        {
+            LivePortraitPreview=true;
+            Inspect=Path.GetFullPath(preview);
+        }
         if (args is ["--check-studio" or "--verify-studio-preview",var check] && Directory.Exists(check))
         {
             LiveStudioPreview=args[0]=="--verify-studio-preview";

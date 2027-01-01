@@ -5,7 +5,7 @@ using BaiCut.Media.Windows;
 
 namespace BaiCut.Desktop;
 
-internal sealed record CameraSync(long Offset, long ScreenLength, int Shape=1);
+internal sealed record CameraSync(long Offset, long ScreenLength, int Shape=1, PortraitBackground Background=PortraitBackground.Original);
 
 internal sealed partial class RecorderWindow
 {
@@ -69,7 +69,7 @@ internal sealed partial class RecorderWindow
                 if (path == null || _cameraTake?.Failure != null) throw new InvalidOperationException();
                 File.Move(path, Path.ChangeExtension(clip.Path, ".camera.mp4"));
                 await WriteExtras(Path.ChangeExtension(clip.Path, ".camera.json"),
-                    new CameraSync(_offset, EditSession.Ticks(clip.Duration),_settings.CameraShape));
+                    new CameraSync(_offset, EditSession.Ticks(clip.Duration),_settings.CameraShape,_settings.CameraBackground));
             }
             catch (Exception) { warnings.Add("录屏已保存，摄像头未能自动叠加。请在保存目录中检查独立文件。"); }
         }

@@ -49,7 +49,8 @@ public sealed class AngleSurface : IDisposable
             using var dxgi=_device.QueryInterface<IDXGIDevice1>();
             using var adapter=dxgi.GetAdapter();
             using var factory=adapter.GetParent<IDXGIFactory2>();
-            long allBytes=feeds.Sum(f=>(long)f.Source.Width*f.Source.Height*3/2);
+            long allBytes=feeds.Sum(f=>(long)f.Source.Width*f.Source.Height*3/2+
+                (f.Layer.Portrait is {Background:not PortraitBackground.Original}?PortraitProcessor.Bytes:0));
             int depth=(int)Math.Clamp((20L<<20)/Math.Max(1,allBytes),3,8);
             if (feeds.Count>1||framed)
             {
@@ -235,7 +236,8 @@ public sealed class AngleSurface : IDisposable
         {
             private byte[]? _bytes;
             public byte[] Bytes=>_bytes??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
-            public void Trim()=>_bytes=null;
+            public byte[]? Map;
+            public void Trim(){_bytes=null;Map=null;}
             public long Start,End;
             public bool Hd,Full;
         }
@@ -248,6 +250,7 @@ public sealed class AngleSurface : IDisposable
         internal bool Planar=>_planar!=null;
         private readonly ID3D11Texture2D? _yuv;
         private readonly PlanarLayer? _planar;
+        private MatteTexture? _mask;
         private long _prepared=-1;
         private Nv12Converter? _convert;
         private int _epoch;
@@ -294,7 +297,7 @@ public sealed class AngleSurface : IDisposable
             {
                 var layout=style.Layout(_feed.Layer,_feed.Canvas.Width,_feed.Canvas.Height,
                     _feed.Source.Width,_feed.Source.Height,zoom);
-                batch.Portrait(_planar!.Luma,layout,_feed.Layer.Opacity*.01,_planar,area.X,area.Y);
+                batch.Portrait(_planar!.Luma,layout,_feed.Layer.Opacity*.01,_planar,area.X,area.Y,style.Background,_mask);
                 return;
             }
             var b=_feed.Box;
@@ -339,6 +342,8 @@ public sealed class AngleSurface : IDisposable
             try
             {
                 using var reader=new VideoSeekReader(_feed.Source,plane:true);
+                var portrait=_feed.Layer.Portrait;
+                using var model=portrait is {Background:not PortraitBackground.Original}?new PortraitProcessor():null;
                 while(!_owner._closed)
                 {
                     long from;
@@ -354,6 +359,7 @@ public sealed class AngleSurface : IDisposable
                     if(retire)
                     {
                         if(!reader.Park())throw new InvalidOperationException("Could not trim angle decoder.");
+                        model?.Trim();
                         continue;
                     }
                     bool Stale()=>_owner._closed || Volatile.Read(ref _epoch)!=epoch;
@@ -362,12 +368,23 @@ public sealed class AngleSurface : IDisposable
                         Slot slot;
                         lock(_gate)
                         {
-                            while(_spare.Count==0 && !Stale())Monitor.Wait(_gate);
+                            // One next frame is enough while paused. The next
+                            // dequeue wakes this worker when transport resumes.
+                            while((_spare.Count==0 || model!=null && !_owner._playing && _ready.Count>=1)
+                                && !Stale())Monitor.Wait(_gate);
                             if(Stale())return false;
                             slot=_spare.Dequeue();
                         }
                         bool copied=reader.CopyReady(slot.Bytes,pts);
                         slot.Start=pts;slot.End=end;slot.Hd=reader.Hd;slot.Full=reader.FullRange;
+                        if(copied && model!=null && !Stale())
+                        {
+                            // Work ahead on the decoder thread, never the presenter.
+                            // The slot's NV12 bytes and mask share the same seek epoch.
+                            slot.Map??=new byte[PortraitProcessor.Bytes];
+                            model.Nv12(slot.Bytes,_feed.Source.Width,_feed.Source.Height,slot.Hd,slot.Full);
+                            model.Evaluate(slot.Map,portrait!.Background,portrait.BlurAmount);
+                        }
                         bool wake;
                         lock(_gate)
                         {
@@ -418,6 +435,8 @@ public sealed class AngleSurface : IDisposable
                 if(_planar!=null)
                 {
                     _planar.Upload(_owner._context,current.Bytes,asset.Width,current.Hd,current.Full);
+                    if(current.Map is {} map)
+                        (_mask??=new MatteTexture(_owner._device)).Upload(_owner._context,map);
                     if(Separate is { } targetPlane)
                     {
                         _owner._batch!.Begin(targetPlane.Image);
@@ -458,7 +477,7 @@ public sealed class AngleSurface : IDisposable
 
         public void Dispose()
         {
-            _planar?.Dispose();
+            _mask?.Dispose();_planar?.Dispose();
             _convert?.Dispose();_yuv?.Dispose();Separate?.Dispose();
         }
     }

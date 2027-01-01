@@ -4,7 +4,7 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="WindowCadence.cs;PausedVideoProbe.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
+    <Compile Remove="WindowCadence.cs;PausedVideoProbe.cs;PortraitTelemetry.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
     <Content Include="../../artifacts/native/avc/win-x64/BaiCut.Avc.dll" Condition="Exists('../../artifacts/native/avc/win-x64/BaiCut.Avc.dll')" Link="BaiCut.Avc.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
@@ -26,6 +26,7 @@
     <OpticsOutput>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\optics</OpticsOutput>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../third_party/mediapipe/selfie-landscape.onnx" LogicalName="BaiCut.Portrait" />
     <EmbeddedResource Include="$(OpticsOutput)\screen.vs.cso" WithCulture="false" LogicalName="BaiCut.Optics.Vertex" />
     <EmbeddedResource Include="$(OpticsOutput)\overlay.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Overlay" />
     <EmbeddedResource Include="$(OpticsOutput)\screen.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Pixel" />

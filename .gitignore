@@ -40,6 +40,7 @@ artifacts/
 *.ggml
 *.bin
 *.onnx
+!third_party/mediapipe/selfie-landscape.onnx
 *.download
 Models/
 .wrangler/

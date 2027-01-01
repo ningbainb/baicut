@@ -456,7 +456,11 @@ internal sealed partial class EditorWindow
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
-                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.ReferenceCount>0 || _originalFrames.Worker.IsCompleted)
+                    // The direct player and camera already supply the paused first
+                    // frame. A speculative third 4K decode pool would overlap both
+                    // the live player and the source index during model startup.
+                    else if(!(_directPreview && _angles!=null && _originalFrames!=null && _position==0) &&
+                        (!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.ReferenceCount>0 || _originalFrames.Worker.IsCompleted))
                         _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
@@ -580,13 +584,19 @@ internal sealed partial class EditorWindow
             var point = state.Map.Resolve(at)!.Value;
             var source = assets[point.SourceId];
             var canvas = new Canvas { Width = size.Width, Height = size.Height };
-            async Task AddFrame(MediaComposition? view, long time, FrameRect rect, double opacity = 1, string? photo = null,PortraitFrame? aperture=null)
+            async Task AddFrame(MediaComposition? view, long time, FrameRect rect, double opacity = 1, string? photo = null,PortraitFrame? aperture=null,PortraitStyle? treatment=null)
             {
                 var image = new BitmapImage { DecodePixelWidth = rect.Width };
+                ImageSource picture=image;
                 if (view != null)
                 {
                     using var thumb = await view.GetThumbnailAsync(EditSession.Time(time), rect.Width, rect.Height, VideoFramePrecision.NearestFrame);
-                    await image.SetSourceAsync(thumb);
+                    if(treatment is {Background:not PortraitBackground.Original})
+                    {
+                        using var matte=new PortraitStill();
+                        picture=await matte.Render(thumb,treatment);
+                    }
+                    else await image.SetSourceAsync(thumb);
                 }
                 else
                 {
@@ -596,7 +606,7 @@ internal sealed partial class EditorWindow
                 }
                 if(aperture is {} pose)
                 {
-                    var card=new PortraitView(image);
+                    var card=new PortraitView(picture);
                     card.Draw(pose);
                     card.Visual.Opacity=opacity;
                     Pin(canvas,card.Visual,pose.X,pose.Y);
@@ -632,7 +642,7 @@ internal sealed partial class EditorWindow
                 {
                     var pose=style.Layout(layer,size.Width,size.Height,track.Width,track.Height,_portraitClock?.ZoomAt(at)??1);
                     var pixels=new CaptureSize(1920,1080).Fit(track.Width,track.Height,false);
-                    await AddFrame(track.VideoOnly(),tick,pixels,layer.Opacity*.01,aperture:pose);
+                    await AddFrame(track.VideoOnly(),tick,pixels,layer.Opacity*.01,aperture:pose,treatment:style);
                     continue;
                 }
                 var motion=layer.Animation?.At(layer,at,size,rect);
@@ -673,6 +683,9 @@ internal sealed partial class EditorWindow
 
     private int PlaybackLimit()
     {
+#if BAICUT_DIAGNOSTICS
+        if(_probeNativePortrait)return 2160;
+#endif
         double scale=_stage.XamlRoot?.RasterizationScale??1;
         double span=Math.Max(_canvas.Width,_canvas.Height)*scale;
         return span is >0 and <=1920 ? 1080:span is >0 and <=2560 ? 1440:2160;

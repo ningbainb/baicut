@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([switch] $NoRestore, [switch] $Offline, [string] $ModelCache, [switch] $Portable, [switch] $BundleModels, [switch] $SkipTrim, [switch] $PassThru)
 # Unified self-contained portable Windows x64 package.
-# -Portable ships zero weights (~36.6 MiB) with in-app on-demand download & offline import for Whisper (181 MiB) and Qwen3 (1.06 GiB).
+# -Portable includes the tiny embedded selfie segmenter and omits speech/LLM weights (~36.6 MiB) with in-app on-demand download & offline import for Whisper (181 MiB) and Qwen3 (1.06 GiB).
 # -BundleModels ships the EXACT same portable program files with both models pre-bundled in Models\.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -112,6 +112,8 @@ try {
         [IO.File]::WriteAllText("$sourceBundle.sha256","$sourceHash  $([IO.Path]::GetFileName($sourceBundle))`n",[Text.Encoding]::ASCII)
         Write-Host "AVC component source: $sourceBundle"
     }
+    $portraitNotices=New-Item -ItemType Directory -Path (Join-Path $licenses 'mediapipe') -Force
+    Copy-Item 'third_party/mediapipe/LICENSE','third_party/mediapipe/NOTICE.md' -Destination $portraitNotices
     foreach($lib in 'dogsc','whisper.cpp','Whisper','LLamaSharp','llama.cpp','Qwen3') {
         Copy-Item -LiteralPath (Join-Path 'third_party' $lib) -Destination $licenses -Recurse
     }

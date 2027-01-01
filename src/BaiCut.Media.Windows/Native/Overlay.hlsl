@@ -6,9 +6,11 @@ cbuffer Layer : register(b0)
     float4 rim;          // continuous corner, rim width, shadow sigma (zero for plain overlays), strength
     float4 crop;         // normalized origin and extent
     float4 appearance;   // opacity, type (premultiplied / opaque / NV12), 709, full range
+    float4 treatment;   // 0 original, 1 cutout, 2 background blur
 };
 Texture2D<float4> layer : register(t0);
 Texture2D<float2> chroma : register(t1);
+Texture2D<float4> portrait : register(t2);
 SamplerState linearClamp : register(s0);
 float3 PlaneSample(float2 uv)
 {
@@ -51,6 +53,15 @@ float4 SampleOverlay(float2 uv)
     return pixel * appearance.x;
 }
 
+float4 SamplePortrait(float2 uv)
+{
+    float4 pixel=SampleOverlay(uv);
+    [branch] if (treatment.x==0) return pixel;
+    float4 map=portrait.SampleLevel(linearClamp,uv,0);
+    [branch] if (treatment.x==1) return pixel*map.a;
+    return float4(lerp(map.rgb*appearance.x,pixel.rgb,map.a),pixel.a);
+}
+
 // DogSC ContinuousCornerMask (648c2d7, MIT). Evaluate the 3.2-power
 // superellipse only at the four shoulders. Curvature transitions to a
 // true circle near full roundness. Distance is in output pixels.
@@ -79,7 +90,8 @@ float4 OverlayColor(float4 position : SV_Position) : SV_Target
     float2 halfSize=rectangle.zw*0.5;
     float2 p=position.xy-rectangle.xy-halfSize;
     float inner=saturate(0.5-ApertureDistance(p,halfSize,rim.x));
-    [branch] if (inner>=1) return SampleOverlay(uv);
+    [branch] if (inner>=1) return SamplePortrait(uv);
+    [branch] if (treatment.x==1) return inner>0?SamplePortrait(uv)*inner:0;
     float2 outside=halfSize+rim.y;
     float outer=rim.y>0?saturate(0.5-ApertureDistance(p,outside,rim.x+rim.y)):inner;
     outer=max(inner,outer);
@@ -95,6 +107,6 @@ float4 OverlayColor(float4 position : SV_Position) : SV_Target
         shadow=rim.w/(1+exp2(2.302*t*(1+0.044715*t*t)));
     }
     float3 rgb=(outer-inner)*appearance.x;
-    [branch] if (inner>0) rgb+=SampleOverlay(uv).rgb*inner;
+    [branch] if (inner>0) rgb+=SamplePortrait(uv).rgb*inner;
     return float4(rgb,appearance.x*(outer+(1-outer)*shadow));
 }

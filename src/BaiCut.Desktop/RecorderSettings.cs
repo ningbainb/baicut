@@ -10,6 +10,7 @@ internal sealed class RecorderSettings
     public bool Screen { get; set; }
     public bool PreviewCamera {get;set;}=true;
     public int CameraShape {get;set;}
+    public BaiCut.Core.PortraitBackground CameraBackground {get;set;}
     public bool HideDesktopFiles {get;set;}
     public bool HideTaskbar {get;set;}
     public bool Region { get; set; }
@@ -47,6 +48,7 @@ internal sealed class RecorderSettings
             if (!File.Exists(SettingsFile) || new FileInfo(SettingsFile).Length > 64 * 1024) return new();
             var result = JsonSerializer.Deserialize<RecorderSettings>(File.ReadAllText(SettingsFile), JsonSerializerOptions.Web) ?? new();
             if (result.Tracking is not (LensMode.Clicks or LensMode.Continuous or LensMode.CursorOnly or null)) result.Tracking = LensMode.Clicks;
+            if(!Enum.IsDefined(result.CameraBackground))result.CameraBackground=BaiCut.Core.PortraitBackground.Original;
             result.CameraShape=Math.Clamp(result.CameraShape,0,2);
             if(result.Codec is not (CaptureCodec.H264 or CaptureCodec.Hevc))result.Codec=CaptureCodec.H264;
             if (result.Region) result.Screen = true;

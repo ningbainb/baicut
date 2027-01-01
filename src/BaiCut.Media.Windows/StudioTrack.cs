@@ -65,12 +65,7 @@ public sealed class StudioTrack
     public FrameRect Frame(LayerClip cut, CaptureSize size,double zoom=1)
     {
         if(cut.Portrait is {} style)return style.Layout(cut,size.Width,size.Height,_width,_height,zoom).Aperture;
-        int w = Math.Max(2, size.Width * cut.Scale / 100 & ~1);
-        int h = Math.Max(2, size.Height * cut.Scale / 100 & ~1);
-        var fit = new CaptureSize(w, h).Fit(_width, _height);
-        int left = (size.Width - fit.Width) * cut.Left / 100 & ~1;
-        int top = (size.Height - fit.Height) * cut.Top / 100 & ~1;
-        return new(left, top, fit.Width, fit.Height);
+        return PortraitStyle.Unframed(cut,size,_width,_height);
     }
 
     private static void Reframe(MediaClip clip,LayerClip? layer,long delay)

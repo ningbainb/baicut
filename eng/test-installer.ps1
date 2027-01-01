@@ -29,6 +29,10 @@ try {
     if ($PreviousInstaller) {
         $previous = Get-Item -LiteralPath $PreviousInstaller
         $sumList = Join-Path $previous.DirectoryName 'SHA256SUMS.txt'
+        if(!(Test-Path -LiteralPath $sumList -PathType Leaf)){
+            # Local preview bundles keep checksums out of the release root.
+            $sumList = Join-Path $previous.DirectoryName '校验与源码/SHA256SUMS.txt'
+        }
         $digest = (Get-FileHash -LiteralPath $previous.FullName).Hash
         if ((Get-Content -LiteralPath $sumList) -notcontains "$digest  $($previous.Name)") { throw 'Previous installer SHA-256 mismatch.' }
         Invoke-IsolatedSetup $previous.FullName

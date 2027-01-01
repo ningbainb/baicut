@@ -1,5 +1,15 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 31 本机人像处理
+
+`PortraitStyle.Background` 和 `BlurAmount` 保存在视频层和换轨前的画中画样式中。新录屏从 `.camera.json` 载入人像设置。没有选用背景效果的工程保留原有格式。任一视频层使用效果时，最低工程格式为 16。静音或隐藏预览不会改写摄像头原始视频。
+
+- `PortraitProcessor` 按需创建 [Windows ML 会话](https://learn.microsoft.com/en-us/uwp/api/windows.ai.machinelearning.learningmodelsession)。[单线程推理](https://learn.microsoft.com/en-us/windows/ai/windows-ml/native-apis/intraopnumthreads)给主轨解码和编码保留余量。内置 [MediaPipe 横版模型](../third_party/mediapipe/NOTICE.md) 使用 256 × 144 RGB 输入，输入和输出张量复用固定内存。普通视频路径不加载模型。
+- `PortraitEdges` 仅对边缘的不确定像素比较局部前景和背景颜色，抑制游离色块。背景虚化用背景置信度加权做分离式滤波，色彩和权重一起滤波以减少前景晕染。蒙版纹理每张 144 KiB，RGB 用于虚化颜色，A 用于人物覆盖率。
+- `AngleSurface` 在解码工作线程从 NV12 直接生成蒙版，与同一帧共用跳转代次和缓冲槽。合成线程仅上传已配对的结果。镜头变化重用已有纹理，暂停时只排一张后继帧。原画索引与 AI 并发时使用较小的后台解码池。
+- 暂停、GPU 导出和系统兼容合成器在 D3D11 上把当前画中画缩至模型尺寸才回读，主画面保持在 GPU 上。硬件导出按媒体标识、解码时间戳与效果设置复用上一帧蒙版。更新蒙版的指令与绘制按图层顺序写入同一批命令，避免多个机位串用蒙版。
+- `PortraitCamera` 通过播放器[按需读取视频表面](https://learn.microsoft.com/en-us/uwp/api/windows.media.playback.mediaplayer.copyframetovideosurface)。一个预览工作线程在最长边 640 像素的缓冲区上合成，最多挂起一次 UI 更新。传感器、录制线程和编码队列无需等待分割。实时提示只出现在预览层。关闭时先解绑回调，等待在途任务后释放播放器。
+
 ## Alpha 30 人像框与轨迹
 
 `PortraitStyle` 是可选视频层样式。它依据画布短边、源片比例、主轨缩放和独立取景参数求出亚像素坐标与纹理采样窗口。框内素材多覆盖边缘 1%。主画面从 1 到 1.565 倍时，人像按所选比例连续变化。贴边以可用空间和安全边距计算。既有无框层仍走普通矩形路径。相邻层只有在样式一致时才能合并解码区间。换轨前的外框和取景一起保留。

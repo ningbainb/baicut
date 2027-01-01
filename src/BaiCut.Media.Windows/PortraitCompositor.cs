@@ -80,7 +80,8 @@ internal sealed class PortraitCompositor : IVideoCompositor
         if(sample!=image)_context.CopyResource(sample,image);
         using var view=_gpu!.CreateShaderResourceView(sample);
         _draw.Begin(target);
-        _draw.Portrait(view,pose,info.Layer.Opacity*.01);
+        _draw.Portrait(view,pose,info.Layer.Opacity*.01,mode:info.Layer.Portrait.Background,
+            matte:_draw.Matte(_context,view,null,info.Layer));
         _draw.Submit(_context);
         if(target!=output)_context.CopyResource(output,target);
     }

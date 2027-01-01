@@ -45,18 +45,21 @@ internal sealed class InputPreview
     }
 
     internal delegate Task SpeechMeter(string id,Action<float> level,CancellationToken token);
-    public Grid Show(bool camera,string? id,double width,bool mirror=false,SpeechMeter? follow=null,Panel? container=null)
+    public Grid Show(bool camera,string? id,double width,bool mirror=false,SpeechMeter? follow=null,Panel? container=null,
+        PortraitBackground background=PortraitBackground.Original)
     {
         Detach();
-        if(_current==null || _current.Camera!=camera || _current.Device!=id || _current.Follow!=follow)
+        if(_current==null || _current.Camera!=camera || _current.Device!=id || _current.Follow!=follow ||
+            (_current.Background==PortraitBackground.Original)!=(background==PortraitBackground.Original))
         {
             var before=Stop();
-            _current=new Preview(camera,id,width,follow);
+            _current=new Preview(camera,id,width,follow,background);
             _stop=new();
             _released=Open(before,_current,_stop);
         }
         var view=_current.View;
         _attached=container;
+        _current.SetMode(background);
         _current.Mirror(mirror);
         return view;
     }
@@ -126,6 +129,14 @@ internal sealed class InputPreview
         public readonly Grid View;
         private readonly TextBlock _message;
         private readonly MediaPlayerElement? _image;
+        private readonly ImageBrush? _portrait;
+        private PortraitCamera? _matte;
+        public PortraitBackground Background {get;private set;}
+        public void SetMode(PortraitBackground mode)
+        {
+            Background=mode;
+            _matte?.SetMode(mode);
+        }
 #if BAICUT_DIAGNOSTICS
         public uint VideoWidth {get;private set;}
         internal Counter? Metrics;
@@ -136,7 +147,7 @@ internal sealed class InputPreview
         private readonly Brush _quiet=Paint(130,140,154);
         private static SolidColorBrush Paint(byte r,byte g,byte b)=>new(Color.FromArgb(255,r,g,b));
 
-        public Preview(bool camera,string? id,double width,SpeechMeter? follow)
+        public Preview(bool camera,string? id,double width,SpeechMeter? follow,PortraitBackground background)
         {
             Camera=camera;Device=id;Follow=follow;
             View=new Grid{Width=width,Height=camera?Math.Round(width*9/16):40,CornerRadius=new(9),
@@ -148,7 +159,12 @@ internal sealed class InputPreview
                 View.Background=Paint(22,24,29);
                 _image=new MediaPlayerElement{AreTransportControlsEnabled=false,AutoPlay=false,Stretch=Stretch.Uniform,
                     RenderTransformOrigin=new(.5,.5)};
-                View.Children.Add(_image);
+                if(background==PortraitBackground.Original)View.Children.Add(_image);
+                else
+                {
+                    _portrait=new ImageBrush{Stretch=Stretch.Uniform};
+                    View.Children.Add(new Border{Background=_portrait});
+                }
             }
             else
             {
@@ -173,7 +189,8 @@ internal sealed class InputPreview
 
         public void Mirror(bool on)
         {
-            if(_image!=null)_image.RenderTransform=on?new ScaleTransform{ScaleX=-1}:null;
+            if(_portrait!=null)_portrait.RelativeTransform=on?new ScaleTransform{ScaleX=-1,CenterX=.5}:null;
+            else if(_image!=null)_image.RenderTransform=on?new ScaleTransform{ScaleX=-1}:null;
         }
 
         public void Unavailable(bool denied)
@@ -202,7 +219,9 @@ internal sealed class InputPreview
             player.MediaOpened+=(_,_)=>ready.TrySetResult();
             try
             {
-                _image!.SetMediaPlayer(player);
+                if(_portrait!=null)_matte=new PortraitCamera(player,_portrait,Background,()=>failed.TrySetResult(),
+                    empty=>_message.Text=empty?"未检测到人像":"");
+                else _image!.SetMediaPlayer(player);
                 player.Source=source;
                 player.Play();
                 var first=await Task.WhenAny(ready.Task,failed.Task).WaitAsync(TimeSpan.FromSeconds(7),token);
@@ -218,6 +237,7 @@ internal sealed class InputPreview
             }
             finally
             {
+                if(_matte!=null){await _matte.Stop();_matte=null;}
                 try{player.Pause();player.Source=null;}
                 finally{_image!.SetMediaPlayer(null);}
             }

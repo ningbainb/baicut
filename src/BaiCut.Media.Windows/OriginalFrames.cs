@@ -60,7 +60,7 @@ public sealed class OriginalFrames : IDisposable
     private readonly ManualResetEventSlim _stop=new(false);
     private volatile bool _paused;
     private readonly PlaybackBudget _playbackBudget=new();
-    private volatile bool _playbackBusy,_played;
+    private volatile bool _playbackBusy,_played,_sharingWithPortrait;
     private long _sampledAt=-1;
     private ulong _idle,_total;
     private bool _spare;
@@ -164,6 +164,7 @@ public sealed class OriginalFrames : IDisposable
         IReadOnlyDictionary<Guid,StudioTrack> tracks)
     {
         const int maximum=512;
+        _sharingWithPortrait=edit.Layers.Any(l=>l.Portrait is {Background:not PortraitBackground.Original});
         var primary=PreviewPages.Plan(edit.Clips.Select(c=>new Cut(c.Id,c.SourceId,c.Start,c.Length)),
             Math.Clamp(position,0,edit.Duration-1),maximum);
         var plans=new List<IReadOnlyList<PreviewPage>>{primary};
@@ -362,7 +363,7 @@ public sealed class OriginalFrames : IDisposable
                         }
                         if(!_systemOnly.Contains(source.Id) && VideoSeekReader.Available)
                         {
-                            try {decoder=new VideoSeekReader(source,background:true,compact:_played);}
+                            try {decoder=new VideoSeekReader(source,background:true,compact:_played||_sharingWithPortrait);}
                             catch(Exception e) when(e is not OutOfMemoryException)
                             {
                                 _systemOnly.Add(source.Id);

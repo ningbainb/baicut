@@ -3,44 +3,69 @@ namespace BaiCut.Core;
 // Geometry adapted from DogSC 648c2d7 (MIT): CompositionScene.evaluateCamera,
 // CameraMotion, CameraContentFill and FrameCameraScene. Positions are fractions
 // of the available travel, not the center of a box measured in display pixels.
-public enum PortraitShape { Square, Horizontal, Vertical, Original, Circle }
+public enum PortraitBackground { Original, Cutout, Blur }
+public enum PortraitShape { Square, Horizontal, Vertical, Original, Circle, Frameless }
 
 public sealed record PortraitStyle(PortraitShape Shape=PortraitShape.Square,int Roundness=50,
-    int Border=3,int Shadow=25,int DuringZoom=70,bool Mirror=false)
+    int Border=3,int Shadow=25,int DuringZoom=70,bool Mirror=false,
+    PortraitBackground Background=PortraitBackground.Original,int BlurAmount=55)
 {
     public void Validate()
     {
-        if(!Enum.IsDefined(Shape)||Roundness is <0 or >100||Border is <0 or >18||
+        if(Shape==PortraitShape.Frameless&&Background==PortraitBackground.Original||
+            !Enum.IsDefined(Background)||BlurAmount is <1 or >100||!Enum.IsDefined(Shape)||Roundness is <0 or >100||Border is <0 or >18||
             Shadow is <0 or >100||DuringZoom is <10 or >200)
             throw new InvalidDataException("人像外框参数无效。");
     }
 
-    public static PortraitStyle Recorded(int shape)=>new(shape switch
+    public static PortraitStyle Recorded(int shape,PortraitBackground background=PortraitBackground.Original)=>new(shape switch
     {
         0=>PortraitShape.Circle, 2=>PortraitShape.Original, _=>PortraitShape.Square
-    });
+    },Background:background);
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int VisibleBorder=>Shape==PortraitShape.Frameless||Background==PortraitBackground.Cutout?0:Border;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int VisibleShadow=>Shape==PortraitShape.Frameless||Background==PortraitBackground.Cutout?0:Shadow;
     public double Aspect(double source)=>Shape switch
     {
         PortraitShape.Horizontal=>1.5, PortraitShape.Vertical=>.72,
-        PortraitShape.Original=>Math.Max(.01,source), _=>1
+        PortraitShape.Original or PortraitShape.Frameless=>Math.Max(.01,source), _=>1
     };
-    public double Corner=>Shape==PortraitShape.Circle?.5:Roundness/200d;
+    public double Corner=>Shape==PortraitShape.Frameless?0:Shape==PortraitShape.Circle?.5:Roundness/200d;
     public double ScaleFactor(double zoom)=>1+(DuringZoom/100d-1)*Math.Clamp((zoom-1)/.565,0,1);
+
+    public static FrameRect Unframed(LayerClip cut,CaptureSize size,int width,int height)
+    {
+        int w=Math.Max(2,size.Width*cut.Scale/100&~1),h=Math.Max(2,size.Height*cut.Scale/100&~1);
+        var fit=new CaptureSize(w,h).Fit(width,height);
+        return new((size.Width-fit.Width)*cut.Left/100&~1,(size.Height-fit.Height)*cut.Top/100&~1,
+            fit.Width,fit.Height);
+    }
 
     public PortraitFrame Layout(LayerClip clip,int width,int height,int sourceWidth,int sourceHeight,double zoom)
     {
         double side=Math.Min(width,height), unit=side/1080;
+        if(Shape==PortraitShape.Frameless)
+        {
+            // Applying AI to an existing inset must not crop or reposition it.
+            var box=Unframed(clip,new(width,height),sourceWidth,sourceHeight);
+            var r=(clip.Framing??VideoFraming.Default).Bounds;
+            double s=ScaleFactor(zoom);
+            return new(box.X+box.Width*(1-s)*clip.Left/100,box.Y+box.Height*(1-s)*clip.Top/100,
+                box.Width*s,box.Height*s,0,0,14*unit,0,0,Mirror?1-r.Left:r.Left,r.Top,
+                (1-r.Left-r.Right)*(Mirror?-1:1),1-r.Top-r.Bottom,0,0);
+        }
         double aspect=Aspect((double)sourceWidth/sourceHeight);
         double h=Math.Clamp(side*clip.Scale/100*ScaleFactor(zoom),72*unit,side*1.2);
         h=Math.Min(h,width*1.2/aspect);
         double w=h*aspect;
-        double edge=side*.035+Border*unit;
+        double edge=side*.035+VisibleBorder*unit;
         double dx=Inset(width,w,edge),dy=Inset(height,h,edge);
         double x=dx+(width-w-2*dx)*clip.Left/100;
         double y=dy+(height-h-2*dy)*clip.Top/100;
         var crop=Fill(sourceWidth,sourceHeight,w,h,clip.Framing??VideoFraming.Default);
-        return new(x,y,w,h,Math.Min(w,h)*Corner,Border*unit,14*unit,8*unit,Shadow*.01,
+        return new(x,y,w,h,Math.Min(w,h)*Corner,VisibleBorder*unit,14*unit,8*unit,VisibleShadow*.01,
             Mirror?1-crop.U:crop.U,crop.V,Mirror?-crop.Width:crop.Width,crop.Height,dx,dy);
     }
 

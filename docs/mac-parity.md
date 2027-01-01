@@ -1,5 +1,7 @@
 # Windows 与 DogSC 的功能对照
 
+**Alpha 31 本机体验**　沿用 DogSC 的人像构图和指针运动，在 Windows 上新增[本机背景分割](guide.md#alpha-31-本机体验--ai-人像)。录制时可预览，录完可改，虚化强度可调。此项为 BaiCut 扩展，使用工程格式 16。
+
 **Alpha 30 本机体验**　新增[人像框与灵动光标](upstream.md#alpha-30-人像框和灵动光标)。五种取景外形、描边、投影、缩放联动与移动路径已在 Windows 实现，另保留无框视频。新功能使用工程格式 15。下方公开版记录仍对应 Alpha 28。
 
 录制与剪辑功能对照基于 Alpha 27，已包含在 **Alpha 28 公开测试版**中。另见[Alpha 28 原画快剪与性能数据](performance.md#alpha-28-原画跳转与并发导出)，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。

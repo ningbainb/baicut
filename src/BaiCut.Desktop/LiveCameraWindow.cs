@@ -59,10 +59,29 @@ internal sealed partial class RecorderWindow
         private readonly MediaPlayerElement _video=new(){AreTransportControlsEnabled=false,AutoPlay=false,
             Stretch=Stretch.UniformToFill,IsHitTestVisible=false};
         private readonly TextBlock _status;
+        private readonly Border _notice;
         private readonly Button _close;
         private readonly PanelDrag _drag=new();
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _move;
         private MediaPlayer? _player;
+        private readonly ImageBrush _treated=new(){Stretch=Stretch.UniformToFill,AlignmentX=AlignmentX.Center,AlignmentY=AlignmentY.Center};
+        private PortraitCamera? _matte;
+        internal Task Released {get;private set;}=Task.CompletedTask;
+#if BAICUT_DIAGNOSTICS
+        internal int MatteCount=>_matte?.Presented??0;
+        internal string? MatteStats=>_matte?.Stats;
+        internal void ChangeMatte(PortraitBackground mode)
+        {
+            _matte!.SetMode(mode);
+            SetAperture(mode);
+        }
+#endif
+        private void SetAperture(PortraitBackground mode)
+        {
+            bool removed=mode==PortraitBackground.Cutout;
+            _surface.Background=removed?Empty:Ink(0x141518);
+            _surface.Children[2].Visibility=removed?Visibility.Collapsed:Visibility.Visible;
+        }
         private MediaSource? _source;
         private int _sourceWidth=16,_sourceHeight=9;
         private bool _released,_mouse;
@@ -91,7 +110,10 @@ internal sealed partial class RecorderWindow
             _status=owner.Label("正在连接摄像头…",12,Ink(0xFFFFFF),510);
             _status.HorizontalAlignment=HorizontalAlignment.Center;
             _status.VerticalAlignment=VerticalAlignment.Center;
-            _surface.Children.Add(_status);
+            _notice=new Border{Child=_status,Background=Ink(0x121318,180),CornerRadius=new(10),
+                Padding=new Thickness(10,5,10,5),HorizontalAlignment=HorizontalAlignment.Center,
+                VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+            _surface.Children.Add(_notice);
             _surface.Children.Add(new Border{BorderBrush=Ink(0xFFFFFF,56),BorderThickness=new(1),IsHitTestVisible=false});
             var grip=new DragHandle{Background=Empty};
             _surface.Children.Add(grip);
@@ -196,7 +218,7 @@ internal sealed partial class RecorderWindow
                     _sourceWidth=(int)session.NaturalVideoWidth;
                     _sourceHeight=(int)session.NaturalVideoHeight;
                     LayoutBubble();
-                    _status.Visibility=Visibility.Collapsed;
+                    _notice.Visibility=Visibility.Collapsed;
                 }
                 catch(Exception){_owner.BubbleFailed();}
             });
@@ -204,7 +226,21 @@ internal sealed partial class RecorderWindow
             {
                 if(!_released && _owner._bubble==this)_owner.BubbleFailed();
             });
-            _video.SetMediaPlayer(player);
+            var mode=_owner._settings.CameraBackground;
+            if(mode==PortraitBackground.Original)_video.SetMediaPlayer(player);
+            else
+            {
+                if(_owner._inputMirror)_treated.RelativeTransform=new ScaleTransform{CenterX=.5,ScaleX=-1};
+                _surface.Children.RemoveAt(0);
+                _surface.Children.Insert(0,new Border{Background=_treated,IsHitTestVisible=false});
+                SetAperture(mode);
+                _matte=new PortraitCamera(player,_treated,mode,()=>{
+                    if(!_released&&_owner._bubble==this)_owner.BubbleFailed();
+                },empty=>{
+                    _status.Text="未检测到人像";
+                    _notice.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+                });
+            }
             player.Source=source;
             AppWindow.Show(false);
             LayoutBubble();
@@ -219,11 +255,17 @@ internal sealed partial class RecorderWindow
             _move.Stop();
             AppWindow.Hide();
             try{_video.SetMediaPlayer(null);}catch(Exception){}
+            Released=ReleasePlayer();
+            Close();
+        }
+
+        private async Task ReleasePlayer()
+        {
+            if(_matte!=null)await _matte.Stop();
             try{_player?.Pause();if(_player!=null)_player.Source=null;}catch(Exception){}
             try{_player?.Dispose();}catch(Exception){}
             try{_source?.Dispose();}catch(Exception){}
-            _player=null;_source=null;
-            Close();
+            _player=null;_source=null;_matte=null;
         }
     }
 }

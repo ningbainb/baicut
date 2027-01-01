@@ -182,7 +182,7 @@ internal sealed partial class EditorWindow
             var id = Guid.NewGuid();
             _tracks[id] = camera;
             _session!.SetLayer(new LayerClip(id, LayerType.Video, at, length, data.Offset, 0, 29, 96, 47)
-                { Portrait=PortraitStyle.Recorded(data.Shape) });
+                { Portrait=PortraitStyle.Recorded(data.Shape,data.Background) });
             _chosenLayer = id;
             _tab = Inspector.Layers;
         }
@@ -353,7 +353,7 @@ internal sealed partial class EditorWindow
         var info = new FileInfo(path);
         if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
         var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException("工程版本不兼容或内容无效。");
         if(append)
         {

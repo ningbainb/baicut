@@ -21,7 +21,9 @@ internal sealed partial class EditorWindow
             Path.GetRelativePath(folder,_tracks[l.MediaId].Source) : "",l)).ToArray();
         var bin = _importedMedia.Where(_tracks.ContainsKey).Select(id =>
             new LibraryItem(id,Path.GetRelativePath(folder,_tracks[id].Source),_tracks[id].Kind)).ToArray();
-        int schema = edit.Clips.Any(c=>c.Inset?.Portrait!=null || c.Pointer?.Glide==true) ||
+        int schema = edit.Clips.Any(c=>c.Inset?.Portrait is {Background:not PortraitBackground.Original}) ||
+            edit.Layers.Any(l=>l.Portrait is {Background:not PortraitBackground.Original}) ? 16 :
+            edit.Clips.Any(c=>c.Inset?.Portrait!=null || c.Pointer?.Glide==true) ||
             edit.Layers.Any(l=>l.Portrait!=null || l.MainStyle?.Pointer?.Glide==true) ? 15 :
             edit.Clips.Any(c=>c.Inset!=null) || edit.Layers.Any(l=>l.MainStyle!=null) ? 14 :
             edit.Clips.Any(c=>c.Spatial?.Any(s=>s.Opening!=null)==true) ? 13 : edit.Clips.Any(c=>c.NeedsSchema12) || edit.Layers.Any(l=>l.Animation!=null) ? 12 : edit.Clips.Any(c => c.NeedsSchema11) ? 11 : edit.Clips.Any(c => c.Spatial != null) ? 10 : edit.Look.Finish != null || edit.Clips.Any(c => c.Finish != null) ? 9 :

@@ -292,7 +292,7 @@ internal sealed class ExportCanvas : IDisposable
                 var layer=_copies.Contains(index)?_base:_angles[item.Plane];
                 if (layer.Planar!=null) ++PlanarDraws;
                 if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
-                _draw!.Video(layer.Planar?.Luma??layer.Picture,item,_size,zoom??1,layer.Planar);
+                _draw!.Video(_context,layer.Planar?.Luma??layer.Picture,item,_size,zoom??1,layer.Planar,layer.PresentationTime);
                 continue;
             }
             var tile=Cached((item.Path,item.Rect.Width,item.Rect.Height),()=>new CaptionFrame(item.Rect,

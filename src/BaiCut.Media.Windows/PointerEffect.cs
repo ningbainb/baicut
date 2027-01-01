@@ -192,6 +192,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         }
         catch { Release(); throw; }
     }
+    partial void ProbePresented(long tick,Vortice.Direct3D11.ID3D11Texture2D surface);
     public void ProcessFrame(ProcessVideoFrameContext context)
     {
         var frame = context.InputFrame;
@@ -199,6 +200,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         using var source = CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var output = CaptureInterop.GetTexture(context.OutputFrame.Direct3DSurface);
         Render(source,output,t);
+        ProbePresented(t,output);
     }
 
     internal void Render(Vortice.Direct3D11.ID3D11Texture2D source,Vortice.Direct3D11.ID3D11Texture2D output,long t)

@@ -48,7 +48,9 @@ internal sealed partial class EditorWindow
         private Microsoft.UI.Composition.DropShadow? _shadow;
         private (double W,double H,double Radius,double Border) _mask;
 
-        public PortraitView(BitmapImage bitmap)
+        public void Picture(ImageSource bitmap)=>((ImageBrush)_photo.Fill).ImageSource=bitmap;
+
+        public PortraitView(ImageSource bitmap)
         {
             _photo.Fill=new ImageBrush {ImageSource=bitmap,Stretch=Stretch.Fill,RelativeTransform=_focus};
             Visual.Children.Add(_shade);Visual.Children.Add(_rim);Visual.Children.Add(_photo);
@@ -104,6 +106,7 @@ internal sealed partial class EditorWindow
 
     private static Grid PortraitChoices(PortraitShape? current,Action<PortraitShape?> choose,bool compact)
     {
+        if(current==PortraitShape.Frameless)current=null;
         var row=Matrix([-1,-1,-1,-1,-1,-1]);
         row.ColumnSpacing=compact?2:4;
         string[] names=["无框","方形","横向","纵向","原比例","圆形"];

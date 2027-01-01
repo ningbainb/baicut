@@ -208,12 +208,24 @@ internal sealed partial class EditorWindow
             panel.Children.Add(Copy("人像框",13,Text,620));
             panel.Children.Add(PortraitChoices(item.Portrait?.Shape,shape=>{
                 if(!Ready||!Edit.Layers.Contains(item)||item.Portrait?.Shape==shape)return;
-                var next=item with{Portrait=shape==null?null:(item.Portrait??new PortraitStyle()) with{Shape=shape.Value}};
+                var current=item.Portrait??new PortraitStyle();
+                var next=item with{Portrait=shape==null&&current.Background==PortraitBackground.Original
+                    ?null:current with{Shape=shape??PortraitShape.Frameless}};
                 if(_session!.SetLayer(next))Changed(_position);
             },true));
+            panel.Children.Add(Copy("人像背景",13,Text,620));
+            panel.Children.Add(BackgroundPicker(item.Portrait?.Background??PortraitBackground.Original,mode=>{
+                if(!Ready||!Edit.Layers.Contains(item))return;
+                var style=item.Portrait??new PortraitStyle(PortraitShape.Frameless,DuringZoom:100);
+                var next=mode==PortraitBackground.Original&&style.Shape==PortraitShape.Frameless
+                    ?null:style with{Background=mode};
+                if(_session!.SetLayer(item with{Portrait=next}))Changed(_position);
+            }));
             panel.Children.Add(Word($"画中画取景    {item.Framing?.Zoom??100}%","调整框内画面、圆角、描边与阴影",()=>_=EditVideoFraming(item),0,fill:Tint));
             if(item.Portrait!=null)
             {
+                if(item.Portrait.Background!=PortraitBackground.Original)
+                    panel.Children.Add(Tip("AI 在本机处理，原始视频仍含背景。"));
                 panel.Children.Add(Tip($"主画面放大时，人像缩放至 {item.Portrait.DuringZoom}%。双击人像可调整取景。"));
             }
             if(item.Framing!=null)panel.Children.Add(Word("恢复完整画面","仅恢复框内画面",()=>Commit(item with {Framing=null}),0,fill:Well));

@@ -292,11 +292,11 @@ public sealed partial class PausedVideo
                 if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
                 if(slot>=0 && _overlays[slot]!.Planar is { } planar)
                 {
-                    _draw.Video(planar.Luma,item,_size,zoom??1,planar);
+                    _draw.Video(_context,planar.Luma,item,_size,zoom??1,planar);
                     continue;
                 }
                 using var view=_gpu.CreateShaderResourceView(slot<0?_picture:_overlays[slot]!.Image);
-                _draw.Video(view,item,_size,zoom??1);
+                _draw.Video(_context,view,item,_size,zoom??1);
             }
             else
             {

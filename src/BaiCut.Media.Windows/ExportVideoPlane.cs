@@ -30,6 +30,7 @@ internal sealed class ExportVideoPlane : IDisposable
     private ID3D11ShaderResourceView? _picture;
     private IMFSample? _native;
     private long? _following;
+    internal long PresentationTime=>_start;
     public bool Copied {get;private set;}
     public ID3D11Texture2D Image=>_image??=Surface(_gpu,_size);
     public ID3D11ShaderResourceView Picture=>_picture??=_gpu.CreateShaderResourceView(Image);
