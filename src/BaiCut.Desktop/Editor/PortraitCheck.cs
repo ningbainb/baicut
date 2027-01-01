@@ -33,7 +33,7 @@ internal sealed partial class EditorWindow
                 await Task.Delay(step*1000);
                 seconds+=step;
                 process.Refresh();
-                Program.Trace($"Memory {start}+{seconds} at={_position/90000d:F2} work={process.WorkingSet64>>20} private={process.PrivateMemorySize64>>20} managed={GC.GetTotalMemory(false)>>20} peak={process.PeakWorkingSet64>>20} frames={feed.Presented()[0]-before}");
+                Program.Trace($"Memory {start}+{seconds} at={_position/90000d:F2} work={process.WorkingSet64>>20} private={process.PrivateMemorySize64>>20} managed={GC.GetTotalMemory(false)>>20} peak={process.PeakWorkingSet64>>20} refs={_originalFrames?.ReferenceCount} frames={feed.Presented()[0]-before}");
                 if(!Playing||_closed||feed!=_angles)throw new InvalidOperationException("Player stopped or lost the camera.");
             }
             var duration=elapsed.Elapsed.TotalSeconds;
@@ -69,7 +69,7 @@ internal sealed partial class EditorWindow
         await Task.Delay(180);
         if(longForm)
         {
-            await CheckUhdPortrait(folder,Math.Clamp(int.Parse(File.ReadAllText(uhd)),10,180),wait);
+            await CheckUhdPortrait(folder,Math.Clamp(int.Parse(File.ReadAllText(uhd)),10,480),wait);
             return;
         }
         bool matte=File.Exists(Path.Combine(folder,"matte.bench"));
@@ -159,6 +159,12 @@ internal sealed partial class EditorWindow
             await wait(()=>_position>=324000,"Transition to second portrait");
             PausePlayback();
             if(splitFeed.Presented() is not [>0,>0])throw new InvalidOperationException("No picture after the cut.");
+            await wait(()=>splitFeed.Workers() is [false,true],"Release past camera");
+            int previous=splitFeed.Presented()[0];
+            Seek(90000);
+            Play();
+            await wait(()=>splitFeed.Workers() is [true,false]&&splitFeed.Presented()[0]>previous,"Reopen earlier shot");
+            PausePlayback();
             Program.Trace("Portrait activation across the split "+System.Text.Json.JsonSerializer.Serialize(splitFeed.Cadence()));
     }
 }

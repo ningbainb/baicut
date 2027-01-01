@@ -1,8 +1,8 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Screen,[Parameter(Mandatory)][string]$Avatar,
-    [switch]$NoBuild,[switch]$PrepareOnly,[ValidateRange(10,180)][int]$WindowSeconds=45,
-    [ValidateSet('Blur','Cutout')][string]$Effect='Blur',[switch]$NativeCanvas)
+    [switch]$NoBuild,[switch]$PrepareOnly,[ValidateRange(10,480)][int]$WindowSeconds=45,
+    [ValidateSet('Blur','Cutout')][string]$Effect='Blur',[switch]$NativeCanvas,[switch]$Continuous)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $source=(Resolve-Path -LiteralPath $Screen).Path
@@ -44,6 +44,7 @@ try{
     $null=New-Item -ItemType File -Path "$dir/portrait.bench"
     $WindowSeconds|Set-Content -LiteralPath "$dir/uhd-portrait.bench"
     if($NativeCanvas){$null=New-Item -ItemType File -Path "$dir/native-portrait.bench"}
+    if($Continuous){$null=New-Item -ItemType File -Path "$dir/sample-one.bench"}
     if($PrepareOnly){return}
     if(!$NoBuild){
         dotnet build src/BaiCut.Desktop -c Release --no-restore -p:BaiCutDiagnostics=true -v q

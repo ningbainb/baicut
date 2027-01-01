@@ -253,7 +253,7 @@ public sealed partial class AngleSurface : IDisposable
         private Nv12Converter? _convert;
         private int _epoch;
         private long _requested=-1;
-        private bool _pending,_retire,_scheduled;
+        private bool _pending,_retire,_scheduled,_running;
         private long _lastPresent,_lastPts,_maxInterval;
         private int _lastEpoch=-1;
         private double _submitted;
@@ -269,10 +269,10 @@ public sealed partial class AngleSurface : IDisposable
             var asset=feed.Source;
             _end=EditSession.Time(Math.Min(asset.Duration,feed.Layer.Offset+feed.Layer.Length)).Ticks;
             int size=checked(asset.Width*asset.Height*3/2);
-            // A decoded portrait also owns a 144 KiB mask. Four slots at
-            // 30 Hz still cover over 100 ms of normal decoder jitter.
+            // A decoded portrait also owns a 288 KiB map. Bound prefetch
+            // to three frames at 30 Hz and retain a full 100 ms at 60 Hz.
             bool treatment=feed.Layer.Portrait is {Background:not PortraitBackground.Original};
-            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*(treatment?.12:.18)),3,treatment?6:8));
+            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*(treatment?.1:.18)),3,treatment?6:8));
             _slots=new Slot[capacity];
             for(int i=0;i<capacity;i++)_spare.Enqueue(_slots[i]=new Slot(size));
             try
@@ -321,10 +321,25 @@ public sealed partial class AngleSurface : IDisposable
             {
                 _epoch=revision;_requested=frame;_pending=frame<_end;_retire=false;
                 while(_ready.TryDequeue(out var stale))_spare.Enqueue(stale);
-                if(Worker.IsCompleted && _pending)
-                    Worker=Task.Factory.StartNew(Produce,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                StartIfNeeded();
                 Monitor.PulseAll(_gate);
             }
+        }
+
+        // The previous worker may still be closing its session when a seek
+        // re-enters this shot. Publish a new worker only after it has finished
+        // using the shared slots. Both calls hold _gate.
+        private void StartIfNeeded()
+        {
+            if(_running||!_pending||_owner._closed||Volatile.Read(ref _owner._failed)!=0)return;
+            _running=true;
+            Worker=Task.Factory.StartNew(Produce,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+        }
+
+        private void Return(Slot slot)
+        {
+            if(_retire||!_scheduled)slot.Trim();
+            _spare.Enqueue(slot);
         }
 
         internal bool CanPark(long tick,int revision) =>
@@ -361,6 +376,10 @@ public sealed partial class AngleSurface : IDisposable
                     {
                         while(!_pending && !_retire && !_owner._closed)Monitor.Wait(_gate);
                         if(_owner._closed)return;
+                        // A paused visible shot can resume quickly. A shot
+                        // outside the playback horizon gives back the entire
+                        // decoder, model, tensor bindings and worker thread.
+                        if(_retire&&!_scheduled)return;
                         retire=_retire;_retire=false;
                         from=_requested;epoch=_epoch;_pending=false;
                     }
@@ -390,13 +409,13 @@ public sealed partial class AngleSurface : IDisposable
                             // Work ahead on the decoder thread, never the presenter.
                             // The slot's NV12 bytes and mask share the same seek epoch.
                             slot.Map??=new byte[PortraitProcessor.Bytes];
-                            model.Nv12(slot.Pixels.Bytes,_feed.Source.Width,_feed.Source.Height,slot.Hd,slot.Full);
-                            model.Evaluate(slot.Map,portrait!.Background,portrait.BlurAmount);
+                            model.Evaluate(slot.Pixels.Bytes,_feed.Source.Width,_feed.Source.Height,slot.Map,
+                                portrait!.Background,portrait.BlurAmount,true,slot.Hd,slot.Full);
                         }
                         bool wake;
                         lock(_gate)
                         {
-                            if(!copied || Stale()){_spare.Enqueue(slot);return false;}
+                            if(!copied || Stale()){Return(slot);return false;}
                             wake=_ready.Count==0;
                             _ready.Enqueue(slot);
                         }
@@ -407,6 +426,10 @@ public sealed partial class AngleSurface : IDisposable
                 }
             }
             catch(Exception){_owner.Fail();}
+            finally
+            {
+                lock(_gate){_running=false;StartIfNeeded();}
+            }
         }
 
         internal long Show(long tick,int epoch,double speed,double submitted)
@@ -463,7 +486,7 @@ public sealed partial class AngleSurface : IDisposable
                 _prepared=current.Start;
                 return (current.End-target)*9/1000;
             }
-            finally {lock(_gate){_spare.Enqueue(current);Monitor.PulseAll(_gate);}}
+            finally {lock(_gate){Return(current);Monitor.PulseAll(_gate);}}
         }
 
         internal void Present(int epoch,double submitted,bool playing)

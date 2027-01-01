@@ -18,7 +18,7 @@ internal interface IOriginalRangeReader : IDisposable
 // A project shares one producer, one disk budget and one source reader.
 // Build independent two-second ranges in media (not timeline) time. A
 // shuffled timeline never duplicates the underlying recording in memory.
-public sealed class OriginalFrames : IDisposable
+public sealed partial class OriginalFrames : IDisposable
 {
     private const long PageTicks=2*TimeSpan.TicksPerSecond;
     private const int FrameLimit=24_000;
@@ -72,8 +72,14 @@ public sealed class OriginalFrames : IDisposable
             if(_playbackBusy==value)return;
             _playbackBudget.Reset();
             if(value)_played=true;
+            References.Playing=value;
             _playbackBusy=value;
         }
+    }
+
+    public void ObservePlayback(global::Windows.Foundation.Collections.IPropertySet properties)
+    {
+        if(properties.ContainsKey("camera"))properties["playbackBudget"]=_playbackBudget;
     }
 
     public void PlaybackTick(long position,double speed)
@@ -438,6 +444,9 @@ public sealed class OriginalFrames : IDisposable
     private static bool OutOfSpace(Exception e)=>e is OriginalFramePage.FullException ||
         e is AggregateException group && group.Flatten().InnerExceptions.Any(ex=>ex is OriginalFramePage.FullException);
 
+    partial void DeferredBlock();
+    partial void Scanning(bool active);
+
     private bool? PrepareReferences(VideoSeekReader reader,PreviewPage key,DriveInfo drive)
     {
         var asset=reader.Source;
@@ -446,6 +455,11 @@ public sealed class OriginalFrames : IDisposable
         bool Abort()
         {
             while(!_closed && ForegroundBusy && !YieldIndex)_stop.Wait(50);
+            if(PlaybackBusy&&_playbackBudget.DeferBlock(Environment.TickCount64))
+            {
+                DeferredBlock();
+                _stop.Wait(2);
+            }
             return _closed || YieldIndex;
         }
         long Room()=>Math.Min(Math.Min(_budget/2-ReferenceBytes,_budget-Bytes),drive.AvailableFreeSpace-Reserve);
@@ -469,7 +483,9 @@ public sealed class OriginalFrames : IDisposable
         bool? ready;
         try
         {
-            ready=reader.BuildReferences(start,end,References,Abort,Room,Thumbnail,(t,u)=>Slot(t,u)>=0);
+            Scanning(true);
+            try {ready=reader.BuildReferences(start,end,References,Abort,Room,Thumbnail,(t,u)=>Slot(t,u)>=0);}
+            finally {Scanning(false);}
         }
         catch(Exception ex) when(!OutOfSpace(ex) && ex is (IOException or InvalidDataException or NotSupportedException or
             AggregateException or EntryPointNotFoundException))

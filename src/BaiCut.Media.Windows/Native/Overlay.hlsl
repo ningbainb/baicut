@@ -57,7 +57,15 @@ float4 SamplePortrait(float2 uv)
 {
     float4 pixel=SampleOverlay(uv);
     [branch] if (treatment.x==0) return pixel;
-    float4 map=portrait.SampleLevel(linearClamp,uv,0);
+    // Colour-guided upsampling. Keep each half inside its texel centres
+    // so bilinear filtering cannot mix coverage with the coefficients.
+    uint mw,mh;
+    portrait.GetDimensions(mw,mh);
+    float2 coord=float2(uv.x,clamp(uv.y*.5,.5/mh,.5-.5/mh));
+    float4 map=portrait.SampleLevel(linearClamp,coord,0);
+    float4 guide=(portrait.SampleLevel(linearClamp,coord+float2(0,.5),0)*255-128)/32;
+    float3 rgb=pixel.rgb/max(appearance.x,.00001);
+    map.a=saturate(map.a+dot(guide,float4(rgb-.5,1)));
     [branch] if (treatment.x==1) return pixel*map.a;
     return float4(lerp(map.rgb*appearance.x,pixel.rgb,map.a),pixel.a);
 }

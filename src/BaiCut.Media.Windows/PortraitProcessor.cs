@@ -13,9 +13,9 @@ namespace BaiCut.Media.Windows;
 // the graphics queue free for screen capture, composition and encoding.
 public sealed class PortraitProcessor : IDisposable
 {
-    internal const int Width=256,Height=144,Area=Width*Height,Bytes=Area*4;
-    private readonly byte[] _rgb=GC.AllocateArray<byte>(Bytes*3,pinned:true);
-    private readonly byte[] _mask=GC.AllocateArray<byte>(Bytes,pinned:true);
+    internal const int Width=256,Height=144,Area=Width*Height,Plane=Area*4,Bytes=Plane*2;
+    private readonly byte[] _rgb=GC.AllocateArray<byte>(Plane*3,pinned:true);
+    private readonly byte[] _mask=GC.AllocateArray<byte>(Plane,pinned:true);
     private readonly LearningModelSession _session;
     private readonly LearningModelBinding _binding;
     private readonly TensorFloat _input,_output;
@@ -37,7 +37,7 @@ public sealed class PortraitProcessor : IDisposable
             file.CopyTo(stream);stream.Flush();
             buffer.Seek(0);
             using var model=LearningModel.LoadFromStream(RandomAccessStreamReference.CreateFromStream(buffer));
-            var options=new LearningModelSessionOptions();
+            var options=new LearningModelSessionOptions{CloseModelOnSessionCreation=true};
             options.As<ISessionOptions>().SetIntraOpNumThreadsOverride(1);
             _session=new(model,new LearningModelDevice(LearningModelDeviceKind.Cpu),options);
             _binding=new(_session);
@@ -54,7 +54,7 @@ public sealed class PortraitProcessor : IDisposable
     }
 
     private Span<float> Input=>MemoryMarshal.Cast<byte,float>(_rgb.AsSpan());
-    internal void Bgra(ReadOnlySpan<byte> data,int width,int height)
+    private void Bgra(ReadOnlySpan<byte> data,int width,int height,int left,int top,int spanX,int spanY)
     {
         if(width<=0||height<=0||data.Length!=checked(width*height*4))throw new ArgumentException("Invalid BGRA portrait.");
         var rgb=Input;
@@ -62,11 +62,11 @@ public sealed class PortraitProcessor : IDisposable
         {
             // Cover the input footprint symmetrically. A nearest-neighbour
             // pick at exactly 2x always favoured the lower right pixel.
-            int row=(4*y+1)*height/(Height*4)*width*4;
-            int next=(4*y+3)*height/(Height*4)*width*4;
+            int row=(top+(4*y+1)*spanY/(Height*4))*width*4;
+            int next=(top+(4*y+3)*spanY/(Height*4))*width*4;
             for(int x=0;x<Width;x++)
             {
-                int p=y*Width+x,u=(4*x+1)*width/(Width*4)*4,v=(4*x+3)*width/(Width*4)*4;
+                int p=y*Width+x,u=(left+(4*x+1)*spanX/(Width*4))*4,v=(left+(4*x+3)*spanX/(Width*4))*4;
                 int a=row+u,b=row+v,c=next+u,d=next+v;
                 const float factor=1f/(4*255);
                 rgb[p]=(data[a+2]+data[b+2]+data[c+2]+data[d+2])*factor;
@@ -76,7 +76,7 @@ public sealed class PortraitProcessor : IDisposable
         }
     }
 
-    internal void Nv12(ReadOnlySpan<byte> data,int width,int height,bool hd,bool full)
+    private void Nv12(ReadOnlySpan<byte> data,int width,int height,bool hd,bool full,int left,int y0,int spanX,int spanY)
     {
         if(width<=0||height<=0||((width|height)&1)!=0||data.Length<checked(width*height*3/2))
             throw new ArgumentException("Invalid NV12 portrait.");
@@ -86,12 +86,12 @@ public sealed class PortraitProcessor : IDisposable
         float gu=c*(hd?-.187324f:-.344136f),gv=c*(hd?-.468124f:-.714136f);
         for(int y=0;y<Height;y++)
         {
-            int top=(4*y+1)*height/(Height*4),bottom=(4*y+3)*height/(Height*4);
+            int top=y0+(4*y+1)*spanY/(Height*4),bottom=y0+(4*y+3)*spanY/(Height*4);
             int uv1=(height+top/2)*width,uv2=(height+bottom/2)*width;
             top*=width;bottom*=width;
             for(int x=0;x<Width;x++)
             {
-                int p=y*Width+x,u=(4*x+1)*width/(Width*4),v=(4*x+3)*width/(Width*4);
+                int p=y*Width+x,u=left+(4*x+1)*spanX/(Width*4),v=left+(4*x+3)*spanX/(Width*4);
                 int a=uv1+(u&~1),b=uv1+(v&~1),cc=uv2+(u&~1),d=uv2+(v&~1);
                 float lum=((data[top+u]+data[top+v]+data[bottom+u]+data[bottom+v])*.25f-(full?0:16))*l;
                 float cb=(data[a]+data[b]+data[cc]+data[d])*.25f-128;
@@ -103,18 +103,47 @@ public sealed class PortraitProcessor : IDisposable
         }
     }
 
-    // One small BGRA texture contains both defocused background and coverage.
-    // The sharp foreground never makes a round trip through the network.
-    internal void Evaluate(Span<byte> map,PortraitBackground mode,int amount)
+    private void Predict()
     {
-        ObjectDisposedException.ThrowIf(_disposed,this);
-        if(map.Length!=Bytes||mode is not (PortraitBackground.Blur or PortraitBackground.Cutout))
-            throw new ArgumentException("Invalid portrait treatment.");
         var result=_session.Evaluate(_binding,string.Empty);
         if(!result.Succeeded)throw new InvalidOperationException($"人像分割失败 ({result.ErrorStatus:X8})。");
-        var mask=MemoryMarshal.Cast<byte,float>(_mask);
+    }
+
+    // Sample the original plane again only for a compact distant group.
+    // One session, no frame history. Seeking and linear playback agree.
+    internal void Evaluate(ReadOnlySpan<byte> data,int width,int height,Span<byte> output,PortraitBackground mode,int amount,
+        bool nv12=false,bool hd=false,bool full=false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed,this);
+        if(output.Length!=Bytes||mode is not (PortraitBackground.Blur or PortraitBackground.Cutout))
+            throw new ArgumentException("Invalid portrait treatment.");
+        if(nv12)Nv12(data,width,height,hd,full,0,0,width,height);
+        else Bgra(data,width,height,0,0,width,height);
+        Predict();
+        var mask=MemoryMarshal.Cast<byte,float>(_mask.AsSpan());
         var rgb=Input;
+        var crop=PortraitFocus.Locate(mask,Width,Height);
+        if(crop.Weight>0)
+        {
+            // Before the blur pass, its scratch plane has exactly enough
+            // space for the three full-view colour planes and the prediction.
+            var overview=MemoryMarshal.Cast<Vector4,float>((_scratch??=new Vector4[Area]).AsSpan());
+            var prior=overview[(3*Area)..];
+            mask.CopyTo(prior);rgb.CopyTo(overview);
+            int x=crop.Left*width/Width,y=crop.Top*height/Height;
+            int w=Math.Max(1,crop.Width*width/Width),h=Math.Max(1,crop.Height*height/Height);
+            if(nv12)Nv12(data,width,height,hd,full,x,y,w,h);
+            else Bgra(data,width,height,x,y,w,h);
+            Predict();
+            crop.Merge(prior,mask,Width,Height);
+            prior.CopyTo(mask);overview[..(3*Area)].CopyTo(rgb);
+            PortraitFocus.Support(mask,rgb,crop.Weight);
+        }
+        // One upload. Top half holds blurred RGB and coverage. Bottom half
+        // holds the local colour coefficients for the sharp source pixels.
+        var map=output[..Plane];
         PortraitEdges.Write(mask,rgb,Width,Height,map);
+        PortraitDetail.Build(rgb,Width,Height,map,output[Plane..]);
         if(mode==PortraitBackground.Cutout)return;
         _blur??=new Vector4[Area];
         _scratch??=new Vector4[Area];
@@ -161,9 +190,9 @@ public sealed class PortraitProcessor : IDisposable
     // and final render use the same map directly in the D3D overlay pass.
     public void Process(byte[] pixels,int width,int height,byte[] destination,PortraitBackground mode,int amount)
     {
-        Bgra(pixels,width,height);
         _map??=new byte[Bytes];
-        Evaluate(_map,mode,amount);
+        Evaluate(pixels,width,height,_map,mode,amount);
+        var hints=MemoryMarshal.Cast<byte,uint>(_map.AsSpan(Plane));
         if(destination.Length!=pixels.Length)throw new ArgumentException("Invalid destination.");
         var src=MemoryMarshal.Cast<byte,uint>(pixels.AsSpan());
         var dst=MemoryMarshal.Cast<byte,uint>(destination.AsSpan());
@@ -186,6 +215,14 @@ public sealed class PortraitProcessor : IDisposable
                     return float.Lerp(a,b,v);
                 }
                 float coverage=Tap(offset+3);
+                int model=offset/4;
+                if(hints[model]!=PortraitDetail.Neutral||hints[model+1]!=PortraitDetail.Neutral||
+                   hints[model+Width]!=PortraitDetail.Neutral||hints[model+Width+1]!=PortraitDetail.Neutral)
+                {
+                    int j=offset+Plane;
+                    coverage=255*PortraitDetail.Refine(Tap(j),Tap(j+1),Tap(j+2),Tap(j+3),
+                        coverage*(1f/255),pixels[i],pixels[i+1],pixels[i+2]);
+                }
                 if(coverage>=254.5f){dst[i/4]=src[i/4]|0xff000000u;continue;}
                 if(remove && coverage<.5f){dst[i/4]=0;continue;}
                 float alpha=coverage*(1f/255);

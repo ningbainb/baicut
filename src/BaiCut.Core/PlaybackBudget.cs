@@ -1,13 +1,29 @@
 namespace BaiCut.Core;
 
-// Written by the playback clock, read by the single project indexer.
-// No timer, UI callbacks or synchronization on the video delivery path.
+// The UI clock and direct renderer each publish their own timestamp.
+// Only the background indexer reads both. The video path never waits.
 public sealed class PlaybackBudget
 {
     private long _since=-1,_last=-1,_moved=-1,_position,_until=-1;
+    private long _delivered=-1;
+    public void Delivered(long pts)=>Volatile.Write(ref _delivered,pts);
+
+    // Direct playback only. Reserve about five 60 Hz frames for the
+    // media pipeline. One short yield is advisory, never a decoder reset.
+    public bool DeferBlock(long now)
+    {
+        if(!Allows(now))return false;
+        long head=Volatile.Read(ref _delivered);
+        long age=now-Volatile.Read(ref _last);
+        if(head<0||age is <0 or >90)return false;
+        long ahead=head-Volatile.Read(ref _position)-age*90;
+        return ahead is >=-9000 and <7200;
+    }
+
     public void Reset()
     {
         _since=_last=_moved=-1;
+        Volatile.Write(ref _delivered,-1);
         Volatile.Write(ref _until,-1);
     }
 
@@ -21,7 +37,7 @@ public sealed class PlaybackBudget
             Volatile.Write(ref _until,-1);
         }
         if(position!=_position)_moved=now;
-        _last=now;_position=position;
+        Volatile.Write(ref _position,position);Volatile.Write(ref _last,now);
         if(now-_since>=1200)Volatile.Write(ref _until,now+90);
     }
 

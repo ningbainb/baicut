@@ -8,7 +8,7 @@ namespace BaiCut.Media.Windows;
 // Upload once per decoded picture. Moving the inset never re-runs the network.
 internal sealed class MatteTexture : IDisposable
 {
-    internal static readonly CaptureSize Size=new(PortraitProcessor.Width,PortraitProcessor.Height);
+    internal static readonly CaptureSize Size=new(PortraitProcessor.Width,PortraitProcessor.Height*2);
     private readonly ID3D11Texture2D _image;
     internal readonly ID3D11ShaderResourceView View;
     internal MatteTexture(ID3D11Device device)
@@ -18,7 +18,7 @@ internal sealed class MatteTexture : IDisposable
         catch{_image.Dispose();throw;}
     }
     internal void Upload(ID3D11DeviceContext context,byte[] pixels)=>
-        context.UpdateSubresource<byte>(pixels.AsSpan(),_image,0,PortraitProcessor.Width*4,0);
+        context.UpdateSubresource<byte>(pixels.AsSpan(0,PortraitProcessor.Bytes),_image,0,PortraitProcessor.Width*4,0);
     public void Dispose(){View.Dispose();_image.Dispose();}
 }
 
@@ -29,7 +29,8 @@ internal sealed class PortraitMatte : IDisposable
     private readonly OverlayBatch _reduce;
     private readonly ID3D11Texture2D _small,_staging;
     private readonly PortraitProcessor _model;
-    private readonly byte[] _pixels=new byte[PortraitProcessor.Bytes];
+    private const int SampleWidth=PortraitProcessor.Width*2,SampleHeight=PortraitProcessor.Height*2;
+    private readonly byte[] _pixels=new byte[SampleWidth*SampleHeight*4];
     private readonly MatteTexture _texture;
     private (Guid Id,long Pts,PortraitBackground Mode,int Amount)? _last;
 
@@ -40,7 +41,7 @@ internal sealed class PortraitMatte : IDisposable
             _model=new();
             _texture=new(gpu);
             _reduce=new(gpu);
-            _small=ExportVideoPlane.Surface(gpu,MatteTexture.Size);
+            _small=ExportVideoPlane.Surface(gpu,new(SampleWidth,SampleHeight));
             var desc=_small.Description;
             desc.Usage=ResourceUsage.Staging;
             desc.BindFlags=BindFlags.None;
@@ -56,7 +57,7 @@ internal sealed class PortraitMatte : IDisposable
         var style=clip.Portrait!;
         var next=(clip.MediaId,pts.GetValueOrDefault(),style.Background,style.BlurAmount);
         if(pts!=null && _last==next)return _texture;
-        const int w=PortraitProcessor.Width,h=PortraitProcessor.Height;
+        const int w=SampleWidth,h=SampleHeight;
         _reduce.Begin(_small);
         _reduce.Paint(source,new(0,0,w,h),opaque:true,planar:planar);
         _reduce.Submit(context);
@@ -69,8 +70,7 @@ internal sealed class PortraitMatte : IDisposable
                 Marshal.Copy(mapped.DataPointer+(int)(i*mapped.RowPitch),_pixels,i*w*4,w*4);
         }
         finally{context.Unmap(_staging,0);}
-        _model.Bgra(_pixels,w,h);
-        _model.Evaluate(_pixels,style.Background,style.BlurAmount);
+        _model.Evaluate(_pixels,w,h,_pixels.AsSpan(0,PortraitProcessor.Bytes),style.Background,style.BlurAmount);
         // Record in layer order. Two portraits in one batch must not both
         // sample the last update made on the immediate context.
         _texture.Upload(batch,_pixels);

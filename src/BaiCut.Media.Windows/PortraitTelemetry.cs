@@ -8,10 +8,11 @@ namespace BaiCut.Media.Windows;
 public static class PortraitTelemetry
 {
     private readonly record struct Row(long Clock,long Entry,long Stamp,int Width,int Height,double X,double Y,double Zoom,int Gc,long Pause);
-    private static readonly List<(long Qpc,long Media)> Clocks=[];
-    public static void Position(long media)
+    private static readonly List<(long Qpc,long Media,int Indexing,int Deferrals)> Clocks=[];
+    public static void Position(long media,OriginalFrames? index)
     {
-        lock(Rows)if(_active&&Clocks.Count<40000)Clocks.Add((Stopwatch.GetTimestamp(),media));
+        lock(Rows)if(_active&&Clocks.Count<40000)
+            Clocks.Add((Stopwatch.GetTimestamp(),media,index?.ScanActive==true?1:0,index?.Deferrals??0));
     }
     private static readonly List<Row> Rows=[];
     private static bool _active;
@@ -56,10 +57,11 @@ public static class PortraitTelemetry
         var work=new double[delta.Length];
         var lead=new double[delta.Length];
         var idle=new double[delta.Length];
-        int j=0,collections=0;
+        int j=0,collections=0,indexSlow=0;
+        double leastReserve=double.MaxValue;
         using(var output=new StreamWriter(path))
         {
-            output.WriteLine("pts90,delta90,wallMs,deliveryWaitMs,effectMs,aheadMs,clockAgeMs,gc,pauseMs");
+            output.WriteLine("pts90,delta90,wallMs,deliveryWaitMs,effectMs,aheadMs,clockAgeMs,gc,pauseMs,priorReserveMs,indexBusy,deferrals");
             for(int i=0;i<delta.Length;i++)
             {
                 var a=samples[i];var b=samples[i+1];
@@ -68,15 +70,22 @@ public static class PortraitTelemetry
                 lead[i]=(b.Stamp-Clocks[j].Media)/90d-age;
                 work[i]=Ms(b.Clock-b.Entry);
                 idle[i]=Ms(b.Entry-a.Clock);
+                double prior=lead[i]-delta[i].dt/90d;
+                leastReserve=Math.Min(leastReserve,prior);
                 if(delta[i].ms>50&&a.Gc!=b.Gc)collections++;
-                output.WriteLine(FormattableString.Invariant($"{b.Stamp},{b.Stamp-a.Stamp},{delta[i].ms:F3},{idle[i]:F3},{work[i]:F3},{lead[i]:F3},{age:F3},{b.Gc-a.Gc},{(b.Pause-a.Pause)/10000d:F3}"));
+                if(delta[i].ms>50&&Clocks[j].Indexing!=0)indexSlow++;
+                output.WriteLine(FormattableString.Invariant($"{b.Stamp},{b.Stamp-a.Stamp},{delta[i].ms:F3},{idle[i]:F3},{work[i]:F3},{lead[i]:F3},{age:F3},{b.Gc-a.Gc},{(b.Pause-a.Pause)/10000d:F3},{prior:F3},{Clocks[j].Indexing},{Clocks[j].Deferrals}"));
             }
         }
+        var clockIntervals=Clocks.Zip(Clocks.Skip(1),(a,b)=>Ms(b.Qpc-a.Qpc)).Order().ToArray();
         var slow=Enumerable.Range(0,delta.Length).Where(i=>delta[i].ms>50).ToArray();
         var workOrder=work.Order().ToArray();
         int moves=delta.Count(v=>v.moved),zooms=delta.Count(v=>v.zoomed);
         if(duration<=0||moves==0||zooms==0)throw new InvalidDataException("No pointer or zoom motion reached the renderer.");
         return JsonSerializer.Serialize(new{
+            leastReserve=Round(leastReserve),indexSlow,deferrals=Clocks[^1].Deferrals-Clocks[0].Deferrals,
+            timerP95=clockIntervals.Length==0?0:Round(clockIntervals[(int)(clockIntervals.Length*.95)]),
+            burst=wall.Count(v=>v<3),over30=wall.Count(v=>v>30),over45=wall.Count(v=>v>45),
             allocatedMiB=Round(allocated/1048576d),gc=g0,full=g2,pauseMs=Round(pauseMs),
             insideOver50=work.Count(v=>v>50),waitOver50=idle.Count(v=>v>50),
             work95=Round(workOrder[(int)(work.Length*.95)]),workMax=Round(workOrder[^1]),waitMax=Round(idle.Max()),
@@ -90,6 +99,16 @@ public static class PortraitTelemetry
             repeated=delta.Count(v=>v.dt<=0),moves,zooms
         });
     }
+}
+
+public sealed partial class OriginalFrames
+{
+    private volatile bool _scanning;
+    private int _deferrals;
+    internal bool ScanActive=>_scanning;
+    internal int Deferrals=>Volatile.Read(ref _deferrals);
+    partial void Scanning(bool active)=>_scanning=active;
+    partial void DeferredBlock()=>Interlocked.Increment(ref _deferrals);
 }
 
 public sealed partial class AngleSurface

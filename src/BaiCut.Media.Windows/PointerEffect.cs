@@ -105,6 +105,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     private ID2D1Layer? _depthLayer;
     private float _depthW, _depthH;
     private FollowTrack? _camera;
+    private PlaybackBudget? _playbackBudget;
     private ScreenOptics? _optics;
     private LensFinish _finish;
     private SpatialPlan? _spatial;
@@ -121,6 +122,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
+        _playbackBudget=properties.TryGetValue("playbackBudget",out var budget)?budget as PlaybackBudget:null;
         _regionPlan=properties.TryGetValue("regions",out var regions) ? regions as RegionPlan : null;
         _spatial = properties.TryGetValue("spatial", out var plan) ? plan as SpatialPlan : null;
         _finish = new((LensMaterial)(int)properties["optics"], (int)properties["strength"], (int)properties["scanlines"]);
@@ -216,6 +218,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     {
         long t=EditSession.Ticks(time);
         Render(source,output,t);
+        _playbackBudget?.Delivered(t);
         ProbePresented(t,output);
     }
 

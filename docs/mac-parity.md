@@ -1,5 +1,7 @@
 # Windows 与 DogSC 的功能对照
 
+**Alpha 33 本机体验**　BaiCut 独立优化了[远景和边缘](guide.md#alpha-33-本机体验--远景和边缘)，保留原有取景、鼠标联动和工程格式。另见[本机评测](release-check.md#alpha-33-本机体验)。
+
 **Alpha 32 本机体验**　继续沿用同一套取景和运镜，针对 Windows 设备的自动曝光优先级、4K 播放回调和 AI 轮廓采样做优化。参见[摄像头帧率](guide.md#alpha-32-本机体验--摄像头帧率)和[本机验证](release-check.md#alpha-32-本机体验)。
 
 **Alpha 31 本机体验**　沿用 DogSC 的人像构图和指针运动，在 Windows 上新增[本机背景分割](guide.md#alpha-31-本机体验--ai-人像)。录制时可预览，录完可改，虚化强度可调。此项为 BaiCut 扩展，使用工程格式 16。

@@ -5,6 +5,23 @@ namespace BaiCut.Core.Tests;
 public sealed class PlaybackBudgetTests
 {
     [Fact]
+    public void IndexYieldsOnlyWhileTheLivePlayerIsRunningOutOfFrames()
+    {
+        var budget=new PlaybackBudget();
+        for(int n=0;n<=60;n++)budget.Tick(n*20,n*1800,1);
+        Assert.False(budget.DeferBlock(1200)); // no direct renderer
+        budget.Delivered(118800);
+        Assert.False(budget.DeferBlock(1200)); // 120 ms ready
+        Assert.True(budget.DeferBlock(1250));  // 70 ms left
+        budget.Delivered(123300);
+        Assert.False(budget.DeferBlock(1250));
+        budget.Reset();
+        Assert.False(budget.DeferBlock(1300));
+        budget.Tick(1300,1000,1);
+        Assert.False(budget.DeferBlock(1300));
+    }
+
+    [Fact]
     public void IndexingNeedsSteadyPlaybackAndExpiresWithoutUiPulses()
     {
         var budget=new PlaybackBudget();

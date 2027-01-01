@@ -423,7 +423,10 @@ internal sealed partial class EditorWindow
                 var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
                 if (_closed || generation != _revision) return;
                 foreach (var effect in sequence.Clips[0].VideoEffectDefinitions)
+                {
+                    _originalFrames?.ObservePlayback(effect.Properties);
                     player.AddVideoEffect(effect.ActivatableClassId,false,effect.Properties);
+                }
                 _media = MediaSource.CreateFromStorageFile(file);
                 Program.Trace("Direct local decoder");
             }
@@ -759,7 +762,7 @@ internal sealed partial class EditorWindow
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
         long tick=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
 #if BAICUT_DIAGNOSTICS
-        PortraitTelemetry.Position(tick);
+        PortraitTelemetry.Position(tick,_originalFrames);
 #endif
         // Keep the correct paused image until playback has advanced on
         // the new clock. Otherwise a stale frame flashes after a long seek.

@@ -84,8 +84,10 @@ internal sealed class SeekReferences : IDisposable
             return true;
         }
     }
+    internal volatile bool Playing;
     internal void ReleaseScratch()
     {
+        if(_writeBuffer==null)return;
         _writeBuffer=null;
         for(int n=0;n<Lanes;n++)_candidates[n]=new();
     }
@@ -145,7 +147,13 @@ internal sealed class SeekReferences : IDisposable
                 candidates[key]=pieces[i];
             }
         }
-        try{Parallel.For(0,Lanes,Pack);}
+        // Keep compression on the below-normal index thread during
+        // playback. Foreground restores still use every decompression lane.
+        try
+        {
+            if(Playing)for(int i=0;i<Lanes;i++)Pack(i);
+            else Parallel.For(0,Lanes,Pack);
+        }
         catch
         {
             ReleaseScratch();
