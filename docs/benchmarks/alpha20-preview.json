@@ -1,0 +1,413 @@
+{
+  "date": "2026-12-31",
+  "platform": "Windows 11 x64 / AMD Ryzen 7 6800H / Radeon Graphics / 120 Hz",
+  "reference": {
+    "windows": "151954a2e0487fff6f7cd956fa44dbd97a58ca9f",
+    "mac": "81b45fb3f5818812ffa73ea0c754b34aabda4469"
+  },
+  "fixture": {
+    "originalSeconds": 24,
+    "screenSha256": "B8455D550CBFE73AFADA2C65735DB6263A9FCF84489AFE820745E0722B333480",
+    "insetSha256": "56EEF0AA7DCE407E5E1DEE012FA0893F5FBC20AF90F5DC41015418C039818954",
+    "longGop": "120s repeats the 24s H.264 stream by remux, no re-encode. 4K60 plus 960x540, 480x270 and 640x360 overlays at 30 fps.",
+    "shortGop": "600s repeats the 24s screen re-encoded with -g 8 -bf 0. Three independent overlay files. No seek index or proxy."
+  },
+  "method": "Request to WGC capture of a simultaneous colour transition across all active video regions. Times are ms, target positions are seconds. Index build wall time includes pauses. A colour match is a scene marker, not a guarantee of every pixel or input-to-display latency. Window capture cadence is distinct from the 30 Hz binary PiP marker. Playback sampled for about eight seconds.",
+  "runs": [
+    {
+      "version": "alpha.19",
+      "seconds": 24,
+      "gop": 60,
+      "mode": "archive-dynamic",
+      "composition": [1920, 1080],
+      "pausedResolution": [3840, 2160],
+      "clips": 500,
+      "overlays": 1,
+      "sourceFps": 60,
+      "pointerSamples": 2880,
+      "proxies": 0,
+      "shortGop": false,
+      "extraWaitForIndexMs": 0,
+      "indexWorkerWallMs": 7250,
+      "indexedFrames": 631,
+      "mainIndexHits": 11,
+      "indexBytes": 268208473,
+      "playbackClock": 1.0001,
+      "playbackCpuPct": 8.3,
+      "peakWorkingMiB": 1893.9,
+      "memory": [
+        {
+          "phase": "idle",
+          "workingMiB": 171.77,
+          "privateMiB": 110.75
+        },
+        {
+          "phase": "source-ready",
+          "workingMiB": 1302.7,
+          "privateMiB": 1334
+        },
+        {
+          "phase": "500-clips",
+          "workingMiB": 1278.7,
+          "privateMiB": 1294.91
+        },
+        {
+          "phase": "playback",
+          "workingMiB": 1201.52,
+          "privateMiB": 1165.66
+        },
+        {
+          "phase": "seek-8",
+          "workingMiB": 1529.73,
+          "privateMiB": 1519.59
+        },
+        {
+          "phase": "seek-16",
+          "workingMiB": 1502.76,
+          "privateMiB": 1522.85
+        },
+        {
+          "phase": "seek-24",
+          "workingMiB": 1778.98,
+          "privateMiB": 1820.07
+        },
+        {
+          "phase": "idle-after",
+          "workingMiB": 1643.96,
+          "privateMiB": 1681.88
+        }
+      ],
+      "targets": [1.45, 8.45, 15.45, 22.45, 5.45, 12.45, 19.45, 2.45, 9.45, 16.45, 23.45, 6.45, 13.45, 20.45, 3.45, 10.45, 17.45, 0.45, 7.45, 14.45, 21.45, 4.45, 11.45, 18.45],
+      "visible": {
+        "requests": 24,
+        "matches": 24,
+        "milliseconds": [51.47, 33.12, 351.57, 160.27, 71.94, 271.05, 153.45, 65.62, 37.91, 295.4, 154.78, 54.97, 280.85, 149.25, 61.36, 37.58, 204.37, 73.44, 41.08, 207.19, 148.49, 67.05, 208.96, 151.31],
+        "under100": 11,
+        "p50Ms": 148.49,
+        "p95Ms": 295.4,
+        "maxMs": 351.57
+      }
+    },
+    {
+      "version": "alpha.20",
+      "seconds": 24,
+      "gop": 60,
+      "mode": "indexed",
+      "composition": [1920, 1080],
+      "pausedResolution": [3840, 2160],
+      "clips": 500,
+      "overlays": 1,
+      "sourceFps": 60,
+      "pointerSamples": 2880,
+      "proxies": 0,
+      "shortGop": false,
+      "extraWaitForIndexMs": 10062,
+      "indexWorkerWallMs": 23074,
+      "indexedFrames": 1440,
+      "mainIndexHits": 24,
+      "indexBytes": 616666392,
+      "playbackClock": 1,
+      "playbackCpuPct": 5.31,
+      "peakWorkingMiB": 1819.51,
+      "memory": [
+        {
+          "phase": "idle",
+          "workingMiB": 172.58,
+          "privateMiB": 110.33
+        },
+        {
+          "phase": "source-ready",
+          "workingMiB": 1175.03,
+          "privateMiB": 1208.79
+        },
+        {
+          "phase": "500-clips",
+          "workingMiB": 1252.6,
+          "privateMiB": 1246.6
+        },
+        {
+          "phase": "playback",
+          "workingMiB": 981.36,
+          "privateMiB": 924.47
+        },
+        {
+          "phase": "index-ready",
+          "workingMiB": 1393.28,
+          "privateMiB": 1362.32
+        },
+        {
+          "phase": "seek-8",
+          "workingMiB": 1422.34,
+          "privateMiB": 1404.2
+        },
+        {
+          "phase": "seek-16",
+          "workingMiB": 1393.84,
+          "privateMiB": 1379.46
+        },
+        {
+          "phase": "seek-24",
+          "workingMiB": 1245.62,
+          "privateMiB": 1230.46
+        },
+        {
+          "phase": "idle-after",
+          "workingMiB": 1227.73,
+          "privateMiB": 1211.83
+        }
+      ],
+      "targets": [1.45, 8.45, 15.45, 22.45, 5.45, 12.45, 19.45, 2.45, 9.45, 16.45, 23.45, 6.45, 13.45, 20.45, 3.45, 10.45, 17.45, 0.45, 7.45, 14.45, 21.45, 4.45, 11.45, 18.45],
+      "visible": {
+        "requests": 24,
+        "matches": 24,
+        "milliseconds": [60.92, 40.06, 30.39, 26.94, 24.72, 29.58, 25.86, 29.99, 29.09, 26.28, 23.46, 28.27, 25.26, 30.65, 27.6, 23.87, 30.94, 29.08, 28.71, 25.27, 30.46, 27.42, 32.35, 28.87],
+        "under100": 24,
+        "p50Ms": 28.71,
+        "p95Ms": 40.06,
+        "maxMs": 60.92
+      }
+    },
+    {
+      "version": "alpha.20",
+      "seconds": 120,
+      "gop": 60,
+      "mode": "indexed",
+      "windowSamples": {
+        "frames": 474,
+        "p95IntervalMs": 25.05,
+        "maxIntervalMs": 33.4
+      },
+      "composition": [1920, 1080],
+      "pausedResolution": [3840, 2160],
+      "clips": 500,
+      "overlays": 3,
+      "sourceFps": 60,
+      "pointerSamples": 14400,
+      "proxies": 0,
+      "shortGop": false,
+      "extraWaitForIndexMs": 52271,
+      "indexWorkerWallMs": 68685,
+      "indexedFrames": 7200,
+      "mainIndexHits": 24,
+      "indexBytes": 3083331960,
+      "playbackClock": 1.0001,
+      "playbackCpuPct": 7.75,
+      "peakWorkingMiB": 1992.66,
+      "memory": [
+        {
+          "phase": "idle",
+          "workingMiB": 172.17,
+          "privateMiB": 111.14
+        },
+        {
+          "phase": "source-ready",
+          "workingMiB": 1313.11,
+          "privateMiB": 1232.62
+        },
+        {
+          "phase": "500-clips",
+          "workingMiB": 1227.39,
+          "privateMiB": 1152.5
+        },
+        {
+          "phase": "playback",
+          "workingMiB": 1103.71,
+          "privateMiB": 1028.22
+        },
+        {
+          "phase": "index-ready",
+          "workingMiB": 1527.5,
+          "privateMiB": 1489.27
+        },
+        {
+          "phase": "seek-8",
+          "workingMiB": 1552.74,
+          "privateMiB": 1529.25
+        },
+        {
+          "phase": "seek-16",
+          "workingMiB": 1523.14,
+          "privateMiB": 1499.27
+        },
+        {
+          "phase": "seek-24",
+          "workingMiB": 1375.79,
+          "privateMiB": 1351.5
+        },
+        {
+          "phase": "idle-after",
+          "workingMiB": 1338.34,
+          "privateMiB": 1309.02
+        }
+      ],
+      "motion": {
+        "seconds": 8.01,
+        "changesPerSecond": 25.95,
+        "longestObservedIntervalMs": 108.5,
+        "intervalsOver100ms": 8
+      },
+      "duringBuild": {
+        "targets": [73.45, 104.45, 15.45, 46.45, 5.45, 36.45],
+        "indexed": [false, false, false, false, false, false],
+        "expected": 6,
+        "matches": 6,
+        "missing": [],
+        "milliseconds": [265.97, 178.14, 181.26, 177.49, 179.48, 172.11],
+        "median": 178.14,
+        "p95": 265.97,
+        "maximum": 265.97,
+        "motionSeconds": 8.01,
+        "pulseRate": 25.95,
+        "longestPulseMs": 108.5,
+        "gaps100ms": 8
+      },
+      "targets": [73.45, 104.45, 15.45, 46.45, 5.45, 36.45, 67.45, 26.45, 57.45, 88.45, 119.45, 78.45, 109.45, 20.45, 99.45, 10.45, 41.45, 0.45, 31.45, 62.45, 93.45, 52.45, 83.45, 114.45],
+      "visible": {
+        "requests": 24,
+        "matches": 24,
+        "milliseconds": [59.66, 33.99, 34.29, 38.22, 31.31, 34.84, 34.18, 37.08, 31.11, 31.48, 33.92, 32.81, 32.89, 32.39, 32.86, 41.06, 35.91, 35.37, 36.92, 39.4, 32.86, 33.2, 32.75, 32.46],
+        "under100": 24,
+        "p50Ms": 33.92,
+        "p95Ms": 41.06,
+        "maxMs": 59.66
+      }
+    },
+    {
+      "version": "alpha.20",
+      "seconds": 600,
+      "gop": 8,
+      "mode": "direct",
+      "windowSamples": {
+        "frames": 470,
+        "p95IntervalMs": 25.05,
+        "maxIntervalMs": 33.4
+      },
+      "composition": [1920, 1080],
+      "pausedResolution": [3840, 2160],
+      "clips": 500,
+      "overlays": 3,
+      "sourceFps": 60,
+      "pointerSamples": 72000,
+      "proxies": 0,
+      "shortGop": true,
+      "extraWaitForIndexMs": 0,
+      "indexWorkerWallMs": 156,
+      "indexedFrames": 0,
+      "mainIndexHits": 0,
+      "indexBytes": 0,
+      "playbackClock": 1,
+      "playbackCpuPct": 7.6,
+      "peakWorkingMiB": 1716.08,
+      "memory": [
+        {
+          "phase": "idle",
+          "workingMiB": 172.76,
+          "privateMiB": 110.62
+        },
+        {
+          "phase": "source-ready",
+          "workingMiB": 1303.07,
+          "privateMiB": 1332.11
+        },
+        {
+          "phase": "500-clips",
+          "workingMiB": 1193.93,
+          "privateMiB": 1375.95
+        },
+        {
+          "phase": "playback",
+          "workingMiB": 1047,
+          "privateMiB": 1187.18
+        },
+        {
+          "phase": "seek-8",
+          "workingMiB": 1465.71,
+          "privateMiB": 1620.76
+        },
+        {
+          "phase": "seek-16",
+          "workingMiB": 1293.31,
+          "privateMiB": 1445.76
+        },
+        {
+          "phase": "seek-24",
+          "workingMiB": 1295.17,
+          "privateMiB": 1447.74
+        },
+        {
+          "phase": "idle-after",
+          "workingMiB": 1125.67,
+          "privateMiB": 1268.55
+        }
+      ],
+      "motion": {
+        "seconds": 8,
+        "changesPerSecond": 27.62,
+        "longestObservedIntervalMs": 108.48,
+        "intervalsOver100ms": 2
+      },
+      "targets": [73.45, 584.45, 495.45, 406.45, 365.45, 276.45, 187.45, 146.45, 57.45, 568.45, 479.45, 438.45, 349.45, 260.45, 219.45, 130.45, 41.45, 0.45, 511.45, 422.45, 333.45, 292.45, 203.45, 114.45],
+      "visible": {
+        "requests": 24,
+        "matches": 24,
+        "milliseconds": [78.14, 50.59, 76.29, 42.36, 67.82, 51.5, 76.08, 63.02, 76.42, 49.94, 75.95, 59.3, 69.6, 53.6, 71.03, 61.7, 72.47, 49.2, 69.46, 55.89, 65.56, 42.65, 67.75, 61.55],
+        "under100": 24,
+        "p50Ms": 63.02,
+        "p95Ms": 76.42,
+        "maxMs": 78.14
+      }
+    }
+  ],
+  "regressions": {
+    "retainedObservations": [
+      "First 120s iteration lost the first frame due to late swap-chain sizing. The capture marker also interrupted a background page without resumption.",
+      "A first 600s run reached 102.54 ms on its first seek. The short-GOP path now warms overlay converters and the full-bleed path skips the occluded backdrop.",
+      "Before playback priority, a 24s run used 1398.20 MiB during playback. An early foreground/background decoder overlap reached 1936.08 MiB peak."
+    ],
+    "multitrack": [
+      "marquee",
+      "move",
+      "undo and redo",
+      "mute copy",
+      "move to inset",
+      "promote",
+      "swap across cuts",
+      "save and reopen schema 14",
+      "export and sample four pairs of regions"
+    ],
+    "releaseTests": {
+      "core": 189,
+      "intelligence": 40
+    }
+  },
+  "capture": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1798,
+        "samplesSubmitted": 1798,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.692,
+        "intervalP99Ms": 16.693,
+        "longestIntervalMs": 16.694
+      },
+      "displayHz": 120,
+      "sourcePresents": 1838,
+      "wallSeconds": 31.72,
+      "processCpuPercent": 0.98,
+      "peakWorkingSetMiB": 187.2
+    },
+    "decodedFrames": 1798,
+    "targetFps": 60,
+    "bitrateMbps": 23.98,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.93,
+    "fileBytes": 89929353
+  }
+}

@@ -115,6 +115,7 @@ internal static class Native
         return false;
     }
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll")] internal static extern bool GetClientRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder title, int count);
@@ -137,6 +138,13 @@ internal static class Native
         if (window == 0) return;
         ShowWindow(window, 9);
         SetForegroundWindow(window);
+    }
+
+    internal static Rect? WorkAt(PointInt32 point)
+    {
+        var monitor=MonitorFromPoint(point,0);
+        var info=new MonitorInfo {Size=Marshal.SizeOf<MonitorInfo>()};
+        return monitor!=0 && GetMonitorInfo(monitor,ref info)?info.Work:null;
     }
 
     internal static Rect WorkArea(nint hwnd)
@@ -234,6 +242,11 @@ internal static class Native
         }, 0);
         return result;
     }
+
+    internal static bool StillWindow(SourceChoice source) => !source.Display && source.Handle!=0 &&
+        source.ProcessId!=0 && GetWindowThreadProcessId(source.Handle,out var pid)!=0 && pid==source.ProcessId &&
+        IsWindowVisible(source.Handle) && !IsIconic(source.Handle) &&
+        (DwmGetWindowAttribute(source.Handle,14,out int cloaked,4)!=0 || cloaked==0);
 
     internal static List<SourceChoice> ListWindows()
     {

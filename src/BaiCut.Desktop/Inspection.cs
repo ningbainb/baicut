@@ -9,6 +9,9 @@ internal static class Inspection
 {
     public static async Task SaveAsync(FrameworkElement root, string folder, string name, int width = 0)
     {
+        for(int i=0;i<50 && (!root.IsLoaded || root.ActualWidth<=0 || root.ActualHeight<=0);i++)await Task.Delay(25);
+        if(!root.IsLoaded || root.ActualWidth<=0 || root.ActualHeight<=0)
+            throw new InvalidOperationException("Missing layout before rendering "+name);
         var bitmap = new RenderTargetBitmap();
         if (width>0)
         {

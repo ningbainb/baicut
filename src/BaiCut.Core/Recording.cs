@@ -165,7 +165,16 @@ public sealed class RecorderFlow
         if (valid) Phase = next;
         return valid;
     }
-    public bool Begin() => Enter(Phase is RecorderPhase.Idle or RecorderPhase.Review, RecorderPhase.Picking);
+    public long Generation {get;private set;}
+    public bool Begin()
+    {
+        if(!Enter(Phase is RecorderPhase.Idle or RecorderPhase.Review,RecorderPhase.Picking))return false;
+        Generation++;
+        return true;
+    }
+    public bool Finish(long generation,TakeEnd action)=>generation==Generation &&
+        (action==TakeEnd.Save || action is TakeEnd.Restart or TakeEnd.Discard && Phase is RecorderPhase.Live or RecorderPhase.Paused)
+        && Stop();
     public bool Arm() => Enter(Phase == RecorderPhase.Picking, RecorderPhase.Countdown);
     public bool Start() => Enter(Phase == RecorderPhase.Countdown, RecorderPhase.Starting);
     public bool Live() => Enter(Phase == RecorderPhase.Starting, RecorderPhase.Live);

@@ -8,9 +8,29 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
+    private void QuickTrim(bool left,long point,bool primary=false)
+    {
+        if(!Ready || _dialog)return;
+        if(GroupActive){Notify("按 Esc 退出跨轨选择后再快剪。");return;}
+        bool subtitle=!primary && _tab==Inspector.Captions;
+        bool overlay=!primary && _tab is Inspector.Layers or Inspector.Motion && _chosenLayer.HasValue;
+        if(subtitle?_cueLocked:!overlay && _clipLocked)
+        {Notify(subtitle?"字幕轨已锁定。":"画面轨已锁定。");return;}
+        var cue=subtitle?Edit.Dialogue.At(point)?.Id:null;
+        if(subtitle && !cue.HasValue){Notify("请把播放头移到要裁剪的字幕内。");return;}
+        PausePlayback();
+        if(!_session!.QuickTrim(point,left,out var next,overlay?_chosenLayer:null,cue))
+        {Notify("请将播放头移到目标片段内部，至少保留一帧。");return;}
+        _rangeAnchor=null;
+        if(subtitle)_cueId=cue;
+        Changed(next);
+    }
+
     private void Change(EditOp op)
     {
         if (!Ready) return;
+        if(op is EditOp.CutLeft or EditOp.CutRight){QuickTrim(op==EditOp.CutLeft,_position);return;}
+        if(GroupActive){Notify("请先按 Esc 取消跨轨选择，再编辑单个片段。");return;}
         if (_clipLocked) { Notify("画面轨已锁定。"); return; }
         var s = _session!;
         var start = Edit.At(s.Selected);
@@ -21,8 +41,6 @@ internal sealed partial class EditorWindow
             EditOp.Duplicate => s.Duplicate(),
             EditOp.MoveLeft => s.Move(-1),
             EditOp.MoveRight => s.Move(1),
-            EditOp.CutLeft => s.Trim(_position - start, 0),
-            EditOp.CutRight => s.Trim(0, start + s.Selection.Length - _position),
             _ => false
         };
         if (!changed)
@@ -38,8 +56,6 @@ internal sealed partial class EditorWindow
         long target = op switch
         {
             EditOp.Split => _position,
-            EditOp.CutLeft => start,
-            EditOp.CutRight => Math.Max(start, _position - 3000),
             EditOp.Delete => Math.Min(start, Math.Max(0, s.Current.Duration - 3000)),
             _ => s.Current.At(s.Selected)
         };
@@ -57,6 +73,14 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
+        if(_groupState!=null && _groupState!=Edit)ClearGroup();
+        if(_loadedEdit is {} active && ReferenceEquals(active.Clips,Edit.Clips))
+        {
+            _loadedEdit=Edit;
+            UpdateEditor();
+            if(position!=_position)Seek(position);
+            return;
+        }
         if (_loadedEdit is { } old && _player != null && _sequence != null && !_opening && !_compareOriginal &&
             EditorMedia.UpdateEffectPreview(_sequence,old,Edit))
         {
@@ -108,13 +132,11 @@ internal sealed partial class EditorWindow
 
     private void AddPointAt(long at)
     {
-        if (!Ready) return;
-        var sample = Edit.Map.Resolve(Math.Clamp(at, 0, Math.Max(0, Edit.Duration - 1)));
-        if (sample is not { } point) return;
-        var mark = new EditorMark(point.SourceId, point.Ticks);
-        if (!_marks.Contains(mark)) { _marks.Add(mark); _metadataChange = true; }
-        _tab = Inspector.Marks;
-        UpdateEditor();
+        if (!Ready || Working)return;
+        long t=Math.Clamp(at,0,Edit.Duration-1);
+        _tab=Inspector.Marks;
+        if(_session!.EditMarker(null,t,t,null))MarkerChanged();
+        else DrawInspector();
     }
 
     private async Task PasteAttributesDialogAsync()
@@ -154,12 +176,8 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
-    private IEnumerable<(EditorMark Mark, long Stamp)> VisibleMarks()
-    {
-        if (_session == null) yield break;
-        foreach (var m in _marks)
-            foreach (var point in Edit.Map.Occurrences(m.SourceId, m.Ticks)) yield return (m, point.Ticks);
-    }
+    private IEnumerable<MarkerPosition> VisibleMarks(long from=0,long until=long.MaxValue) =>
+        _session==null ? [] : Edit.Markers.Occurrences(Edit,from,until);
 
     private Inspector? _renderedTab;
     private void DrawInspector()
@@ -287,16 +305,7 @@ internal sealed partial class EditorWindow
                 }
                 break;
             case Inspector.Marks:
-                column.Children.Add(Word("添加时间标记", "添加时间标记", AddPoint, 0, "\uE7C3", false, 35, Paper));
-                int number = 0;
-                foreach (var (mark, at) in VisibleMarks().OrderBy(v => v.Stamp))
-                {
-                    var item = Matrix([-1, 30]);
-                    Put(item, Word($"标记 {++number}     {Stamp(at, true)}", "跳到标记", () => { Seek(at); FollowCursor(true); }, 0));
-                    Put(item, Tool("\uE711", "移除标记", () => { _marks.Remove(mark); _metadataChange = true; UpdateEditor(); }, 12, 26), 1);
-                    column.Children.Add(item);
-                }
-                if (number == 0) column.Children.Add(Copy("标记会跟随对应的原始画面。", 11.5, Sub));
+                MarkerList(column);
                 break;
         }
     }

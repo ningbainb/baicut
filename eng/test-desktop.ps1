@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild, [ValidateRange(1,120)][int]$Seconds=2)
+param([switch]$NoBuild, [switch]$Hevc, [ValidateRange(1,120)][int]$Seconds=2)
 # Interact with the WinUI controls through UI Automation. No keystrokes or pointer events
 # are sent to the desktop. This build can only record the named, generated test fixture.
 $ErrorActionPreference='Stop'
@@ -23,9 +23,39 @@ try {
     $app=Start-Process -FilePath $binary -WindowStyle Hidden -PassThru -ArgumentList ('--check-actions "'+$dir+'" '+$fixture.Id)
     $null=Wait-BarControl '录制设置'
     if ($fixture.HasExited) {throw "The controlled source did not start."}
+    Invoke-BarControl '麦克风 · 已关闭'
+    Invoke-BarControl '演示麦克风'
+    Invoke-BarControl '麦克风 已开启'
+    Invoke-BarControl '关闭'
+    Invoke-BarControl '摄像头 · 已关闭'
+    Invoke-BarControl '演示摄像头'
+    Invoke-BarControl '摄像头镜像 已关闭'
+    Invoke-BarControl '摄像头镜像 已开启'
+    Invoke-BarControl '采集分辨率 1080p'
+    Invoke-BarControl '摄像头 已开启'
+    $null=Wait-BarControl '单独录制摄像头'
+    Invoke-BarControl '关闭'
+    Invoke-BarControl '系统声音 · 已关闭'
+    Invoke-BarControl '仅录所选窗口的应用'
+    Invoke-BarControl '系统声音 已开启'
+    Invoke-BarControl '关闭'
+    Write-Host 'Input menus verified with synthetic device names, capture inputs off.'
     Invoke-BarControl '录制设置'
+    Invoke-BarControl '文件与画质'
+    $null=Wait-BarControl '分辨率 1080p'
+    Invoke-BarControl '编码格式 HEVC'
+    Invoke-BarControl '窗口录制节省空间 已关闭'
+    $null=Wait-BarControl '窗口录制节省空间 已开启'
+    if(!$Hevc){Invoke-BarControl '编码格式 H.264'}
+    $expectedCodec=if($Hevc){'hevc'}else{'h264'}
+    $window=Get-BaiCutBarWindow
+    $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'文件名')
+    $field=$window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('合成演示.mp4')
+    Invoke-BarControl '返回录制设置'
     Invoke-BarControl '帧率 30 fps'
     Invoke-BarControl '帧率 60 fps'
+    $null=Wait-BarControl '提词器'
     Invoke-BarControl '关闭'
     Invoke-BarControl '选择窗口并录制'
     Invoke-BarControl "$name · 点击录制"
@@ -48,7 +78,7 @@ public static class BaiCutBarRecovery {
 }'
     }
     $app.Refresh()
-    $handle=$app.MainWindowHandle
+    $handle=[IntPtr](Get-BaiCutBarWindow).Current.NativeWindowHandle
     if(!$handle -or ![BaiCutBarRecovery]::ShowWindowAsync($handle,0)){throw 'No diagnostic recorder handle.'}
     $recovery=[Diagnostics.Stopwatch]::StartNew()
     do {
@@ -67,13 +97,33 @@ public static class BaiCutBarRecovery {
     $percent=[Math]::Round(100*($app.TotalProcessorTime-$cpu).TotalSeconds/$watch.Elapsed.TotalSeconds/[Environment]::ProcessorCount,2)
     $peak=[Math]::Round($app.PeakWorkingSet64/1MB,2)
     $elapsed=$watch.Elapsed.TotalSeconds
-    Invoke-BarControl '添加时间标记'
+    Invoke-BarControl '打开提词器'
+    # Use the test process's second window, never the currently focused app.
+    $own=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id)
+    $hide=$null
+    $until=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $windows=[System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$own)
+        foreach($window in $windows){
+            if($window.Current.Name -ne 'BaiCut · 提词器'){continue}
+            $hide=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttonCondition) |
+                Where-Object {$_.Current.Name -eq '收起提词器'}|Select-Object -First 1
+        }
+        if(!$hide){[Threading.Thread]::Sleep(60)}
+    } while(!$hide -and $until.ElapsedMilliseconds -lt 4000)
+    if(!$hide){throw 'Could not open a prompter during capture.'}
+    $hide.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null=Wait-BarControl '打开提词器'
+    Write-Host 'Prompter opened and dismissed during same-window capture.'
+    Invoke-BarControl '更多录制操作'
+    Invoke-BarControl '添加录制标记'
     Invoke-BarControl '暂停录制*'
     Invoke-BarControl '收起录制条'
     $null=Wait-BarControl '展开录制条'
     [Threading.Thread]::Sleep(650)
     Invoke-BarControl '继续录制*'
     Invoke-BarControl '展开录制条'
+    Invoke-BarControl '更多录制操作'
     Invoke-BarControl '录制信息'
     $null=Wait-BarControl '关闭'
     Invoke-BarControl '关闭'
@@ -81,21 +131,58 @@ public static class BaiCutBarRecovery {
     Invoke-BarControl '停止并保存*'
     $null=Wait-BarControl '返回录制条' 15000
     $files=@(Get-ChildItem -LiteralPath $dir -Filter '*.mp4' -Force)
-    if ($files.Count -ne 1 -or $files[0].Name.EndsWith('.partial.mp4')) {throw 'Expected a single MP4.'}
+    if ($files.Count -ne 1 -or $files[0].Name -ne '合成演示.mp4') {throw 'Expected a single MP4.'}
     if (!(Test-Path -LiteralPath ([IO.Path]::ChangeExtension($files[0].FullName,'.markers.txt')))) {throw 'Marker lost.'}
+    $savedHash=(Get-FileHash -LiteralPath $files[0].FullName).Hash
     Invoke-BarControl '返回录制条'
+    Invoke-BarControl '选择窗口并录制'
+    Invoke-BarControl "$name · 点击录制"
+    Invoke-BarControl '立即开始'
+    $null=Wait-BarControl '暂停录制*' 15000
+    Invoke-BarControl '更多录制操作'
+    if(@(Get-BarControls|Where-Object {$_.Current.Name -like '*隐藏桌面文件*'}).Count){throw 'Desktop options appeared for a window'}
+    Invoke-BarControl '丢弃这次录制…'
+    Invoke-BarControl '取消'
+    $null=Wait-BarControl '暂停录制*'
+    Invoke-BarControl '更多录制操作'
+    Invoke-BarControl '添加录制标记'
+    Invoke-BarControl '更多录制操作'
+    Invoke-BarControl '重新录制…'
+    Invoke-BarControl '重新录制'
+    $null=Wait-BarControl '立即开始' 15000
+    Invoke-BarControl '立即开始'
+    $null=Wait-BarControl '暂停录制*' 15000
+    Invoke-BarControl '暂停录制*'
+    $null=Wait-BarControl '继续录制*'
+    Invoke-BarControl '更多录制操作'
+    Invoke-BarControl '丢弃这次录制…'
+    Invoke-BarControl '移到回收站'
+    $null=Wait-BarControl '选择窗口并录制' 15000
+    $bin=Join-Path $dir 'BaiCut 回收站'
+    $retired=@(Get-ChildItem -LiteralPath $bin -Recurse -File -Filter '*.mp4')
+    if($retired.Count -ne 2 -or $retired[0].DirectoryName -eq $retired[1].DirectoryName -or
+       @(Get-ChildItem -LiteralPath $bin -Recurse -File -Filter '*.markers.txt').Count -ne 1 -or
+       @(Get-ChildItem -LiteralPath $dir -File -Filter '*.mp4').Count -ne 1 -or
+       (Get-FileHash -LiteralPath $files[0].FullName).Hash -ne $savedHash){throw 'Retake boundaries failed'}
+    foreach($retiredClip in $retired){
+        $actualCodec=ffprobe -v error -select_streams 'v:0' -show_entries stream=codec_name -of csv=p=0 $retiredClip.FullName
+        if($actualCodec -ne $expectedCodec){throw 'Retake lost the chosen codec.'}
+        $count=ffprobe -v error -select_streams 'v:0' -show_entries stream=nb_frames -of csv=p=0 $retiredClip.FullName
+        if($LASTEXITCODE -or [int]$count -lt 1){throw 'Empty recoverable recording'}
+    }
+    Write-Host 'Cancelled discard, restarted on the same window and discarded while paused. Two playable takes isolated. Earlier MP4 unchanged.'
     Invoke-BarControl '录制设置'
     Invoke-BarControl '退出 BaiCut'
     if (!$app.WaitForExit(5000) -or $app.ExitCode) { throw "Application did not close cleanly." }
     $info=ffprobe -v error -show_entries 'stream=codec_name,codec_type,width,height,duration,nb_frames,color_space:frame=pts_time' -of json $files[0].FullName | ConvertFrom-Json
     if ($LASTEXITCODE) {throw 'Cannot read recording.'}
     $v=$info.streams[0]
-    if ($info.streams.Count -ne 1 -or $v.codec_name -ne 'h264' -or $v.width -ne 1920 -or $v.height -ne 1080) {throw 'Wrong streams or video size.'}
+    if ($info.streams.Count -ne 1 -or $v.codec_name -ne $expectedCodec -or $v.width -ne 1920 -or $v.height -ne 1080) {throw 'Wrong streams or video size.'}
     $trace=Get-Content -LiteralPath "$dir/trace.txt"
-    $paused=($trace | Where-Object { $_ -like 'Toggle Paused *' }).Split(' ')
+    $paused=($trace | Where-Object { $_ -like 'Toggle Paused *' }|Select-Object -First 1).Split(' ')
     $resumed=($trace | Where-Object { $_ -like 'Toggle Live *' }).Split(' ')
-    $stop=($trace | Where-Object { $_ -like 'Stop *' }).Split(' ')
-    $saved=($trace | Where-Object { $_ -like 'Saved *' }).Split(' ')
+    $stop=($trace | Where-Object { $_ -like 'Stop *' }|Select-Object -First 1).Split(' ')
+    $saved=($trace | Where-Object { $_ -like 'Saved *' }|Select-Object -First 1).Split(' ')
     $markerFile=[IO.Path]::ChangeExtension($files[0].FullName,'.markers.txt')
     $marker=[TimeSpan]::Parse((Get-Content -LiteralPath $markerFile -Raw).Split(' ')[0],[Globalization.CultureInfo]::InvariantCulture).TotalSeconds
     $pauseDuration=([long]$resumed[3]-[long]$paused[3])/[Diagnostics.Stopwatch]::Frequency

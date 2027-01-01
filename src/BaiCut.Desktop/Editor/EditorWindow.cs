@@ -53,7 +53,7 @@ internal sealed partial class EditorWindow : Window
     private EditSnapshot Edit => _session!.Current;
     private bool Ready => !_closed && _session != null && !_loading;
 
-    internal EditorWindow()
+    internal EditorWindow(bool studioOnly=false)
     {
         Title = "BaiCut · 剪辑";
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -61,6 +61,14 @@ internal sealed partial class EditorWindow : Window
         _root.Background = ColorOf(Chrome);
         _root.RequestedTheme = ElementTheme.Light;
         Content = _root;
+        _clock = DispatcherQueue.CreateTimer();
+        _studioOnly = studioOnly;
+        if (studioOnly)
+        {
+            _root.RowDefinitions.Clear();
+            _root.Background = ColorOf(Paper);
+            return;
+        }
         if (AppWindow.Presenter is OverlappedPresenter frame) frame.SetBorderAndTitleBar(true, false);
         Put(_root, _body, 0, 1);
         ReadPreferences();
@@ -86,7 +94,6 @@ internal sealed partial class EditorWindow : Window
         _toastBox.IsHitTestVisible = false;
         _toastText.TextWrapping = TextWrapping.Wrap;
         Put(_root, _toastBox, 0, 1);
-        _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromMilliseconds(20);
         _clock.Tick += (_, _) => PlaybackTick();
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnEditorKey), true);
@@ -130,7 +137,13 @@ internal sealed partial class EditorWindow : Window
                     await ImportMany([Path.Combine(mac.Path,"project.json")],appendProject:merge);
                     return;
                 }
-                string[] paths = items.OfType<StorageFile>().Select(f => f.Path).ToArray();
+                var selected=items.OfType<StorageFile>().ToArray();
+                if(selected.Any(NeedsLocalCopy))
+                {
+                    await NewCatalogProject(true,Ready && _catalogWindow==null,selected);
+                    return;
+                }
+                string[] paths=selected.Select(f=>f.Path).ToArray();
                 if (Ready && _catalogWindow==null && !_dialog && paths.Length == 1)
                 {
                     string ext = Path.GetExtension(paths[0]).ToLowerInvariant();
@@ -222,8 +235,7 @@ internal sealed partial class EditorWindow : Window
                 RefreshCatalog();
                 Notify("发现新版本，可在项目库或剪辑设置中更新。");
             }, () => _closed);
-        if (Program.StudioMode != 0) DispatcherQueue.TryEnqueue(() => _ = RecordCamera(Program.StudioMode == 2));
-        else if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
+        if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
         else
         {
             OpenCatalog();
@@ -248,10 +260,11 @@ internal sealed partial class EditorWindow : Window
     private void UpdateEditor()
     {
         if (_closed) return;
+        CheckTimelineScope();
         if (!_loading) QueueRecovery();
         _title.Text = _name;
         Title = $"{_name} · BaiCut 剪辑";
-        _status.Text = _loading ? "正在读取…" : _session == null ? "" : Dirty ? "有未保存的更改" : _project == null ? "原片" : "已保存";
+        UpdateSaveLabel();
         _welcome.Visibility = _session == null ? Visibility.Visible : Visibility.Collapsed;
         _canvas.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
         _busy.Visibility = _loading ? Visibility.Visible : Visibility.Collapsed;
@@ -270,6 +283,7 @@ internal sealed partial class EditorWindow : Window
     private async void Notify(string text)
     {
         if (_closed || string.IsNullOrEmpty(text)) return;
+        if (_studioOnly) { _studioNotice=text; return; }
         int id = ++_noticeId;
         _toastText.Text = text;
         _toastBox.Visibility = Visibility.Visible;
@@ -284,8 +298,16 @@ internal sealed partial class EditorWindow : Window
         ["cutLeft"] = WinKey.Q,
         ["cutRight"] = WinKey.W,
         ["marker"] = WinKey.M,
+        ["marquee"] = WinKey.G,
         ["compare"] = (WinKey)220,
-        ["focus"] = WinKey.F
+        ["focus"] = WinKey.F,
+        ["in"] = WinKey.I,
+        ["out"] = WinKey.O,
+        ["select"] = WinKey.A,
+        ["blade"] = WinKey.B,
+        ["hand"] = WinKey.H,
+        ["magnet"] = WinKey.N,
+        ["fit"] = WinKey.Z
     };
 
     private WinKey KeyFor(string action) =>
@@ -320,18 +342,34 @@ internal sealed partial class EditorWindow : Window
                 ("剪辑（点击高亮键帽可改键）", [
                     ("在播放头分割", $"{KeyLabel(KeyFor("split"))} / Ctrl+B", "split"),
                     ("在鼠标位置分割", "Alt+单击", null),
+                    ("选择工具", KeyLabel(KeyFor("select")), "select"),
+                    ("切割工具", KeyLabel(KeyFor("blade")), "blade"),
+                    ("抓手平移", KeyLabel(KeyFor("hand")), "hand"),
+                    ("磁性吸附（按住 Shift 临时释放）",KeyLabel(KeyFor("magnet")),"magnet"),
+                    ("显示完整时间线",KeyLabel(KeyFor("fit")),"fit"),
+                    ("标记入点",KeyLabel(KeyFor("in")),"in"),
+                    ("标记出点",KeyLabel(KeyFor("out")),"out"),
+                    ("清除入点和出点","Esc",null),
+                    ("删除区间并合拢","Shift+Delete",null),
+                    ("循环区间或全片","Ctrl+L",null),
+                    ("跨轨框选与整组移动", KeyLabel(KeyFor("marquee")), "marquee"),
+                    ("增减选择 / 取消选择", "Ctrl+单击 / Esc", null),
+                    ("主轨与画中画互换", "右键视频画中画", null),
                     ("裁去左侧", KeyLabel(KeyFor("cutLeft")), "cutLeft"),
                     ("裁去右侧", KeyLabel(KeyFor("cutRight")), "cutRight"),
                     ("删除片段并合拢", $"{KeyLabel(KeyFor("delete"))} / Delete", "delete"),
                     ("复制片段", "Ctrl+D", null),
-                    ("复制 / 粘贴片段", "Ctrl+C / Ctrl+V", null),
+                    ("复制 / 剪切 / 粘贴片段或多轨选择", "Ctrl+C / X / V", null),
                     ("粘贴属性（含多选）", "Ctrl+Shift+V", null),
                     ("添加时间标记", KeyLabel(KeyFor("marker")), "marker"),
+                    ("标记展开 / 重命名", "Alt+单击 / 双击", null),
                     ("粘贴剪贴板图片为贴图", "Ctrl+V", null)
                 ]),
                 ("播放与浏览", [
                     ("播放或暂停", "空格", null),
                     ("上一帧 / 下一帧", "← / →", null),
+                    ("后退 / 前进 5 帧", "Alt+← / Alt+→", null),
+                    ("上一个 / 下一个标记", "Ctrl+← / Ctrl+→", null),
                     ("后退 / 前进 5 秒", "Shift+← / Shift+→", null),
                     ("跳至上 / 下一个剪点", "↑ / ↓", null),
                     ("对比原画", KeyLabel(KeyFor("compare")), "compare"),
@@ -340,6 +378,11 @@ internal sealed partial class EditorWindow : Window
                 ("面板与通用", [
                     ("撤销 / 重做", "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y", null),
                     ("打开 / 追加视频", "Ctrl+O / Ctrl+I", null),
+                    ("新建项目 / 项目库", "Ctrl+N / Ctrl+Shift+O", null),
+                    ("查找素材", "Ctrl+F", null),
+                    ("显示或隐藏素材面板", "Ctrl+Alt+L", null),
+                    ("导入 Mac 工程", "Ctrl+Alt+I", null),
+                    ("剪辑设置", "Ctrl+,", null),
                     ("保存 / 另存工程", "Ctrl+S / Ctrl+Shift+S", null),
                     ("编辑标题", "Ctrl+T", null),
                     ("字幕校对", "Ctrl+J", null),
@@ -464,9 +507,7 @@ internal sealed partial class EditorWindow : Window
             finally
             {
                 dlg.RemoveHandler(UIElement.KeyDownEvent, capture);
-                string tip = $"在播放头分割  {KeyLabel(KeyFor("split"))}";
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_splitButton, tip);
-                ToolTipService.SetToolTip(_splitButton, tip);
+                UpdateCutLabels();
             }
         }
         finally { _dialog = false; }
@@ -530,6 +571,16 @@ internal sealed partial class EditorWindow : Window
         }
         if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
         bool ctrl = KeyIsDown(WinKey.Control);
+        if(e.Key==WinKey.Escape && (GroupActive || _pointerMode==3 || _edge is BoxEdge or GroupEdge or MarkerEdge))
+        {
+            _timeline.ReleasePointerCaptures();
+            DismissGesture();ClearGroup();SetSelectionTool(0);
+            e.Handled=true;return;
+        }
+        if(e.Key==WinKey.Escape && !_focusMode && (_inPoint!=null || _outPoint!=null))
+        { ClearWork();e.Handled=true;return; }
+        if(e.Key==WinKey.Delete && KeyIsDown(WinKey.Shift) && !ctrl)
+        { DeleteWork();e.Handled=true;return; }
         if (e.Key == WinKey.X && KeyIsDown(WinKey.Menu)) { e.Handled = true; _ = ExportDialog(true); return; }
         if (!ctrl && (e.Key == KeyFor("focus") || (e.Key == WinKey.Escape && _focusMode)))
         { e.Handled = true; FocusPreview(); return; }
@@ -538,14 +589,36 @@ internal sealed partial class EditorWindow : Window
             switch (e.Key)
             {
                 case WinKey.O: if(KeyIsDown(WinKey.Shift)) OpenCatalog(); else _ = ChooseFiles(false); break;
-                case WinKey.I: _ = ChooseFiles(true); break;
-                case WinKey.C:
-                    if (Ready) { _clipboardClip = _session!.Selection; Notify("已复制选中片段。"); }
+                case WinKey.I:
+                    if(KeyIsDown(WinKey.Menu))_ = PickDogProject();
+                    else _ = ChooseFiles(true);
                     break;
+                case WinKey.N: if(_take==null)_ = NewCatalogProject(); break;
+                case WinKey.F:
+                    if(_focusMode)FocusPreview();
+                    _showShelfSearch=true;
+                    SwitchTab(Inspector.Library);
+                    break;
+                case (WinKey)188: if(_take==null)_ = EditorPreferences(); break;
+                case WinKey.C: CopyTimeline(false);break;
+                case WinKey.X: CopyTimeline(true);break;
+                case WinKey.L:
+                    if(KeyIsDown(WinKey.Menu))
+                    {
+                        if(_focusMode)FocusPreview();
+                        if(_shelf==Inspector.Library){_shelf=null;DrawInspector();}
+                        else SwitchTab(Inspector.Library);
+                    }
+                    else if(Ready && _take==null)ToggleRepeat();
+                    break;
+                case WinKey.Left: JumpMark(false);break;
+                case WinKey.Right: JumpMark(true);break;
                 case WinKey.V:
                     if (!Ready) break;
                     if (_clipboardClip is { } copied && (KeyIsDown(WinKey.Shift) || KeyIsDown(WinKey.Menu)))
                         _ = PasteAttributesDialogAsync();
+                    else if (_fragment!=null)InsertFragment(_fragment,_position);
+                    else if (_clipboardClip!=null && !CanWrite(true,false))break;
                     else if (_clipboardClip is { } clipCopy && _session!.CopyAfter(clipCopy))
                         Changed(Edit.At(_session.Selected));
                     else if (_clipboardClip == null)
@@ -557,7 +630,7 @@ internal sealed partial class EditorWindow : Window
                 case WinKey.T: SwitchTab(Inspector.Titles); break;
                 case WinKey.K: SwitchTab(Inspector.Assistant); break;
                 case WinKey.J: SwitchTab(Inspector.Captions); break;
-                case WinKey.D: Change(EditOp.Duplicate); break;
+                case WinKey.D: DuplicateTimeline(); break;
                 case WinKey.B: Change(EditOp.Split); break;
                 case WinKey.Z: History(KeyIsDown(WinKey.Shift)); break;
                 case WinKey.Y: History(true); break;
@@ -572,11 +645,11 @@ internal sealed partial class EditorWindow : Window
                 case WinKey.Space: TogglePlay(); break;
                 case WinKey.Left:
                     if (KeyIsDown(WinKey.Shift)) Seek(_position - 5 * 90_000);
-                    else Step(-1);
+                    else Step(KeyIsDown(WinKey.Menu)?-5:-1);
                     break;
                 case WinKey.Right:
                     if (KeyIsDown(WinKey.Shift)) Seek(_position + 5 * 90_000);
-                    else Step(1);
+                    else Step(KeyIsDown(WinKey.Menu)?5:1);
                     break;
                 case WinKey.Up:
                     if (Ready)
@@ -604,7 +677,15 @@ internal sealed partial class EditorWindow : Window
                     else if (e.Key == KeyFor("cutLeft")) Change(EditOp.CutLeft);
                     else if (e.Key == KeyFor("cutRight")) Change(EditOp.CutRight);
                     else if (e.Key == KeyFor("marker")) AddPoint();
+                    else if (Ready && e.Key == KeyFor("marquee")) SetSelectionTool(_pointerMode==3?0:3);
                     else if (e.Key == KeyFor("compare")) ToggleCompareOriginal();
+                    else if (e.Key == KeyFor("in")) MarkWork(true,_position);
+                    else if (e.Key == KeyFor("out")) MarkWork(false,_position);
+                    else if (e.Key == KeyFor("select")) SetSelectionTool(0);
+                    else if (e.Key == KeyFor("blade")) SetSelectionTool(1);
+                    else if (e.Key == KeyFor("hand")) SetSelectionTool(2);
+                    else if (e.Key == KeyFor("magnet")) ToggleMagnet();
+                    else if (e.Key == KeyFor("fit")) _zoom.Value=1;
                     else return;
                     break;
             }

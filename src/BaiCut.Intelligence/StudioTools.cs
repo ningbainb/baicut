@@ -33,6 +33,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
     public Func<long,CancellationToken,Task<RenderedSource>>? Black { get; init; }
     public Func<EditSnapshot,CancellationToken,Task>? ExportAudio { get; init; }
     public Action<long, string>? AddMark { get; init; }
+    public bool DraftMarkers { get; init; }
     public Func<Guid, bool> PointerAvailable { get; init; } = _ => false;
     public Action<string>? Progress { get; init; }
     public bool HasSound { get; init; }
@@ -301,6 +302,14 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
             case "settings_get": return new { revision, canvas = look, frame = look.EffectiveFrame.ToString().ToLowerInvariant(), frameText = look.FrameText, vignette = look.Vignette, exposure = look.Exposure, contrast = look.Contrast, saturation = look.Saturation, depth = look.Depth, focusAngle = look.FocusAngle, texture = (look.Finish?.Style ?? LensMaterial.None).ToString().ToLowerInvariant(), textureStrength = look.Finish?.Strength ?? 55, scanlines = look.Finish?.Scanlines ?? 50, cropLeft = look.CropLeft, cropTop = look.CropTop, cropRight = look.CropRight, cropBottom = look.CropBottom, sounds = state.Sounds, keys = new { state.Keys.Enabled, state.Keys.Scale, state.Keys.Opacity, state.Keys.BackgroundOpacity }, subtitles = style };
             case "marker_list":
                 {
+                    if(DraftMarkers)
+                    {
+                        var ranges=state.Markers.Occurrences(state).Take(MarkerTrack.Limit).Select((m,i)=>new
+                        {
+                            n=i+1,time=Sec(m.Stamp),end=m.End>m.Stamp?(double?)Sec(m.End):null,name=m.Mark.Name
+                        }).ToArray();
+                        return new {revision,markers=ranges};
+                    }
                     var items = Marks(state).OrderBy(x => x).Select((t, i) => new { n = i + 1, time = Sec(t) }).ToArray();
                     return new { revision, markers = items };
                 }
@@ -521,19 +530,21 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                 }
             case "marker_add":
                 {
-                    if (AddMark == null) throw new InvalidOperationException("当前模式不支持添加标记。");
-                    long start = At(Num("start", -1));
-                    string note = Str("name", "");
-                    if (note.Length > 80) note = note[..80];
-                    if (p.TryGetProperty("end", out var endProp) && endProp.ValueKind == JsonValueKind.Number)
+                    long start=At(Num("start",-1));
+                    string note=Str("name","").Trim();
+                    if(note.Length>80)note=note[..(char.IsHighSurrogate(note[79])?79:80)];
+                    long end=p.TryGetProperty("end",out var endProp) && endProp.ValueKind==JsonValueKind.Number
+                        ? At(endProp.GetDouble()):start;
+                    if(end<start)throw new InvalidDataException("标记结束时间不能早于开始时间。");
+                    if(DraftMarkers)
+                        draft.Update(revision,"添加审阅标记",s=>s.EditMarker(null,start,end,note));
+                    else
                     {
-                        long end = At(endProp.GetDouble());
-                        if (end < start) throw new InvalidDataException("标记结束时间不能早于开始时间。");
-                        AddMark(start, note);
-                        if (end > start) AddMark(end, note);
+                        if(AddMark==null)throw new InvalidOperationException("当前模式不支持添加标记。");
+                        AddMark(start,note);
+                        if(end>start)AddMark(end,note);
                     }
-                    else AddMark(start, note);
-                    return new { revision, added = true, start = Sec(start), name = note };
+                    return new {revision=draft.Revision,added=true,start=Sec(start),end=Sec(end),name=note};
                 }
             case "audio_preview_cuts":
             case "timeline_cut":

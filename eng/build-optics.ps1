@@ -42,3 +42,5 @@ public static class BaiCutShaderBuild {
 [IO.Directory]::CreateDirectory($Output) | Out-Null
 [BaiCutShaderBuild]::Build($Source,'ScreenVertex','vs_4_0',(Join-Path $Output 'screen.vs.cso'))
 [BaiCutShaderBuild]::Build($Source,'ScreenColor','ps_4_0',(Join-Path $Output 'screen.ps.cso'))
+$overlay=Join-Path (Split-Path -Parent $Source) 'Overlay.hlsl'
+[BaiCutShaderBuild]::Build($overlay,'OverlayColor','ps_4_0',(Join-Path $Output 'overlay.ps.cso'))

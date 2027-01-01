@@ -6,6 +6,7 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
+    private bool _exerciseAutoSave;
     private async Task CheckEditorAsync(string folder)
     {
         try
@@ -19,7 +20,68 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"gaps.bench")))
+            {
+                await ImportMany([Path.Combine(folder,"sample.mp4")],false);
+                await WaitUntil(()=>Ready && !_opening && _player!=null,"VFR sample");
+                var before=Edit;
+                _tab=Inspector.Marks;
+                await InspectLongFrames();
+                if(!ReferenceEquals(Edit,before) || WorkRange!=new TimeSpan90(45000,247500) || _position!=45000)
+                    throw new InvalidDataException("Long-frame review range");
+                Program.Trace("Located 250 ms at 1.500 s, review 0.500 to 2.750 s, edit unchanged.");
+                return;
+            }
+            if(File.Exists(Path.Combine(folder,"sync.bench")))
+            {
+                await CheckAngleSync(folder,WaitUntil);
+                return;
+            }
+            if(File.Exists(Path.Combine(folder,"quickcut.bench")))
+            {
+                _exerciseAutoSave = true;
+                _autoSave = true;
+                await ImportMany([Path.Combine(folder,"sample.mp4")],false);
+                await WaitUntil(()=>!_opening && _player!=null,"Quick-cut source");
+                await Task.Run(() =>
+                {
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    Intelligence.AgentLocator.PackagedCodex = StoreCodex;
+                    Intelligence.AgentLocator.Refresh();
+                    foreach (var engine in Intelligence.AgentLocator.Supported)
+                        Program.Trace($"{engine} · {Intelligence.AgentLocator.Status(engine)}");
+                    Program.Trace($"Local CLI discovery {timer.ElapsedMilliseconds} ms. Store CLI present {StoreCodex()!=null}.");
+                });
+                var original=Edit.Duration;
+                _position=90000;Change(EditOp.CutLeft);
+                if(Edit.Duration!=original-90000 || _position!=0)throw new InvalidOperationException("Left trim");
+                await WaitUntil(()=>!_opening,"After Q");
+                _position=180000;Change(EditOp.CutRight);
+                if(Edit.Duration!=180000 || _position!=180000)throw new InvalidOperationException("Right trim");
+                await WaitUntil(()=>!_opening,"After W");
+                await WaitUntil(() => !Dirty && _project != null, "Automatic save deadline");
+                _exerciseAutoSave = false;
+                var path=_project??throw new InvalidDataException("No automatic project");
+                if(Dirty || !File.Exists(path) || Path.GetDirectoryName(path)!=Path.Combine(folder,"Projects"))
+                    throw new InvalidDataException("No persistent project.");
+                await LoadProject(path);
+                if(Edit.Duration!=180000 || Edit.Clips[0].Start!=90000)throw new InvalidDataException("Auto save round trip");
+                _session!.SetVolume(.45);
+                await AutoSaveNow();
+                if(Dirty || _project!=path)throw new InvalidDataException("Did not update current file");
+                Seek(90000);
+                await Task.Delay(240);
+                await Inspection.SaveAsync(_root,folder,"quick-trim");
+                var savedBytes=await File.ReadAllBytesAsync(path);
+                File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddMinutes(-1));
+                _session.SetVolume(.65);
+                if(await AutoSaveNow() || !Dirty || !Enumerable.SequenceEqual(savedBytes,await File.ReadAllBytesAsync(path)))
+                    throw new InvalidDataException("External conflict guard");
+                Program.Trace("Quick trims and auto-save passed, external conflict preserved.");
+                return;
+            }
             if (File.Exists(Path.Combine(folder, "guide.bench"))) { await CheckGuides(folder); return; }
+            if(File.Exists(Path.Combine(folder,"multitrack.bench"))){await CheckMultitrack(folder,WaitUntil);return;}
             if(File.Exists(Path.Combine(folder,"motion-track.bench")))
             {
                 await Task.Delay(200);

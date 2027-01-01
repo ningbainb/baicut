@@ -3,6 +3,7 @@ using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 
 namespace BaiCut.Desktop;
@@ -120,27 +121,46 @@ internal sealed partial class EditorWindow
         finally { _dialog=false; }
     }
 
-    private async Task NewCatalogProject()
+    private async Task NewCatalogProject(bool phone=false,bool append=false,IReadOnlyList<StorageFile>? selected=null,bool inset=false)
     {
         if(_dialog || _closed || _loading || _exportCancel!=null)return;
+        if(inset && (!phone || !Ready || _take!=null || Working || _clipLocked ||
+           Edit.Layers.Count>=2048 || Edit.Layers.Select(l=>l.MediaId).Distinct().Count()>=120))
+        {Notify("请先解锁画面轨，确认当前工程可继续添加画中画。");return;}
+        var owner=_session;
+        long at=_position;
+        if(append && (_clipLocked || _cueLocked || Working))
+        { Notify("请先结束助手操作并解锁画面轨与字幕轨。"); return; }
         _dialog=true;
+        PausePlayback();
         string? result=null;
         try
         {
-            var picker=new FileOpenPicker { SuggestedStartLocation=PickerLocationId.VideosLibrary };
-            WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
-            foreach(string ext in Formats)picker.FileTypeFilter.Add(ext);
-            var selected=await picker.PickMultipleFilesAsync();
-            if(selected==null || selected.Count==0)return;
-            if(selected.Count>512){Notify("单个项目最多支持 512 个素材。");return;}
-            string[] paths=selected.Select(f=>f.Path).ToArray();
+            if(selected==null)
+            {
+                var picker=new FileOpenPicker { SuggestedStartLocation=phone ? PickerLocationId.ComputerFolder : PickerLocationId.VideosLibrary };
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
+                foreach(string ext in Formats)picker.FileTypeFilter.Add(ext);
+                if(inset)
+                {
+                    if(await picker.PickSingleFileAsync() is not {} single)return;
+                    selected=[single];
+                }
+                else selected=await picker.PickMultipleFilesAsync();
+            }
+            if(selected==null || selected.Count==0 || _closed)return;
+            if(selected.Count+(append?_assets.Count:0)>512){Notify("单个项目最多支持 512 个素材。");return;}
+            phone|=selected.Any(NeedsLocalCopy);
+            if(phone && selected.Any(f=>!Formats.Contains(Path.GetExtension(f.Name),StringComparer.OrdinalIgnoreCase)))
+            { Notify("手机导入只支持视频。请先把工程及相关素材复制到电脑。");return; }
+            string[] paths=selected.Select(f=>phone?f.Name:f.Path).ToArray();
             var body=Rail(12,true); body.Width=380;
             var title=new TextBox { Header="项目名称",Text=SafeName(Path.GetFileNameWithoutExtension(paths[0])),MaxLength=85 };
             var target=Path.Combine(RecorderSettings.DefaultFolder(),"项目");
             var place=Copy(target,11.5,Sub);
             var summary=Copy(paths.Length==1 ? Path.GetFileName(paths[0]) : $"已选 {paths.Length} 个视频",12,Sub);
-            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title="新建项目",Content=body,
-                PrimaryButtonText="创建",CloseButtonText="取消"};
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=phone?"从手机复制视频":"新建项目",Content=body,
+                PrimaryButtonText=inset?"复制为画中画":phone?(append?"复制并追加":"复制并打开"):"创建",CloseButtonText="取消"};
             body.Children.Add(title);body.Children.Add(summary);body.Children.Add(Line());
             body.Children.Add(Word("选择存放位置","创建全新的项目文件夹",async ()=>
             {
@@ -149,15 +169,19 @@ internal sealed partial class EditorWindow
                     var choose=new FolderPicker { SuggestedStartLocation=PickerLocationId.VideosLibrary };
                     WinRT.Interop.InitializeWithWindow.Initialize(choose,_hwnd); choose.FileTypeFilter.Add("*");
                     var chosen=await choose.PickSingleFolderAsync();
-                    if(chosen!=null){target=chosen.Path;place.Text=target;}
+                    if(chosen==null)return;
+                    if(!Path.IsPathFullyQualified(chosen.Path)){summary.Text="请在电脑上选择存放项目的文件夹。";return;}
+                    target=chosen.Path;place.Text=target;
                 }
                 catch(Exception ex) {summary.Text=ex.Message;}
             },0,"\uE8B7",fill:Paper));
             body.Children.Add(place);
-            body.Children.Add(Tip("将视频、指针轨迹和关联分轨复制到独立文件夹，原始素材会保留。"));
+            body.Children.Add(Tip(phone
+                ? "仅复制所选视频，保留手机原片。完成前请保持连接并解锁手机。"+(inset?"在播放头处添加画中画，默认静音，可手动打开或用原声对齐。":append?"复制后会追加到当前时间线。":"")
+                : "将视频、指针轨迹和关联分轨复制到独立文件夹，原始素材会保留。"));
             if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
-            var status=Copy("正在读取视频…",13);
-            var progress=new ProgressBar {Minimum=0,Maximum=1,Height=5};
+            var status=Copy(phone?"正在复制所选视频，请保持连接…":"正在读取视频…",13);
+            var progress=new ProgressBar {Minimum=0,Maximum=1,Height=5,IsIndeterminate=phone};
             var busy=Rail(14,true);busy.Children.Add(status);busy.Children.Add(progress);
             var copying=new ContentDialog {Title="正在创建项目",XamlRoot=_root.XamlRoot,Content=busy,CloseButtonText="取消"};
             using var cancel=_exportCancel=new CancellationTokenSource();
@@ -166,9 +190,24 @@ internal sealed partial class EditorWindow
             try
             {
                 var name=SafeName(title.Text);
-                var output=await CreateLibraryProject(name,paths,target,new Progress<double>(v=>
-                    {progress.Value=v;status.Text=$"复制素材    {v:P0}";}),cancel.Token);
-                result=output.Manifest;
+                var report=new Progress<double>(v=>
+                {
+                    progress.IsIndeterminate=false;
+                    progress.Value=v;
+                    status.Text=phone?$"已复制    {Math.Round(v*paths.Length)} / {paths.Length}":$"复制素材    {v:P0}";
+                });
+                (string Manifest,long Length) output;
+                if(phone)
+                {
+                    var copy=await CopyPhoneProject(name,selected,target,report,cancel.Token);
+                    output=(copy.Manifest,copy.Length);
+                    result=inset?copy.First:copy.Manifest;
+                }
+                else
+                {
+                    output=await CreateLibraryProject(name,paths,target,report,cancel.Token);
+                    result=output.Manifest;
+                }
                 if(Program.EditorCheck==null)
                 {
                     var group=_selectedCatalogFolder;
@@ -182,7 +221,17 @@ internal sealed partial class EditorWindow
         catch(OperationCanceledException){Notify("已取消创建。");}
         catch(Exception e){Notify("创建项目时遇到问题。"+e.Message);}
         finally{_dialog=false;_exportCancel=null;}
-        if(result!=null && !_closed)await ImportMany([result],false);
+        if(result==null || _closed)return;
+        if(!inset){await ImportMany([result],append,appendProject:append);return;}
+        if(!Ready || _session!=owner || _clipLocked || Working){Notify("工程已变化。手机副本已保存在项目库。");return;}
+        _dialog=true;
+        try
+        {
+            await AddLayer(result,LayerType.Video,at,muted:true);
+            Notify("已添加静音画中画。右键视频可按声音对齐。");
+        }
+        catch(Exception e){Notify("视频副本已保存。添加画中画失败。"+e.Message);}
+        finally{_dialog=false;}
     }
 
     private static async Task<(string Manifest,long Length)> CreateLibraryProject(

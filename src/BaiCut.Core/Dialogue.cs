@@ -165,12 +165,14 @@ public sealed partial class EditSession
         return clips.Count is > 0 and <= 10000 && Rearrange(clips, 0, spans.ToArray());
     }
 
-    public EditSession Fork()
+    private EditSession(EditSession source)
     {
-        var next = new EditSession(_lengths, Current.Clips, Current.Look, Current.Layers, Current.Dialogue, Current.Sounds, Current.Keys);
-        next.Select(Selected);
-        return next;
+        _lengths=new(source._lengths);
+        Current=source.Current;
+        Selected=source.Selected;
     }
+
+    public EditSession Fork()=>new(this);
 
     // Commit a checked draft as exactly one history item. Late results must never touch a different edit.
     public bool CommitDraft(EditSnapshot basis, EditSession draft)
@@ -181,7 +183,7 @@ public sealed partial class EditSession
         foreach (var pair in draft._lengths) _lengths.TryAdd(pair.Key, pair.Value);
         var state = draft.Current;
         if (basis.Clips.SequenceEqual(state.Clips) && basis.Layers.SequenceEqual(state.Layers) &&
-            basis.Look == state.Look && basis.Dialogue == state.Dialogue && basis.Sounds == state.Sounds && basis.Keys == state.Keys) return false;
-        return Apply(state.Clips, draft.Selected, state.Look, state.Layers, state.Dialogue, state.Sounds, state.Keys);
+            basis.Look == state.Look && basis.Dialogue == state.Dialogue && basis.Sounds == state.Sounds && basis.Keys == state.Keys && ReferenceEquals(basis.Markers,state.Markers)) return false;
+        return Apply(state.Clips, draft.Selected, state.Look, state.Layers, state.Dialogue, state.Sounds, state.Keys,state.Markers);
     }
 }

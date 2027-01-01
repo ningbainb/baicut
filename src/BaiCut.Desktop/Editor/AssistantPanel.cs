@@ -108,21 +108,59 @@ internal sealed partial class EditorWindow
         return sb.ToString();
     }
 
+    // The Store package can contain the real CLI even when neither an app
+    // execution alias nor the per-user installer has put it on PATH.
+    internal static string? StoreCodex()
+    {
+        try
+        {
+            var manager = new Windows.Management.Deployment.PackageManager();
+            foreach (var package in manager.FindPackagesForUser("", "OpenAI.Codex_2p2nqsd0c76g0"))
+            {
+                var folder = Path.Combine(package.InstalledLocation.Path, "app", "resources");
+                if (File.Exists(Path.Combine(folder, "codex.exe"))) return folder;
+            }
+        }
+        catch (Exception) { /* Optional packaged app. Other installers are independent. */ }
+        return null;
+    }
+
+    private async Task DiscoverAssistant(ModelOptions initial)
+    {
+        try
+        {
+            var detected = await Task.Run(() =>
+            {
+                var available = AgentLocator.Supported.FirstOrDefault(e => ModelClient.Find(e) != null);
+                if (available == Engine.Offline && !LocalLanguageModel.Available) available = Engine.Codex;
+                var model = available == Engine.Codex && CodexCatalog.Installed().Contains(CodexCatalog.Luna)
+                    ? CodexCatalog.Luna : "";
+                return new ModelOptions(available, model);
+            });
+            if (_closed || Working || _dialog || !ReferenceEquals(initial, _options)) return;
+            _options = detected;
+            RefreshChat();
+        }
+        catch (Exception) { /* Manual selection is still available. */ }
+    }
+
     private void BuildAssistant()
     {
         if (Program.Inspect == null)
+        {
+            AgentLocator.PackagedCodex = StoreCodex;
+            ModelOptions? preferences = null;
             try
             {
-                if (ModelClient.Find(Engine.Codex) != null || !LocalLanguageModel.Available)
-                    _options = new(Engine.Codex, CodexCatalog.Installed().Contains(CodexCatalog.Luna) ? CodexCatalog.Luna : "");
                 if (File.Exists(AISettingsFile) && new FileInfo(AISettingsFile).Length <= 16384)
-                {
-                    var preferences = JsonSerializer.Deserialize<ModelOptions>(File.ReadAllText(AISettingsFile), JsonSerializerOptions.Web);
-                    if (preferences != null && Enum.IsDefined(preferences.Engine) && (preferences.Engine != Engine.Offline || LocalLanguageModel.Available))
-                        _options = preferences with { Key = "" };
-                }
+                    preferences = JsonSerializer.Deserialize<ModelOptions>(File.ReadAllText(AISettingsFile), JsonSerializerOptions.Web);
             }
             catch (Exception) { }
+            if (preferences != null && Enum.IsDefined(preferences.Engine) && (preferences.Engine != Engine.Offline || LocalLanguageModel.Available))
+                _options = preferences with { Key = "" };
+            else
+                _ = DiscoverAssistant(_options);
+        }
 
         var header = Put(_chatPanel, Matrix([-1, 26, 26]));
         header.Margin = new Thickness(11, 8, 9, 0);
@@ -239,7 +277,7 @@ internal sealed partial class EditorWindow
                 }));
             }
         }
-        foreach (var eng in new[] { Engine.Codex, Engine.Claude, Engine.Antigravity, Engine.Offline })
+        foreach (var eng in AgentLocator.Supported.Append(Engine.Offline))
         {
             if (eng == _options.Engine) continue;
             if (eng == Engine.Offline && !LocalLanguageModel.Available) continue;
@@ -621,10 +659,17 @@ internal sealed partial class EditorWindow
         {
             var form = Rail(9, true); form.Width = 386;
             var engines = Enum.GetValues<Engine>().ToArray();
-            var names = engines.Select(x => x == Engine.Offline
+            await Task.Run(AgentLocator.Refresh);
+            if(_closed)return;
+            string[] Names()=>engines.Select(x=>x==Engine.Offline
                 ? (LocalLanguageModel.Available ? "本机 Qwen3  ·  已就绪（离线）" : "本机 Qwen3  ·  未下载（按需 1.06 GB）")
-                : ModelClient.Name(x) + (x == Engine.Compatible ? "" : ModelClient.Find(x) != null ? "  ·  已检测到" : "  ·  未检测到")).ToArray();
-            var provider = SelectBox("剪辑助手", names, Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
+                : ModelClient.Name(x)+(AgentLocator.Cli(x)?"  ·  "+AgentLocator.Status(x):"")).ToArray();
+            var provider = SelectBox("剪辑助手", Names(), Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
+            var location=Matrix([-1,6,88]);
+            var custom=Put(location,new TextBox{MaxLength=1024,PlaceholderText="自动查找，或粘贴 CLI 的 .exe 路径",FontSize=12});
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(custom,"指定本机助手路径，留空自动查找");
+            var scan=Put(location,Word("重新识别","重新扫描本机助手，不发送请求",()=>{},88,fill:Well),2);
+            form.Children.Add(location);
             var details = Tip(""); form.Children.Add(details);
             bool requestQwen = false;
             ContentDialog? settingsDialog = null;
@@ -694,18 +739,42 @@ internal sealed partial class EditorWindow
                 picks.Visibility = mode == Engine.Codex ? Visibility.Visible : Visibility.Collapsed;
                 claudePicks.Visibility = mode == Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
                 effortBox.Visibility = mode is Engine.Codex or Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
-                model.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
+                model.Visibility = mode is Engine.Offline or Engine.Dsh ? Visibility.Collapsed : Visibility.Visible;
+                location.Visibility=AgentLocator.Cli(mode)?Visibility.Visible:Visibility.Collapsed;
+                custom.Text=AgentLocator.Override(mode);
+                custom.PlaceholderText=AgentLocator.Locate(mode)?.PathHint??"粘贴 CLI 的 .exe 路径，留空自动查找";
+                ToolTipService.SetToolTip(custom,custom.PlaceholderText);
                 endpoint.Visibility = key.Visibility = mode == Engine.Compatible ? Visibility.Visible : Visibility.Collapsed;
                 details.Text = mode == Engine.Offline
                     ? (LocalLanguageModel.Available
                         ? "本机 Qwen3 1.7B 已就绪。输入与字幕不离开本机，完全断网可用。"
                         : "未安装本机 Qwen3 1.7B（约 1.06 GB）。可按需下载或导入本地 .gguf，也可直接选用 Codex CLI。")
                     : mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。"
-                    : "使用本机 CLI 登录状态（支持流式状态显示与静态缓存）。提交前需确认发送内容。";
+                    : mode==Engine.Dsh?"使用 DeepSeek Harness 的 headless 配置和默认模型。需要 dsh 命令行，桌面版若未附带 CLI，请另行指定。"
+                    : mode==Engine.Antigravity?"需要 agy 命令行。仅安装 Antigravity 编辑器时，请先安装 CLI 或指定 agy.exe。"
+                    : "使用本机 CLI 登录状态。已找到程序不代表已登录。提交前需确认发送内容。";
             }
+            bool scanning=false;
+            scan.Click+=async (_,_) =>
+            {
+                if(scanning)return;
+                scanning=true;scan.IsEnabled=false;
+                int before=provider.SelectedIndex;
+                string entered=custom.Text;
+                try
+                {
+                    await Task.Run(AgentLocator.Refresh);
+                    if(_closed || !scan.IsLoaded)return;
+                    provider.ItemsSource=Names();provider.SelectedIndex=before;
+                    Display();custom.Text=entered;
+                }
+                catch(Exception){details.Text="识别未完成，请指定本机 CLI 路径。";}
+                finally{scanning=false;scan.IsEnabled=true;}
+            };
             provider.SelectionChanged += (_, _) =>
             {
                 var mode = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
+                if(scanning)return;
                 Display();
                 if (mode == Engine.Codex && catalog.Any(e => e.Slug == CodexCatalog.Luna)) model.Text = CodexCatalog.Luna;
                 else if (mode == Engine.Claude) { model.Text = "sonnet"; effortBox.SelectedIndex = 2; }
@@ -736,7 +805,11 @@ internal sealed partial class EditorWindow
                 ModelClient.Endpoint(endpoint.Text);
                 if (string.IsNullOrWhiteSpace(model.Text)) throw new InvalidDataException("请填写本机或远端服务的模型名。");
             }
-            else if (ModelClient.Find(selected) == null) throw new InvalidDataException("未检测到对应程序或模型，当前助手未切换。");
+            else
+            {
+                if(custom.Text.Trim()!=AgentLocator.Override(selected))AgentLocator.SetOverride(selected,custom.Text);
+                if(ModelClient.Find(selected)==null)throw new InvalidDataException("未找到对应的 CLI。请重新识别或指定程序路径。");
+            }
             string pickedEffort = selected is Engine.Codex or Engine.Claude ? effortCodes[Math.Clamp(effortBox.SelectedIndex, 0, effortCodes.Length - 1)] : "";
             _options = new(selected, model.Text.Trim(), endpoint.Text.Trim(), selected == Engine.Compatible ? key.Password : "", modeSwitch.IsChecked == true, pickedEffort);
             _approvedModel = null; SaveAIOptions(); RefreshChat();

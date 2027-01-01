@@ -1,0 +1,31 @@
+name: 设备兼容性反馈
+description: 分享 BaiCut 设备自检结果，帮助核对不同显卡的录制和导出表现
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先在本机查看报告。这里只需要自检窗口里的文字。无需上传录屏、桌面截图、工程、日志或账号资料。
+        成功和失败的报告都有帮助。如果工具打不开，可直接描述系统提示。
+  - type: textarea
+    id: result
+    attributes:
+      label: 自检报告或启动情况
+      description: 点「复制报告」，检查文字后粘贴。请删除私人信息。
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: 测试环境
+      options:
+        - 笔记本，使用电源
+        - 笔记本，使用电池
+        - 台式机
+        - 虚拟机或远程桌面
+        - 其他或不确定
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充说明（选填）
+      description: 例如是否连接外接显示器，或者切换「录制显卡」后有什么变化。无需重复测试。

@@ -33,26 +33,6 @@ internal sealed partial class EditorWindow
     }
     private Border CueChip(double left, double width, string label, bool active) => Pin(_timeline, CueChipFace(width, label, active), left, 33);
 
-    private long Snap(long at, CaptionCue? omit = null)
-    {
-        if (!_snapping || KeyIsDown(Windows.System.VirtualKey.Shift)) return at;
-        long distance = (long)(Edit.Duration * 5 / Math.Max(1, _trackWidth));
-        long closest = at;
-        void Candidate(long t)
-        {
-            long d = Math.Abs(at - t); if (d <= distance) { distance = d; closest = t; }
-        }
-        int n = Edit.Find(at); Candidate(Edit.At(n)); Candidate(Edit.At(n) + Edit.Clips[n].Length);
-        int i = Edit.Dialogue.Next(at);
-        for (int j = Math.Max(0, i - 1); j < Math.Min(i + 2, Edit.Dialogue.Cues.Count); j++)
-        {
-            var c = Edit.Dialogue.Cues[j];
-            if (c == omit) continue;
-            Candidate(c.Start); Candidate(c.End);
-        }
-        return closest;
-    }
-
     private bool ShowMotionLane => Ready && _tab == Inspector.Motion && Edit.Layers.Any(l => l.Card != null);
     private void DrawDialogueLane(EditSnapshot edit, double low, double high)
     {
@@ -220,10 +200,11 @@ internal sealed partial class EditorWindow
         for(int row=FirstRow; row<LastRow; row++)
         {
             double y=LaneTop+row*LaneStep+2;
-            foreach(var track in _overlayRows[row].Items)
+            var lane=_overlayRows[row];
+            for(int i=lane.FirstVisible(T(low));i<lane.Items.Count;i++)
             {
+                var track=lane.Items[i];
                 if (track.Start>=edit.Duration || X(track.Start)>high) break;
-                if(X(track.Start+track.Length)<low)continue;
                 bool selected=track.Id==_chosenLayer;
                 uint fill=track.Kind switch { LayerType.Video=>0x415AACu, LayerType.Photo=>0x885CC7u,LayerType.Motion=>0x8750C3u,
                     LayerType.Narration or LayerType.Mic=>0x15776Fu,_=>0x348275u };
@@ -274,18 +255,18 @@ internal sealed partial class EditorWindow
         if (_dragPart<0)
         {
             long earliest=item.Card!=null || item.Kind==LayerType.Photo ? 0 : Math.Max(0,item.Start-item.Offset);
-            long start=Math.Clamp(Snap(tick),earliest,end-min);
+            long start=Snap(tick,item.Start,0,earliest,end-min);
             change=item with { Start=start,Length=end-start,Offset=item.Card!=null || item.Kind==LayerType.Photo ? 0 : item.Offset+start-item.Start };
         }
         else if (_dragPart>0)
         {
             long limit=Edit.Duration-item.Start;
             if(_tracks.TryGetValue(item.MediaId,out var media)) limit=Math.Min(limit,media.Duration-item.Offset);
-            change=item with { Length=Math.Clamp(Snap(tick)-item.Start,min,Math.Max(min,limit)) };
+            change=item with { Length=Snap(tick,end,0,item.Start+min,item.Start+Math.Max(min,limit))-item.Start };
         }
         else
         {
-            long start=Math.Clamp(Snap(Math.Max(0,item.Start+tick-_dragAnchor)),0,Math.Max(0,Edit.Duration-item.Length));
+            long start=Snap(item.Start+tick-_dragAnchor,item.Start,item.Length);
             change=item with { Start=start };
         }
         _dragPreview=change;

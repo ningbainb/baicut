@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="WindowCadence.cs;PausedVideoProbe.cs" Condition="'$(BaiCutDiagnostics)' != 'true'" />
+    <Content Include="../../artifacts/native/avc/win-x64/BaiCut.Avc.dll" Condition="Exists('../../artifacts/native/avc/win-x64/BaiCut.Avc.dll')" Link="BaiCut.Avc.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
@@ -26,11 +27,12 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(OpticsOutput)\screen.vs.cso" WithCulture="false" LogicalName="BaiCut.Optics.Vertex" />
+    <EmbeddedResource Include="$(OpticsOutput)\overlay.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Overlay" />
     <EmbeddedResource Include="$(OpticsOutput)\screen.ps.cso" WithCulture="false" LogicalName="BaiCut.Optics.Pixel" />
   </ItemGroup>
   <Target Name="CompileScreenOptics" BeforeTargets="PrepareForBuild"
-          Inputs="Native\ScreenOptics.hlsl;..\..\eng\build-optics.ps1"
-          Outputs="$(OpticsOutput)\screen.vs.cso;$(OpticsOutput)\screen.ps.cso">
+          Inputs="Native\ScreenOptics.hlsl;Native\Overlay.hlsl;..\..\eng\build-optics.ps1"
+          Outputs="$(OpticsOutput)\screen.vs.cso;$(OpticsOutput)\screen.ps.cso;$(OpticsOutput)\overlay.ps.cso">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\..\eng\build-optics.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Native\ScreenOptics.hlsl&quot; -Output &quot;$(OpticsOutput)&quot;" />
   </Target>
   <Target Name="CompileBaiCutEffectHost" BeforeTargets="PrepareForBuild"

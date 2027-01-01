@@ -91,11 +91,11 @@ internal sealed partial class EditorWindow
         long left = _hintIndex == 0 ? 0 : list[_hintIndex - 1].End;
         long right = _hintIndex + 1 >= list.Count ? Edit.Duration : list[_hintIndex + 1].Start;
         long length = old.End - old.Start, min = Math.Min(length, 1500);
-        if (_dragPart < 0) _movedHint = old with { Start = Math.Clamp(tick, left, old.End - min) };
-        else if (_dragPart > 0) _movedHint = old with { End = Math.Clamp(tick, old.Start + min, right) };
+        if (_dragPart < 0) _movedHint = old with { Start = Snap(tick,old.Start,0,left,old.End-min) };
+        else if (_dragPart > 0) _movedHint = old with { End = Snap(tick,old.End,0,old.Start+min,right) };
         else
         {
-            long start = Math.Clamp(old.Start + tick - _dragAnchor, left, right - length);
+            long start = Snap(old.Start+tick-_dragAnchor,old.Start,length,left,right-length);
             _movedHint = old with { Start = start, End = start + length };
         }
         if (_hintBars.TryGetValue(_hintIndex, out var face))

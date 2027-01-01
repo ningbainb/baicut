@@ -28,7 +28,7 @@ internal sealed partial class EditorWindow
         var section = Matrix([-1, 0]); Put(head, section);
         Put(section, _binTitle);
         Put(section, _imports, 1).Margin = new Thickness(1, 0, 6, 0);
-        _imports.Children.Add(Glyph("\uE721", "查找素材", () =>
+        _imports.Children.Add(Glyph("\uE721", "查找素材    Ctrl+F", () =>
         {
             _showShelfSearch = !_showShelfSearch; if (!_showShelfSearch) _shelfText = "";
             RefreshShelf();
@@ -41,9 +41,11 @@ internal sealed partial class EditorWindow
     private IEnumerable<(string, Action)> ImportOptions()
     {
         yield return ("添加视频", () => _ = ChooseFiles(true));
+        yield return ("从手机复制视频…", () => _ = NewCatalogProject(true,Ready));
         yield return ("打开剪辑工程", () => _ = ChooseFiles(false));
         yield return ("摄像头口播 / 采集设备", () => _ = RecordCamera());
         if (!Ready) yield break;
+        yield return ("手机视频作为画中画…",()=>_=NewCatalogProject(true,inset:true));
         yield return ("图片或画中画", () => _ = ImportTrack(false));
         yield return ("添加音频", () => _ = ImportTrack(true));
         yield return ("HTML 步骤卡", () => _ = ImportMotion());
@@ -273,7 +275,12 @@ internal sealed partial class EditorWindow
         {
             var query = Put(body, InlineText(_shelfText, "查找素材"), 0, 2); query.Margin = new Thickness(10, 0, 10, 5);
             query.TextChanged += (_, _) => { _shelfText = query.Text; Populate(); };
-            query.Loaded += (_, _) => query.Focus(FocusState.Programmatic);
+            query.Loaded += (_, _) => {query.Focus(FocusState.Programmatic);query.SelectAll();};
+            query.KeyDown+=(_,e)=>
+            {
+                if(e.Key!=Windows.System.VirtualKey.Escape)return;
+                e.Handled=true;_showShelfSearch=false;_shelfText="";RefreshShelf();
+            };
         }
         var tools = Put(body, Matrix([24, 24, 22, -1, 22, 23]), 0, 4);
         tools.BorderBrush = ColorOf(Faint); tools.BorderThickness = new Thickness(0, 1, 0, 0); tools.Padding = new Thickness(8, 4, 8, 5);

@@ -43,8 +43,10 @@ internal sealed partial class EditorWindow
     // or in a minimized window. Keep only the inexpensive time mapping.
     private void ParkPreview(bool parked)
     {
+        parked |= _exportCancel != null;
         if(_closed || parked==_parked)return;
         _parked=parked;
+        if(_originalFrames!=null)_originalFrames.Parked=parked;
         if(parked)
         {
             HideHover();
@@ -53,7 +55,11 @@ internal sealed partial class EditorWindow
         else if(_previewRuns!=null && _catalogWindow==null && _session!=null)
         {
             _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
-            if(!_opening && !_clock.IsRunning)_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+            if(!_opening && !_clock.IsRunning)
+            {
+                if(_originalFrames!=null){_seekSerial++;SendSeek();}
+                else _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+            }
         }
     }
     private bool _directUnavailable, _directPreview;
@@ -74,6 +80,7 @@ internal sealed partial class EditorWindow
         var frame = new Grid();
         _video.IsHitTestVisible = false;
         _picture.Children.Add(_video);
+        _picture.Children.Add(_angleCanvas);
         _picture.Children.Add(_still);
         _picture.Children.Add(_seekPanel);
         frame.Children.Add(_picture);
@@ -271,6 +278,7 @@ internal sealed partial class EditorWindow
         var fit = Edit.Look.Frame(size, source.Width, source.Height);
         _picture.Width = _bakedCanvas ? _canvas.Width : fit.Width * scale;
         _picture.Height = _bakedCanvas ? _canvas.Height : fit.Height * scale;
+        _angles?.Layout(_picture.Width,_picture.Height);
         var color = EditorMedia.Swatches[Edit.Look.Background];
         var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
         brush.GradientStops.Add(new GradientStop { Color = Paint(color.Start), Offset = 0 });
@@ -284,6 +292,8 @@ internal sealed partial class EditorWindow
     private void ReleasePlayer()
     {
         _clock.Stop();
+        _resumeFrameAt=null;
+        if(_originalFrames!=null)_originalFrames.PlaybackBusy=false;
         _proxyLabel.Visibility=Visibility.Collapsed;
         _seekSerial++;
         _seeking = false;
@@ -291,6 +301,7 @@ internal sealed partial class EditorWindow
         _seekPresenter?.Dispose(); _seekPresenter=null;
         if (_player != null)
         {
+            _angles?.Dispose();_angles=null;
             _player.Pause();
             _player.Source = null;
             _video.SetMediaPlayer(null);
@@ -328,11 +339,25 @@ internal sealed partial class EditorWindow
                 }
             }
             var first = sources[state.Clips[0].SourceId];
-            if(_quality!=2160 || _originalFrames?.Source!=first)
+            if(_quality!=2160 || _originalFrames is { } priorIndex &&
+                (!sources.TryGetValue(priorIndex.Source.Id,out var priorSource) || priorSource!=priorIndex.Source))
             {
                 _originalFrames?.Dispose();
-                _originalFrames=_quality==2160 && OriginalFrames.Eligible(first)?new OriginalFrames(first):null;
+                _originalFrames=null;
             }
+            if(_quality==2160)
+            {
+                if(_originalFrames==null && state.Clips.Select(c=>sources[c.SourceId]).FirstOrDefault(OriginalFrames.Eligible) is { } candidate)
+                {
+                    _originalFrames=new OriginalFrames(candidate){Parked=_parked};
+                    _originalFrames.CoverageChanged+=CoverageChanged;
+                }
+#if BAICUT_DIAGNOSTICS
+                if(!_disableIndex)
+#endif
+                    _originalFrames?.Plan(state,sources,_position,_tracks);
+            }
+            DrawCoverage();
             if(!play && _quality==720 && !_compareOriginal && _position==0 && !_bypassProxyWait &&
                 _conversions.TryGetValue(first.Id,out var conversion) && !conversion.IsCompleted)
             {
@@ -363,19 +388,21 @@ internal sealed partial class EditorWindow
             if(_bakedCanvas && _quality==2160 && (long)size.Width*size.Height>2560*1440)
                 playback=EditorMedia.Size(state,sources,PlaybackLimit());
             _playbackPixels=playback;
+            var separate=!_compareOriginal && !_angleUnavailable && _quality==2160 && _bakedCanvas
+                ? AnglePlayback.Plan(state,extra,playback) : null;
             var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, playback,runs,size) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
             if (!_compareOriginal)
             {
-                await StudioTrack.Attach(sequence, state, playback, extra);
+                await StudioTrack.Attach(sequence,state,playback,extra,separateVideo:separate!=null);
                 await InteractionAudio.AttachAsync(sequence, state, sources, _thumbCancel.Token);
             }
             if (_closed || generation != _revision) return;
             _sequence = sequence;
             _loadedEdit = state;
-            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop, IsMuted = true, RealTimePlayback = true };
+            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop && WorkRange==null, IsMuted = true, RealTimePlayback = true };
             // A full continuous run needs no sample re-scheduling. Keep effects on
             // the GPU and keep the composition ready for accurate export/posters.
-            _directPreview = !_directUnavailable && !_bakedCanvas &&
+            _directPreview = !_directUnavailable && (!_bakedCanvas || separate!=null) &&
                 size.Width == first.Width && size.Height == first.Height &&
                 state.Duration == first.Duration && state.Clips[0].Start == 0 &&
                 state.Clips[0].Volume == 1 && sequence.Clips.Count == 1 &&
@@ -421,18 +448,19 @@ internal sealed partial class EditorWindow
                 _opening = false;
                 try
                 {
-                    player.PlaybackSession.PlaybackRate = _speed;
+                    player.PlaybackSession.PlaybackRate=_speed;
                     SetMediaPosition();
                     Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
-                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.Worker.IsCompleted)
+                    else if(!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.ReferenceCount>0 || _originalFrames.Worker.IsCompleted)
                         _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
             });
             player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
-                if (_closed || generation != _revision || _loop) return;
+                if (_closed || generation != _revision) return;
+                if(_loop){if(_clock.IsRunning)RepeatWork(Edit.Duration,true);return;}
                 PausePlayback();
                 _position = Edit.Duration;
                 PositionUI();
@@ -446,6 +474,12 @@ internal sealed partial class EditorWindow
                     if (_closed || generation != _revision) return;
                     _opening = false;
                     Program.Trace("Media failed " + msg);
+                    if(_angles!=null && !_angleUnavailable)
+                    {
+                        _angleUnavailable=true;
+                        _=RebuildPreview(_clock.IsRunning || _resumePlay);
+                        return;
+                    }
                     if (_directPreview && !_directUnavailable)
                     {
                         _directUnavailable = true;
@@ -456,6 +490,21 @@ internal sealed partial class EditorWindow
                     Notify("预览失败，请检查系统解码器。" + msg);
                 });
             };
+            if(separate!=null)
+            {
+                _angles=new AnglePlayback(_angleCanvas,separate,playback);
+                await _angles.Connect(()=>
+                {
+                    if(_closed || _revision!=generation)return;
+                    _angleUnavailable=true;
+                    Program.Trace("Shared angle clock fell back to composition");
+                    _=RebuildPreview(_resumePlay || _clock.IsRunning);
+                });
+                if(_closed || _revision!=generation)return;
+                _angles.Layout(_picture.Width,_picture.Height);
+                _angles.At(_position);
+                Program.Trace("Shared angle clock "+separate.Length);
+            }
             player.Source = _media;
             if (!play && !_directPreview)
             {
@@ -486,6 +535,13 @@ internal sealed partial class EditorWindow
         }
         catch (Exception ex)
         {
+            if(generation==_revision && _angles!=null && !_angleUnavailable)
+            {
+                _angleUnavailable=true;
+                Program.Trace("Shared clock unavailable "+ex);
+                await RebuildPreview(play);
+                return;
+            }
             if (generation == _revision && _directPreview && !_directUnavailable)
             {
                 _directUnavailable = true;
@@ -499,7 +555,7 @@ internal sealed partial class EditorWindow
 
     private void ClearPoster(bool keepPaused=false)
     {
-        CancelHoverFrame();
+        CancelHoverFrame(keep:true);
         _posterRevision++;
         _seekPresenter?.Clear(keepPaused);
         _still.Source = null;
@@ -611,11 +667,19 @@ internal sealed partial class EditorWindow
            EditorMedia.Size(Edit,_assets,PlaybackLimit())!=_playbackPixels)
         { _=RebuildPreview(true);return; }
         if (_player == null || _session == null) return;
-        if (_position >= Edit.Duration - 100) _position = 0;
+        if (_loop && _take==null && WorkRange is {} span && (_position<span.Start || _position>=span.End))
+            _position=span.Start;
+        else if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
-        if (Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position) > 750)
-            SetMediaPosition();
-        ClearPoster();
+        // Even one UHD angle uses a large hardware decode pool. Keep all
+        // speculative readers out of the playback path, regardless of layout.
+        if(_originalFrames!=null)_originalFrames.PlaybackBusy=true;
+        bool resync=Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position)>750;
+        bool hold=resync && _originalFrames!=null && _seekPresenter?.Displayed==true && !_hoverPending;
+        if(resync)SetMediaPosition();
+        _resumeFrameAt=hold?_position:null;
+        _resumeDeadline=Environment.TickCount64+550;
+        ClearPoster(hold);
         _player.Play();
         PlayFace(true);
         _clock.Start();
@@ -634,21 +698,46 @@ internal sealed partial class EditorWindow
         _seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,_previewRuns,_previewPixels,_previewScene);
     }
 
+    private long? _resumeFrameAt;
+    private long _resumeDeadline;
     private void PausePlayback()
     {
+        bool freeze=_clock.IsRunning && !_seeking && !_hoverPending && _resumeFrameAt==null &&
+            _originalFrames is {ShortGop:false} && _seekPresenter?.Displayed==false;
+        _resumeFrameAt=null;
+        if(_originalFrames!=null)
+        {
+            if(_clock.IsRunning && !_originalFrames.ShortGop)_originalFrames.PrioritizeSeek();
+            _originalFrames.PlaybackBusy=false;
+        }
         _resumePlay = false;
         _clock.Stop();
         _player?.Pause();
+        _angles?.Sync(_position,false,_speed);
         PlayFace(false);
-        // The native plane retains its last frame. Warm the replacement off-screen.
+        // On pause resolve the playhead at source resolution. Keep this
+        // visible surface attached for subsequent clicks, avoiding the first
+        // opacity transition. A new seek cancels the freeze immediately.
         if(_originalFrames!=null && _session!=null && !_closed && !_opening)
-            _seekPresenter?.Expect(Math.Min(_position,Edit.Duration-1),prepare:true);
+            _seekPresenter?.Expect(Math.Min(_position,Edit.Duration-1),prepare:!freeze,freeze:freeze);
     }
 
     private void PlaybackTick()
     {
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
-        _position = Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position), 0, Edit.Duration);
+        long tick=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
+        // Keep the correct paused image until playback has advanced on
+        // the new clock. Otherwise a stale frame flashes after a long seek.
+        if(_resumeFrameAt is { } expected)
+        {
+            if(Environment.TickCount64<_resumeDeadline && (tick<=expected+800 || tick>expected+90_000))return;
+            _resumeFrameAt=null;
+            _seekPresenter?.Clear();
+        }
+        if(RepeatWork(tick))return;
+        _position=tick;
+        _originalFrames?.PlaybackTick(_position,_speed);
+        _angles?.Sync(_position,true,_speed);
         PositionUI();
         if (_take != null)
         {
@@ -670,6 +759,7 @@ internal sealed partial class EditorWindow
     private void Seek(long target)
     {
         if (_session == null || _closed) return;
+        _resumeFrameAt=null;
         _position = Math.Clamp(target, 0, Edit.Duration);
         ClearPoster(!_clock.IsRunning);
         PositionUI();
@@ -711,18 +801,31 @@ internal sealed partial class EditorWindow
                 SetMediaPosition();
                 _=RefreshStoppedFrame();
             }
-            // On UHD, the source decoder and the playback decoder share
-            // the hardware video engine. Only synchronize a settled seek.
+            // A composited paused frame is already at the requested time.
+            // Waking MediaPlayer for the same target would queue a second UHD
+            // decode behind it. Play synchronizes the audio clock on resume.
             async Task SafetyNet()
             {
                 await Task.Delay(rawUhd?165:78);
+                // A far miss may legitimately be walking hundreds of
+                // references. Do not start a second UHD decode for the
+                // same target while the exact reader still makes progress.
+                for(int i=0;rawUhd && !sent && i<28 && _seekPresenter?.DecoderAdvancing==true;i++)
+                {
+                    if(_closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial)return;
+                    await Task.Delay(65);
+                }
                 if(!sent) Sync();
                 // Keep the last correct texture visible while paused. A seek
                 // acknowledgment can precede actual MediaComposition pixels.
             }
-            if(_seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?()=>
+            var presenter=_seekPresenter;
+            if(presenter.Expect(Math.Min(_position,Edit.Duration-1),rawUhd?()=>
             {
-                if(_seekPresenter?.Indexed==true || _originalFrames?.ShortGop==true)Sync();
+                if(_closed || _clock.IsRunning || revision!=_revision || serial!=_seekSerial)return;
+                if(!presenter.Displayed){Sync();return;}
+                sent=true;
+                _completedSeek=serial;
             }:Sync))
             {
                 _=SafetyNet();
@@ -752,7 +855,8 @@ internal sealed partial class EditorWindow
     private void SetMediaPosition()
     {
         if (_player == null || _session == null || _opening) return;
-        _player.PlaybackSession.Position = EditSession.Time(Math.Clamp(_position, 0, Math.Max(0, Edit.Duration - 1)));
+        _player.PlaybackSession.Position=EditSession.Time(Math.Clamp(_position, 0, Math.Max(0, Edit.Duration - 1)));
+        _angles?.Sync(_position,_clock.IsRunning,_speed,true);
     }
 
     private void PositionUI()
@@ -773,6 +877,7 @@ internal sealed partial class EditorWindow
             _settingScrub = false;
         }
         PlaceCursor();
+        _angles?.At(_position);
         _showTrackedFocus?.Invoke();
         CaptionUI();
         DialogueUI();

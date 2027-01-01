@@ -107,31 +107,18 @@ internal sealed partial class RecorderWindow
             Width = width,
             Height = height,
             Background = rest,
-            CornerRadius = new CornerRadius(radius),
-            RenderTransformOrigin = new Windows.Foundation.Point(.5, .5),
-            RenderTransform = new ScaleTransform()
+            CornerRadius = new CornerRadius(radius)
         };
         AutomationProperties.SetName(b, title);
         if (hint) ToolTipService.SetToolTip(b, title);
         b.PointerEntered += (_, _) => b.Background = hot;
         b.PointerExited += (_, _) => b.Background = rest;
         b.Click += (_, _) => action();
-        if (_motion)
-        {
-            b.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(
-                (_, _) => Press(b, .94)), true);
-            b.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(
-                (_, _) => Press(b, 1)), true);
-            b.PointerCaptureLost += (_, _) => Press(b, 1);
-        }
+        // Keep text and glyphs on their original pixel grid. The button's
+        // background transition supplies feedback without a scale spring.
         return b;
     }
 
-    private static void Press(Button button, double scale)
-    {
-        if (button.RenderTransform is ScaleTransform transform)
-            transform.ScaleX = transform.ScaleY = scale;
-    }
 
     private static void Pulse(FrameworkElement ring)
     {
@@ -235,6 +222,13 @@ internal sealed partial class RecorderWindow
             case "region":
                 Line("M2 7V3H6 M14 3H18V7 M18 13V17H14 M6 17H2V13 M6.5 10H13.5 M10 6.5V13.5");
                 break;
+            case "cast":
+                Line("M3 8V5Q3 3 5 3H15Q17 3 17 5V14Q17 16 15 16H12 M3 10C6.8 10 9.8 13 9.8 16.8 M3 13.3C5 13.3 6.4 14.9 6.4 16.8");
+                Dot(3,16.7,2.2); break;
+            case "phone":
+                Rect(4.6,1.3,10.8,17.4,2.8);
+                Line("M8.7 3.5L11.3 3.5 M8.5 16.5L11.5 16.5");
+                break;
             case "monitor":
                 Rect(1.7, 3.5, 16.6, 11.7, 2.8, tint: true);
                 Line("M10 14.5V17 M7 17H13");
@@ -266,6 +260,27 @@ internal sealed partial class RecorderWindow
             case "folder":
                 const string f = "M2.2 6Q2.2 4.2 4 4.2H8L10 6.5H16Q17.8 6.5 17.8 8.3V14Q17.8 15.8 16 15.8H4Q2.2 15.8 2.2 14Z";
                 Line(f, true, .13); Line(f); break;
+            case "memo-up": Line("M4.5 12.5L10 7 15.5 12.5"); break;
+            case "memo-down": Line("M4.5 7.5L10 13 15.5 7.5"); break;
+            case "memo-edit": Line("M3 17L4 12.8 13.7 3.1Q14.8 2 16 3L17 4Q18 5.2 16.9 6.3L7.2 16Z M12.1 4.8L15.2 7.9"); break;
+            case "memo-settings":
+                Line("M3 6H6 M10 6H17 M3 14H10 M14 14H17");
+                Dot(8,6,2.4); Dot(12,14,2.4); break;
+            case "script":
+                Rect(2.5,2,15,16,3);
+                Line("M5.8 6.1H14.2 M5.8 9.7H14.2 M5.8 13.3H10.5");
+                break;
+            case "mirror":Line("M10 1.7V18.3 M7 4L2 15H7Z M13 4L18 15H13Z");break;
+            case "sparkle":Line("M8.2 3.2Q9.1 9 14.9 10.1Q9.2 11 8.2 17Q7.2 11.1 1.6 10.1Q7.2 9 8.2 3.2Z M15.1 1.9V6.8 M12.7 4.4H17.6 M16 14V17.8 M14.1 16H17.9");break;
+            case "redo": Line("M2.9 3.8V8.6H7.7 M3 8.2A7 7 0 1 1 3.9 13.4"); break;
+            case "bin":
+                Line("M2.8 5.2H17.2 M7.3 4.7V3.1Q7.3 2.2 8.2 2.2H11.8Q12.7 2.2 12.7 3.1V4.7 M4.7 5.3L5.5 16Q5.6 17.6 7.2 17.6H12.8Q14.4 17.6 14.5 16L15.3 5.3 M8.3 8.5V14 M11.7 8.5V14");break;
+            case "info": Rect(2.1,2.1,15.8,15.8,7.9);Dot(10,6.5,.95);Line("M9.1 9.5H10V13.6H11");break;
+            case "alert": Line("M9 3Q10 1.4 11 3L18 15.4Q18.8 17 17 17H3Q1.2 17 2 15.4Z M10 7.2V11");Dot(10,14,.88);break;
+            case "keyboard":
+                Rect(1.4,4.2,17.2,11.6,2.4);
+                for(int i=0;i<4;i++){Dot(4.6+i*3.6,7.5,.75);Dot(4.6+i*3.6,10.4,.75);}
+                Line("M7 13.2H13");break;
             case "flag": Line("M4.5 17V3.5C8.5 1 10 6.5 16 3.4V11C10 14.3 8.5 8.6 4.5 11.2"); break;
             case "arrow": Line("M7.8 4.9L13 10 7.8 15.1"); break;
             case "sun":

@@ -10,6 +10,7 @@ namespace BaiCut.Media.Windows;
 internal sealed class Nv12Converter : IDisposable
 {
     private readonly ID3D11VideoDevice _video;
+    private readonly ID3D11DeviceContext _copy;
     private readonly ID3D11VideoContext1 _context;
     private readonly ID3D11VideoProcessorEnumerator _enumerator;
     private readonly ID3D11VideoProcessor _processor;
@@ -18,6 +19,7 @@ internal sealed class Nv12Converter : IDisposable
     internal Nv12Converter(ID3D11Device device, ID3D11DeviceContext context, uint width, uint height, uint fps,
         CaptureSize? canvas = null, FrameRect? crop = null, ColorSpaceType? decode = null)
     {
+        _copy=context;
         _video = device.QueryInterface<ID3D11VideoDevice>();
         try
         {
@@ -54,12 +56,32 @@ internal sealed class Nv12Converter : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal void Convert(ID3D11Texture2D source, IMFSample sample)
+    // Preserve the original limited-range 709 planes. Never retain an MFT
+    // sample or send its borrowed texture directly to the encoder.
+    internal static bool CopyPlanes(ID3D11DeviceContext context, ID3D11Texture2D source,uint sourceSlice, IMFSample sample)
+    {
+        using var buffer=sample.GetBufferByIndex(0);
+        using var dxgi=buffer.QueryInterface<IMFDXGIBuffer>();
+        using var output=new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
+        var dst=output.Description;
+        var src=source.Description;
+        if(src.Format!=Format.NV12 || dst.Format!=src.Format || src.Width!=dst.Width || src.Height!=dst.Height ||
+           src.MipLevels!=1 || dst.MipLevels!=1 || sourceSlice>=src.ArraySize || dxgi.SubresourceIndex>=dst.ArraySize)
+            return false;
+        context.CopySubresourceRegion(output,dxgi.SubresourceIndex,0,0,0,source,sourceSlice);
+        using var plane=buffer.QueryInterface<IMF2DBuffer>();
+        buffer.CurrentLength=plane.ContiguousLength;
+        return true;
+    }
+
+    internal void Convert(ID3D11Texture2D source, IMFSample sample,DesktopMask.Plan? mask=null)
     {
         using var buffer = sample.GetBufferByIndex(0);
         using var dxgi = buffer.QueryInterface<IMFDXGIBuffer>();
         using var destination = new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
-        Convert(source,destination,destination.Description.ArraySize>1 ? dxgi.SubresourceIndex : 0);
+        uint slice=destination.Description.ArraySize>1?dxgi.SubresourceIndex:0;
+        Convert(source,destination,slice);
+        mask?.Paint(_copy,destination,slice);
         using var plane = buffer.QueryInterface<IMF2DBuffer>();
         buffer.CurrentLength = plane.ContiguousLength;
     }

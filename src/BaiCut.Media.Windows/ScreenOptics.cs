@@ -25,7 +25,7 @@ internal sealed class ScreenOptics : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Uniforms(Vector4 Frame, Vector4 Style, Vector4 Center, CameraProjection Camera);
 
-    private static byte[] Load(string stage)
+    internal static byte[] Load(string stage)
     {
         using var stream = typeof(ScreenOptics).Assembly.GetManifestResourceStream("BaiCut.Optics." + stage)
             ?? throw new InvalidOperationException("安装文件缺少镜头质感着色器。");
@@ -33,7 +33,7 @@ internal sealed class ScreenOptics : IDisposable
         stream.ReadExactly(code);
         return code;
     }
-    private static readonly Lazy<byte[]> Vertex = new(() => Load("Vertex"));
+    internal static readonly Lazy<byte[]> Vertex = new(() => Load("Vertex"));
     private static readonly Lazy<byte[]> Pixel = new(() => Load("Pixel"));
 
     internal ScreenOptics(ID3D11Texture2D output)

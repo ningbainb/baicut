@@ -1,0 +1,96 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using BaiCut.Core;
+
+namespace BaiCut.Media.Windows;
+
+// Read the MP4's existing compressed-sample offsets once. No pixel data or
+// disk index is generated. Only a single local, self-contained mdat and
+// one unfragmented video track are eligible. Every failure falls back to MF.
+internal sealed class Mp4PacketSource : IDisposable
+{
+    private readonly FileStream _file;
+    private readonly byte[] _packet;
+    internal Mp4SampleTable Table {get;}
+
+    private Mp4PacketSource(FileStream file,Mp4SampleTable table)
+    {
+        _file=file;Table=table;
+        _packet=GC.AllocateUninitializedArray<byte>(table.MaxSampleBytes+table.Header.Length,pinned:true);
+    }
+
+    internal static Mp4PacketSource? Open(VideoAsset source)
+    {
+        if(!LocalFrames.IsMovie(source.Path) ||
+            !Path.IsPathFullyQualified(source.Path) || source.Path.StartsWith(@"\\",StringComparison.Ordinal))return null;
+        FileStream? input=null;
+        try
+        {
+            input=new FileStream(source.Path,FileMode.Open,FileAccess.Read,FileShare.Read,64*1024,FileOptions.RandomAccess);
+            if(Mp4Movie.Locate(input) is not { } box)return null;
+            byte[] movie=GC.AllocateUninitializedArray<byte>(box.Bytes);
+            input.Position=box.Start+box.Header;
+            input.ReadExactly(movie);
+            var table=Mp4SampleTable.Parse(movie,box.DataStart,box.DataEnd,source.Width,source.Height);
+            if(Math.Abs(table.DurationTicks-EditSession.Time(source.Duration).Ticks)>TimeSpan.TicksPerMillisecond)return null;
+            var result=new Mp4PacketSource(input,table);
+            input=null;
+            return result;
+        }
+        catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {return null;}
+        finally{input?.Dispose();}
+    }
+
+    internal bool Read(int sample,bool key,out nint data,out int length,out long stamp,out long end)
+    {
+        var frame=Table.Frame(sample);
+        stamp=frame.Stamp;end=frame.End;
+        int offset=key?Table.Header.Length:0;
+        if(key)Table.Header.CopyTo(_packet);
+        if(_file.Position!=frame.Offset)_file.Position=frame.Offset;
+        var packet=_packet.AsSpan(offset,frame.Bytes);
+        _file.ReadExactly(packet);
+        data=Marshal.UnsafeAddrOfPinnedArrayElement(_packet,0);
+        length=offset+frame.Bytes;
+        return Mp4SampleTable.ToAnnexB(packet,key,Table.Hevc);
+    }
+
+    // Expose only the current Annex B sample. The sink owns its own
+    // copy before the next packet can reuse this bounded buffer.
+    internal ArraySegment<byte> MuxPacket(int sample,bool key)
+    {
+        if(!Read(sample,key,out _,out int bytes,out _,out _))
+            throw new InvalidDataException("A closed GOP was expected.");
+        int skip=key?Table.Header.Length:0;
+        return new(_packet,skip,bytes-skip);
+    }
+
+    internal bool Matches(int first,int other,Func<bool> cancelled,int limit=16*1024*1024)
+    {
+        const int block=64*1024;
+        var scratch=ArrayPool<byte>.Shared.Rent(block*2);
+        try
+        {
+            var handle=_file.SafeFileHandle;
+            return Table.SamePackets(first,other,limit,(a,b,bytes)=>
+            {
+                while(bytes>0)
+                {
+                    if(cancelled())return false;
+                    int size=Math.Min(bytes,block);
+                    var left=scratch.AsSpan(0,size);
+                    var right=scratch.AsSpan(block,size);
+                    if(RandomAccess.Read(handle,left,a)!=size || RandomAccess.Read(handle,right,b)!=size ||
+                        !left.SequenceEqual(right))return false;
+                    bytes-=size;a+=size;b+=size;
+                }
+                return true;
+            });
+        }
+        catch(IOException){return false;}
+        finally{ArrayPool<byte>.Shared.Return(scratch);}
+    }
+
+    public void Dispose()=>_file.Dispose();
+}

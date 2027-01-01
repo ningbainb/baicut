@@ -37,6 +37,7 @@ internal sealed partial class EditorWindow
     private void ResetProxies()
     {
         _originalFrames?.Dispose();_originalFrames=null;
+        _angleUnavailable=false;
         _proxyLifetime.Cancel();_proxyLifetime.Dispose();
         if(!_closed)_proxyLifetime=new();
         _conversions.Clear();_bypassProxyWait=_awaitingUhd=false;
@@ -60,7 +61,11 @@ internal sealed partial class EditorWindow
         {
             await _proxyGate.WaitAsync(token);
             VideoAsset? asset;
-            try {asset=await Task.Run(()=>PreviewProxy.BuildAsync(source,token),token);}
+            try
+            {
+                while (_exportCancel!=null) await Task.Delay(300, token);
+                asset=await Task.Run(()=>PreviewProxy.BuildAsync(source,token),token);
+            }
             finally {_proxyGate.Release();}
             if(asset==null)return null;
             if(_closed || token.IsCancellationRequested || _assets.GetValueOrDefault(source.Id)!=source)

@@ -12,20 +12,25 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Sources, Details, Error, Pointer, Guide, Help }
+internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Report, Error, Pointer, Guide, Help }
 
 internal sealed partial class RecorderWindow : Window
 {
     private readonly RecorderSettings _settings = Program.Inspect is null ? RecorderSettings.Load() : new();
     private readonly RecorderFlow _flow = new();
     private readonly Canvas _root = new() { Background = Empty };
-    private readonly bool _motion = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled &&
-        (Program.Inspect == null || Program.FixturePid != 0 || Program.SurfaceCheck);
+    private bool _motion=>RecorderMotion.Allowed;
     private readonly nint _hwnd;
     private readonly Native.SubclassProc _callback;
     private readonly DispatcherQueueTimer _tick;
     private readonly DispatcherQueueTimer _morph;
     private readonly Stopwatch _animation = new();
+    private Canvas? _liveLeading,_liveTrailing;
+    private Border? _barPlate;
+    private readonly RectangleGeometry _leadingClip=new();
+    private bool _animating;
+    private Sheet _displayedSheet;
+    private RecorderPhase? _displayedPhase;
     private readonly Stopwatch _countdown = new();
     private readonly List<TimeSpan> _markers = [];
     private const int Pad = 20;
@@ -55,6 +60,8 @@ internal sealed partial class RecorderWindow : Window
         Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
         BaiCutBrand.Apply(this);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        _script=new(DispatcherQueue);
+        _script.SaveFailed+=()=>{if(!_closing)Toast("讲稿暂未保存，请检查本机数据目录");};
         var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = false;
         presenter.IsMaximizable = false;
@@ -72,8 +79,9 @@ internal sealed partial class RecorderWindow : Window
         _tick.Interval = TimeSpan.FromMilliseconds(100);
         _tick.Tick += (_, _) => Tick();
         _morph = DispatcherQueue.CreateTimer();
-        _morph.Interval = TimeSpan.FromMilliseconds(12);
-        _morph.Tick += (_, _) => AnimateWindow();
+        _morph.Interval=TimeSpan.FromMilliseconds(325);
+        _morph.IsRepeating=false;
+        _morph.Tick+=(_,_)=>{if(_animating)AnimateWindow(true);};
         Content = _root;
         _root.PreviewKeyDown += GuideKeys;
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
@@ -90,8 +98,9 @@ internal sealed partial class RecorderWindow : Window
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen &&
-                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Details or Sheet.Pointer)
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen && !UsbBusy && !_awaitingCast &&
+                !(_phone && _sheet==Sheet.Sources && _mirror!=null) &&
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
                 Dismiss();
         };
         Closed += (_, _) =>
@@ -99,8 +108,13 @@ internal sealed partial class RecorderWindow : Window
             _closing = true;
             EndDrag();
             _tick.Stop();
-            _morph.Stop();
+            CancelMorph();
+            ResetPhone();
             _recovering?.Cancel();
+            _=_preview.Stop();
+            EndBubble();
+            _prompt?.Shutdown();
+            _script.Flush();
             _shadow.Dispose();
             UnbindKeys();
             Native.RemoveWindowSubclass(_hwnd, _callback, 1);
@@ -155,8 +169,19 @@ internal sealed partial class RecorderWindow : Window
     {
         if (_closing) return;
         EndDrag();
+        CancelMorph();
+        ClearPhonePreview();
+        if (_sheet!=Sheet.Sources && _mirror!=null)ResetPhone();
+        _liveLeading=_liveTrailing=null;
+        bool presenting=_motion && (animate || _displayedSheet!=_sheet || _displayedPhase!=Phase);
+        _displayedSheet=_sheet;
+        _displayedPhase=Phase;
         _root.RequestedTheme = Dark ? ElementTheme.Dark : ElementTheme.Light;
+        if(!InputVisible)_=_preview.Stop();else _preview.Detach();
         _root.Children.Clear();
+        _levelBars=null;
+        _frameInfo=_gapInfo=null;
+        _keyboardGlyph=null;
         _clockText = null;
         _countdownRing = null;
         _bar = Phase switch
@@ -164,6 +189,7 @@ internal sealed partial class RecorderWindow : Window
             RecorderPhase.Countdown => CountdownBar(),
             RecorderPhase.Starting or RecorderPhase.Saving => ProgressBar(),
             RecorderPhase.Live or RecorderPhase.Paused => LiveBar(),
+            RecorderPhase.Review when _sheet==Sheet.Report && _metrics!=null => ReportCard(_metrics),
             RecorderPhase.Review when _last != null => Review(),
             _ => IdleBar()
         };
@@ -172,13 +198,30 @@ internal sealed partial class RecorderWindow : Window
             Sheet.Guide => RecorderLesson(),
             Sheet.Help => RecorderHelp(),
             Sheet.Settings => SettingsCard(),
+            Sheet.Input => InputCard(),
+            Sheet.Files => FilesCard(),
             Sheet.Pointer => PointerCard(),
-            Sheet.Sources => SourcesCard(),
-            Sheet.Details => DetailsCard(),
+            Sheet.Sources => _phone ? PhoneSources() : SourcesCard(),
+            Sheet.Details => LiveMenu(),
+            Sheet.ConfirmTake => ConfirmTakeCard(),
+            Sheet.RecordingInfo => DetailsCard(),
+            Sheet.Report when Phase==RecorderPhase.Idle && _metrics!=null => ReportCard(_metrics),
             Sheet.Error => ErrorCard(),
             _ when _toast != null => ToastCard(_toast),
             _ => null
         };
+        if(_card!=null && _scale>0 && Program.Inspect==null)
+        {
+            var workHeight=Native.WorkArea(AppWindow.IsVisible?_hwnd:0).Height/_scale;
+            int available=Math.Max(126,(int)(workHeight-_bar.Height-38));
+            if(_card.Height>available)
+            {
+                var body=_card;
+                _card=Row(body.Width,available);
+                Place(_card,new ScrollViewer{Content=body,Width=body.Width,Height=available,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CornerRadius=new(14)},0,0);
+            }
+        }
         if (Phase == RecorderPhase.Review && _card == null && _bar.Height > 200) _compact = false;
         if (_sheet == Sheet.Guide) HighlightGuide(_bar);
         _barWidth = (int)_bar.Width;
@@ -187,7 +230,7 @@ internal sealed partial class RecorderWindow : Window
         _windowWidth = Math.Max(_barWidth, (int)(_card?.Width ?? 0)) + 2 * Pad;
         _windowHeight = _barHeight + 2 * Pad + extra;
         var work = Native.WorkArea(AppWindow.IsVisible ? _hwnd : 0);
-        int anchor = _center + (_compact && Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px(-55) : 0);
+        int anchor=_center+(Phase is RecorderPhase.Live or RecorderPhase.Paused ? Px((_compact?-55:0)+(KeyboardHints?11:0)+(_qualityWarning?12:0)):0);
         int w = Px(_windowWidth), h = Px(_windowHeight);
         int x = Clamp(anchor - w / 2, work.Left - Px(12), work.Right - w + Px(12));
         int baseBottom = Clamp(_bottom, work.Top + Px(_barHeight + 8), work.Bottom - Px(6));
@@ -199,22 +242,25 @@ internal sealed partial class RecorderWindow : Window
         if (_card != null)
         {
             double cardY = Pad + (below ? _barHeight + 9 : 0);
-            Plate(_card, (_windowWidth - _card.Width) / 2, cardY, 14);
-            if (animate && _motion) FadeIn(_card, 155, below ? -5 : 5);
+            Plate(_card,(_windowWidth-_card.Width)/2,cardY,14);
+            if(presenting) FadeIn(_card,125);
         }
-        Plate(_bar, (_windowWidth - _bar.Width) / 2, barY, _compact ? 12 : 14);
+        _barPlate=Plate(_bar, (_windowWidth - _bar.Width) / 2, barY, _compact ? 12 : 14);
         _to = new RectInt32(x, y, w, h);
-        bool animateSize = animate && _motion && _card is null && AppWindow.IsVisible &&
+        bool animateSize = presenting && _liveLeading!=null && _card is null && AppWindow.IsVisible &&
             AppWindow.Size.Height <= Px(102) && h <= Px(102) && AppWindow.Size.Width != w;
-        _morph.Stop();
         if (animateSize)
         {
             var pos = AppWindow.Position;
             var size = AppWindow.Size;
             _from = new RectInt32(pos.X, pos.Y, size.Width, size.Height);
             _animation.Restart();
+            _animating=true;
             _morph.Start();
-            FadeIn(_bar, 160);
+            _liveLeading!.Clip=_leadingClip;
+            LayoutIsland(_from.Width/_scale-2*Pad,_from.Height/_scale-2*Pad);
+            CompositionTarget.Rendering+=MorphFrame;
+            FadeIn(_bar,160);
             AnimateWindow();
         }
         else
@@ -223,6 +269,10 @@ internal sealed partial class RecorderWindow : Window
             AppWindow.MoveAndResize(_to);
             ShapeWindow(_to);
         }
+        SyncPrompt();
+        if(_card!=null && _prompt?.IsShowing==true)Native.SetWindowPos(_hwnd,-1,0,0,0,0,0x0013);
+        _slidingSegment = null;
+        _slidingToggle = null;
         _wheelDirection = 0;
         if (Phase is RecorderPhase.Countdown or RecorderPhase.Starting or RecorderPhase.Saving or RecorderPhase.Live or RecorderPhase.Paused || _toast != null)
             _tick.Start();
@@ -231,7 +281,7 @@ internal sealed partial class RecorderWindow : Window
 
     private static int Clamp(int value, int min, int max) => Math.Clamp(value, min, Math.Max(min, max));
 
-    private void Plate(Canvas face, double left, double top, double radius)
+    private Border Plate(Canvas face, double left, double top, double radius)
     {
         // Offscreen visual snapshots lack the separate native shadow surface.
         for (int i = Program.Inspect != null && !Program.SurfaceCheck ? 15 : 0; i > 0; i--)
@@ -246,30 +296,52 @@ internal sealed partial class RecorderWindow : Window
         background.BorderThickness = new Thickness(.6);
         Place(_root, background, left, top);
         Place(_root, face, left, top);
+        return background;
     }
 
-    private void AnimateWindow()
+    private void MorphFrame(object? sender,object args)=>AnimateWindow();
+
+    // RecorderBarRow clips the leading segment only. Keep the stop target
+    // and the drag grip at their natural size, even during a reversal.
+    private void LayoutIsland(double width,double height)
     {
-        double t = Math.Clamp(_animation.Elapsed.TotalMilliseconds / 225, 0, 1);
+        if(_bar==null || _barPlate==null || _liveLeading==null || _liveTrailing==null)return;
+        _bar.Width=_barPlate.Width=Math.Max(1,width);
+        _bar.Height=_barPlate.Height=Math.Max(1,height);
+        double lead=width-_liveTrailing.Width;
+        Canvas.SetLeft(_liveTrailing,lead);
+        Canvas.SetTop(_liveLeading,(height-_barHeight)*.5);
+        Canvas.SetTop(_liveTrailing,(height-_barHeight)*.5);
+        _leadingClip.Rect=new Windows.Foundation.Rect(0,0,Math.Max(0,lead),_barHeight);
+    }
+
+    private void CancelMorph()
+    {
+        if(!_animating)return;
+        _animating=false;
+        CompositionTarget.Rendering-=MorphFrame;
+        _morph.Stop();
+        _animation.Stop();
+        LayoutIsland(_barWidth,_barHeight);
+        if(_liveLeading!=null)_liveLeading.Clip=null;
+    }
+
+    private void AnimateWindow(bool settle=false)
+    {
+        if(!_animating || _closing)return;
+        double t=settle || !_motion?1:Math.Clamp(_animation.Elapsed.TotalMilliseconds/225,0,1);
         double q = 1 - Math.Pow(1 - t, 4) * (1 + 3 * t);
         int At(int a, int b) => (int)Math.Round(a + (b - a) * q);
         var r = new RectInt32(At(_from.X, _to.X), At(_from.Y, _to.Y),
             At(_from.Width, _to.Width), At(_from.Height, _to.Height));
-        AppWindow.MoveAndResize(r);
-        ShapeWindow(r);
-        if (t >= 1)
+        if(t>=1 || AppWindow.Size.Width!=r.Width || AppWindow.Size.Height!=r.Height ||
+            AppWindow.Position.X!=r.X || AppWindow.Position.Y!=r.Y)
         {
-            _morph.Stop();
-            _root.RenderTransform = null;
+            LayoutIsland(t>=1?_barWidth:r.Width/_scale-2*Pad,t>=1?_barHeight:r.Height/_scale-2*Pad);
+            AppWindow.MoveAndResize(r);
+            ShapeWindow(r);
         }
-        else
-        {
-            _root.RenderTransform = new ScaleTransform
-            {
-                ScaleX = (double)r.Width / _to.Width,
-                ScaleY = (double)r.Height / _to.Height
-            };
-        }
+        if(t>=1)CancelMorph();
     }
 
     private void BindLiveKeys()
@@ -299,8 +371,10 @@ internal sealed partial class RecorderWindow : Window
     {
         if (message == Native.HotKey)
         {
+            long generation=_flow.Generation;
             DispatcherQueue.TryEnqueue(() =>
             {
+                if(_closing || generation!=_flow.Generation)return;
                 if (key == Native.StopKey) Stop();
                 if (key == Native.PauseKey) Pause();
                 if (key == Native.MarkKey && Phase is RecorderPhase.Live or RecorderPhase.Paused) AddMarker();
@@ -317,7 +391,11 @@ internal sealed partial class RecorderWindow : Window
             if(InCapture && !_recoveringBar)DispatcherQueue.TryEnqueue(()=>EnsureRecordingBar(true));
         }
         if (message == 0x001F && _dragging) EndDrag(); // WM_CANCELMODE
-        if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() => Render(false));
+        if (message == 0x007E && !_closing) DispatcherQueue.TryEnqueue(() =>
+        {
+            _prompt?.Suspend();
+            if(AppWindow.IsVisible)Render(false);
+        });
         if (message == 0x0084 && !_closing)
         {
             int x = unchecked((short)((long)data & 0xffff)) - AppWindow.Position.X;
@@ -363,6 +441,7 @@ internal sealed partial class RecorderWindow : Window
         _sheet = Sheet.None;
         _toast = null;
         _choices = [];
+        if(_phone)ResetPhone();
         Render();
     }
 

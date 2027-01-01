@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BaiCut.Core;
 using System.Text.Json;
 using BaiCut.Media.Windows;
 
@@ -8,14 +9,14 @@ namespace BaiCut.Probe;
 // Intentionally no selectable window, monitor, hardware audio input or pointer.
 internal static class EnduranceChecks
 {
-    private sealed record Sample(double Second, double WorkingMiB, double PrivateMiB, double ManagedMiB, double Cpu, long Drops, int Handles);
+    private sealed record Sample(double Second, double WorkingMiB, double PrivateMiB, double ManagedMiB, double Cpu, long Drops, int Handles,double MaxSourceGapMs);
 
-    public static int Run(string folder, int seconds)
+    public static int Run(string folder, int seconds,bool hevc,int height=1080)
     {
         if (!Directory.Exists(folder) || !Guid.TryParseExact(Path.GetFileName(folder), "N", out _) ||
-            seconds is < 5 or > 3600 || Directory.EnumerateFiles(folder, "*.mp4").Any()) return 2;
+            height is not (1080 or 2160) || seconds is < 5 or > 3600 || Directory.EnumerateFiles(folder, "*.mp4").Any()) return 2;
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        using var source = new TestPattern(1920, 1080) { Text = "BaiCut endurance pattern" };
+        using var source = new TestPattern(height*16/9,height) { Text = "BaiCut endurance pattern" };
         int exit = 1;
         source.Shown += async (_, _) =>
         {
@@ -24,7 +25,8 @@ internal static class EnduranceChecks
                 source.PrepareWindow();
                 nint hwnd = source.Handle;
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 60));
-                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token));
+                var timeline=new PresentTrace(seconds);
+                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token, timeline.Presented));
                 using var process = Process.GetCurrentProcess();
                 var watch = Stopwatch.StartNew();
                 var cpuStart = process.TotalProcessorTime;
@@ -32,7 +34,7 @@ internal static class EnduranceChecks
                     Math.Max(.001, watch.Elapsed.TotalSeconds) / Environment.ProcessorCount, 3);
                 var seen = new List<Sample>();
                 var recording = new RecordingSession(RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut test window"),
-                    new RecordingOptions(folder, 60, 1080, false, false, false));
+                    new RecordingOptions(folder,60,height,false){GapHistory=1024,GapThreshold=TimeSpan.TicksPerSecond/40,Codec=hevc?CaptureCodec.Hevc:CaptureCodec.H264});
                 var result = recording.RunAsync();
                 try
                 {
@@ -46,7 +48,7 @@ internal static class EnduranceChecks
                         double time = recording.Elapsed.TotalSeconds;
                         static double MiB(long bytes) => Math.Round(bytes / 1048576d, 2);
                         var sample = new Sample(Math.Round(time, 3), MiB(process.WorkingSet64), MiB(process.PrivateMemorySize64),
-                            MiB(GC.GetTotalMemory(false)), Cpu(), recording.Dropped, process.HandleCount);
+                            MiB(GC.GetTotalMemory(false)), Cpu(), recording.Dropped, process.HandleCount,recording.LongestSourceGapMs);
                         seen.Add(sample);
                         await log.WriteLineAsync(JsonSerializer.Serialize(sample, JsonSerializerOptions.Web));
                         if (time >= seconds || File.Exists(Path.Combine(folder, "stop"))) break;
@@ -71,8 +73,10 @@ internal static class EnduranceChecks
                 var late = seen.Where(p => p.Second >= seconds - 300).ToArray();
                 double? first = seconds >= 660 ? Mid(early.Select(s => s.WorkingMiB)) : null;
                 double? last = seconds >= 660 ? Mid(late.Select(s => s.WorkingMiB)) : null;
+                var intervals=recording.Gaps.Snapshot();
                 var stats = new
                 {
+                    codec=clip.Encoding.Label,
                     targetSeconds = seconds,
                     captureSeconds = Math.Round(clip.Duration.TotalSeconds, 6),
                     clip.Adapter,
@@ -81,7 +85,7 @@ internal static class EnduranceChecks
                     clip.Audio,
                     clip.Received,
                     clip.Submitted,
-                    clip.Dropped,
+                    clip.Dropped,clip.PoolDrops,clip.QueueDrops,clip.MaskDrops,clip.MaxBuffered,
                     clip.Skipped,
                     clip.Resizes,
                     clip.Warning,
@@ -91,7 +95,12 @@ internal static class EnduranceChecks
                     clip.MaxSourceGapMs,clip.SourceGaps,clip.ArrivalGaps,
                     clip.SlowConversions,clip.SlowWrites,clip.RecoveredUpdates,
                     displayHz = source.RefreshRate,
-                    sourcePresents = source.Presents,
+                    sourcePresents = source.Presents, readableStatistics=timeline.Readable,
+                    // Join the export's diagnostic cut times on one monotonic clock.
+                    originTicks=recording.Gaps.Origin,
+                    gapEvidence = intervals.Where(g=>g.GapMs>50).Select(timeline.Match).ToArray(),
+                    shorterGaps = intervals.Where(g=>g.GapMs<=50).Select(g=>new[]{g.EndPts,g.Interval}).ToArray(),
+                    recording.EarlyMisses, recording.Polls, recording.PolledFrames, recording.LatePolls,
                     averageCpu = Cpu(),
                     peakWorkingMiB = Math.Round(process.PeakWorkingSet64 / 1048576d, 2),
                     earlyMedianMiB = first,

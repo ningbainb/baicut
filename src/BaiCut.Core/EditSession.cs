@@ -21,6 +21,8 @@ public readonly record struct VideoFraming(int Zoom,int X,int Y)
 public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     long Offset = 0, double Volume = 1, int Scale = 28, int Left = 94, int Top = 92, int Opacity = 100)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MainTrackStyle? MainStyle { get; init; }
     public MotionCard? Card { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LayerMotion? Animation {get;init;}
@@ -32,6 +34,8 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     internal void Validate()
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
+        if (MainStyle!=null && Kind!=LayerType.Video) throw new InvalidDataException("片段样式只能随视频保存。");
+        MainStyle?.Validate();
         Card?.Validate();
         if(Animation!=null && Kind is not (LayerType.Motion or LayerType.Photo))throw new InvalidDataException("该图层不支持贴图动效。");
         Animation?.Validate();
@@ -67,6 +71,9 @@ public enum TitleFace { Label, Bold, Spaced, Chapter, Serif }
 public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0, TitleFace Face=TitleFace.Label);
 public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null)
 {
+    // Retained when an inset is moved to the main timeline. Not an active crop on the main track.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public InsetPlacement? Inset { get; init; }
     public PointerLook? Pointer { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SpatialShot[]? Spatial { get; init; }
@@ -128,6 +135,14 @@ public sealed class EditSnapshot
     public ReadOnlyCollection<LayerClip> Layers { get; }
     public CaptionTrack Dialogue { get; }
     public TimelineMap Map { get; }
+    public MarkerTrack Markers { get; private set; } = MarkerTrack.Empty;
+    internal EditSnapshot WithMarkers(MarkerTrack markers)
+    {
+        if(ReferenceEquals(markers,Markers))return this;
+        var copy=(EditSnapshot)MemberwiseClone();
+        copy.Markers=markers;
+        return copy;
+    }
     public CanvasLook Look { get; }
     public InteractionSoundLook Sounds { get; }
     public KeyboardHintLook Keys { get; }
@@ -154,7 +169,7 @@ public sealed class EditSnapshot
         look.Finish?.Validate();
         foreach (var clip in array)
         {
-            clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
+            clip.Inset?.Validate(); clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
             if(clip.Regions is not { } effects) continue;
             if(effects.Length>1024)throw new InvalidDataException("单段局部效果数量过多。");
             foreach(var region in effects)
@@ -203,7 +218,7 @@ public sealed class EditSnapshot
         if (Duration != other.Duration || Sounds != other.Sounds) return false;
         if (video)
         {
-            if (!Layers.Where(x=>x.Card==null).SequenceEqual(other.Layers.Where(x=>x.Card==null))) return false;
+            if (!LayerLanes.PlaybackRuns(Layers).SequenceEqual(LayerLanes.PlaybackRuns(other.Layers))) return false;
         }
         else
         {
@@ -231,7 +246,7 @@ public sealed class EditSnapshot
 
 public sealed partial class EditSession
 {
-    private const long Minimum = FrameSchedule.TicksPerSecond / 30;
+    public const long Minimum = FrameSchedule.TicksPerSecond / 30;
     private readonly Dictionary<Guid, long> _lengths = new();
     private readonly List<(EditSnapshot State, int Index)> _undo = [];
     private readonly List<(EditSnapshot State, int Index)> _redo = [];
@@ -241,21 +256,26 @@ public sealed partial class EditSession
     public bool CanRedo => _redo.Count > 0;
     public EditClip Selection => Current.Clips[Selected];
 
-    public EditSession(Guid source, long duration, PointerLook? pointer = null) : this(new Dictionary<Guid, long> { [source] = duration },
-        [new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }], default)
+    public EditSession(Guid source, long duration, PointerLook? pointer = null, IEnumerable<EditorMark>? marks = null) : this(new Dictionary<Guid, long> { [source] = duration },
+        [new EditClip(Guid.NewGuid(), source, 0, duration) { Pointer = pointer }], default,marks:marks)
     { }
 
-    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default)
+    public EditSession(IReadOnlyDictionary<Guid, long> lengths, IEnumerable<EditClip> clips, CanvasLook look, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook sounds = default, KeyboardHintLook keys = default, IEnumerable<EditorMark>? marks = null)
     {
         _lengths = new(lengths);
-        Current = new(_lengths, clips, look, layers, dialogue, sounds, keys);
+        Current = new EditSnapshot(_lengths, clips, look, layers, dialogue, sounds, keys).WithMarkers(MarkerTrack.From(marks));
     }
 
     public void Select(int index) => Selected = Math.Clamp(index, 0, Current.Clips.Count - 1);
 
-    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook? sounds = null, KeyboardHintLook? keys = null)
+    private bool Apply(IEnumerable<EditClip> clips, int selected, CanvasLook? look = null, IEnumerable<LayerClip>? layers = null, CaptionTrack? dialogue = null, InteractionSoundLook? sounds = null, KeyboardHintLook? keys = null, MarkerTrack? markers = null)
     {
         var next = new EditSnapshot(_lengths, clips, look ?? Current.Look, layers ?? Current.Layers, dialogue ?? Current.Dialogue, sounds ?? Current.Sounds, keys ?? Current.Keys);
+        return CommitState(next.WithMarkers(markers??Current.Markers),selected);
+    }
+
+    private bool CommitState(EditSnapshot next,int selected)
+    {
         _undo.Add((Current, Selected));
         if (_undo.Count > 100) _undo.RemoveAt(0);
         _redo.Clear();
@@ -266,16 +286,17 @@ public sealed partial class EditSession
 
     public bool SetPointerLook(PointerLook? look) => !PointerLook.Same(Selection.Pointer, look) && Replace(Selection with { Pointer = look });
 
-    public void Append(Guid source, long duration, PointerLook? pointer = null) => AppendRange(source, duration, 0, duration, pointer);
+    public void Append(Guid source, long duration, PointerLook? pointer = null,IEnumerable<EditorMark>? marks=null) => AppendRange(source, duration, 0, duration, pointer,marks);
 
-    public void AppendRange(Guid source, long duration, long start, long length, PointerLook? pointer = null)
+    public void AppendRange(Guid source, long duration, long start, long length, PointerLook? pointer = null,IEnumerable<EditorMark>? marks=null)
     {
         if (duration < 1 || source == Guid.Empty || (_lengths.TryGetValue(source, out long old) && old != duration))
             throw new ArgumentOutOfRangeException(nameof(duration));
         if (start < 0 || length < 1 || length > duration || start > duration - length)
             throw new ArgumentOutOfRangeException(nameof(length));
+        var combined=Current.Markers.Merge(marks);
         _lengths[source] = duration;
-        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count);
+        Apply(Current.Clips.Append(new EditClip(Guid.NewGuid(), source, start, length) { Pointer = pointer }), Current.Clips.Count,markers:combined);
     }
 
     // The importer supplies fresh media IDs so even a copy of the current project
@@ -308,6 +329,7 @@ public sealed partial class EditSession
         }
         var result=new EditSession(lengths,target.Clips.Concat(incoming.Clips),target.Look,layers,
             new CaptionTrack(cues,target.Dialogue.Style,target.Dialogue.Visible),target.Sounds,keys);
+        result.Current=result.Current.WithMarkers(target.Markers.Merge(incoming.Markers.Items));
         result.Select(target.Clips.Count);
         return CommitDraft(target,result);
     }
@@ -343,15 +365,44 @@ public sealed partial class EditSession
         return Apply(clips, index + 1);
     }
 
-    public bool Trim(long left, long right)
+    // Ripple only the occurrence under the playhead. A selected timed object
+    // owns its edit, even if the pointer has since left its extent.
+    public bool QuickTrim(long point,bool left,out long cursor,Guid? layer=null,Guid? cue=null)
     {
-        var cut = Selection;
+        cursor=point;
+        if(point<=0 || point>=Current.Duration || layer!=null && cue!=null)return false;
+        bool Within(long start,long end)=>point>start && point<end &&
+            (left?end-point:point-start)>=Minimum;
+        if(layer.HasValue)
+        {
+            var item=Current.Layers.FirstOrDefault(x=>x.Id==layer);
+            if(item==null || !Within(item.Start,item.Start+item.Length))return false;
+            var slice=item.Intersect(left?point:item.Start,left?item.Start+item.Length:point);
+            return slice!=null && SetLayer(slice with {Start=left?point:item.Start});
+        }
+        if(cue.HasValue)
+        {
+            var row=Current.Dialogue.At(point);
+            if(row==null || row.Id!=cue || !Within(row.Start,row.End))return false;
+            return SetDialogue(Current.Dialogue.With(left?row with {Start=point}:row with {End=point}));
+        }
+        int index=Current.Find(point);
+        long begin=Current.At(index),end=begin+Current.Clips[index].Length;
+        if(!Within(begin,end) || !TrimClip(index,left?point-begin:0,left?0:end-point))return false;
+        cursor=left?begin:point;
+        return true;
+    }
+
+    public bool Trim(long left,long right)=>TrimClip(Selected,left,right);
+    private bool TrimClip(int index,long left,long right)
+    {
+        var cut=Current.Clips[index];
         if (left < 0 || right < 0 || left > cut.Length - Minimum || right > cut.Length - Minimum - left || left + right == 0)
             return false;
-        long at = Current.At(Selected), end = at + cut.Length;
-        var clips = Current.Clips.ToArray();
-        clips[Selected] = cut with { Start = cut.Start + left, Length = cut.Length - left - right };
-        return Rearrange(clips, Selected, (0, at), (at + left, end - right), (end, Current.Duration));
+        long at=Current.At(index),end=at+cut.Length;
+        var clips=Current.Clips.ToArray();
+        clips[index]=cut with {Start=cut.Start+left,Length=cut.Length-left-right};
+        return Rearrange(clips,index,(0,at),(at+left,end-right),(end,Current.Duration));
     }
 
     public bool Delete()
@@ -393,7 +444,7 @@ public sealed partial class EditSession
         var a = Current.Clips[index];
         var b = Current.Clips[index + 1];
         return a.SourceId == b.SourceId && a.Start + a.Length == b.Start &&
-            a.Volume==b.Volume && a.Caption==b.Caption && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
+            a.Volume==b.Volume && a.Caption==b.Caption && a.Inset==b.Inset && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
             PointerLook.Same(a.Pointer,b.Pointer);
     }
 
@@ -462,12 +513,21 @@ public sealed partial class EditSession
     // A cut, trim or move is a list of source spans in the old timeline.
     // Reuse each media handle when a layer is split. Negative starts insert an empty gap.
     private bool Rearrange(IReadOnlyList<EditClip> clips, int selected, params (long Begin, long End)[] spans)
+        => Ripple(clips, selected, Current.Layers, null, spans);
+
+    private bool Ripple(IReadOnlyList<EditClip> clips, int selected, IEnumerable<LayerClip> sourceLayers, LayerClip? added,
+        params (long Begin,long End)[] spans)
     {
-        var track = Current.Dialogue.Slice(spans);
+        return RippleFrom(clips,selected,sourceLayers,added,Current.Dialogue,spans);
+    }
+
+    private bool RippleFrom(IReadOnlyList<EditClip> clips,int selected,IEnumerable<LayerClip> sourceLayers,
+        LayerClip? added,CaptionTrack dialogue,params (long Begin,long End)[] spans)
+    {
+        var track = dialogue.Slice(spans);
         var keys = Current.Keys.Slice(spans);
-        if (Current.Layers.Count == 0) return Apply(clips, selected, dialogue: track, keys: keys);
         var result = new List<LayerClip>();
-        foreach (var layer in Current.Layers)
+        foreach (var layer in sourceLayers)
         {
             long position = 0;
             int initial = result.Count;
@@ -487,10 +547,13 @@ public sealed partial class EditSession
                         else result.Add(slice with { Id = Guid.NewGuid(), SharedSource = layer.MediaId });
                     }
                 }
+                if(result.Count>2048)return false;
                 position += end - begin;
             }
         }
-        return result.Count <= 2048 && Apply(clips, selected, layers: result, dialogue: track, keys: keys);
+        if(added!=null)result.Add(added);
+        return result.Count <= 2048 && result.Select(x=>x.MediaId).Distinct().Count()<=120 &&
+            Apply(clips, selected, layers: result, dialogue: track, keys: keys);
     }
 
     private bool Replace(EditClip cut)
@@ -596,8 +659,7 @@ public sealed partial class EditSession
         if (first < 0 || first > last || last >= Current.Clips.Count) throw new ArgumentOutOfRangeException(nameof(last));
         if (first == 0 && last == Current.Clips.Count - 1) return Current;
         long begin = Current.At(first), end = Current.At(last) + Current.Clips[last].Length;
-        var layers = Current.Layers.Select(x => x.Intersect(begin, end)).OfType<LayerClip>();
-        return new EditSnapshot(_lengths, Current.Clips.Skip(first).Take(last - first + 1), Current.Look, layers, Current.Dialogue.Slice((begin, end)), Current.Sounds, Current.Keys.Slice((begin, end)));
+        return Range(new TimeSpan90(begin,end));
     }
 
     public bool ApplySubtitles(IReadOnlyList<Subtitle> cues)

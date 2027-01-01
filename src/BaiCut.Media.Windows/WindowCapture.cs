@@ -1,3 +1,4 @@
+using BaiCut.Core;
 using System.Collections.Concurrent;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -16,7 +17,7 @@ public sealed record CaptureReport(
 public static class WindowCapture
 {
     public static CaptureReport Measure(
-        nint window, TimeSpan duration, int fps, string destination, CancellationToken token)
+        nint window, TimeSpan duration, int fps, string destination, CancellationToken token, CaptureEncoding encoding=default)
     {
         if (duration < TimeSpan.FromSeconds(2) || duration > TimeSpan.FromMinutes(2))
             throw new ArgumentOutOfRangeException(nameof(duration));
@@ -44,7 +45,7 @@ public static class WindowCapture
         // The synthetic window drives cadence. Do not throttle it again at the capture source.
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
             session.MinUpdateInterval = TimeSpan.Zero;
-        return HardwareH264.Record(device, width, height, (uint)fps, destination, (allocator, write) =>
+        return HardwareVideo.Record(device, width, height, (uint)fps, destination, encoding, (allocator, write) =>
         {
             var pump = new FramePump(converter, allocator, target.Size, duration);
             return pump.Run(pool, session, write, adapter.Description.Description, token);

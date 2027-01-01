@@ -65,9 +65,9 @@ internal sealed partial class RecorderWindow
     private void MoveHeldPanel(uint pointer, PointInt32 cursor)
     {
         if (!_drag.Move(pointer, cursor.X, cursor.Y, true, out int x, out int y)) return;
-        if (!_dragMoved && _morph.IsRunning)
+        if (!_dragMoved && _animating)
         {
-            _morph.Stop();
+            CancelMorph();
             _root.RenderTransform = null;
             AppWindow.MoveAndResize(new RectInt32(x, y, _to.Width, _to.Height));
             ShapeWindow(_to);

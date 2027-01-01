@@ -1,10 +1,17 @@
+using System.Reflection;
+
 namespace BaiCut.Intelligence;
 
 // Use the exact documents that the release script ships. Never send an edited file
 // from the portable folder or the active project through app_help.
 internal static class UserManual
 {
-    private static readonly Lazy<string> Full = new(() => Read("Portable") + "\n\n" + Read("Quickstart"));
+    private static readonly Lazy<string> Full = new(() =>
+    {
+        var version = typeof(UserManual).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion.Split('+')[0] ?? "dev";
+        return $"BaiCut {version}  ·  Windows 11 x64\n\n" + Read("Portable") + "\n\n" + Read("Quickstart");
+    });
 
     private static string Read(string name)
     {

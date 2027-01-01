@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Archive, [string]$ModelCache)
+param([Parameter(Mandatory)][string]$Archive, [string]$ModelCache, [switch]$SkipRecorderLaunch)
 # Run against an extracted copy in a Chinese + space path. Verifies unified portable layout,
 # tiny editor launcher, relative Data storage, and on-demand Qwen3 worker execution.
 $ErrorActionPreference='Stop'
@@ -9,10 +9,12 @@ Set-StrictMode -Version Latest
 $zip=Get-Item -LiteralPath $Archive
 $expected=(Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expected) {throw 'Checksum mismatch.'}
-foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
-    if(!$running.Path){continue}
-    if(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $running.Path) 'BaiCut.portable')){
-        throw 'A matching portable copy of BaiCut is already open.'
+if (!$SkipRecorderLaunch) {
+    foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
+        if(!$running.Path){continue}
+        if(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $running.Path) 'BaiCut.portable')){
+            throw 'A matching portable copy of BaiCut is already open.'
+        }
     }
 }
 $base=Split-Path -Parent $PSScriptRoot
@@ -48,6 +50,10 @@ function Wait-TourPage([string]$title) {
 }
 $guideRoot = Join-Path $prod 'Data/Guides'
 $manual = Get-Content -LiteralPath (Join-Path $prod '快速上手.txt') -Raw -Encoding utf8
+$version=(Get-Item -LiteralPath $binary).VersionInfo.ProductVersion.Split('+')[0]
+if (!$manual.StartsWith("BaiCut $version  ·  Windows 11 x64", [StringComparison]::Ordinal)) {
+    throw 'Packaged guide version mismatch.'
+}
 foreach ($term in 'F1','Ctrl+S','Ctrl+E','Ctrl+Alt+F10','隐私和安全性','重看剪辑台引导') {
     if (!$manual.Contains($term)) {throw "Packaged instructions missing $term"}
 }
@@ -136,58 +142,62 @@ try {
     # The real stage is rendered offscreen by check-ui.ps1. Avoid covering a user's desktop in this smoke test.
     $null=New-Item -ItemType Directory -Force -Path $guideRoot
     $null=New-Item -ItemType File -Path (Join-Path $guideRoot 'intro.fold-b.v1.seen')
-    $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
-    $null=Wait-BarControl '录制设置' 12000
-    $null=Wait-BarControl '选择*并录制'
-    Wait-TourPage '先选要录的画面'
-    Invoke-BarControl '下一步'
-    Wait-TourPage '让鼠标动作被记录'
-    Invoke-BarControl '下一步'
-    Wait-TourPage '检查声音与镜头'
-    Invoke-BarControl '进入录制'
-    Wait-TourPage '先选录制范围'
-    Invoke-BarControl '下一步'
-    Wait-TourPage '选好声音和镜头'
-    Invoke-BarControl '上一步'
-    Wait-TourPage '先选录制范围'
-    Invoke-BarControl '跳过引导'
-    Invoke-BarControl '录制设置'
-    Invoke-BarControl '使用帮助  F1'
-    $null=Wait-BarControl '打开《快速上手》'
-    $null=Wait-BarControl '重播开场动画'
-    Invoke-BarControl '重看录制条引导'
-    Wait-TourPage '先选录制范围'
-    Invoke-BarControl '下一步'
-    Wait-TourPage '选好声音和镜头'
-    Invoke-BarControl '下一步'
-    Wait-TourPage '准备好就开始'
-    Invoke-BarControl '完成'
-    foreach ($kind in 'permissions','recorder') {
-        if (!(Test-Path -LiteralPath "$guideRoot/onboarding.tour.$kind.completed")) {throw "Missing $kind state"}
+    if ($SkipRecorderLaunch) {
+        Write-Warning 'Recorder launch skipped. Verifying the isolated editor, worker and package contents.'
+    } else {
+        $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
+        $null=Wait-BarControl '录制设置' 12000
+        $null=Wait-BarControl '选择*并录制'
+        Wait-TourPage '先选要录的画面'
+        Invoke-BarControl '下一步'
+        Wait-TourPage '让鼠标动作被记录'
+        Invoke-BarControl '下一步'
+        Wait-TourPage '检查声音与镜头'
+        Invoke-BarControl '进入录制'
+        Wait-TourPage '先选录制范围'
+        Invoke-BarControl '下一步'
+        Wait-TourPage '选好声音和镜头'
+        Invoke-BarControl '上一步'
+        Wait-TourPage '先选录制范围'
+        Invoke-BarControl '跳过引导'
+        Invoke-BarControl '录制设置'
+        Invoke-BarControl '使用帮助  F1'
+        $null=Wait-BarControl '打开《快速上手》'
+        $null=Wait-BarControl '重播开场动画'
+        Invoke-BarControl '重看录制条引导'
+        Wait-TourPage '先选录制范围'
+        Invoke-BarControl '下一步'
+        Wait-TourPage '选好声音和镜头'
+        Invoke-BarControl '下一步'
+        Wait-TourPage '准备好就开始'
+        Invoke-BarControl '完成'
+        foreach ($kind in 'permissions','recorder') {
+            if (!(Test-Path -LiteralPath "$guideRoot/onboarding.tour.$kind.completed")) {throw "Missing $kind state"}
+        }
+        Write-Host 'Privacy and recorder steps, back, skip, replay, complete passed.'
+        $second=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
+        if (!$second.WaitForExit(5500) -or $second.ExitCode) {throw 'Second launch left an extra instance.'}
+        Invoke-BarControl '录制设置'
+        $null=Wait-BarControl '退出 BaiCut'
+        $null=Wait-BarControl '帧率 60 fps'
+        Invoke-BarControl '帧率 30 fps'
+        $profile=Join-Path $prod 'Data/recorder.json'
+        $deadline=[Diagnostics.Stopwatch]::StartNew()
+        while(!(Test-Path -LiteralPath $profile) -and $deadline.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(80)}
+        $prefs=Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
+        if($prefs.folder -ne '@app/Recordings' -or $prefs.fps -ne 30){throw 'Portable settings did not use a relative path.'}
+        Write-Host 'Local Data and portable relative recording path verified.'
+        Invoke-BarControl '退出 BaiCut'
+        if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
+        Write-Host "Self-contained release opened settings and exited cleanly. $binary"
+        $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
+        $null=Wait-BarControl '录制设置'
+        if (@(Get-BarControls | Where-Object {$_.Current.Name -in '跳过开场','跳过引导'}).Count) {throw 'Recorder guide repeated on restart.'}
+        Invoke-BarControl '录制设置'
+        Invoke-BarControl '退出 BaiCut'
+        if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Cannot exit on relaunch.'}
+        Write-Host 'Guide did not repeat on restart.'
     }
-    Write-Host 'Privacy and recorder steps, back, skip, replay, complete passed.'
-    $second=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
-    if (!$second.WaitForExit(5500) -or $second.ExitCode) {throw 'Second launch left an extra instance.'}
-    Invoke-BarControl '录制设置'
-    $null=Wait-BarControl '退出 BaiCut'
-    $null=Wait-BarControl '帧率 60 fps'
-    Invoke-BarControl '帧率 30 fps'
-    $profile=Join-Path $prod 'Data/recorder.json'
-    $deadline=[Diagnostics.Stopwatch]::StartNew()
-    while(!(Test-Path -LiteralPath $profile) -and $deadline.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(80)}
-    $prefs=Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
-    if($prefs.folder -ne '@app/Recordings' -or $prefs.fps -ne 30){throw 'Portable settings did not use a relative path.'}
-    Write-Host 'Local Data and portable relative recording path verified.'
-    Invoke-BarControl '退出 BaiCut'
-    if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Application did not exit cleanly.'}
-    Write-Host "Self-contained release opened settings and exited cleanly. $binary"
-    $app=Start-BaiCutEntry (Join-Path $prod 'BaiCut.exe') $binary
-    $null=Wait-BarControl '录制设置'
-    if (@(Get-BarControls | Where-Object {$_.Current.Name -in '跳过开场','跳过引导'}).Count) {throw 'Recorder guide repeated on restart.'}
-    Invoke-BarControl '录制设置'
-    Invoke-BarControl '退出 BaiCut'
-    if (!$app.WaitForExit(5500) -or $app.ExitCode) {throw 'Cannot exit on relaunch.'}
-    Write-Host 'Guide did not repeat on restart.'
 
     $app=$null
     $null=Start-Process -FilePath (Join-Path $prod 'BaiCut.Editor.exe') -PassThru -WindowStyle Hidden

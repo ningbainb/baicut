@@ -5,7 +5,7 @@ using BaiCut.Core;
 
 namespace BaiCut.Intelligence;
 
-public enum Engine { Offline, Codex, Claude, Antigravity, Compatible }
+public enum Engine { Offline, Codex, Claude, Antigravity, Compatible, Dsh, Gemini, OpenCode }
 public sealed record ModelRequest(string System, string Input, int MaxTokens, bool Structured = true, bool LocalPlan = false);
 public sealed record ModelOptions(Engine Engine = Engine.Offline, string Model = "", string Endpoint = "http://127.0.0.1:11434/v1", string Key = "", bool ReviewFirst = false, string Effort = "");
 public static class AssistantLanguage

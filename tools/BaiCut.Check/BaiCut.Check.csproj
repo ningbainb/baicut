@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>../../src/BaiCut.Desktop/Assets/BaiCut.ico</ApplicationIcon>
+    <Title>BaiCut 设备自检</Title>
+    <Product>BaiCut Check</Product>
+    <AssemblyName>BaiCut.Check</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BaiCut.Media.Windows/BaiCut.Media.Windows.csproj" />
+    <Compile Include="../BaiCut.Probe/TestPattern.cs" Link="TestPattern.cs" />
+  </ItemGroup>
+  <!-- The standalone checker never imports user media or runs AI or the optional seek decoder. -->
+  <Target Name="ExcludeOptionalPlugins" AfterTargets="ComputeResolvedFilesToPublishList" BeforeTargets="_ComputeFilesToBundle">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="'%(ResolvedFileToPublish.Filename)'=='BaiCut.Avc' Or '%(ResolvedFileToPublish.Filename)'=='BaiCut.Effects'
+            Or '%(ResolvedFileToPublish.Filename)'=='Whisper.net' Or '%(ResolvedFileToPublish.Filename)'=='Microsoft.Extensions.AI.Abstractions'
+            Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes'))" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckHardwareBundle" AfterTargets="PrepareForBundle">
+    <ItemGroup>
+      <Unexpected Include="@(FilesToBundle)" Condition="$([System.String]::Copy('%(FilesToBundle.Filename)').ToLowerInvariant().Contains('whisper'))
+         Or '%(FilesToBundle.Filename)'=='BaiCut.Avc' Or '%(FilesToBundle.Extension)'=='.mp4' Or '%(FilesToBundle.Extension)'=='.gguf'" />
+    </ItemGroup>
+    <Error Condition="'@(Unexpected)'!=''" Text="Unexpected optional plugin or media in hardware check." />
+  </Target>
+</Project>

@@ -15,6 +15,9 @@ internal sealed partial class EditorWindow
     private readonly Dictionary<Guid, Border> _cardViews = [];
     private LayerClip? _outlined;
     private EditSnapshot? _cardState;
+    private IntervalIndex? _cardIndex;
+    private readonly List<int> _visibleCards=[];
+    private readonly List<Guid> _removeCards=[];
     private double _lastScale;
     private bool _cardPlaying;
     private Border? _toolbar;
@@ -45,29 +48,43 @@ internal sealed partial class EditorWindow
             {
                 _cardState = Edit;
                 _motionPlane.Children.Clear(); _cardViews.Clear();
-                foreach (var item in Edit.Layers)
-                {
-                    if (item.Card == null) continue;
-                    var host = Tile(White, 0);
-                    host.Background = null;
-                    host.Visibility = Visibility.Collapsed;
-                    ConnectPointer(host, item);
-                    _motionPlane.Children.Add(host); _cardViews[item.Id] = host;
-                }
+                _cardIndex=Edit.Layers.Any(l=>l.Card!=null)
+                    ? new IntervalIndex(Edit.Layers.Select(l=>l.Card==null || l.Opacity==0
+                        ? default : new TimeSpan90(l.Start,l.Start+l.Length))) : null;
+                _visibleCards.Clear();
             }
         }
-        if (_cardViews.Count == 0 && _outlined == null && _tab != Inspector.Layers && _outlinedLayerId == null && !_cropEditing && !_cropDrawn) return;
+        _cardIndex?.Query(DisplayTime,DisplayTime+1,_visibleCards);
+        if (_visibleCards.Count==0 && _cardViews.Count == 0 && _outlined == null && _tab != Inspector.Layers &&
+            _outlinedLayerId == null && !_cropEditing && !_cropDrawn) return;
         var size = EditorMedia.Size(Edit, _assets, 1080);
         double sx = _canvas.Width / size.Width, sy = _canvas.Height / size.Height;
         if(_motionPlane.Clip is not Microsoft.UI.Xaml.Media.RectangleGeometry mask ||
             mask.Rect.Width!=_canvas.Width || mask.Rect.Height!=_canvas.Height)
             _motionPlane.Clip=new Microsoft.UI.Xaml.Media.RectangleGeometry{Rect=new Windows.Foundation.Rect(0,0,_canvas.Width,_canvas.Height)};
         LayerClip? selected = null;
-        foreach (var item in Edit.Layers)
+        _removeCards.Clear();
+        foreach(var pair in _cardViews)
+            if(pair.Value.Tag is not LayerClip clip || DisplayTime<clip.Start || DisplayTime>=clip.Start+clip.Length)
+                _removeCards.Add(pair.Key);
+        foreach(var id in _removeCards)
         {
-            if (item.Card is not { } card || !_cardViews.TryGetValue(item.Id, out var view)) continue;
-            if (DisplayTime < item.Start || DisplayTime >= item.Start + item.Length || item.Opacity == 0)
-            { view.Visibility = Visibility.Collapsed; continue; }
+            _motionPlane.Children.Remove(_cardViews[id]);
+            _cardViews.Remove(id);
+        }
+        foreach(int index in _visibleCards)
+        {
+            var item=Edit.Layers[index];
+            var card=item.Card!;
+            if(!_cardViews.TryGetValue(item.Id,out var view))
+            {
+                view=Tile(White,0);
+                view.Background=null;view.Tag=item;
+                ConnectPointer(view,item);
+                Canvas.SetZIndex(view,index);
+                _motionPlane.Children.Add(view);
+                _cardViews.Add(item.Id,view);
+            }
             var pose = CaptionRenderer.CardPose(item, DisplayTime, size);
             if (view.Child == null) view.Child = new Image { Source = CardPreview(card), Stretch = Stretch.Fill, IsHitTestVisible = false };
             view.Width = pose.Box.Width * sx;

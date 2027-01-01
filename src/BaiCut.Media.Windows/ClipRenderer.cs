@@ -20,6 +20,8 @@ public static class ClipRenderer
 
     internal static readonly string? Tool = FindTool();
     public static bool Available => Tool != null;
+    public static bool VendorToolsAvailable => Tool is { } path &&
+        File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "ffprobe.exe"));
 
     private static string? FindTool()
     {
@@ -102,7 +104,7 @@ public static class ClipRenderer
     }
 
     public static async Task<string> Render(VideoAsset source, EditClip clip, ClipAdjustment job, string folder,
-        IProgress<double>? progress, CancellationToken token)
+        IProgress<double>? progress, CancellationToken token,CaptureCodec codec=CaptureCodec.H264)
     {
         if (Tool == null) throw new NotSupportedException("此功能需要在系统 PATH 中提供 FFmpeg。");
         if (job.X is not (>= 0 and <= 1) || job.Y is not (>= 0 and <= 1) || job.Zoom is not (>= 1 and <= 5) ||
@@ -178,8 +180,8 @@ public static class ClipRenderer
                 Add("-map", "0:v:0");
                 if (filters.Length > 18000) Add("-/filter:v", script);
                 else Add("-vf", filters);
-                if (hardware) Add("-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "90", "-pix_fmt", "nv12");
-                else Add("-c:v", "libx264", "-threads", recording?"2":"6", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p");
+                if (hardware) Add("-c:v", codec==CaptureCodec.Hevc?"hevc_mf":"h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "90", "-pix_fmt", "nv12");
+                else Add("-c:v", codec==CaptureCodec.Hevc?"libx265":"libx264", "-threads", recording?"2":"6", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p");
                 if (!freeze && source.HasAudio)
                 {
                     Add("-map", cameraInput == null ? "0:a:0?" : "1:a:0?", "-c:a", "aac", "-b:a", "192k");

@@ -1,0 +1,567 @@
+{
+  "version": "0.1.0-alpha.21",
+  "date": "2026-12-31",
+  "platform": "Windows 11 x64, Ryzen 7 6800H, integrated Radeon, 120 Hz",
+  "source": {
+    "synthetic": true,
+    "original24sSHA256": "b8455d550cbfe73afada2c65735db6263a9fcf84489afe820745e0722b333480",
+    "streamCopyLoops": 5,
+    "durationSeconds": 120,
+    "video": "H.264 constrained baseline 3840x2160p60 GOP60",
+    "insets": [
+      "960x540p30",
+      "480x270p30",
+      "640x360p30"
+    ],
+    "cuts": 500,
+    "pointerSamples": 14400
+  },
+  "method": {
+    "clock": "WGC editor-window recording: request to first matching composite marker, all four layers. PTS separately checked by decoder. Excludes input and panel scanout.",
+    "ticksPerSecond": 10000000,
+    "strictLimitMs": 100,
+    "uncached": "No target in BaiCut's decoded-frame index, no proxy or index wait. Worker initialization and Windows file cache allowed.",
+    "playback": "8 s inner window, 30 Hz binary marker on inset #2. Missing a transition can extend the interval to three frames.",
+    "memory": "Process working set, not VRAM. Build stages and populated index differ across versions."
+  },
+  "reference": {
+    "version": "alpha.20",
+    "uncoveredMs": [
+      265.97,
+      178.14,
+      181.26,
+      177.49,
+      179.48,
+      172.11
+    ],
+    "playbackMiB": 1103.71,
+    "idleMiB": 1338.34,
+    "peakMiB": 1992.66,
+    "playbackCpuPct": 7.75,
+    "markerHz": 25.95,
+    "maxMarkerGapMs": 108.5,
+    "gaps100ms": 8
+  },
+  "intermediateBuilds": [
+    {
+      "change": "initial AVC",
+      "depth": "27",
+      "afterIdle": false,
+      "under100": 19,
+      "firstMs": 114.27,
+      "maxMs": 114.27,
+      "maxMarkerGapMs": 108.5
+    },
+    {
+      "change": "parallel insets",
+      "depth": "27",
+      "afterIdle": false,
+      "under100": 24,
+      "firstMs": 94.98,
+      "maxMs": 94.98,
+      "maxMarkerGapMs": 100.15
+    },
+    {
+      "change": "depth sweep",
+      "depth": "varied",
+      "afterIdle": false,
+      "under100": 23,
+      "firstMs": 123.63,
+      "maxMs": 123.63,
+      "maxMarkerGapMs": 58.43
+    },
+    {
+      "change": "pause surface",
+      "depth": "varied",
+      "afterIdle": false,
+      "under100": 19,
+      "firstMs": 106.78,
+      "maxMs": 106.78,
+      "maxMarkerGapMs": 100.15
+    },
+    {
+      "change": "scratch table reuse under load",
+      "depth": "varied",
+      "afterIdle": false,
+      "under100": 19,
+      "firstMs": 223.02,
+      "maxMs": 223.02,
+      "maxMarkerGapMs": 133.53
+    },
+    {
+      "change": "worker reuse",
+      "depth": "varied",
+      "afterIdle": false,
+      "under100": 24,
+      "firstMs": 78.8,
+      "maxMs": 85.7,
+      "maxMarkerGapMs": 108.5
+    },
+    {
+      "change": "per-device queue",
+      "depth": "varied",
+      "afterIdle": false,
+      "under100": 24,
+      "firstMs": 75.03,
+      "maxMs": 93.34,
+      "maxMarkerGapMs": 58.43
+    },
+    {
+      "change": "idle release",
+      "depth": "27",
+      "afterIdle": true,
+      "under100": 23,
+      "firstMs": 112.25,
+      "maxMs": 112.25,
+      "maxMarkerGapMs": 116.85
+    },
+    {
+      "change": "partial trim",
+      "depth": "varied",
+      "afterIdle": true,
+      "under100": 20,
+      "firstMs": 213.63,
+      "maxMs": 213.63,
+      "maxMarkerGapMs": 75.12
+    },
+    {
+      "change": "deferred page commit",
+      "depth": "varied",
+      "afterIdle": true,
+      "under100": 17,
+      "firstMs": 92.95,
+      "maxMs": 116.77,
+      "maxMarkerGapMs": 66.78
+    },
+    {
+      "change": "direct MP4 before live memory check",
+      "depth": "varied",
+      "afterIdle": true,
+      "under100": 23,
+      "firstMs": 144.79,
+      "maxMs": 144.79,
+      "maxMarkerGapMs": 91.83
+    },
+    {
+      "change": "workspace retention before pipelined GPU conversion",
+      "depth": "varied",
+      "afterIdle": true,
+      "under100": 19,
+      "firstMs": 119.05,
+      "maxMs": 119.05,
+      "maxMarkerGapMs": 108.5
+    }
+  ],
+  "trials": {
+    "afterIdleMixedDepth": {
+      "pauseIdleDelayMs": 3500,
+      "firstMs": 68.75,
+      "under100": 24,
+      "medianMs": 54.4,
+      "p95Ms": 75.82,
+      "maximumMs": 87.08,
+      "correct": 24,
+      "cacheHits": 0,
+      "preexistingFrames": 840,
+      "preparationWaitMs": 0,
+      "proxies": 0,
+      "fallback": 0,
+      "source": [
+        3840,
+        2160
+      ],
+      "paused": [
+        3840,
+        2160
+      ],
+      "playback": [
+        1920,
+        1080
+      ],
+      "clockRate": 1,
+      "playbackCpuPct": 5.66,
+      "playerClock": true,
+      "overlay": {
+        "sampleSeconds": 8,
+        "pulsesPerSecond": 30,
+        "gapsAtLeast100ms": 0,
+        "maxGapMs": 66.77,
+        "chains": [
+          {
+            "displayed": 258,
+            "superseded": 1,
+            "longestIntervalMs": 50.89
+          },
+          {
+            "displayed": 258,
+            "superseded": 1,
+            "longestIntervalMs": 50.88
+          },
+          {
+            "displayed": 258,
+            "superseded": 1,
+            "longestIntervalMs": 51.66
+          }
+        ]
+      },
+      "memory": {
+        "peakWorkingMiB": 1259.8,
+        "phases": [
+          {
+            "phase": "idle",
+            "workingMiB": 172.43,
+            "privateMiB": 111.49,
+            "managedMiB": 2.27,
+            "handles": 1982
+          },
+          {
+            "phase": "source-ready",
+            "workingMiB": 1149.71,
+            "privateMiB": 1103.07,
+            "managedMiB": 67.68,
+            "handles": 5114
+          },
+          {
+            "phase": "500-clips",
+            "workingMiB": 1073.16,
+            "privateMiB": 1025.73,
+            "managedMiB": 70.72,
+            "handles": 5133
+          },
+          {
+            "phase": "playback",
+            "workingMiB": 706.5,
+            "privateMiB": 640.55,
+            "managedMiB": 41.29,
+            "handles": 5149
+          },
+          {
+            "phase": "pause-idle",
+            "workingMiB": 1006.32,
+            "privateMiB": 957.98,
+            "managedMiB": 80.64,
+            "handles": 6017
+          },
+          {
+            "phase": "seek-8",
+            "workingMiB": 1045.57,
+            "privateMiB": 1012.38,
+            "managedMiB": 80.86,
+            "handles": 6883
+          },
+          {
+            "phase": "seek-16",
+            "workingMiB": 1036.15,
+            "privateMiB": 1001.55,
+            "managedMiB": 55.48,
+            "handles": 6046
+          },
+          {
+            "phase": "seek-24",
+            "workingMiB": 1039.42,
+            "privateMiB": 996.41,
+            "managedMiB": 55.67,
+            "handles": 6039
+          },
+          {
+            "phase": "idle-after",
+            "workingMiB": 1051.44,
+            "privateMiB": 1000.66,
+            "managedMiB": 80.69,
+            "handles": 5990
+          }
+        ]
+      },
+      "requests": [
+        {
+          "targetTicks": 974500000,
+          "decodedTicks": 974500000,
+          "endTicks": 974666666,
+          "idleTrimPerformed": true,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 40.63,
+          "submittedMs": 42.61,
+          "visibleMs": 68.75
+        },
+        {
+          "targetTicks": 327666667,
+          "decodedTicks": 327666666,
+          "endTicks": 327833333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 58.03,
+          "submittedMs": 58.69,
+          "visibleMs": 70.08
+        },
+        {
+          "targetTicks": 630833333,
+          "decodedTicks": 630833333,
+          "endTicks": 631000000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 20.85,
+          "submittedMs": 21.72,
+          "visibleMs": 40.6
+        },
+        {
+          "targetTicks": 944000000,
+          "decodedTicks": 944000000,
+          "endTicks": 944166666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 38.49,
+          "submittedMs": 39.35,
+          "visibleMs": 55.43
+        },
+        {
+          "targetTicks": 1017166667,
+          "decodedTicks": 1017166666,
+          "endTicks": 1017333333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 47,
+          "submittedMs": 48.2,
+          "visibleMs": 63.19
+        },
+        {
+          "targetTicks": 360333333,
+          "decodedTicks": 360333333,
+          "endTicks": 360500000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 15.93,
+          "submittedMs": 16.87,
+          "visibleMs": 30.06
+        },
+        {
+          "targetTicks": 673500000,
+          "decodedTicks": 673500000,
+          "endTicks": 673666666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 30.34,
+          "submittedMs": 31.19,
+          "visibleMs": 49.49
+        },
+        {
+          "targetTicks": 746666667,
+          "decodedTicks": 746666666,
+          "endTicks": 746833333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 43.64,
+          "submittedMs": 44.45,
+          "visibleMs": 59.37
+        },
+        {
+          "targetTicks": 1059833333,
+          "decodedTicks": 1059833333,
+          "endTicks": 1060000000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 67.59,
+          "submittedMs": 68.98,
+          "visibleMs": 87.08
+        },
+        {
+          "targetTicks": 403000000,
+          "decodedTicks": 403000000,
+          "endTicks": 403166666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 28.07,
+          "submittedMs": 28.79,
+          "visibleMs": 48.96
+        },
+        {
+          "targetTicks": 716166667,
+          "decodedTicks": 716166666,
+          "endTicks": 716333333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 47.86,
+          "submittedMs": 48.83,
+          "visibleMs": 66.95
+        },
+        {
+          "targetTicks": 789333333,
+          "decodedTicks": 789333333,
+          "endTicks": 789500000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 54.6,
+          "submittedMs": 55.41,
+          "visibleMs": 73.77
+        },
+        {
+          "targetTicks": 1092500000,
+          "decodedTicks": 1092500000,
+          "endTicks": 1092666666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 29.18,
+          "submittedMs": 29.96,
+          "visibleMs": 49.57
+        },
+        {
+          "targetTicks": 445666667,
+          "decodedTicks": 445666666,
+          "endTicks": 445833333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 38.33,
+          "submittedMs": 39.09,
+          "visibleMs": 50.93
+        },
+        {
+          "targetTicks": 518833333,
+          "decodedTicks": 518833333,
+          "endTicks": 519000000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 56.91,
+          "submittedMs": 57.69,
+          "visibleMs": 75.82
+        },
+        {
+          "targetTicks": 822000000,
+          "decodedTicks": 822000000,
+          "endTicks": 822166666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 28.02,
+          "submittedMs": 28.9,
+          "visibleMs": 47.99
+        },
+        {
+          "targetTicks": 1135166667,
+          "decodedTicks": 1135166666,
+          "endTicks": 1135333333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 34.63,
+          "submittedMs": 35.47,
+          "visibleMs": 51.32
+        },
+        {
+          "targetTicks": 248333333,
+          "decodedTicks": 248333333,
+          "endTicks": 248500000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 53.28,
+          "submittedMs": 54.12,
+          "visibleMs": 72.25
+        },
+        {
+          "targetTicks": 551500000,
+          "decodedTicks": 551500000,
+          "endTicks": 551666666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 23.6,
+          "submittedMs": 24.63,
+          "visibleMs": 41.28
+        },
+        {
+          "targetTicks": 864666667,
+          "decodedTicks": 864666666,
+          "endTicks": 864833333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 36.55,
+          "submittedMs": 37.37,
+          "visibleMs": 54.4
+        },
+        {
+          "targetTicks": 1177833333,
+          "decodedTicks": 1177833333,
+          "endTicks": 1178000000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 45.21,
+          "submittedMs": 45.98,
+          "visibleMs": 62.01
+        },
+        {
+          "targetTicks": 281000000,
+          "decodedTicks": 281000000,
+          "endTicks": 281166666,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 23.87,
+          "submittedMs": 24.69,
+          "visibleMs": 37.79
+        },
+        {
+          "targetTicks": 594166667,
+          "decodedTicks": 594166666,
+          "endTicks": 594333333,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 37.7,
+          "submittedMs": 38.52,
+          "visibleMs": 52.58
+        },
+        {
+          "targetTicks": 907333333,
+          "decodedTicks": 907333333,
+          "endTicks": 907500000,
+          "idleTrimPerformed": false,
+          "readerInitialized": true,
+          "directMp4": true,
+          "fromIndex": false,
+          "readMs": 45.86,
+          "submittedMs": 46.74,
+          "visibleMs": 62.51
+        }
+      ]
+    }
+  }
+}

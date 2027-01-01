@@ -158,6 +158,7 @@ internal sealed partial class EditorWindow
             "检查 BaiCut 更新", OpenUpdates, 0, "\uE895", height: 34, fill: AppUpdates.Available ? Tint : null));
         _catalogRail.Children.Add(Word("使用帮助", "使用帮助  F1", ShowEditorHelp, 0, "\uE897", height: 34));
         _catalogRail.Children.Add(Word("开始录制","打开录制条",StartRecorder,0,"\uE7C8",height:34));
+        _catalogRail.Children.Add(Word("导入手机视频","复制所选视频，拔线后继续剪辑",()=>_=NewCatalogProject(true),0,"\uE8EA",height:34));
         _catalogRail.Children.Add(Word("导入 Mac 工程","从 DogSC 工程生成可编辑副本",()=>_=PickDogProject(),0,"\uE896",height:34));
         foreach(var backup in InterruptedEdits())
             _catalogRail.Children.Add(Word("恢复  "+backup.LastWriteTime.ToString("MM/dd HH:mm"),"另存未保存的剪辑",()=>_=ImportMany([backup.FullName],false),0,"\uE777",fill:Tint));

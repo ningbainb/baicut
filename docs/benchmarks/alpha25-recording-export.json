@@ -1,0 +1,202 @@
+{
+  "version": "0.1.0-alpha.25",
+  "platform": "Windows 11 x64, AMD Radeon(TM) Graphics, 120 Hz",
+  "fixture": "Synthetic WGC window, no audio for capture. Exports use 6 s 1920x1080p60 H.264 testsrc2, 440 Hz AAC. English fields in ms unless specified.",
+  "endurance": {
+    "capture": {
+      "codec": "HEVC",
+      "targetSeconds": 1800,
+      "captureSeconds": 1800.017669,
+      "adapter": "AMD Radeon(TM) Graphics",
+      "width": 1920,
+      "height": 1080,
+      "audio": false,
+      "received": 107189,
+      "submitted": 107181,
+      "dropped": 0,
+      "poolDrops": 0,
+      "queueDrops": 0,
+      "maskDrops": 0,
+      "maxBuffered": 1,
+      "skipped": 8,
+      "resizes": 0,
+      "warning": null,
+      "maxArrivalGapMs": 209.13,
+      "maxConvertMs": 4.77,
+      "maxWriteMs": 7.83,
+      "maxSourceGapMs": 208.65,
+      "sourceGaps": 147,
+      "arrivalGaps": 138,
+      "slowConversions": 0,
+      "slowWrites": 0,
+      "recoveredUpdates": 21,
+      "displayHz": 120,
+      "sourcePresents": 107880,
+      "averageCpu": 0.687,
+      "peakWorkingMiB": 186.44,
+      "earlyMedianMiB": 141.46,
+      "lastMedianMiB": 114.3,
+      "deltaMiB": -27.16,
+      "firstHandles": 2127,
+      "lastHandles": 2151,
+      "peakPrivateMiB": 155.73,
+      "peakManagedMiB": 4.39
+    },
+    "decodedFrames": 107181,
+    "duration": 1800.017667,
+    "fps": 59.544,
+    "p95Ms": 16.7,
+    "p99Ms": 16.7,
+    "maxMs": 208.65,
+    "over50Ms": 147,
+    "firstSpikesSeconds": [
+      847.32,
+      1289.75,
+      1289.85,
+      1289.95,
+      1290.042,
+      1290.151,
+      1290.243,
+      1290.376,
+      1290.485,
+      1290.551
+    ],
+    "framesWithoutMarker": 0,
+    "markerTravel": 61,
+    "bytes": 157119424
+  },
+  "realtime": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1798,
+        "samplesSubmitted": 1798,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.696,
+        "intervalP99Ms": 16.699,
+        "longestIntervalMs": 16.706
+      },
+      "displayHz": 120,
+      "sourcePresents": 1839,
+      "wallSeconds": 30.841,
+      "processCpuPercent": 1,
+      "peakWorkingSetMiB": 186.1
+    },
+    "decodedFrames": 1798,
+    "codec": "h264",
+    "targetFps": 60,
+    "bitrateMbps": 23.98,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.93,
+    "fileBytes": 89929113
+  },
+  "exports": [
+    {
+      "name": "original-compat",
+      "ms": 2810,
+      "mode": "系统兼容编码",
+      "frames": 360,
+      "video": 5.999983,
+      "audio": 6.015979
+    },
+    {
+      "name": "original-auto",
+      "ms": 65,
+      "mode": "原画直出",
+      "frames": 360,
+      "video": 6,
+      "audio": 6
+    },
+    {
+      "name": "cut-compat",
+      "ms": 2220,
+      "mode": "系统兼容编码",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    },
+    {
+      "name": "cut-system",
+      "ms": 2305,
+      "mode": "硬件优先 · 时间线合成",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    },
+    {
+      "name": "cut-auto",
+      "ms": 1458,
+      "mode": "AMD AMF",
+      "frames": 288,
+      "video": 4.8,
+      "audio": 4.8
+    },
+    {
+      "name": "follow-compat",
+      "ms": 2635,
+      "mode": "系统兼容编码",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    },
+    {
+      "name": "follow-auto",
+      "ms": 2241,
+      "mode": "硬件优先 · 时间线合成",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    },
+    {
+      "name": "layer-compat",
+      "ms": 3113,
+      "mode": "系统兼容编码",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    },
+    {
+      "name": "layer-auto",
+      "ms": 3135,
+      "mode": "硬件优先 · 时间线合成",
+      "frames": 288,
+      "video": 4.799983,
+      "audio": 4.799979
+    }
+  ],
+  "exportUnits": "ms=wall-clock milliseconds, audio/video=seconds. Compat then auto, one run per case. No concurrent capture in final export comparison.",
+  "validation": [
+    {
+      "name": "cut",
+      "ssim480x270": 0.969779,
+      "pcmSame": false
+    },
+    {
+      "name": "follow",
+      "ssim480x270": 1,
+      "pcmSame": true
+    },
+    {
+      "name": "layer",
+      "ssim480x270": 1,
+      "pcmSame": true
+    }
+  ],
+  "validationNotes": "Auto vs compat. FFmpeg area scale 480x270 video SSIM. pcmSame compares decoded 16-bit audio hashes. Original copy matches source SHA-256.",
+  "coverage": "Camera preview and Chinese prompt recognition used synthetic media. CLI discovery only, no login test or inference with third-party agents.",
+  "results": {
+    "originalMatchesFileHash": true,
+    "intelligence": 49,
+    "core": 250,
+    "cliDiscoveryMs": [
+      52,
+      55
+    ]
+  }
+}

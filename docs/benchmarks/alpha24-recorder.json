@@ -1,0 +1,124 @@
+{
+  "version": "0.1.0-alpha.24",
+  "reference": "81b45fb3f5818812ffa73ea0c754b34aabda4469",
+  "coreTests": 233,
+  "intelligenceTests": 40,
+  "h264": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1798,
+        "samplesSubmitted": 1798,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.696,
+        "intervalP99Ms": 16.699,
+        "longestIntervalMs": 16.704
+      },
+      "displayHz": 120,
+      "sourcePresents": 1837,
+      "wallSeconds": 30.805,
+      "processCpuPercent": 0.83,
+      "peakWorkingSetMiB": 185
+    },
+    "decodedFrames": 1798,
+    "codec": "h264",
+    "targetFps": 60,
+    "bitrateMbps": 23.98,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.93,
+    "fileBytes": 89928345
+  },
+  "hevc": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 359,
+        "samplesSubmitted": 359,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.696,
+        "intervalP99Ms": 16.698,
+        "longestIntervalMs": 25.038
+      },
+      "displayHz": 120,
+      "sourcePresents": 408,
+      "wallSeconds": 8.007,
+      "processCpuPercent": 1.79,
+      "peakWorkingSetMiB": 186.6
+    },
+    "decodedFrames": 359,
+    "codec": "hevc",
+    "targetFps": 60,
+    "bitrateMbps": 0.51,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 5.999983,
+    "decodedFps": 59.83,
+    "fileBytes": 389656
+  },
+  "compactHevcBar": {
+    "steadySeconds": 2.033,
+    "markerSeconds": 3.104,
+    "pauseSeconds": 0.759,
+    "activeSeconds": 3.895,
+    "submitted": 234,
+    "dropped": 0,
+    "throttled": 0,
+    "startToLiveMs": 1190,
+    "processCpuPercent": 2.66,
+    "peakWorkingSetMiB": 234.57,
+    "frames": 234,
+    "durationSeconds": 3.894983,
+    "decodedFps": 60.08
+  },
+  "motionBar": {
+    "steadySeconds": 1.026,
+    "markerSeconds": 2.041,
+    "pauseSeconds": 0.771,
+    "activeSeconds": 2.8149,
+    "submitted": 168,
+    "dropped": 0,
+    "throttled": 0,
+    "startToLiveMs": 636,
+    "processCpuPercent": 2.89,
+    "peakWorkingSetMiB": 231.32,
+    "frames": 168,
+    "durationSeconds": 2.814917,
+    "decodedFps": 59.68
+  },
+  "inputs": {
+    "mode": "preview only",
+    "camera": {
+      "width": 1280,
+      "height": 720,
+      "videoFrameEvents": 219,
+      "disposedAfterMs": 3290
+    },
+    "microphone": {
+      "validLevelCallbacks": 252,
+      "disposedAfterMs": 3034
+    },
+    "lateCallbacksIn135Ms": 0,
+    "savedMedia": false,
+    "liveTranscription": false
+  },
+  "synthetic": {
+    "inputPreviewSourceWidth": 640,
+    "speechNextIndex": 1,
+    "windowHiddenRecoveryMs": [
+      66,
+      75
+    ],
+    "savedPriorClipIntact": true,
+    "recordedRealDesktop": false
+  }
+}

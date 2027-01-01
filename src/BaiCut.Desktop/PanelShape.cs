@@ -62,7 +62,8 @@ internal sealed partial class RecorderWindow
         if (!Native.ClientToScreen(_hwnd, ref origin) || !Native.GetWindowRect(_hwnd, out var outer)) return;
         int left = origin.X - outer.Left;
         int top = origin.Y - outer.Top;
-        double sx = _scale * size.Width / _to.Width, sy = _scale * size.Height / _to.Height;
+        // LayoutIsland already measured the in-flight frame in DIPs.
+        double sx=_scale,sy=_scale;
         PanelFace Face(Canvas item, int radius)
         {
             double x = Canvas.GetLeft(item), y = Canvas.GetTop(item);

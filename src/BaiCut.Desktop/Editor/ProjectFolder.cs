@@ -12,13 +12,17 @@ internal sealed partial class EditorWindow
     {
         var edit = Edit;
         var tracked = edit.Clips.Where(c => c.Pointer != null).Select(c => c.SourceId).ToHashSet();
+        var insetPointers=edit.Layers.Where(l=>l.MainStyle?.Pointer!=null)
+            .Select(l=>_tracks[l.MediaId].Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var asset in _assets.Values)if(insetPointers.Contains(asset.Path))tracked.Add(asset.Id);
         var assets = _assets.Values.Select(a => new FileRef(a.Id,Path.GetRelativePath(folder,a.Path),a.Duration,
             tracked.Contains(a.Id) && a.Pointer?.HasPath == true)).ToArray();
         var layers = edit.Layers.Select(l => new LayerReference(l.Card == null ?
             Path.GetRelativePath(folder,_tracks[l.MediaId].Source) : "",l)).ToArray();
         var bin = _importedMedia.Where(_tracks.ContainsKey).Select(id =>
             new LibraryItem(id,Path.GetRelativePath(folder,_tracks[id].Source),_tracks[id].Kind)).ToArray();
-        int schema = edit.Clips.Any(c=>c.Spatial?.Any(s=>s.Opening!=null)==true) ? 13 : edit.Clips.Any(c=>c.NeedsSchema12) || edit.Layers.Any(l=>l.Animation!=null) ? 12 : edit.Clips.Any(c => c.NeedsSchema11) ? 11 : edit.Clips.Any(c => c.Spatial != null) ? 10 : edit.Look.Finish != null || edit.Clips.Any(c => c.Finish != null) ? 9 :
+        int schema = edit.Clips.Any(c=>c.Inset!=null) || edit.Layers.Any(l=>l.MainStyle!=null) ? 14 :
+            edit.Clips.Any(c=>c.Spatial?.Any(s=>s.Opening!=null)==true) ? 13 : edit.Clips.Any(c=>c.NeedsSchema12) || edit.Layers.Any(l=>l.Animation!=null) ? 12 : edit.Clips.Any(c => c.NeedsSchema11) ? 11 : edit.Clips.Any(c => c.Spatial != null) ? 10 : edit.Look.Finish != null || edit.Clips.Any(c => c.Finish != null) ? 9 :
             edit.Keys.Edits != null || edit.Layers.Any(l=>l.Framing!=null) ? 8 : bin.Length>0 ? 7 : tracked.Count != 0 ? 6 : edit.Layers.Any(l => l.Card != null) ? 5 :
             edit.Dialogue.Cues.Count > 0 || edit.Dialogue.Style != new SubtitleLook() || !edit.Dialogue.Visible ? 4 :
             layers.Length > 0 || edit.Look.Decorated ? 3 : edit.Clips.Any(c => c.Caption != null) ? 2 : 1;
@@ -122,12 +126,9 @@ internal sealed partial class EditorWindow
             var bytes=EncodeProject(file with { Assets=assets.ToArray(), Layers=layers, Library=bin });
             long total=sources.Keys.Sum(s=>new FileInfo(s).Length), done=0;
             var title=SafeName(file.Name);
-            string stage=Path.Combine(parent,".baicut-"+Guid.NewGuid().ToString("N"));
-            var buffer=new byte[1024*1024];
-            Directory.CreateDirectory(stage);
-            bool published=false;
-            try
+            return await PublishProject(parent,title,async stage=>
             {
+                var buffer=new byte[1024*1024];
                 double sent=-1;
                 foreach (var (source,destination) in sources)
                 {
@@ -158,27 +159,43 @@ internal sealed partial class EditorWindow
                     }
                     if (report != null) await File.WriteAllTextAsync(Path.Combine(stage,"迁移说明.txt"),report,token);
                 }
-                const string manifest="打开工程.baicut.json";
-                await File.WriteAllBytesAsync(Path.Combine(stage,manifest),bytes,token);
-                token.ThrowIfCancellationRequested();
-                string name=Path.Combine(parent,title+" - BaiCut");
-                string final=name;
-                for(int n=2;Directory.Exists(final) || File.Exists(final);n++) final=name+" "+n;
-                Directory.Move(stage,final);
-                published=true;
-                return Path.Combine(final,manifest);
-            }
-            finally
-            {
-                if(!published && Directory.Exists(stage))
-                {
-                    // Only remove the temporary directory created by this invocation, never the selected destination.
-                    var info=new DirectoryInfo(stage);
-                    if (info.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) &&
-                        !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Name.StartsWith(".baicut-",StringComparison.Ordinal))
-                        try { info.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                }
-            }
+                return bytes;
+            },token);
         },token);
+    }
+
+    private static async Task<string> PublishProject(string parent,string title,
+        Func<string,Task<byte[]>> populate,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if(!Path.IsPathFullyQualified(parent))throw new IOException("请在电脑上选择存放项目的文件夹。");
+        string stage=Path.Combine(parent,".baicut-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        bool published=false;
+        try
+        {
+            var bytes=await populate(stage);
+            token.ThrowIfCancellationRequested();
+            const string manifest="打开工程.baicut.json";
+            await File.WriteAllBytesAsync(Path.Combine(stage,manifest),bytes,token);
+            token.ThrowIfCancellationRequested();
+            string name=Path.Combine(parent,title+" - BaiCut");
+            string final=name;
+            for(int n=2;Directory.Exists(final) || File.Exists(final);n++) final=name+" "+n;
+            Directory.Move(stage,final);
+            published=true;
+            return Path.Combine(final,manifest);
+        }
+        finally
+        {
+            if(!published && Directory.Exists(stage))
+            {
+                // Only remove the temporary directory created by this invocation, never the selected destination.
+                var info=new DirectoryInfo(stage);
+                if (info.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) &&
+                    !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Name.StartsWith(".baicut-",StringComparison.Ordinal))
+                    try { info.Delete(true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 }

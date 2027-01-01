@@ -47,7 +47,6 @@ internal sealed partial class EditorWindow
     private readonly CancellationTokenSource _thumbCancel = new();
     private readonly HashSet<Guid> _thumbQueue = [];
     private readonly SemaphoreSlim _decodeSlots = new(1, 1);
-    private readonly List<EditorMark> _marks = [];
     private readonly Slider _zoom = new() { Width = 96, Minimum = 1, Maximum = 12, StepFrequency = .25, Value = 1, MinHeight = 0, Height = 29, IsThumbToolTipEnabled = false };
     private readonly TextBlock _timing = Copy("", 11, Sub);
     private Canvas? _cursor;
@@ -59,7 +58,6 @@ internal sealed partial class EditorWindow
     private long _trimTicks;
     private bool _continue;
     private enum EditOp { Split, Delete, Duplicate, MoveLeft, MoveRight, CutLeft, CutRight }
-    private sealed record EditorMark(Guid SourceId, long Ticks);
 
     private void BuildTimeline()
     {
@@ -73,8 +71,36 @@ internal sealed partial class EditorWindow
         _scroll.Content = _timeline;
         Put(panel, _scroll, 1, 2);
         _scroll.SizeChanged += (_, _) => DrawTimeline();
+        double lastX=0;
+        long viewPosition=0;
+        SeekPresenter? owner=null;
+        var settle=DispatcherQueue.CreateTimer();
+        settle.IsRepeating=false;
+        settle.Interval=TimeSpan.FromMilliseconds(220);
+        bool CanHint()=>Ready && !_dialog && !_opening && !_parked && !_clock.IsRunning &&
+            _scrubPointer==null && _quality==2160 && _originalFrames!=null && _seekPresenter!=null &&
+            _scroll.ScrollableWidth>0 && _scroll.ViewportWidth>0 && _trackWidth>0 && Edit.Duration>0;
+        settle.Tick+=(_,_) =>
+        {
+            var current=owner;
+            owner=null;
+            if(current==null || current!=_seekPresenter || viewPosition!=_position || !CanHint())return;
+            current.HintViewport(Math.Clamp(T(_scroll.HorizontalOffset+_scroll.ViewportWidth/2),0,Edit.Duration-1));
+        };
         _scroll.ViewChanged += (_, _) =>
         {
+            if(Math.Abs(_scroll.HorizontalOffset-lastX)>=1)
+            {
+                lastX=_scroll.HorizontalOffset;
+                settle.Stop();
+                owner=null;
+                if(CanHint())
+                {
+                    owner=_seekPresenter;
+                    viewPosition=_position;
+                    settle.Start();
+                }
+            }
             MapPosition();
             _labelShift.Y = -_scroll.VerticalOffset;
             if (_closed || _scrollPending || _scrubPointer != null || _session == null ||
@@ -92,6 +118,7 @@ internal sealed partial class EditorWindow
         _timeline.PointerExited += (_, _) => HideHover();
         void CancelDrag()
         {
+            if(_scrubPointer!=null)DismissGesture();
             bool finish = _scrubPointer != null && _edge==0 && Ready && !_opening;
             bool restore = _scrubPointer != null && _edge is 5 or 6 or 7;
             if(restore) _movingSpatial=null;
@@ -167,21 +194,24 @@ internal sealed partial class EditorWindow
         CaptionUI(); DialogueUI(); PaintCards(); UpdateKeyHintUI();
     }
 
-    private void CancelHoverFrame()
+    private void CancelHoverFrame(bool keep=false)
     {
         if(!_hoverPending)return;
         _hoverTimer?.Stop();
         _hoverPending=false;
-        _seekPresenter?.Clear();
+        bool restore=!keep && Ready && !_clock.IsRunning && !_opening &&
+            _originalFrames!=null && _seekPresenter?.Displayed==true && _hoverFrame!=null;
+        _seekPresenter?.Clear(keep || restore);
         _hoverFrame=null;
+        if(restore)SendSeek();
         if(_layerPoster.Child!=null && !_hideVideo)
         { _picture.Opacity=0; _layerPoster.Visibility=Visibility.Visible; }
         if(Ready)RefreshHoverLayers();
     }
 
-    private void HideHover()
+    private void HideHover(bool keep=false)
     {
-        CancelHoverFrame();
+        CancelHoverFrame(keep);
         if (_hoverLine != null) _hoverLine.Visibility = Visibility.Collapsed;
         if (_hoverBadge != null) _hoverBadge.Visibility = Visibility.Collapsed;
     }
@@ -194,7 +224,13 @@ internal sealed partial class EditorWindow
         {
             Seek(T(p.X)); _ = EditHintTimesAsync(); e.Handled = true; return;
         }
-        if (p.Y < 29) { AddPointAt(T(p.X)); return; }
+        if (p.Y < 29)
+        {
+            e.Handled=true;
+            if(HitMark(p.X,p.Y) is {} mark)_=NameMarker(new(mark.Stamp,mark.End),mark.Mark);
+            else AddPointAt(T(p.X));
+            return;
+        }
         SwitchTab(Inspector.Clip);
     }
 
@@ -209,6 +245,27 @@ internal sealed partial class EditorWindow
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
             item.Click += (_, _) => { flyout.Hide(); run(); };
             flyout.Items.Add(item);
+        }
+        if(GroupActive && _group.Count>1 && Parts(p.X,p.X,p.Y,p.Y).Any(part=>part.Selection.Contains(part.Id)))
+        {
+            Add($"复制已选 {_group.Count} 项    Ctrl+C",()=>CopyTimeline(false));
+            Add("剪切所选    Ctrl+X",()=>CopyTimeline(true));
+            Add("在后方复制一份    Ctrl+D",DuplicateTimeline);
+            if(_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
+            Add($"删除已选 {_group.Count} 项    Delete", DeleteGroup);
+            Add("取消选择    Esc", () => { ClearGroup();HighlightSelection(); });
+            flyout.ShowAt(_timeline,p);e.Handled=true;return;
+        }
+        if(GroupActive){ClearGroup();HighlightSelection();}
+        if(PickLayer(p.Y,at) is {Kind:LayerType.Video} layer)
+        {
+            _chosenLayer=layer.Id;
+            Add("与主画面互换",()=>_=TransferVideo(TrackAction.Swap,layer.Id,layer.Start),CanTransfer(TrackAction.Swap));
+            Add("移到主轨并顺延后续片段",()=>_=TransferVideo(TrackAction.InsertMain,layer.Id,layer.Start),CanTransfer(TrackAction.InsertMain));
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            Add("机位同步…",()=>_=SyncDialog(layer,at));
+            Add("编辑画中画",()=>{ Seek(at); SwitchTab(Inspector.Layers); });
+            flyout.ShowAt(_timeline,p);e.Handled=true;return;
         }
         if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop)
         {
@@ -225,9 +282,23 @@ internal sealed partial class EditorWindow
         }
         if (p.Y < 29)
         {
+            if(HitMark(p.X,p.Y) is {} marker)
+            {
+                Add("重命名标记",()=>_=NameMarker(new(marker.Stamp,marker.End),marker.Mark));
+                if(marker.End>marker.Stamp)
+                {
+                    Add("设为入点和出点",()=>SelectMark(marker));
+                    Add("还原为时间点",()=>SaveMarker(marker.Mark,new(marker.Stamp,marker.Stamp),marker.Mark.Name));
+                }
+                else Add("展开为范围    Alt+单击",()=>SaveMarker(marker.Mark,MarkerTrack.Expand(marker.Stamp,Edit.Duration),marker.Mark.Name));
+                Add("移除此标记",()=>DeleteMark(marker.Mark));
+                flyout.Items.Add(new MenuFlyoutSeparator());
+            }
+            foreach(var pair in RangeItems(at))Add(pair.Item1,pair.Item2);
+            flyout.Items.Add(new MenuFlyoutSeparator());
             Add("在此处添加标记", () => AddPointAt(at));
             if (_marks.Count > 0)
-                Add("清除全部标记", () => { _marks.Clear(); _metadataChange = true; UpdateEditor(); });
+                Add("清除全部标记",()=>DeleteMark(null));
             flyout.ShowAt(_timeline, p);
             e.Handled = true;
             return;
@@ -258,15 +329,25 @@ internal sealed partial class EditorWindow
             if (clicked < rFrom || clicked > rTo) { _rangeAnchor = null; _session!.Select(clicked); HighlightSelection(); DrawInspector(); }
             (rFrom, rTo) = SelectedRange();
             Add("在鼠标处分割", () => { Seek(at); Change(EditOp.Split); }, !_clipLocked);
+            Add("从此处裁去左侧",()=>QuickTrim(true,at,true),!_clipLocked);
+            Add("从此处裁去右侧",()=>QuickTrim(false,at,true),!_clipLocked);
             if (_session!.CanMergeWithNext(clicked - 1))
                 Add("合并与左侧切口", () => { if (_session.MergeWithNext(clicked - 1)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             if (_session.CanMergeWithNext(clicked))
                 Add("合并与右侧切口", () => { if (_session.MergeWithNext(clicked)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("复制片段    Ctrl+C", () => { _clipboardClip = _session.Selection; Notify("已复制选中片段。"); });
+            var cut=Edit.Clips[clicked];
+            long start=Edit.At(clicked);
+            Add("复制到画中画 · 静音",()=>_=TransferVideo(TrackAction.CopyInset,cut.Id,start),CanTransfer(TrackAction.CopyInset));
+            Add("移到画中画并合拢主轨",()=>_=TransferVideo(TrackAction.MoveInset,cut.Id,start),
+                CanTransfer(TrackAction.MoveInset) && cut.Length<=Edit.Duration-cut.Length);
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            Add("复制片段    Ctrl+C", () => CopyTimeline(false,true));
+            Add("剪切片段    Ctrl+X", () => CopyTimeline(true,true),!_clipLocked);
+            if (_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
             if (_clipboardClip is { } copied)
             {
-                Add("粘贴片段    Ctrl+V", () => { if (_session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify("当前工程中没有这段素材。"); }, !_clipLocked);
+                Add("粘贴片段    Ctrl+V", () => { if (CanWrite(true,false) && _session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify("当前工程中没有这段素材。"); }, !_clipLocked);
                 Add("粘贴属性…    Ctrl+Shift+V", () => _ = PasteAttributesDialogAsync(), !_clipLocked);
                 Add("仅粘贴 → 音量", () => { if (_session.PasteAttributesRange(copied, rFrom, rTo, true, false, false)) Changed(_position); }, !_clipLocked);
                 if (copied.Pointer != null)
@@ -302,6 +383,45 @@ internal sealed partial class EditorWindow
     }
 
     private bool _laneWasMotion;
+    private readonly Microsoft.UI.Xaml.Shapes.Path _cacheLine=new(){IsHitTestVisible=false,Fill=ColorOf(0x309C7B)};
+    private readonly Microsoft.UI.Xaml.Shapes.Path _referenceLine=new(){IsHitTestVisible=false,Fill=ColorOf(0x71839C)};
+    private int _coverageQueued;
+    private void CoverageChanged(OriginalFrames index)
+    {
+        if(Interlocked.Exchange(ref _coverageQueued,1)!=0)return;
+        if(!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>
+        {
+            Interlocked.Exchange(ref _coverageQueued,0);
+            if(!_closed)DrawCoverage();
+        }))Interlocked.Exchange(ref _coverageQueued,0);
+    }
+
+    private void DrawCoverage()
+    {
+        _cacheLine.Data=_referenceLine.Data=null;
+        if(!Ready || _quality!=2160 || _originalFrames==null || _trackWidth<=0)return;
+        DrawCoverage(_referenceLine,_originalFrames.Accelerated());
+        DrawCoverage(_cacheLine,_originalFrames.Coverage());
+    }
+
+    private void DrawCoverage(Microsoft.UI.Xaml.Shapes.Path line,PreviewPage[] pages)
+    {
+        if(pages.Length==0)return;
+        double left=Math.Max(0,_scroll.HorizontalOffset-345);
+        double right=_scroll.HorizontalOffset+Math.Max(200,_scroll.ActualWidth)+345;
+        var geometry=new GeometryGroup();
+        var clips=Edit.Clips.Select(c=>new Cut(c.Id,c.SourceId,c.Start,c.Length));
+        foreach(var span in PreviewPages.Covered(clips,pages))
+        {
+            if(X(span.Start)>right)break;
+            if(X(span.End)<left)continue;
+            double x=Math.Max(left,X(span.Start));
+            geometry.Children.Add(new RectangleGeometry{Rect=new Windows.Foundation.Rect(x,0,
+                Math.Max(1,Math.Min(right,X(span.End))-x),2)});
+        }
+        line.Data=geometry;
+    }
+
     private void DrawTimeline()
     {
         if (_closed) return;
@@ -315,6 +435,7 @@ internal sealed partial class EditorWindow
         double low = Math.Max(0, _lastViewport - 345);
         double high = _lastViewport + Math.Max(200, _scroll.ActualWidth) + 345;
         _timeline.Children.Clear();
+        _snapLine=null;_indicated=null;
         _cursor = null;
         _trimMask = null;
         double space = Math.Max(160, _scroll.ActualWidth - 2 * Lead);
@@ -332,11 +453,15 @@ internal sealed partial class EditorWindow
         }
         var edit = Edit;
         _timing.Text = $"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}";
+        Pin(_timeline,_referenceLine,0,28);
+        Pin(_timeline,_cacheLine,0,28);
+        DrawCoverage();
         double seconds = edit.Duration / 90000d;
         double perTick = seconds * 92 / _trackWidth;
         double step = new[] { .1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400 }.FirstOrDefault(x => x >= perTick);
         if (step == 0) step = Math.Ceiling(perTick);
-        for (int n = 0; n * step < seconds; n++)
+        int firstMark=Math.Max(0,(int)Math.Floor((low-140-Lead)/_trackWidth*seconds/step));
+        for (int n = firstMark; n * step < seconds; n++)
         {
             double x = Lead + n * step * _trackWidth / seconds;
             if (x > _timeline.Width - 43 || x > high) break;
@@ -351,19 +476,8 @@ internal sealed partial class EditorWindow
                 Pin(_timeline, new Border { Width = 1, Height = k == 0 ? 6 : 3, Background = ColorOf(0xC3CAD3), IsHitTestVisible = false }, px, k == 0 ? 23 : 26);
             }
         }
-        foreach (var (_, spot) in VisibleMarks())
-        {
-            if (X(spot) < low || X(spot) > high) continue;
-            Pin(_timeline, new Border
-            {
-                Width = 7,
-                Height = 7,
-                CornerRadius = new CornerRadius(2),
-                Background = ColorOf(0xE58D2B),
-                RenderTransform = new RotateTransform { Angle = 45, CenterX = 3.5, CenterY = 3.5 },
-                IsHitTestVisible = false
-            }, X(spot) - 3.5, 20);
-        }
+        DrawMarkers(low,high);
+        DrawWork();
         int remaining = 180;
         int first = edit.Find(T(low)), last = edit.Find(T(high));
         // At this scale the smallest cuts are only a few pixels wide. Rasterize them
@@ -447,6 +561,7 @@ internal sealed partial class EditorWindow
         DrawDialogueLane(edit, low, high);
         DrawHintLane(low, high);
         DrawLayerLanes(edit, low, high);
+        Pin(_timeline,_selectionPlane,0,0);
         HighlightSelection();
         _trimMask = Pin(_timeline, new Border
         {
@@ -476,6 +591,12 @@ internal sealed partial class EditorWindow
             pair.Value.BorderBrush = ColorOf(0xC9D1DF);
             pair.Value.BorderThickness = new Thickness(.5);
         }
+        DrawGroup();
+        if(GroupActive)
+        {
+            if(_smallSelection!=null)_smallSelection.Visibility=Visibility.Collapsed;
+            return;
+        }
         _highlighted = _session?.Selected ?? -1;
         var (rFrom, rTo) = SelectedRange();
         if (_smallSelection != null && _session != null)
@@ -498,14 +619,19 @@ internal sealed partial class EditorWindow
     private void TimelineDown(object sender, PointerRoutedEventArgs e)
     {
         if (!Ready || !e.GetCurrentPoint(_timeline).Properties.IsLeftButtonPressed) return;
-        HideHover();
         if (!_timeline.CapturePointer(e.Pointer)) return;
+        HideHover(keep:_pointerMode==0 && !KeyIsDown(Windows.System.VirtualKey.Control));
         _scrubPointer = e.Pointer.PointerId;
         _continue = Playing;
         PausePlayback();
         var p = e.GetCurrentPoint(_timeline).Position;
         long at = T(p.X);
         _edge = 0;
+        DismissGesture();
+        _snapPlayhead=_position;
+        if(_pointerMode!=2 && BeginMarker(p.X,p.Y)){e.Handled=true;return;}
+        if(StartGroup(p)){e.Handled=true;return;}
+        if(GroupActive){ClearGroup();HighlightSelection();}
         var beforeTab=_tab;
         var beforeAnchor=_rangeAnchor;
         var index = _session!.Selected;
@@ -568,19 +694,6 @@ internal sealed partial class EditorWindow
             else if (Math.Abs(p.X - x2) <= 7) _edge = 1;
         }
         _trimTicks = 0;
-        if (p.Y < 29)
-        {
-            // Click near a ruler marker jumps right to it.
-            var hit = VisibleMarks().FirstOrDefault(m => Math.Abs(X(m.Stamp) - p.X) <= 8);
-            if (hit.Mark != null)
-            {
-                _scrubPointer = null;
-                _timeline.ReleasePointerCapture(e.Pointer);
-                Seek(hit.Stamp); FollowCursor(true);
-                e.Handled = true;
-                return;
-            }
-        }
         if (_edge == 0)
         {
             int targetClip = Edit.Find(at);
@@ -594,6 +707,12 @@ internal sealed partial class EditorWindow
                 _rangeAnchor = null;
                 _session.Select(targetClip);
             }
+            if(p.Y is >=62 and <128 && _pointerMode==0 && !KeyIsDown(Windows.System.VirtualKey.Shift) &&
+               CanTransfer(TrackAction.MoveInset) && _session.Selection.Length<=Edit.Duration-_session.Selection.Length)
+            {
+                _liftCut=_session.Selection.Id;
+                _liftOffset=at-Edit.At(_session.Selected);
+            }
             var layer = PickLayer(p.Y, at);
             if (layer != null) { _chosenLayer = layer.Id; _tab = layer.Card == null ? Inspector.Layers : Inspector.Motion; }
             else if (p.Y >= 131 && p.Y < 158)
@@ -606,7 +725,7 @@ internal sealed partial class EditorWindow
                 _tab = _soundView ? Inspector.Audio : _editSpatial || zoom ? Inspector.Effects : Inspector.Pointer;
                 _framingClip = _session.Selection.Pointer is { Mode: not LensMode.CursorOnly } ? _session.Selection.Id : null;
             }
-            else if (p.Y >= 62 && p.Y < 129 && _tab == Inspector.Captions) _tab = Inspector.Canvas;
+            else if (p.Y >= 62 && p.Y < 129 && _tab is Inspector.Captions or Inspector.Layers or Inspector.Motion) _tab = Inspector.Canvas;
             Seek(at);
             // Ruler clicks change the playhead and selection, never the filmstrip.
             // Only an actual lane/tab change needs a complete visual rebuild.
@@ -645,6 +764,12 @@ internal sealed partial class EditorWindow
             _scroll.ChangeView(Math.Clamp(_handOffset + _handX - e.GetCurrentPoint(_scroll).Position.X, 0, _scroll.ScrollableWidth), null, null, true);
             return;
         }
+        if(_edge==MarkerEdge){MoveMarker(pos.X);return;}
+        if(_edge is BoxEdge or GroupEdge){DragGroup(pos,_edge);return;}
+        if(_edge==0 && _liftCut!=null && pos.Y>=149){ShowTransfer(pos,false);return;}
+        if(_edge==5 && _dragPart==0 && _dragLayer?.Kind==LayerType.Video && pos.Y is >=62 and <128 &&
+            CanTransfer(TrackAction.InsertMain)){ShowTransfer(pos,true);return;}
+        if(_dropGuide!=null)_dropGuide.Visibility=Visibility.Collapsed;
         if (_edge == 7) { DragSpatial(T(pos.X)); return; }
         if (_edge == 6) { MoveHint(T(pos.X)); return; }
         if (_edge == 5) { MoveLayer(T(pos.X)); return; }
@@ -658,9 +783,9 @@ internal sealed partial class EditorWindow
             if (i >= list.Count) return;
             long left = i == 0 ? 0 : list[i - 1].End;
             long right = i + 1 == list.Count ? Edit.Duration : list[i + 1].Start;
-            long point = Snap(T(pos.X), cue);
             long min = Math.Min(3000, cue.Length);
-            _newBoundary = _edge < 0 ? Math.Clamp(point, left, cue.End - min) : Math.Clamp(point, cue.Start + min, right);
+            _newBoundary = _edge < 0 ? Snap(T(pos.X),cue.Start,0,left,cue.End-min)
+                : Snap(T(pos.X),cue.End,0,cue.Start+min,right);
             if (_cueFaces.TryGetValue(cue.Id, out var face))
             {
                 Canvas.SetLeft(face, X(_edge < 0 ? _newBoundary : cue.Start));
@@ -668,7 +793,9 @@ internal sealed partial class EditorWindow
             }
             Seek(_edge < 0 ? _newBoundary : Math.Max(cue.Start, _newBoundary - 1)); return;
         }
-        long at = Math.Clamp(T(pos.X), start, end);
+        long minimum=Math.Min(end-start,EditSession.Minimum);
+        long at = _edge<0 ? Snap(T(pos.X),start,0,start,end-minimum)
+            : Snap(T(pos.X),end,0,start+minimum,end);
         _trimTicks = _edge < 0 ? at - start : end - at;
         if (_trimMask != null)
         {
@@ -683,8 +810,40 @@ internal sealed partial class EditorWindow
     {
         if (_scrubPointer != e.Pointer.PointerId) return;
         int edge = _edge;
+        var p=e.GetCurrentPoint(_timeline).Position;
+        var lift=_liftCut;
+        bool drop=_dropGuide?.Visibility==Visibility.Visible && p.X>=Lead && p.X<Lead+_trackWidth &&
+            p.Y>=_scroll.VerticalOffset && p.Y<=_scroll.VerticalOffset+_scroll.ActualHeight && p.Y<=_timeline.Height;
         _scrubPointer = null;
         _timeline.ReleasePointerCapture(e.Pointer);
+        if(edge==MarkerEdge)
+        {
+            FinishMarker(p.X);
+            if(_continue && Ready && !_opening)Play();
+            return;
+        }
+        if(edge is BoxEdge or GroupEdge)
+        {
+            FinishGroup(p,edge);
+            if(_continue && Ready && !_opening)Play();
+            return;
+        }
+        DismissGesture();
+        if(drop && Ready)
+        {
+            if(edge==0 && lift is { } id && p.Y>=149)
+            {
+                _=TransferVideo(TrackAction.MoveInset,id,Math.Max(0,T(p.X)-_liftOffset));
+                return;
+            }
+            if(edge==5 && p.Y is >=62 and <128 && _dragLayer is { } item)
+            {
+                _dragLayer=_dragPreview=null;
+                DrawTimeline();
+                _=TransferVideo(TrackAction.InsertMain,item.Id,Snap(T(p.X)));
+                return;
+            }
+        }
         if (Ready && (_seeking || _seekPresenter!=null) && edge==0) { _seekSerial++; SendSeek(); }
         if (edge == 7)
         {
@@ -767,7 +926,11 @@ internal sealed partial class EditorWindow
                 if((long)input.Width*input.Height>2560*1440)count=Math.Min(count,5);
                 // The full-resolution index already visits these frames. Publish
                 // its strip progressively instead of opening a second 4K decoder.
-                if(_originalFrames is { } index && index.Source==input && w==160 && h==index.ThumbHeight && limit>=5)
+                if(
+#if BAICUT_DIAGNOSTICS
+                    !_disableIndex &&
+#endif
+                    _originalFrames is { } index && index.Source==input && w==160 && h==index.ThumbHeight && limit>=5)
                 {
                     for(int n=0;n<5;n++)
                     {
@@ -782,8 +945,9 @@ internal sealed partial class EditorWindow
                         if(_scrubPointer==null)DrawTimeline();
                         if(_shelf==Inspector.Library)RefreshShelf();
                     }
-                    if(pool.Count==5)return;
-                    pool.Clear();
+                    // A bounded index on a long file may not visit every
+                    // sample. Keep its strip instead of decoding 4K twice.
+                    if(pool.Count!=0)return;
                 }
                 var decoded = await TimelineThumbnails.LoadAsync(input,w,h,count,cancel.Token);
                 if (_closed || generation!=_thumbGeneration || !_assets.ContainsKey(asset.Id)) return;

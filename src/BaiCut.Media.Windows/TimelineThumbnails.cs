@@ -8,7 +8,7 @@ using Keys = Vortice.MediaFoundation.MediaTypeAttributeKeys;
 
 namespace BaiCut.Media.Windows;
 
-// The asynchronous reader is owned by a single worker. One file, one AVC
+// The asynchronous reader is owned by a single worker. One file, one video
 // decoder, bounded forward decode. The caller consumes the final locked sample
 // synchronously and must not retain any pointer to its NV12 planes.
 internal sealed class LocalFrames : IDisposable
@@ -23,8 +23,13 @@ internal sealed class LocalFrames : IDisposable
     private readonly long _frame;
     internal readonly bool Hd, FullRange;
 
+    internal static bool IsHevc(Guid subtype)=>subtype==VideoFormatGuids.Hevc ||
+        subtype==VideoFormatGuids.H265 || subtype==VideoFormatGuids.HevcEs;
+    private static bool CompressedVideo(Guid subtype)=>subtype==VideoFormatGuids.H264 || IsHevc(subtype);
+
+    internal static bool IsMovie(string path)=>Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".mov" or ".m4v";
     internal static bool CanRead(VideoAsset asset) =>
-        Path.GetExtension(asset.Path).Equals(".mp4",StringComparison.OrdinalIgnoreCase) &&
+        IsMovie(asset.Path) &&
         asset.Width is >=32 and <=4096 && asset.Height is >=32 and <=4096 &&
         (asset.Width&1)==0 && (asset.Height&1)==0;
 
@@ -37,7 +42,7 @@ internal sealed class LocalFrames : IDisposable
         {
             using var reader=MFCreateSourceReaderFromURL(asset.Path,null);
             using var native=reader.GetNativeMediaType(Video,0);
-            if(native.GetGUID(Keys.Subtype)!=VideoFormatGuids.H264)return false;
+            if(!CompressedVideo(native.GetGUID(Keys.Subtype)))return false;
             reader.SetStreamSelection(SourceReaderIndex.AllStreams,false);
             reader.SetStreamSelection(Video,true);
             int last=-1,groups=0;
@@ -57,7 +62,7 @@ internal sealed class LocalFrames : IDisposable
         finally {MFShutdown();}
     }
 
-    public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null)
+    public LocalFrames(VideoAsset asset,ID3D11Device? gpu=null,bool export=false)
     {
         MFStartup().CheckError();
         try
@@ -73,12 +78,15 @@ internal sealed class LocalFrames : IDisposable
                 config.Set(SourceReaderAttributeKeys.D3DManager,_manager).CheckError();
             }
             else config.Set(SourceReaderAttributeKeys.DisableDxva,true).CheckError();
-            config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
+            if(!export)config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
             _reader=MFCreateSourceReaderFromURL(asset.Path,config);
             using var native=_reader.GetNativeMediaType(Video,0);
-            if (native.GetGUID(Keys.Subtype)!=VideoFormatGuids.H264 ||
+            if (export && ((native.GetUInt32(Keys.TransferFunction, out var transfer).Success && transfer >= 15) ||
+                (native.GetUInt64(Keys.PixelAspectRatio, out var aspect).Success && (uint)aspect != (uint)(aspect >> 32))))
+                throw new NotSupportedException("Use the system path for HDR or anamorphic video.");
+            if (!CompressedVideo(native.GetGUID(Keys.Subtype)) ||
                 native.GetUInt32(Keys.VideoRotation,out var rotation).Success && rotation!=0)
-                throw new NotSupportedException("Not an unrotated AVC source.");
+                throw new NotSupportedException("Expected an unrotated H.264 or HEVC source.");
             _reader.SetStreamSelection(SourceReaderIndex.AllStreams,false);
             _reader.SetStreamSelection(Video,true);
             using var request=MFCreateMediaType();
@@ -100,25 +108,28 @@ internal sealed class LocalFrames : IDisposable
 
     internal long Stamp {get; private set;}
     internal long End => _next;
+    internal int Preroll { get; private set; }
+    internal bool Reposition(long target)=>_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3;
     public bool Read(long target, Func<bool> cancelled, Receive emit,Action<ID3D11Texture2D,uint>? surface=null,bool sequential=false)
     {
         // SetCurrentPosition returns the preceding clean sample. Some H.264
         // MFTs reset timestamps after that sample in low-latency mode. Anchor
         // the new run to its end, and restore absolute PTS at the next key.
-        if (!sequential && (_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3))
+        Preroll=0;
+        if (!sequential && Reposition(target))
         {
             _reader.SetCurrentPosition(target);
             _next=-1;
             _epoch=0;
         }
-        for(int i=0;i<240;i++)
+        for(int i=0;i<Mp4SampleTable.MaxChain;i++)
         {
             if (cancelled()) return false;
             using var sample=_reader.ReadSample(Video,SourceReaderControlFlag.None,out _,out var flags,out long raw);
             if ((flags&SourceReaderFlag.Error)!=0) throw new InvalidDataException("Video decoder returned an error.");
             if ((flags&(SourceReaderFlag.NativeMediaTypeChanged|SourceReaderFlag.CurrentMediaTypeChanged))!=0)
             {
-                // The Windows AVC decoder publishes its final aperture on the first sample.
+                // The Windows video decoder publishes its final aperture on the first sample.
                 // Permit that notification, never treat an actual format change as NV12.
                 using var active = _reader.GetCurrentMediaType(Video);
                 MFGetAttributeSize(active,Keys.FrameSize,out uint w,out uint h).CheckError();
@@ -142,7 +153,7 @@ internal sealed class LocalFrames : IDisposable
             if ((!sequential && stamp>target+_frame/2) || (_next>=0 && stamp<_next-_frame/2)) { _next=-1; return false; }
             Stamp=stamp;
             _next=checked(stamp+duration);
-            if (!sequential && _next<=target+50) continue;
+            if (!sequential && _next<=target+50) { ++Preroll; continue; }
             if(Direct && surface!=null)
             {
                 using var plane=sample.GetBufferByIndex(0);

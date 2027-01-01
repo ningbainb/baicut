@@ -1,0 +1,821 @@
+{
+  "version": "0.1.0-alpha.28",
+  "upstream": "648c2d704bb6df415c0b659544695da46e3e5189",
+  "description": [
+    "The recording probe drives a 3840x2160 60 Hz silent synthetic swap chain. Export starts after capture begins. Both outputs use HEVC.",
+    "The mix loops a 3.6 s section 54 times with shifted insets, titles, two audible tracks and 162 animated bilingual cues. No external encoder in PATH.",
+    "Working set is a process measurement, not dedicated VRAM. No totals across processes. Times aligned approximately using the first sample and file creation time. Export usage sampled roughly every five seconds.",
+    "Old export timeline approximated from five-second progress samples. Matching a cut bracket does not prove causality. The intermediate build changed the scheduler as well as draw calls and priority. It is not the release candidate.",
+    "Current cut times use the same monotonic clock as the capture source. A gap is near a cut if it intersects [render start, render return + 50 ms]. Only gaps > 25 ms retained (up to 1024). Render duration includes reader opening and preroll.",
+    "Working set of both processes fell around 329 s while private bytes held steady. No memory saving inferred from this change. Every output frame was scheduled while recording, total overlap differs with throughput.",
+    "The 600 s capture used the new shared-memory decoder, before the final 1.4-period warning and 67 ms ramp. Followup uses the revised thresholds on the same hardware with a shorter timeline."
+  ],
+  "recording": {
+    "codec": "HEVC",
+    "targetSeconds": 600,
+    "captureSeconds": 600.030757,
+    "adapter": "AMD Radeon(TM) Graphics",
+    "width": 3840,
+    "height": 2160,
+    "audio": false,
+    "received": 35813,
+    "submitted": 35812,
+    "dropped": 0,
+    "poolDrops": 0,
+    "queueDrops": 0,
+    "maskDrops": 0,
+    "maxBuffered": 1,
+    "skipped": 1,
+    "resizes": 0,
+    "warning": null,
+    "maxArrivalGapMs": 40.5,
+    "maxConvertMs": 5.44,
+    "maxWriteMs": 8.93,
+    "maxSourceGapMs": 41.73,
+    "sourceGaps": 0,
+    "arrivalGaps": 0,
+    "slowConversions": 0,
+    "slowWrites": 0,
+    "recoveredUpdates": 0,
+    "displayHz": 120,
+    "sourcePresents": 35987,
+    "readableStatistics": 35982,
+    "gapEvidence": [],
+    "earlyMisses": 125,
+    "polls": 692,
+    "polledFrames": 0,
+    "latePolls": 124,
+    "averageCpu": 0.774,
+    "peakWorkingMiB": 346.41,
+    "earlyMedianMiB": null,
+    "lastMedianMiB": null,
+    "deltaMiB": null,
+    "firstHandles": 2129,
+    "lastHandles": 2123,
+    "peakPrivateMiB": 298.95,
+    "peakManagedMiB": 5.27,
+    "decodedFrames": 35812,
+    "duration": 600.03075,
+    "fps": 59.684,
+    "p95Ms": 16.7,
+    "p99Ms": 25.033,
+    "maxMs": 41.733,
+    "over50Ms": 0,
+    "firstSpikesSeconds": [],
+    "framesWithoutMarker": 0,
+    "markerTravel": 61,
+    "bytes": 56714978
+  },
+  "layers": {
+    "timeline": {
+      "cuts": 54,
+      "insets": 108,
+      "cues": 162,
+      "fps": 30,
+      "duration": 194.4
+    },
+    "result": {
+      "name": "layers-2160-sustained.mp4",
+      "ms": 433843,
+      "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 362.7 秒",
+      "peakMiB": 624,
+      "frames": 5832,
+      "externalTools": false,
+      "audioSeconds": 194.410667,
+      "videoSeconds": 194.4,
+      "codec": "hevc"
+    },
+    "timing": [
+      "Timeline at 23.2 ms",
+      "Dispatch at 23.9 ms",
+      "Plan at 52.4 ms",
+      "Adapter at 160.5 ms",
+      "Encoder at 525.5 ms",
+      "First sample at 794.2 ms",
+      "Last sample at 433618.4 ms",
+      "Worker ms: pool=68 scene=64960 (main=60947 pip=2303 layers=328 submit=1323) NV12=1190 writer=121 mix=2766.",
+      "In-place overlays 5832/5832. Shared angles 0.",
+      "Planar draws 10692.",
+      "Timestamp matched 4860 inset frames.",
+      "Capture priority on 5832/5832 frames.",
+      "Finalized at 433730.8 ms",
+      "Released at 433764.9 ms",
+      "Verified at 433801.7 ms"
+    ],
+    "firstParallelSampleSec": 18.378,
+    "lastParallelSampleSec": 451.385,
+    "peakSampledPrivateMiB": 602,
+    "peakSampledWorkingMiB": 623,
+    "medianWorkingMiB": 602
+  },
+  "minutes": {
+    "fields": [
+      "minute",
+      "captureMedianWorkingMiB",
+      "captureMedianPrivateMiB",
+      "exportMedianWorkingMiB",
+      "exportMedianPrivateMiB",
+      "exportMedianHandles",
+      "exportLastProgressPercent",
+      "sourceIntervalsOver50ms"
+    ],
+    "rows": [
+      [
+        1,
+        314.14,
+        266.97,
+        602,
+        579,
+        1710,
+        8.93,
+        0
+      ],
+      [
+        2,
+        328.35,
+        281.09,
+        608,
+        586,
+        1706.5,
+        22.85,
+        0
+      ],
+      [
+        3,
+        340.32,
+        293.11,
+        607,
+        584,
+        1709,
+        35.63,
+        0
+      ],
+      [
+        4,
+        340.61,
+        293.12,
+        609.5,
+        586.5,
+        1707,
+        49.55,
+        0
+      ],
+      [
+        5,
+        341,
+        293.35,
+        607,
+        584,
+        1699,
+        63.47,
+        0
+      ],
+      [
+        6,
+        137.73,
+        294.02,
+        515,
+        598,
+        1697,
+        77.31,
+        0
+      ],
+      [
+        7,
+        137.02,
+        293.71,
+        446.5,
+        599,
+        1701,
+        91.43,
+        0
+      ],
+      [
+        8,
+        137.66,
+        294.65,
+        449,
+        601,
+        1701,
+        100,
+        0
+      ],
+      [
+        9,
+        137.48,
+        293.95,
+        null,
+        null,
+        null,
+        null,
+        0
+      ],
+      [
+        10,
+        137.61,
+        294.04,
+        null,
+        null,
+        null,
+        null,
+        0
+      ]
+    ]
+  },
+  "baseline": {
+    "seconds": 600.01722,
+    "presented": 35796,
+    "fps": 59.658,
+    "p99Ms": 16.7,
+    "longestMs": 50.084,
+    "over50": 4,
+    "queue": 0,
+    "pool": 0,
+    "received": 35815,
+    "capturePeakMiB": 331.67,
+    "capturePrivateMiB": 282.78,
+    "exportElapsedMs": 590397,
+    "exportPeakMiB": 866,
+    "exportPrivateMiB": 819
+  },
+  "frameInvestigations": {
+    "baselineBracketFields": [
+      "gapSeconds",
+      "precedingExportFrames",
+      "followingExportFrames",
+      "nearbyCutFrame"
+    ],
+    "baselineBrackets": [
+      [
+        17.793,
+        0,
+        1,
+        0
+      ],
+      [
+        51.936,
+        286,
+        330,
+        324
+      ],
+      [
+        336.93,
+        2974,
+        3027,
+        3024
+      ],
+      [
+        359.647,
+        3216,
+        3257,
+        3240
+      ]
+    ],
+    "instrumentedHardwareDecode": {
+      "seconds": 600.034837,
+      "presented": 35602,
+      "fps": 59.333,
+      "p99Ms": 25.034,
+      "longestMs": 75.117,
+      "over50": 59,
+      "queue": 0,
+      "pool": 0,
+      "received": 35631,
+      "capturePeakMiB": 346.4,
+      "capturePrivateMiB": 299.52,
+      "exportElapsedMs": 609361,
+      "exportPeakMiB": 838,
+      "exportPrivateMiB": 806,
+      "emptyProbes": 59,
+      "presentCounterAdvanced": 59,
+      "maxPresentMs": 17.184,
+      "cutBrackets": 55
+    },
+    "current": {
+      "seconds": 600.030757,
+      "presented": 35812,
+      "fps": 59.684,
+      "p99Ms": 25.033,
+      "longestMs": 41.733,
+      "over50": 0,
+      "queue": 0,
+      "pool": 0,
+      "received": 35813,
+      "capturePeakMiB": 346.41,
+      "capturePrivateMiB": 298.95,
+      "exportElapsedMs": 433843,
+      "exportPeakMiB": 624,
+      "exportPrivateMiB": 602,
+      "count": 54,
+      "preroll": 324,
+      "direct": [
+        "serial"
+      ],
+      "over25": 565,
+      "atCut": 7,
+      "cutsOver50": 0,
+      "maxNearCutMs": 41.729,
+      "renderMs": [
+        57,
+        66,
+        222
+      ]
+    },
+    "cutFields": [
+      "number",
+      "fromCaptureMs",
+      "frame",
+      "renderMs",
+      "prerollFrames",
+      "longestGapAbove25msNearCut"
+    ],
+    "cuts": [
+      [
+        0,
+        17411.7,
+        0,
+        222,
+        6,
+        null
+      ],
+      [
+        1,
+        25954.68,
+        108,
+        59,
+        6,
+        null
+      ],
+      [
+        2,
+        34292.59,
+        216,
+        68,
+        6,
+        null
+      ],
+      [
+        3,
+        42297.18,
+        324,
+        66,
+        6,
+        null
+      ],
+      [
+        4,
+        50820.58,
+        432,
+        86,
+        6,
+        null
+      ],
+      [
+        5,
+        59319.51,
+        540,
+        59,
+        6,
+        null
+      ],
+      [
+        6,
+        67298.82,
+        648,
+        70,
+        6,
+        null
+      ],
+      [
+        7,
+        75444.49,
+        756,
+        59,
+        6,
+        null
+      ],
+      [
+        8,
+        83571.37,
+        864,
+        61,
+        6,
+        null
+      ],
+      [
+        9,
+        91430.68,
+        972,
+        66,
+        6,
+        null
+      ],
+      [
+        10,
+        99504.1,
+        1080,
+        67,
+        6,
+        null
+      ],
+      [
+        11,
+        107487,
+        1188,
+        63,
+        6,
+        null
+      ],
+      [
+        12,
+        115173.19,
+        1296,
+        73,
+        6,
+        null
+      ],
+      [
+        13,
+        122988.97,
+        1404,
+        65,
+        6,
+        null
+      ],
+      [
+        14,
+        131021.82,
+        1512,
+        63,
+        6,
+        null
+      ],
+      [
+        15,
+        138796.23,
+        1620,
+        72,
+        6,
+        33.384
+      ],
+      [
+        16,
+        147051.23,
+        1728,
+        58,
+        6,
+        null
+      ],
+      [
+        17,
+        155118.13,
+        1836,
+        71,
+        6,
+        null
+      ],
+      [
+        18,
+        162912.01,
+        1944,
+        72,
+        6,
+        41.729
+      ],
+      [
+        19,
+        171237.73,
+        2052,
+        59,
+        6,
+        null
+      ],
+      [
+        20,
+        179317.68,
+        2160,
+        60,
+        6,
+        null
+      ],
+      [
+        21,
+        187015.18,
+        2268,
+        72,
+        6,
+        null
+      ],
+      [
+        22,
+        195052.42,
+        2376,
+        63,
+        6,
+        null
+      ],
+      [
+        23,
+        203393.49,
+        2484,
+        71,
+        6,
+        null
+      ],
+      [
+        24,
+        211428.44,
+        2592,
+        60,
+        6,
+        null
+      ],
+      [
+        25,
+        219405.73,
+        2700,
+        62,
+        6,
+        null
+      ],
+      [
+        26,
+        227459.85,
+        2808,
+        71,
+        6,
+        null
+      ],
+      [
+        27,
+        235463.69,
+        2916,
+        62,
+        6,
+        null
+      ],
+      [
+        28,
+        243470.45,
+        3024,
+        68,
+        6,
+        null
+      ],
+      [
+        29,
+        251384.51,
+        3132,
+        64,
+        6,
+        null
+      ],
+      [
+        30,
+        259259.39,
+        3240,
+        61,
+        6,
+        null
+      ],
+      [
+        31,
+        267501.58,
+        3348,
+        60,
+        6,
+        null
+      ],
+      [
+        32,
+        275212.67,
+        3456,
+        58,
+        6,
+        null
+      ],
+      [
+        33,
+        283241.84,
+        3564,
+        77,
+        6,
+        null
+      ],
+      [
+        34,
+        291079.84,
+        3672,
+        73,
+        6,
+        null
+      ],
+      [
+        35,
+        299211.18,
+        3780,
+        63,
+        6,
+        null
+      ],
+      [
+        36,
+        307210.53,
+        3888,
+        64,
+        6,
+        null
+      ],
+      [
+        37,
+        315136.65,
+        3996,
+        70,
+        6,
+        null
+      ],
+      [
+        38,
+        323184.39,
+        4104,
+        65,
+        6,
+        null
+      ],
+      [
+        39,
+        331207.93,
+        4212,
+        70,
+        6,
+        null
+      ],
+      [
+        40,
+        339304.38,
+        4320,
+        70,
+        6,
+        null
+      ],
+      [
+        41,
+        347355.52,
+        4428,
+        66,
+        6,
+        null
+      ],
+      [
+        42,
+        355458.19,
+        4536,
+        72,
+        6,
+        null
+      ],
+      [
+        43,
+        363305.89,
+        4644,
+        70,
+        6,
+        null
+      ],
+      [
+        44,
+        371214.88,
+        4752,
+        69,
+        6,
+        null
+      ],
+      [
+        45,
+        378980.74,
+        4860,
+        67,
+        6,
+        25.044
+      ],
+      [
+        46,
+        387179.43,
+        4968,
+        68,
+        6,
+        null
+      ],
+      [
+        47,
+        395017.78,
+        5076,
+        73,
+        6,
+        null
+      ],
+      [
+        48,
+        403052.02,
+        5184,
+        66,
+        6,
+        null
+      ],
+      [
+        49,
+        410877.97,
+        5292,
+        72,
+        6,
+        25.037
+      ],
+      [
+        50,
+        418912.59,
+        5400,
+        63,
+        6,
+        null
+      ],
+      [
+        51,
+        426942.78,
+        5508,
+        60,
+        6,
+        null
+      ],
+      [
+        52,
+        434774.47,
+        5616,
+        57,
+        6,
+        null
+      ],
+      [
+        53,
+        442773.74,
+        5724,
+        58,
+        6,
+        null
+      ]
+    ]
+  },
+  "followup": {
+    "timeline": {
+      "cuts": 9,
+      "insets": 18,
+      "cues": 27,
+      "duration": 32.4,
+      "fps": 30
+    },
+    "result": {
+      "name": "layers-2160-burst.mp4",
+      "ms": 73943,
+      "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码\n并行录屏让行 60.9 秒",
+      "peakMiB": 599,
+      "frames": 972,
+      "externalTools": false,
+      "audioSeconds": 32.405333,
+      "codec": "hevc",
+      "videoSeconds": 32.4
+    },
+    "recording": {
+      "decodedFrames": 6103,
+      "duration": 102.02895,
+      "fps": 59.816,
+      "p95Ms": 16.7,
+      "p99Ms": 16.7,
+      "maxMs": 41.733,
+      "over50Ms": 0,
+      "firstSpikesSeconds": [],
+      "framesWithoutMarker": 0,
+      "markerTravel": 61,
+      "bytes": 9559352,
+      "peakWorkingMiB": 367.75,
+      "peakPrivateMiB": 320.77,
+      "dropped": 0,
+      "received": 6103,
+      "maxSourceGapMs": 41.73,
+      "sourceGaps": 0
+    },
+    "count": 9,
+    "preroll": 54,
+    "direct": [
+      "serial"
+    ],
+    "over25": 23,
+    "atCut": 0,
+    "cutsOver50": 0,
+    "maxNearCutMs": 0,
+    "renderMs": [
+      58,
+      73,
+      239
+    ],
+    "summary": "The version used for the 102 s run reacts to a single missed 120 Hz refresh before a longer group of 25 ms source intervals builds up."
+  }
+}

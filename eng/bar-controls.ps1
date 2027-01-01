@@ -13,11 +13,24 @@ function Start-BaiCutEntry([string]$entry,[string]$runtime) {
     throw "Launcher did not open $runtime"
 }
 
-function Get-BarControls {
+function Get-BaiCutBarWindow {
     $app.Refresh()
     if ($app.HasExited) {throw "Application quit: $($app.ExitCode)"}
     if ($app.MainWindowHandle -eq 0) { return }
     $win=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    # A restored, independent memo can be the process's first top-level window.
+    # Do not enumerate the memo's contents or look at another instance.
+    if ($win.Current.Name -ne 'BaiCut · 提词器') { return $win }
+    $sameProcess=[System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id)
+    $root=[System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children,$sameProcess)) {
+        if ($window.Current.Name -in 'BaiCut','BaiCut 便携版') { return $window }
+    }
+}
+function Get-BarControls {
+    $win=Get-BaiCutBarWindow
+    if (!$win) {return}
     $win.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttonCondition)
 }
 function Wait-BarControl([string]$name, [int]$timeout=8000){

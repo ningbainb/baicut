@@ -14,26 +14,25 @@ public static partial class ModelClient
         Engine.Claude => "Claude Code",
         Engine.Antigravity => "Antigravity CLI",
         Engine.Compatible => "兼容 API",
+        Engine.Dsh => "DeepSeek Harness (dsh)",
+        Engine.Gemini => "Gemini CLI",
+        Engine.OpenCode => "OpenCode",
         _ => "本机 Qwen3"
     };
 
-    public static string? Find(Engine engine)
+    public static string? Find(Engine engine)=>engine==Engine.Offline?
+        LocalLanguageModel.Available?LocalLanguageModel.ModelPath:null:AgentLocator.Locate(engine)?.PathHint;
+
+    private static ProcessStartInfo StartTool(Engine engine)
     {
-        if (engine == Engine.Offline) return LocalLanguageModel.Available ? LocalLanguageModel.ModelPath : null;
-        string name = engine switch { Engine.Codex => "codex.exe", Engine.Claude => "claude.exe", Engine.Antigravity => "agy.exe", _ => "" };
-        if (name.Length == 0) return null;
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var candidates = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-            .Select(p => p.Trim().Trim('"')).Concat([Path.Combine(home,".local","bin"),Path.Combine(local,"Programs","OpenAI","Codex","bin"),
-                Path.Combine(local,"agy","bin")]);
-        foreach (var dir in candidates)
-        {
-            if (!Path.IsPathFullyQualified(dir) || dir.StartsWith(@"\\", StringComparison.Ordinal)) continue;
-            string path = Path.Combine(dir, name);
-            if (File.Exists(path)) return path;
-        }
-        return null;
+        var tool=engine==Engine.Offline && LocalLanguageModel.Available?
+            new AgentTool(Environment.ProcessPath!):AgentLocator.Locate(engine);
+        if(tool==null)throw new InvalidOperationException($"没有找到 {Name(engine)}。请在 AI 设置中重新扫描或指定 CLI 路径。");
+        var start=tool.Start();
+        start.RedirectStandardError=start.RedirectStandardOutput=start.RedirectStandardInput=true;
+        start.StandardInputEncoding=new UTF8Encoding(false);
+        start.StandardOutputEncoding=start.StandardErrorEncoding=Encoding.UTF8;
+        return start;
     }
 
     private static async Task<string> RequestStream(ModelOptions options, ModelRequest request, CancellationToken token, string bridge,
@@ -42,20 +41,8 @@ public static partial class ModelClient
         token.ThrowIfCancellationRequested();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(20));
-        string? tool = Find(options.Engine);
-        if (tool == null) throw new InvalidOperationException($"没有找到 {Name(options.Engine)}。请检查模型文件或 CLI 安装。");
         static string Quote(string path) => "\"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
-        var start = new ProcessStartInfo(tool)
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        var start=StartTool(options.Engine);
         void Args(params string[] args) { foreach (string a in args) start.ArgumentList.Add(a); }
         string? replyFile = null;
         string stdinPayload;
@@ -207,19 +194,7 @@ public static partial class ModelClient
         try
         {
             if (options.Engine == Engine.Compatible) return await Http(options, request, timeout.Token).ConfigureAwait(false);
-            string? tool = Find(options.Engine);
-            if (tool == null) throw new InvalidOperationException($"没有找到 {Name(options.Engine)}。请检查模型文件或 CLI 安装。");
-            var start = new ProcessStartInfo(options.Engine == Engine.Offline ? Environment.ProcessPath! : tool)
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                RedirectStandardInput = true,
-                StandardInputEncoding = new UTF8Encoding(false),
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
+            var start=StartTool(options.Engine);
             void Args(params string[] args) { foreach (string a in args) start.ArgumentList.Add(a); }
             switch (options.Engine)
             {
@@ -260,6 +235,20 @@ public static partial class ModelClient
                         Args("--strict-mcp-config", "--mcp-config", cfg, "--allowedTools", "mcp__baicut");
                     }
                     if (!string.IsNullOrWhiteSpace(options.Model)) Args("--model", options.Model);
+                    break;
+                case Engine.Dsh:
+                    // DSH selects its model through the installed profile, not a CLI flag.
+                    Args("--profile","headless","--permission-mode","read-only","--approval-policy","never","-");
+                    break;
+                case Engine.Gemini:
+                    Args("--approval-mode","plan","--output-format","text","--prompt","Follow the editing instructions in stdin. Return only the requested JSON.");
+                    if(!string.IsNullOrWhiteSpace(options.Model))Args("--model",options.Model);
+                    break;
+                case Engine.OpenCode:
+                    start.Environment["OPENCODE_CONFIG_CONTENT"]="{\"permission\":{\"*\":\"deny\"}}";
+                    start.Environment["OPENCODE_DISABLE_DEFAULT_PLUGINS"]="true";
+                    Args("run","--agent","plan","--format","default");
+                    if(!string.IsNullOrWhiteSpace(options.Model))Args("--model",options.Model);
                     break;
                 case Engine.Antigravity:
                     Args("--print", "--mode", "plan", "--sandbox", "--disable-slash-commands", "--output-format", "text");

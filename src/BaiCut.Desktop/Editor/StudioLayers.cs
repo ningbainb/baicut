@@ -152,7 +152,7 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
-    private async Task AddLayer(string path, LayerType kind, long start, long offset = 0)
+    private async Task AddLayer(string path, LayerType kind, long start, long offset = 0,bool muted=false)
     {
         if (_session == null) return;
         if (Edit.Layers.Count >= 2048 || Edit.Layers.Select(x => x.MediaId).Distinct().Count() >= 120) throw new InvalidOperationException("图层已达 120 个。");
@@ -162,7 +162,7 @@ internal sealed partial class EditorWindow
         long length = Math.Min(Edit.Duration - start, asset.Duration - offset);
         if (length < 1) throw new InvalidOperationException("图层没有有效时长。");
         var id = Guid.NewGuid();
-        var item = new LayerClip(id, kind, start, length, offset, kind == LayerType.Audio ? .38 : 1);
+        var item = new LayerClip(id, kind, start, length, offset, muted ? 0 : kind == LayerType.Audio ? .38 : 1);
         _tracks.Add(id, asset);
         _session.SetLayer(item);
         _chosenLayer = id;
@@ -219,6 +219,8 @@ internal sealed partial class EditorWindow
             if (duration < 3000) { Notify("请把播放头放在图层开始之后。"); return; }
             Commit(item with { Length = duration });
         });
+        if(item.Kind==LayerType.Video || item.AudioOnly)
+            panel.Children.Add(Word(item.AudioOnly?"音轨同步…":"机位同步…","按声音对齐或手动微调时间差",()=>_=SyncDialog(item,_position),0,"\uE895",height:32,fill:Tint));
         if (!item.AudioOnly)
         {
             if(item.Kind==LayerType.Photo)LayerAnimationControls(panel,item,Commit);

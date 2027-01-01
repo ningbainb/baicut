@@ -12,12 +12,16 @@ internal sealed class PointerSampler : IAsyncDisposable
     private readonly ManualResetEvent _stop = new(false);
     public Task<PointerHistory> Result { get; }
     private readonly List<KeyboardEvent> _keys = [];
+    private sealed class Light {internal long At;}
+    private Light? _signal;
+    internal bool RecentShortcut=>_signal is { } light && Environment.TickCount64-Interlocked.Read(ref light.At)<360;
     public IReadOnlyList<KeyboardEvent> Keys { get { lock (_keys) return _keys.ToArray(); } }
 
     internal static PointerSampler Start(RecordingSession capture, SourceChoice source, FrameRect? crop, bool trackShortcuts = false)
     {
         bool left = true, right = true;
         KeyboardActivity lastShortcut = 0;
+        var signal=new Light{At=-1000};
         List<KeyboardEvent>? shortcutSink = trackShortcuts ? [] : null;
         PointerSample? Read()
         {
@@ -32,7 +36,10 @@ internal sealed class PointerSampler : IAsyncDisposable
                 if (Native.TryReadSafeShortcut(source, crop, out var act))
                 {
                     if (act != lastShortcut && shortcutSink.Count < 4000)
+                    {
                         shortcutSink.Add(new KeyboardEvent(now, act));
+                        Interlocked.Exchange(ref signal.At,Environment.TickCount64);
+                    }
                     lastShortcut = act;
                 }
                 else lastShortcut = 0;
@@ -44,7 +51,7 @@ internal sealed class PointerSampler : IAsyncDisposable
                 return new PointerSample(now, 0, 0, false);
             return new PointerSample(now, x, y, true, pressed, shape);
         }
-        return new PointerSampler(Read, shortcutSink);
+        return new PointerSampler(Read, shortcutSink){_signal=signal};
     }
 
     internal PointerSampler(Func<PointerSample?> sample, List<KeyboardEvent>? shortcutSink = null)

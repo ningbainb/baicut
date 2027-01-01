@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Reflection;
 using System.Text.Json;
 using BaiCut.Core;
 
@@ -6,6 +7,40 @@ namespace BaiCut.Intelligence.Tests;
 
 public class ToolTests
 {
+    [Fact]
+    public void ManualHasOnlyTheCurrentProductVersionAndExplainsPacketExport()
+    {
+        var version = typeof(StudioTools).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+        var guide = StudioTools.HelpFor("使用说明");
+        Assert.StartsWith($"BaiCut {version}  ·  Windows 11 x64\n", guide);
+        Assert.Single(guide.Split('\n'), line => line.Contains("Windows 11 x64", StringComparison.Ordinal));
+        Assert.Contains("独立解码", StudioTools.HelpFor("原画快剪"));
+    }
+
+    [Fact]
+    public async Task NamedMarkerRangeStaysInTheDraftUntilOneUndoableCommit()
+    {
+        var session=new EditSession(Guid.NewGuid(),900000);
+        var tools=new StudioTools(new(session),0,new())
+        {
+            Analyze=(_,_,_)=>throw new NotSupportedException(), Render=(_,_,_,_,_,_)=>throw new NotSupportedException(),
+            Sources=_=>[],Clicks=_=>[],Marks=_=>[],DraftMarkers=true
+        };
+        var revision=tools.Draft.Revision;
+        await Run(tools,"marker_add",new {revision,start=1.5,end=3.5,name="复核口播"});
+        Assert.NotEqual(revision,tools.Draft.Revision);
+        Assert.Empty(session.Current.Markers.Items);
+        var reply=JsonSerializer.SerializeToElement(await Run(tools,"marker_list",new {}));
+        var mark=Assert.Single(reply.GetProperty("markers").EnumerateArray());
+        Assert.Equal(3.5,mark.GetProperty("end").GetDouble());
+        Assert.Equal("复核口播",mark.GetProperty("name").GetString());
+        Assert.True(tools.Draft.Commit(session));
+        Assert.Equal(180000,Assert.Single(session.Current.Markers.Items).Duration);
+        Assert.True(session.Undo());
+        Assert.Empty(session.Current.Markers.Items);
+    }
+
     [Theory]
     [InlineData("字幕按钮在哪", "自动识别字幕")]
     [InlineData("如何添加音效", "鼠标点击声")]

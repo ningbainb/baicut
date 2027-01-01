@@ -1,0 +1,422 @@
+{
+  "version": "0.1.0-alpha.22",
+  "date": "2026-12-31",
+  "platform": "Windows 11 x64, Ryzen 7 6800H, integrated Radeon, 120 Hz",
+  "relatedIssue": 12,
+  "reference": "laogou717/dogsc@81b45fb3f5818812ffa73ea0c754b34aabda4469",
+  "source": {
+    "synthetic": true,
+    "original24sSHA256": "B8455D550CBFE73AFADA2C65735DB6263A9FCF84489AFE820745E0722B333480",
+    "video": "3840x2160p60, SDR 8-bit 4:2:0, CFR, closed IDR every 240 frames, no B pictures",
+    "streamCopyLoops": 5,
+    "durationSeconds": 120,
+    "contiguousClips": 500,
+    "pointerSamples": 14400,
+    "insets": [
+      "960x540p30",
+      "480x270p30",
+      "640x360p30",
+      "960x540p30",
+      "960x540p30",
+      "960x540p30"
+    ],
+    "playback": "1920x1080",
+    "paused": "3840x2160",
+    "proxies": 0
+  },
+  "methodology": {
+    "start": "Editor seek command",
+    "finish": "First WGC sample with correct main + 6 inset color markers. Decoded main PTS separately checked. Excludes OS input, scanout and display latency.",
+    "timeBase": "pts and until are start (inclusive) and end (exclusive) in 100 ns units. depth and reference are zero-based samples relative to IDR. null means no reference, including near-IDR reads.",
+    "initialProbes": "After playback, no explicit indexing wait. First and last runs already have prior references, the interior probe does not. All output frames must be decoded.",
+    "afterPreparation": "24 more points after the worker completes. No application frame cache hit. OS and decoder caches allowed. additionalWaitMs is only the delay after the initial probes.",
+    "load": "4 extra CPU workers during playback only, included in process CPU. Cadence sampled on one 30 Hz inset. No induced load during seeks.",
+    "limitations": "Synthetic short playback on one machine. No claim of 4K60 display, random cold <100 ms, memory reduction against matched baseline, or Main10/HDR support. Benchmarks preceded final viewport-priority and low-memory backoff guards.",
+    "earlier": "Each initial tuple is [sourceSeconds, referenceDepth or null, visibleMs]. These were tuning runs with different settings."
+  },
+  "target": {
+    "limitMs": 100,
+    "allEarlyAndPreparedBelowLimit": false,
+    "below100": 52,
+    "measured": 54,
+    "withoutPriorReferenceAtDepth239": {
+      "below100": 0,
+      "measured": 2
+    },
+    "afterPreparation": {
+      "below100": 48,
+      "measured": 48
+    }
+  },
+  "earlierTrials": [
+    {
+      "codec": "H.264",
+      "priorityEnds": false,
+      "stride": 32,
+      "initial": [
+        [
+          3.9833333,
+          224,
+          70.2
+        ],
+        [
+          119.9833333,
+          null,
+          201.94
+        ]
+      ],
+      "preparation": {
+        "references": 210,
+        "storedMiB": 98.37,
+        "sharedMiB": 0,
+        "additionalWaitMs": 8543,
+        "frameCache": 0,
+        "frameHits": 0
+      },
+      "after": {
+        "firstMs": 49.04,
+        "medianMs": 47.42,
+        "p95Ms": 57.11,
+        "maxMs": 61.4,
+        "below100": 24,
+        "allSevenMatched": 24
+      }
+    },
+    {
+      "codec": "HEVC",
+      "priorityEnds": false,
+      "stride": 12,
+      "initial": [
+        [
+          3.9833333,
+          228,
+          89.18
+        ],
+        [
+          119.9833333,
+          null,
+          612.21
+        ]
+      ],
+      "preparation": {
+        "references": 570,
+        "storedMiB": 609.7,
+        "sharedMiB": 0,
+        "additionalWaitMs": 29910,
+        "frameCache": 0,
+        "frameHits": 0
+      },
+      "after": {
+        "firstMs": 115.91,
+        "medianMs": 47.28,
+        "p95Ms": 65.26,
+        "maxMs": 115.91,
+        "below100": 23,
+        "allSevenMatched": 24
+      }
+    },
+    {
+      "codec": "HEVC",
+      "priorityEnds": true,
+      "stride": 12,
+      "initial": [
+        [
+          3.9833333,
+          228,
+          100.86
+        ],
+        [
+          119.9833333,
+          228,
+          59.24
+        ],
+        [
+          79.9833333,
+          null,
+          595.52
+        ]
+      ],
+      "preparation": {
+        "references": 570,
+        "storedMiB": 609.7,
+        "sharedMiB": 0,
+        "additionalWaitMs": 28190,
+        "frameCache": 0,
+        "frameHits": 0
+      },
+      "after": {
+        "firstMs": 65.26,
+        "medianMs": 43.44,
+        "p95Ms": 62.05,
+        "maxMs": 65.26,
+        "below100": 24,
+        "allSevenMatched": 24
+      }
+    }
+  ],
+  "runs": {
+    "h264": {
+      "exact": true,
+      "sourceCodec": "H.264",
+      "initialProbes": [
+        {"sourceSeconds":3.9833333,"depth":239,"reference":224,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":39833333,"until":40000000,"decodeAndUploadMs":36.54,"presentCallMs":37.74,"visibleMs":59.82},
+        {"sourceSeconds":119.9833333,"depth":239,"reference":224,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":1199833333,"until":1200000000,"decodeAndUploadMs":29.66,"presentCallMs":30.5,"visibleMs":37.66},
+        {"sourceSeconds":79.9833333,"depth":239,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":799833333,"until":800000000,"decodeAndUploadMs":205.36,"presentCallMs":206.24,"visibleMs":215.15}
+      ],
+      "duringPlayback": {
+        "loadThreads": 4,
+        "processCpuPctWithLoad": 26.85,
+        "rate": 1,
+        "measuredSeconds": 8.01,
+        "markerHz": 29.58,
+        "maxGapMs": 83.45,
+        "gapsAtLeast100": 0,
+        "insets": [
+          {
+            "displayed": 258,
+            "superseded": 2,
+            "longestIntervalMs": 56.8
+          },
+          {
+            "displayed": 258,
+            "superseded": 2,
+            "longestIntervalMs": 56.85
+          },
+          {
+            "displayed": 258,
+            "superseded": 2,
+            "longestIntervalMs": 56.81
+          },
+          {
+            "displayed": 258,
+            "superseded": 2,
+            "longestIntervalMs": 57.27
+          },
+          {
+            "displayed": 258,
+            "superseded": 2,
+            "longestIntervalMs": 57.08
+          },
+          {
+            "displayed": 257,
+            "superseded": 2,
+            "longestIntervalMs": 61.76
+          }
+        ]
+      },
+      "workingMiB": {
+        "idle": 170.66,
+        "source-ready": 1001.53,
+        "500-clips": 997.73,
+        "playback": 673.17,
+        "index-ready": 888.84,
+        "seek-8": 1007.33,
+        "seek-16": 1006.79,
+        "seek-24": 1011.26,
+        "idle-after": 901.57,
+        "peak": 1116.23
+      },
+      "preparation": {
+        "references": 210,
+        "storedMiB": 39.16,
+        "sharedMiB": 59.21,
+        "additionalWaitMs": 7919,
+        "frameCache": 0,
+        "frameHits": 0,
+        "buildElapsedMs": 22958
+      },
+      "afterPreparation": {
+        "firstMs": 42.17,
+        "medianMs": 39.44,
+        "p95Ms": 51,
+        "maxMs": 51.27,
+        "below100": 24,
+        "allSevenMatched": 24,
+        "measurements": [
+          {"sourceSeconds":27.9833333,"depth":239,"reference":224,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":279833333,"until":280000000,"decodeAndUploadMs":32.84,"presentCallMs":34.35,"visibleMs":42.17},
+          {"sourceSeconds":58.3,"depth":138,"reference":128,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":583000000,"until":583166666,"decodeAndUploadMs":26.64,"presentCallMs":27.67,"visibleMs":44.38},
+          {"sourceSeconds":89.6166667,"depth":97,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":896166666,"until":896333333,"decodeAndUploadMs":16.23,"presentCallMs":17.14,"visibleMs":36.44},
+          {"sourceSeconds":24.9333333,"depth":56,"reference":32,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":249333333,"until":249500000,"decodeAndUploadMs":37.56,"presentCallMs":38.61,"visibleMs":48.64},
+          {"sourceSeconds":55.25,"depth":195,"reference":192,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":552500000,"until":552666666,"decodeAndUploadMs":20.57,"presentCallMs":21.56,"visibleMs":38.92},
+          {"sourceSeconds":86.5666667,"depth":154,"reference":128,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":865666666,"until":865833333,"decodeAndUploadMs":38.59,"presentCallMs":39.86,"visibleMs":51},
+          {"sourceSeconds":45.8833333,"depth":113,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":458833333,"until":459000000,"decodeAndUploadMs":27.77,"presentCallMs":28.84,"visibleMs":39.44},
+          {"sourceSeconds":52.2,"depth":12,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":522000000,"until":522166666,"decodeAndUploadMs":25.38,"presentCallMs":26.19,"visibleMs":31.21},
+          {"sourceSeconds":83.5166667,"depth":211,"reference":192,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":835166666,"until":835333333,"decodeAndUploadMs":32.93,"presentCallMs":33.89,"visibleMs":38.38},
+          {"sourceSeconds":42.8333333,"depth":170,"reference":160,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":428333333,"until":428500000,"decodeAndUploadMs":24.27,"presentCallMs":25.28,"visibleMs":42.89},
+          {"sourceSeconds":49.15,"depth":69,"reference":64,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":491500000,"until":491666666,"decodeAndUploadMs":20.14,"presentCallMs":20.94,"visibleMs":39.4},
+          {"sourceSeconds":80.4666667,"depth":28,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":804666666,"until":804833333,"decodeAndUploadMs":37.74,"presentCallMs":38.68,"visibleMs":51.27},
+          {"sourceSeconds":39.7833333,"depth":227,"reference":224,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":397833333,"until":398000000,"decodeAndUploadMs":22.62,"presentCallMs":23.44,"visibleMs":35.88},
+          {"sourceSeconds":70.1,"depth":126,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":701000000,"until":701166666,"decodeAndUploadMs":40.89,"presentCallMs":41.83,"visibleMs":50.22},
+          {"sourceSeconds":77.4166667,"depth":85,"reference":64,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":774166666,"until":774333333,"decodeAndUploadMs":34.32,"presentCallMs":35.13,"visibleMs":47.37},
+          {"sourceSeconds":36.7333333,"depth":44,"reference":32,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":367333333,"until":367500000,"decodeAndUploadMs":25.66,"presentCallMs":26.43,"visibleMs":33.15},
+          {"sourceSeconds":67.05,"depth":183,"reference":160,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":670500000,"until":670666666,"decodeAndUploadMs":36.2,"presentCallMs":37.19,"visibleMs":48.26},
+          {"sourceSeconds":74.3666667,"depth":142,"reference":128,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":743666666,"until":743833333,"decodeAndUploadMs":29.6,"presentCallMs":30.43,"visibleMs":39.7},
+          {"sourceSeconds":33.6833333,"depth":101,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":336833333,"until":337000000,"decodeAndUploadMs":21.3,"presentCallMs":22.17,"visibleMs":30.71},
+          {"sourceSeconds":64,"depth":0,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":640000000,"until":640166666,"decodeAndUploadMs":14.91,"presentCallMs":15.78,"visibleMs":32.4},
+          {"sourceSeconds":95.3166667,"depth":199,"reference":192,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":953166666,"until":953333333,"decodeAndUploadMs":22.67,"presentCallMs":23.65,"visibleMs":36.53},
+          {"sourceSeconds":30.6333333,"depth":158,"reference":128,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":306333333,"until":306500000,"decodeAndUploadMs":37.51,"presentCallMs":38.31,"visibleMs":50.39},
+          {"sourceSeconds":61.95,"depth":117,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":619500000,"until":619666666,"decodeAndUploadMs":30.73,"presentCallMs":31.45,"visibleMs":44.22},
+          {"sourceSeconds":92.2666667,"depth":16,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":922666666,"until":922833333,"decodeAndUploadMs":27.58,"presentCallMs":28.57,"visibleMs":35.05}
+        ]
+      },
+      "layout500ClipsMs": 73.67
+    },
+    "hevc": {
+      "exact": true,
+      "sourceCodec": "HEVC",
+      "initialProbes": [
+        {"sourceSeconds":3.9833333,"depth":239,"reference":232,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":39833333,"until":40000000,"decodeAndUploadMs":45.8,"presentCallMs":46.91,"visibleMs":69.07},
+        {"sourceSeconds":119.9833333,"depth":239,"reference":232,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":1199833333,"until":1200000000,"decodeAndUploadMs":39.18,"presentCallMs":39.91,"visibleMs":53.13},
+        {"sourceSeconds":79.9833333,"depth":239,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":799833333,"until":800000000,"decodeAndUploadMs":607.15,"presentCallMs":607.97,"visibleMs":611.98}
+      ],
+      "duringPlayback": {
+        "loadThreads": 4,
+        "processCpuPctWithLoad": 26.38,
+        "rate": 1,
+        "measuredSeconds": 8.03,
+        "markerHz": 30.02,
+        "maxGapMs": 66.78,
+        "gapsAtLeast100": 0,
+        "insets": [
+          {
+            "displayed": 260,
+            "superseded": 1,
+            "longestIntervalMs": 57.63
+          },
+          {
+            "displayed": 260,
+            "superseded": 1,
+            "longestIntervalMs": 57.88
+          },
+          {
+            "displayed": 260,
+            "superseded": 1,
+            "longestIntervalMs": 58.03
+          },
+          {
+            "displayed": 260,
+            "superseded": 1,
+            "longestIntervalMs": 58.23
+          },
+          {
+            "displayed": 260,
+            "superseded": 1,
+            "longestIntervalMs": 57.54
+          },
+          {
+            "displayed": 259,
+            "superseded": 1,
+            "longestIntervalMs": 58.58
+          }
+        ]
+      },
+      "workingMiB": {
+        "idle": 171.32,
+        "source-ready": 870.68,
+        "500-clips": 865.58,
+        "playback": 614.83,
+        "index-ready": 831.76,
+        "seek-8": 979.72,
+        "seek-16": 976.89,
+        "seek-24": 982.02,
+        "idle-after": 874.09,
+        "peak": 1003.44
+      },
+      "preparation": {
+        "references": 870,
+        "storedMiB": 251.43,
+        "sharedMiB": 695.55,
+        "additionalWaitMs": 37955,
+        "frameCache": 0,
+        "frameHits": 0,
+        "buildElapsedMs": 53288
+      },
+      "afterPreparation": {
+        "firstMs": 73.89,
+        "medianMs": 51.47,
+        "p95Ms": 71.79,
+        "maxMs": 73.89,
+        "below100": 24,
+        "allSevenMatched": 24,
+        "measurements": [
+          {"sourceSeconds":27.9833333,"depth":239,"reference":232,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":279833333,"until":280000000,"decodeAndUploadMs":59.26,"presentCallMs":60.8,"visibleMs":73.89},
+          {"sourceSeconds":58.3,"depth":138,"reference":136,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":583000000,"until":583166666,"decodeAndUploadMs":33.86,"presentCallMs":35.02,"visibleMs":52.19},
+          {"sourceSeconds":89.6166667,"depth":97,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":896166666,"until":896333333,"decodeAndUploadMs":34.85,"presentCallMs":35.88,"visibleMs":48.34},
+          {"sourceSeconds":24.9333333,"depth":56,"reference":48,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":249333333,"until":249500000,"decodeAndUploadMs":53.74,"presentCallMs":54.99,"visibleMs":71.79},
+          {"sourceSeconds":55.25,"depth":195,"reference":192,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":552500000,"until":552666666,"decodeAndUploadMs":37.26,"presentCallMs":38.86,"visibleMs":55.3},
+          {"sourceSeconds":86.5666667,"depth":154,"reference":152,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":865666666,"until":865833333,"decodeAndUploadMs":36.52,"presentCallMs":37.54,"visibleMs":51.36},
+          {"sourceSeconds":45.8833333,"depth":113,"reference":112,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":458833333,"until":459000000,"decodeAndUploadMs":30.62,"presentCallMs":31.65,"visibleMs":42.1},
+          {"sourceSeconds":52.2,"depth":12,"reference":8,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":522000000,"until":522166666,"decodeAndUploadMs":35.44,"presentCallMs":36.49,"visibleMs":51.47},
+          {"sourceSeconds":83.5166667,"depth":211,"reference":208,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":835166666,"until":835333333,"decodeAndUploadMs":35.29,"presentCallMs":36.35,"visibleMs":56.12},
+          {"sourceSeconds":42.8333333,"depth":170,"reference":168,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":428333333,"until":428500000,"decodeAndUploadMs":32.79,"presentCallMs":33.93,"visibleMs":49.87},
+          {"sourceSeconds":49.15,"depth":69,"reference":64,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":491500000,"until":491666666,"decodeAndUploadMs":38.78,"presentCallMs":39.95,"visibleMs":48.11},
+          {"sourceSeconds":80.4666667,"depth":28,"reference":24,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":804666666,"until":804833333,"decodeAndUploadMs":33.99,"presentCallMs":34.89,"visibleMs":46.21},
+          {"sourceSeconds":39.7833333,"depth":227,"reference":224,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":397833333,"until":398000000,"decodeAndUploadMs":36.7,"presentCallMs":37.73,"visibleMs":44.14},
+          {"sourceSeconds":70.1,"depth":126,"reference":120,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":701000000,"until":701166666,"decodeAndUploadMs":38.76,"presentCallMs":39.75,"visibleMs":50.89},
+          {"sourceSeconds":77.4166667,"depth":85,"reference":80,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":774166666,"until":774333333,"decodeAndUploadMs":37.53,"presentCallMs":38.76,"visibleMs":55.28},
+          {"sourceSeconds":36.7333333,"depth":44,"reference":40,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":367333333,"until":367500000,"decodeAndUploadMs":36.21,"presentCallMs":37.46,"visibleMs":54.12},
+          {"sourceSeconds":67.05,"depth":183,"reference":176,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":670500000,"until":670666666,"decodeAndUploadMs":59,"presentCallMs":59.92,"visibleMs":69.48},
+          {"sourceSeconds":74.3666667,"depth":142,"reference":136,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":743666666,"until":743833333,"decodeAndUploadMs":39.79,"presentCallMs":40.82,"visibleMs":51.15},
+          {"sourceSeconds":33.6833333,"depth":101,"reference":96,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":336833333,"until":337000000,"decodeAndUploadMs":39.21,"presentCallMs":40.08,"visibleMs":51.45},
+          {"sourceSeconds":64,"depth":0,"reference":null,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":640000000,"until":640166666,"decodeAndUploadMs":36.26,"presentCallMs":37.1,"visibleMs":56.57},
+          {"sourceSeconds":95.3166667,"depth":199,"reference":192,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":953166666,"until":953333333,"decodeAndUploadMs":47.06,"presentCallMs":48.15,"visibleMs":55.08},
+          {"sourceSeconds":30.6333333,"depth":158,"reference":152,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":306333333,"until":306500000,"decodeAndUploadMs":38.91,"presentCallMs":39.81,"visibleMs":45.58},
+          {"sourceSeconds":61.95,"depth":117,"reference":112,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":619500000,"until":619666666,"decodeAndUploadMs":37.72,"presentCallMs":38.82,"visibleMs":54.99},
+          {"sourceSeconds":92.2666667,"depth":16,"reference":8,"fromFrameCache":false,"readerAlreadyOpen":true,"pts":922666666,"until":922833333,"decodeAndUploadMs":48.66,"presentCallMs":49.45,"visibleMs":63.11}
+        ]
+      },
+      "layout500ClipsMs": 84.34
+    }
+  },
+  "native": {
+    "sequentialNV12": 420,
+    "randomNV12": 48,
+    "restoredNV12": 10,
+    "oracle": "SHA-256 of FFmpeg NV12 output per tested frame",
+    "decoderSHA256": "F28EE177312588FE9A4844E5BA996AF222BC489431F3163164FCBC66F96BB897"
+  },
+  "hardwareCheck": {
+    "description": "Standalone FFmpeg D3D11VA 240 frames to null output including decoder startup. Separate from editor latency or software decoder.",
+    "h264Ms": 1234,
+    "hevcMs": 2127
+  },
+  "regression": {
+    "release": {
+      "warnings": 0,
+      "errors": 0,
+      "testsPassed": {
+        "core": 212,
+        "intelligence": 40
+      }
+    },
+    "prompter": {
+      "source": "Local Chinese SAPI to WAV, 16 kHz mono, no microphone or physical camera",
+      "recognizer": "Local Whisper small-q5_1",
+      "cueAdvanced": true,
+      "resumeFromCaret": true,
+      "scrollDipIn480ms": 9.3,
+      "displayAffinity": "0x11 read back on the helper HWND, no full monitor capture",
+      "uiAutomation": {
+        "fixture": "isolated application window",
+        "scriptOpenedAndDismissedDuringRecording": true,
+        "submitted": 248,
+        "decoded": 248,
+        "dropped": 0,
+        "decodedFps": 60,
+        "barRecoveredMs": 81
+      }
+    },
+    "syntheticWindow": {
+      "size": "1920x1080",
+      "targetFps": 60,
+      "received": 1798,
+      "submitted": 1798,
+      "decoded": 1798,
+      "durationSeconds": 29.999983,
+      "decodedFps": 59.93,
+      "poolDrops": 0,
+      "queueDrops": 0,
+      "framesWithoutMarker": 0
+    }
+  }
+}

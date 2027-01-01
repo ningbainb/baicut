@@ -85,13 +85,13 @@ public static class KeyboardHintRenderer
         sequence.OverlayLayers.Add(layer);
     }
 
-    private static (int Width, int Height) MeasurePill(string mods, string key, int h)
+    internal static (int Width, int Height) MeasurePill(string mods, string key, int h)
     {
         int est = (int)Math.Ceiling(Math.Max(h * 1.6, (mods.Length + key.Length + 1) * h * 0.36 + h * 1.15));
         return ((est + 1) & ~1, (h + 1) & ~1);
     }
 
-    private static CaptionFrame DrawPill(string mods, string key, KeyboardHintLook look, CaptureSize size)
+    internal static CaptionFrame DrawPill(string mods, string key, KeyboardHintLook look, CaptureSize size)
     {
         int h = Math.Max(16, (int)Math.Round(Math.Min(size.Height * 0.074, size.Width * 0.094) * Math.Clamp(look.Scale, 50, 160) / 100d));
         h = (h + 1) & ~1;

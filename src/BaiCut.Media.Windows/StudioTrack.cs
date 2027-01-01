@@ -13,16 +13,28 @@ public sealed class StudioTrack
     private readonly StorageFile _file;
     private readonly BackgroundAudioTrack? _audio;
     private readonly MediaClip? _video;
-    public string Source => _file.Path;
+    public string Source { get; }
     public long Duration { get; }
     public LayerType Kind { get; }
-    public bool HasAudio => _audio != null || (_video?.EmbeddedAudioTracks.Count ?? 0) > 0;
+    public bool HasAudio { get; }
     private readonly int _width, _height;
-    internal VideoAsset? PreviewAsset(Guid id) => _video==null ? null:new VideoAsset(id,Source,_video);
+    public long SourcePixels=>(long)_width*_height;
+    public bool CanPlayPlane=>_video!=null && LocalFrames.IsMovie(Source);
+    public VideoAsset AngleSource(Guid id)=>PreviewAsset(id)??throw new InvalidDataException("需要视频素材。");
+    internal bool HighResolution=>_video!=null && (long)_width*_height>2560*1440;
+    private VideoAsset? _preview;
+    internal VideoAsset? PreviewAsset(Guid id)
+    {
+        if(_video==null)return null;
+        var prior=_preview;
+        return prior?.Id==id?prior:_preview=new VideoAsset(id,Source,_video);
+    }
 
     private StudioTrack(StorageFile file, LayerType kind, BackgroundAudioTrack? audio, MediaClip? video, int width, int height)
     {
         _file = file;
+        Source = file.Path;
+        HasAudio = audio != null || (video?.EmbeddedAudioTracks.Count ?? 0) > 0;
         Kind = kind;
         _audio = audio;
         _video = video;
@@ -78,11 +90,11 @@ public sealed class StudioTrack
     }
 
     public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size,
-        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false)
+        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false,bool separateVideo=false)
     {
-        foreach (var item in edit.Layers)
+        foreach (var item in LayerLanes.PlaybackRuns(edit.Layers))
         {
-            if (item.Card != null) continue;
+            if(separateVideo && item.Kind==LayerType.Video)continue;
             if (assets == null || !assets.TryGetValue(item.MediaId, out var asset) || asset.Kind != item.Kind)
                 throw new InvalidDataException("找不到工程使用的音频或画中画文件。");
             if (audioOnly && (!asset.HasAudio || item.Volume == 0)) continue;
