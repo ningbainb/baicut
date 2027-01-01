@@ -26,7 +26,7 @@ internal static class EnduranceChecks
                 nint hwnd = source.Handle;
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 60));
                 var timeline=new PresentTrace(seconds);
-                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token, timeline));
+                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token, timeline.Presented));
                 using var process = Process.GetCurrentProcess();
                 var watch = Stopwatch.StartNew();
                 var cpuStart = process.TotalProcessorTime;
