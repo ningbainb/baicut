@@ -2,7 +2,7 @@
 
 从第一次打开，到导出第一支视频。我们用一段 10 秒的录屏，试试怎么剪掉一句口误。
 
-[原画快剪导出](#alpha-28-原画快剪导出) · [手机与区间快剪](#alpha-27-手机联动与多轨快剪) · [多轨导出与读稿卡](#alpha-26-多轨导出与读稿卡) · [快剪与录制](#alpha-25-快剪与录制) · [安装与校验](#安装与校验) · [开始试录](#开始试录) · [剪掉口误](#剪掉一句口误) · [鼠标跟随](#鼠标跟随) · [双语字幕与 AI](#自动字幕与-ai-剪辑) · [剪辑台](#剪辑台) · [源码构建](#代码与验证)
+[设备自检](#alpha-28-设备自检) · [原画快剪导出](#alpha-28-原画快剪导出) · [手机与区间快剪](#alpha-27-手机联动与多轨快剪) · [多轨导出与读稿卡](#alpha-26-多轨导出与读稿卡) · [快剪与录制](#alpha-25-快剪与录制) · [安装与校验](#安装与校验) · [开始试录](#开始试录) · [剪掉口误](#剪掉一句口误) · [鼠标跟随](#鼠标跟随) · [双语字幕与 AI](#自动字幕与-ai-剪辑) · [剪辑台](#剪辑台) · [源码构建](#代码与验证)
 
 [播放《雪线之上》](https://baicut.1521003.xyz/assets/flight.mp4)，看镜头怎样从标题跟到右下角的飞行高度。已经有视频？可以[直接打开素材](#第一次使用)。
 
@@ -10,6 +10,12 @@
   <img src="images/window.png" width="46%" alt="录制条左端选择窗口，中间设置声音和鼠标，右边是录制键">
   <img src="images/live.png" width="42%" alt="录制期间可以标记、暂停或停止">
 </p>
+
+## Alpha 28 设备自检
+
+不知道自己的显卡能不能流畅录制时，解压独立的设备自检包，双击 `BaiCut.Check.exe` 后点「开始自检」。无需安装 BaiCut、开发环境或 FFmpeg。默认检查 1080p60 H.264 和 4K60 HEVC，最后导出一段带画中画与字幕的短片。只关心 1080p 时可取消勾选 4K。双显卡用户可以选择「高性能优先」或「系统默认」，报告会列出实际选中的录制显卡。
+
+自检只录程序生成的测试图。不要在正式录制时运行。结束后请先看报告，再决定是否把文字分享给开发者。无需上传自己的录屏、截图或工程。短测中的掉帧和最长间隔只反映当次环境。[更多说明](../tools/BaiCut.Check/quickstart.txt)
 
 ## Alpha 28 原画快剪导出
 
@@ -531,6 +537,7 @@ pwsh -File ./eng/test-package.ps1 -Archive $portable.FullName
 $offline = Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*-win-x64.zip' | Where-Object Name -NotLike '*-portable-*'
 pwsh -File ./eng/test-package.ps1 -Archive $offline.FullName
 pwsh -File ./eng/test-installer.ps1 -Installer $setup.FullName
+pwsh -File ./eng/package-check.ps1 -NoRestore
 ```
 
 可选的 `pwsh -File ./eng/test-surface.ps1` 在交互桌面短暂显示自建纯色底板，比较录制条外侧像素和窗口命中结果，不移动鼠标或保存桌面图像。常规自动检查只使用自建素材和指定的测试进程，不会录制真实桌面或访问音频设备。录制条自动化使用受限的诊断构建，与发布版本共用录制逻辑。便携包拒绝诊断参数。构建、测试成片与 ZIP 均位于 `artifacts/`，不进 Git。
