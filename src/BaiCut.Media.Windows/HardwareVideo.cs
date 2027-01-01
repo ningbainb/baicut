@@ -58,7 +58,7 @@ internal static class HardwareVideo
             MFCreateVideoSampleAllocatorEx(typeof(IMFVideoSampleAllocatorEx).GUID));
         allocator.SetDirectXManager(manager);
         var budget=RecordingBudget.For((int)width,(int)height);
-        allocator.InitializeSampleAllocatorEx(budget.Initial,budget.Maximum,memory,input);
+        allocator.InitializeSampleAllocatorEx(export ? 2 : budget.Initial,export ? budget.ExportMaximum : budget.Maximum,memory,input);
 
         using var file = MFCreateFile(FileAccessMode.MfAccessModeReadwrite, FileOpenMode.MfOpenModeFailIfExist,
             FileFlags.None, destination);

@@ -17,6 +17,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--packet-export",var muxFolder,"hevc" or "h264"])
+            return ExportChecks.PacketCuts(Path.GetFullPath(muxFolder),args[2]=="hevc"?ExportCodec.Hevc:ExportCodec.H264).GetAwaiter().GetResult();
         if(args is ["--layers-export",var path,var resolution,var variant] && int.TryParse(resolution,out int size))
             return ExportChecks.Layers(Path.GetFullPath(path),size,variant).GetAwaiter().GetResult();
         if(args is ["--compare-export",var folder])return ExportChecks.Run(Path.GetFullPath(folder)).GetAwaiter().GetResult();
@@ -184,7 +186,7 @@ internal sealed class TestPattern : Form
             phase %= fps;
             long submitting=trace==null?0:RecordingSession.Now;
             chain.Present((uint)Math.Min(intervals, 4)).CheckError();
-            trace?.Presented(submitting);
+            trace?.Presented(submitting,chain);
             if (intervals > 4)
             {
                 using var display = chain.GetContainingOutput();

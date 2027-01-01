@@ -926,7 +926,11 @@ internal sealed partial class EditorWindow
                 if((long)input.Width*input.Height>2560*1440)count=Math.Min(count,5);
                 // The full-resolution index already visits these frames. Publish
                 // its strip progressively instead of opening a second 4K decoder.
-                if(_originalFrames is { } index && index.Source==input && w==160 && h==index.ThumbHeight && limit>=5)
+                if(
+#if BAICUT_DIAGNOSTICS
+                    !_disableIndex &&
+#endif
+                    _originalFrames is { } index && index.Source==input && w==160 && h==index.ThumbHeight && limit>=5)
                 {
                     for(int n=0;n<5;n++)
                     {

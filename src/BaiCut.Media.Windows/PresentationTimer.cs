@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace BaiCut.Media.Windows;
 
-// Wait on a local high-resolution timer or a new playhead. No global timer
+// Wait for a playhead, a capture frame or cancellation. No global timer
 // period changes. The ordinary event is sufficient on older drivers.
 internal sealed class PresentationTimer : WaitHandle
 {
@@ -14,21 +14,23 @@ internal sealed class PresentationTimer : WaitHandle
     [return:MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWaitableTimer(SafeWaitHandle timer,ref long dueTime,int period,nint routine,nint data,bool resume);
 
-    private readonly AutoResetEvent _signal;
+    private readonly WaitHandle _signal;
     private readonly WaitHandle[] _handles;
-    internal PresentationTimer(AutoResetEvent signal)
+    internal PresentationTimer(WaitHandle signal)
     {
         SafeWaitHandle=CreateWaitableTimerExW(0,0,HighResolution,ModifyAndWait);
         _signal=signal;
         _handles=[signal,this];
     }
 
-    internal void Until(double milliseconds)
+    internal void Until(double milliseconds)=>Signaled(Math.Clamp(milliseconds,.35,40));
+
+    internal bool Signaled(double milliseconds)
     {
-        milliseconds=Math.Clamp(milliseconds,.35,40);
+        if(milliseconds<=0)return _signal.WaitOne(0);
         long relative=-(long)(milliseconds*TimeSpan.TicksPerMillisecond);
         if(!SafeWaitHandle.IsInvalid && SetWaitableTimer(SafeWaitHandle,ref relative,0,0,0,false))
-            WaitAny(_handles);
-        else _signal.WaitOne((int)Math.Ceiling(milliseconds));
+            return WaitAny(_handles)==0;
+        return _signal.WaitOne((int)Math.Ceiling(milliseconds));
     }
 }

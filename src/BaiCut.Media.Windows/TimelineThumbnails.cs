@@ -108,12 +108,15 @@ internal sealed class LocalFrames : IDisposable
 
     internal long Stamp {get; private set;}
     internal long End => _next;
+    internal int Preroll { get; private set; }
+    internal bool Reposition(long target)=>_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3;
     public bool Read(long target, Func<bool> cancelled, Receive emit,Action<ID3D11Texture2D,uint>? surface=null,bool sequential=false)
     {
         // SetCurrentPosition returns the preceding clean sample. Some H.264
         // MFTs reset timestamps after that sample in low-latency mode. Anchor
         // the new run to its end, and restore absolute PTS at the next key.
-        if (!sequential && (_next<0 || target+60<_next || target-_next>TimeSpan.TicksPerSecond/3))
+        Preroll=0;
+        if (!sequential && Reposition(target))
         {
             _reader.SetCurrentPosition(target);
             _next=-1;
@@ -150,7 +153,7 @@ internal sealed class LocalFrames : IDisposable
             if ((!sequential && stamp>target+_frame/2) || (_next>=0 && stamp<_next-_frame/2)) { _next=-1; return false; }
             Stamp=stamp;
             _next=checked(stamp+duration);
-            if (!sequential && _next<=target+50) continue;
+            if (!sequential && _next<=target+50) { ++Preroll; continue; }
             if(Direct && surface!=null)
             {
                 using var plane=sample.GetBufferByIndex(0);

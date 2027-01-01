@@ -12,6 +12,10 @@ namespace BaiCut.Media.Windows;
 internal sealed class ExportCanvas : IDisposable
 {
     private readonly ID3D11Device _gpu;
+    internal bool Recording { get; set; }
+    private readonly bool _shared;
+    internal string? MainDecode=>_base?.DecodePath;
+    internal int MainPreroll=>_base?.Preroll??0;
     private readonly ID3D11DeviceContext _context;
     private OverlayBatch? _draw;
     private ID3D11Texture2D? _canvas;
@@ -28,7 +32,9 @@ internal sealed class ExportCanvas : IDisposable
     public int DirectOverlays { get; private set; }
     public int SharedAngles { get; private set; }
     public int NativeFrames { get; private set; }
+    public int PlanarDraws {get;private set;}
     public int BufferedAngles {get;private set;}
+    public int ReboundAngles {get;private set;}
     private readonly OverlayHistory[] _history;
     private int _historyIndex;
     private InsetFrames? _ring;
@@ -62,6 +68,8 @@ internal sealed class ExportCanvas : IDisposable
         CaptureSize size,IReadOnlyList<KeyboardWindow> keys,int fps)
     {
         _gpu=gpu;
+        try { _shared=Environment.ProcessorCount>=12 && gpu.CheckFeatureOptions2().UnifiedMemoryArchitecture; }
+        catch(SharpGen.Runtime.SharpGenException) { _shared=false; }
         _context=context;
         _size=size;
         _edit=edit;
@@ -132,6 +140,10 @@ internal sealed class ExportCanvas : IDisposable
         }
     }
 
+    private static CaptureSize InsetSize(PreviewScene.Item item,VideoAsset video) =>
+        item.Clip.Framing is {Zoom:>100}
+            ? new(video.Width,video.Height) : new(item.Rect.Width,item.Rect.Height);
+
     private void ReadAngles(long tick, long mainTime, CancellationToken token)
     {
         while(_historyIndex<_history.Length && tick>=_history[_historyIndex].End)
@@ -159,8 +171,23 @@ internal sealed class ExportCanvas : IDisposable
         _expired.Clear();
         foreach (int plane in _angles.Keys)
             if (!_needed.Contains(plane)) _expired.Add(plane);
-        foreach (int plane in _expired)
-            if (_angles.Remove(plane,out var old)) old.Dispose();
+        // Reuse a matching reader at this exact cut, before constructing new
+        // planes. No retained pool across gaps and no extra decode session.
+        foreach(int key in _expired)
+        {
+            if(!_angles.Remove(key,out var old))continue;
+            int next=-1;
+            foreach(int index in _visible)
+            {
+                var item=_scene.Items[index];
+                if(item.Video is not { } video || !_needed.Contains(item.Plane) ||
+                   _angles.ContainsKey(item.Plane) || !old.Rebind(video,InsetSize(item,video)))continue;
+                next=item.Plane;
+                break;
+            }
+            if(next<0)old.Dispose();
+            else {_angles.Add(next,old);ReboundAngles++;}
+        }
         long pixels=0;
         if (_needed.Count>PreviewScene.MaxVideoLayers)
             throw new NotSupportedException("Too many concurrent video planes.");
@@ -171,11 +198,7 @@ internal sealed class ExportCanvas : IDisposable
             pixels+=(long)video.Width*video.Height;
             if (pixels>3L*3840*2160) throw new NotSupportedException("Too many concurrent video pixels.");
             if (!_angles.TryGetValue(item.Plane,out var plane))
-            {
-                var size=item.Clip.Framing is {Zoom:>100}
-                    ? new CaptureSize(video.Width,video.Height) : new CaptureSize(item.Rect.Width,item.Rect.Height);
-                _angles[item.Plane]=plane=new(_gpu,_context,video,size);
-            }
+                _angles[item.Plane]=plane=new(_gpu,_context,video,InsetSize(item,video),inset:true);
             long time=item.At(tick);
             if(index==behind && plane.TryHistory(time,_ring!)){BufferedAngles++;continue;}
             plane.Read(time,token,store:index==ahead?_ring:null);
@@ -233,7 +256,8 @@ internal sealed class ExportCanvas : IDisposable
         while (_key<_keys.Count && _keys[_key].End<=tick) _key++;
         if (_key<_keys.Count && _keys[_key].Start<=tick) clean=false;
         long a=_measure?Stopwatch.GetTimestamp():0;
-        _base!.Read(run.SourceStart+local,token,clean && _effect==null?target():null,nextSource);
+        bool protect=Recording && _shared && (long)run.Source.Width*run.Source.Height>2560*1440;
+        _base!.Read(run.SourceStart+local,token,clean && _effect==null?target():null,nextSource,protect:protect);
         long b=_measure?Stopwatch.GetTimestamp():0;
         ReadAngles(tick,run.SourceStart+local,token);
         if(_measure){MainTicks+=b-a;InsetTicks+=Stopwatch.GetTimestamp()-b;}
@@ -264,8 +288,10 @@ internal sealed class ExportCanvas : IDisposable
             var item=_scene.Items[index];
             if (item.Video!=null)
             {
-                _draw!.Paint(_copies.Contains(index)?_base.Picture:_angles[item.Plane].Picture,
-                    item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true);
+                var layer=_copies.Contains(index)?_base:_angles[item.Plane];
+                if (layer.Planar!=null) ++PlanarDraws;
+                _draw!.Paint(layer.Planar?.Luma??layer.Picture,
+                    item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true,planar:layer.Planar);
                 continue;
             }
             var tile=Cached((item.Path,item.Rect.Width,item.Rect.Height),()=>new CaptionFrame(item.Rect,

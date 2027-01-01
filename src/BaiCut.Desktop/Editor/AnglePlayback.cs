@@ -58,9 +58,11 @@ internal sealed partial class EditorWindow
                 queue.TryEnqueue(()=>{if(!_disposed)fallback();})));
             if(_disposed){output.Dispose();return;}
             _output=output;
-            for(int i=0;i<_feeds.Length;i++)
+            bool grouped=output.GroupBox!=null;
+            int count=grouped?1:_feeds.Length;
+            for(int i=0;i<count;i++)
             {
-                var view=new SwapChainPanel{IsHitTestVisible=false,Opacity=_feeds[i].Layer.Opacity/100d};
+                var view=new SwapChainPanel{IsHitTestVisible=false,Opacity=grouped?1:_feeds[i].Layer.Opacity/100d};
                 _canvas.Children.Add(view);
                 var host=view.As<SeekPresenter.IPanel>();
                 _views.Add((view,host));
@@ -79,7 +81,7 @@ internal sealed partial class EditorWindow
             _width=width;_height=height;
             for(int i=0;i<_views.Count;i++)
             {
-                var r=_feeds[i].Box;
+                var r=_output.GroupBox??_feeds[i].Box;
                 var view=_views[i].View;
                 Canvas.SetLeft(view,width*r.X/_size.Width);Canvas.SetTop(view,height*r.Y/_size.Height);
                 view.Width=width*r.Width/_size.Width;view.Height=height*r.Height/_size.Height;
@@ -89,6 +91,7 @@ internal sealed partial class EditorWindow
 
         internal void At(long tick)
         {
+            if(_output?.GroupBox!=null)return; // Visibility is latched with the video frame.
             for(int i=0;i<_views.Count;i++)
             {
                 var layer=_feeds[i].Layer;

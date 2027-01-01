@@ -32,8 +32,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     private SessionAudio? _audio;
     public string? GraphicsAdapter {get;private set;}
     private readonly bool _hevc=options.Codec==CaptureCodec.Hevc;
-    internal int EarlyMisses, Polls, PolledFrames;
-    internal FrameGapLog Gaps { get; }=new(options.GapHistory);
+    internal int EarlyMisses, Polls, PolledFrames, LatePolls;
+    internal FrameGapLog Gaps { get; }=new(options.GapHistory,options.GapThreshold);
     public double LongestSourceGapMs=>Gaps.Longest/(double)TimeSpan.TicksPerMillisecond;
     public long Written=>Interlocked.Read(ref _written);
     public float MicrophoneLevel=>Volatile.Read(ref _audio)?.Peak??0;
@@ -170,7 +170,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                         MaxWriteMs = Math.Round(mux.MaxWriteMs, 2),
                         MaxSourceGapMs = Math.Round(mux.MaxSourceGapMs,2),
                         SourceGaps = mux.SourceGaps, ArrivalGaps = mux.ArrivalGaps,
-                        LongInterval = Gaps.Count==0 ? null : Gaps.Snapshot()[0],
+                        LongInterval = Gaps.Count==0 || Gaps.Longest<=TimeSpan.TicksPerSecond/20 ? null : Gaps.Snapshot()[0],
                         SlowConversions = mux.SlowConversions, SlowWrites = mux.SlowWrites,
                         RecoveredUpdates = mux.RecoveredUpdates
                     };
@@ -232,6 +232,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             }
         }
 
+        using var deadline=bridge.Wake is {} wake ? new PresentationTimer(wake) : null;
         pool.FrameArrived += bridge.Arrive;
         try
         {
@@ -240,7 +241,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             while (true)
             {
                 if (Stopping) bridge.Finish();
-                if (bridge.Ready.TryTake(out var next, _hevc && options.Fps==60 ? 22 : 32))
+                if (bridge.Take(deadline,out var next))
                 {
                     var previous = pending;
                     pending = next;
@@ -275,7 +276,8 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
 
                 // Signal outside both the WGC callback and the GPU lock.
                 activity.Observe(Dropped + slowWrites + Volatile.Read(ref bridge.ArrivalGaps) +
-                    Volatile.Read(ref bridge.SlowConversions) + bridge.Cadence.Misses, bridge.Ready.Count);
+                    Volatile.Read(ref bridge.SlowConversions) + Volatile.Read(ref bridge.SourceGaps),
+                    bridge.Ready.Count,bridge.Cadence.Warnings);
                 if (pending is not null) audio.WriteThrough(Elapsed.Ticks, false, audioWriter);
                 if (startup.ElapsedMilliseconds >= nextDiskCheck)
                 {
@@ -305,6 +307,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             audio.WriteThrough(end, true, audioWriter);
             static double ToMs(long swTicks) => swTicks * 1000d / Stopwatch.Frequency;
             EarlyMisses=bridge.Cadence.Misses;
+            LatePolls=bridge.LateProbes;
             return new(TimeSpan.FromTicks(end), bridge.Received, submitted, bridge.Skipped, bridge.Resizes,
                 ToMs(Volatile.Read(ref bridge.MaxArrivalGapTicks)),
                 ToMs(Volatile.Read(ref bridge.MaxConvertTicks)),
@@ -326,6 +329,23 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         public readonly SourceCadence Cadence=new(fps);
         private int _surfaces=SourceCadence.SurfaceCount(initial.Width,initial.Height,fps,owner._hevc);
 
+        // Only HEVC60 arms an extra deadline. The queue remains authoritative:
+        // an already coalesced event can never cause a sample to be dropped.
+        internal readonly AutoResetEvent? Wake=owner._hevc && fps==60 ? new(false) : null;
+        private int _emptyProbes;
+        private long _lastEmpty;
+        public int LateProbes { get; private set; }
+
+        public bool Take(PresentationTimer? deadline,[System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IMFSample? frame)
+        {
+            if(deadline==null) return Ready.TryTake(out frame,32);
+            if(Ready.TryTake(out frame) || Ready.IsCompleted) return frame!=null;
+            var last=Volatile.Read(ref _lastArrivalSw);
+            int wait=Cadence.WaitMilliseconds(last==0 ? -1 : Stopwatch.GetElapsedTime(last).Ticks);
+            deadline.Signaled(wait);
+            return Ready.TryTake(out frame);
+        }
+
         // An already available frame may outlive a delayed FrameArrived
         // notification. Check only during a brief missed motion deadline.
         // Serialize TryGetNextFrame with resize/stop without waiting on them.
@@ -340,6 +360,19 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 long before=Received;
                 Arrive(pool,EventArgs.Empty);
                 owner.PolledFrames+=(int)(Received-before);
+                if (before==Received && !_finished && Ready.Count==0)
+                {
+                    // Distinguish a delayed callback from an empty WGC pool.
+                    ++_emptyProbes;
+                    var silence=Stopwatch.GetElapsedTime(_lastArrivalSw).Ticks;
+                    long warning=TimeSpan.TicksPerSecond*7/(4*fps);
+                    if (_lastEmpty<warning && silence>=warning)
+                    {
+                        ++LateProbes;
+                        Cadence.LateProbe();
+                    }
+                    _lastEmpty=silence;
+                }
                 return Ready.Count>0;
             }
             finally { owner._gate.Exit(); }
@@ -352,6 +385,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         private bool Offer(IMFSample frame)
         {
             if(!Ready.TryAdd(frame))return false;
+            Wake?.Set();
             owner._maxBuffered=Math.Max(owner._maxBuffered,Ready.Count);
             return true;
         }
@@ -434,7 +468,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 if (gap > MaxArrivalGapTicks) MaxArrivalGapTicks = gap;
                 if (gap > Stopwatch.Frequency/20) ArrivalGaps++;
             }
-            _lastArrivalSw = arrivalSw;
+            Volatile.Write(ref _lastArrivalSw,arrivalSw);
             long time = frame.SystemRelativeTime.Ticks;
             if (!owner._live) owner._clock.Start(time);
             if (!owner._clock.Map(time, out var pts)) return;
@@ -447,7 +481,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 return;
             }
             if (pts <= LastPts || pts <= _lastSource) { Skipped++; return; }
-            owner.Gaps.Add(pts,time,Stopwatch.GetElapsedTime(0,arrivalSw).Ticks,lockTicks,Ready.Count);
+            owner.Gaps.Add(pts,time,Stopwatch.GetElapsedTime(0,arrivalSw).Ticks,lockTicks,Ready.Count,_emptyProbes,_lastEmpty);
+            _emptyProbes=0;
+            _lastEmpty=0;
             if (_lastSource>=0)
             {
                 long gap=pts-_lastSource;
@@ -555,6 +591,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
                 _finished = true;
                 PublishTrailing();
                 Ready.CompleteAdding();
+                Wake?.Set();
             }
         }
 
@@ -563,6 +600,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             Finish();
             while (Ready.TryTake(out var item)) item.Dispose();
             Ready.Dispose();
+            Wake?.Dispose();
             _converter?.Dispose();
         }
     }

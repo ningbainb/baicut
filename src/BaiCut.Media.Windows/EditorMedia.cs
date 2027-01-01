@@ -401,15 +401,18 @@ public static partial class EditorMedia
                 finally{if(File.Exists(tmp))File.Delete(tmp);}
             }
         }
-        // Copies never compete for the video engine. Defer only actual encodes.
-        if (codec != ExportCodec.Audio && beforeEncoding != null && RecordingActive)
-            await beforeEncoding();
-        token.ThrowIfCancellationRequested();
         if(accelerate && codec!=ExportCodec.Audio)
         {
             try
             {
-                bool encoded=await DirectExport(edit,files,tracks,size,request,tmp,progress,status,token);
+                bool encoded=await CopyPictures(edit,files,tracks,first,size,request,tmp,progress,status,token);
+                // Packet copies never compete for the video engine. Defer only encodes.
+                if(!encoded)
+                {
+                    if(beforeEncoding!=null && RecordingActive)await beforeEncoding();
+                    token.ThrowIfCancellationRequested();
+                    encoded=await DirectExport(edit,files,tracks,size,request,tmp,progress,status,token);
+                }
                 if (!encoded && vendor && ClipRenderer.VendorToolsAvailable && !RecordingActive)
                 {
                     try
@@ -430,6 +433,9 @@ public static partial class EditorMedia
             }
             finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
+        if (!accelerate && codec!=ExportCodec.Audio && beforeEncoding!=null && RecordingActive)
+            await beforeEncoding();
+        token.ThrowIfCancellationRequested();
         if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
         var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size,flatten:accelerate);
         await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);

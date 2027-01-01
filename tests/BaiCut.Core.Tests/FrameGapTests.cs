@@ -27,6 +27,23 @@ public class FrameGapTests
     }
 
     [Fact]
+    public void ShortDiagnosticsRetainACommonClockAndOnlyTheCurrentProbes()
+    {
+        var log=new FrameGapLog(3,250_000);
+        log.Add(20_000,1_020_000,1_021_000,0,0);
+        log.Add(350_000,1_350_000,1_352_000,0,0,1,210_000);
+        log.Add(520_000,1_520_000,1_523_000,0,0);
+        log.Add(1_110_000,2_110_000,2_112_000,0,0,3,400_000);
+        Assert.Equal(1_000_000,log.Origin);
+        var gaps=log.Snapshot();
+        Assert.Equal(2,gaps.Length);
+        Assert.Equal(3,gaps[0].EmptyProbes);
+        Assert.Equal(400_000,gaps[0].LastEmpty);
+        Assert.Equal(210_000,gaps[1].LastEmpty);
+        Assert.Equal(gaps[1].SourceTicks,gaps[1].EndPts+log.Origin);
+    }
+
+    [Fact]
     public void SignedLeadAndRegularIntervalsRemainObservable()
     {
         var log=new FrameGapLog(4);

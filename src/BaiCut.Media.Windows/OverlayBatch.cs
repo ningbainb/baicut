@@ -46,9 +46,10 @@ internal sealed class OverlayBatch : IDisposable
         return gpu.CreateShaderResourceView(texture);
     }
 
-    internal void Begin(ID3D11Texture2D output)
+    internal void Begin(ID3D11Texture2D output,bool clear=false)
     {
         using var target=_gpu.CreateRenderTargetView(output);
+        if(clear)_commands.ClearRenderTargetView(target,new Vortice.Mathematics.Color4(0f,0f,0f,0f));
         _commands.OMSetRenderTargets(target);
         _commands.OMSetBlendState(_blend);
         _commands.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
@@ -59,16 +60,17 @@ internal sealed class OverlayBatch : IDisposable
     }
 
     internal void Paint(ID3D11ShaderResourceView image,FrameRect box,double opacity=1,
-        VideoFraming? framing=null,bool opaque=false)
+        VideoFraming? framing=null,bool opaque=false,PlanarLayer? planar=null)
     {
         if(opacity<=0 || box.Width<=0 || box.Height<=0)return;
         var r=(framing??VideoFraming.Default).Bounds;
         var values=new Rectangle(new(box.X,box.Y,box.Width,box.Height),
             new((float)r.Left,(float)r.Top,(float)(1-r.Left-r.Right),(float)(1-r.Top-r.Bottom)),
-            new((float)opacity,opaque?1:0,0,0));
+            new((float)opacity,planar!=null?2:opaque?1:0,planar?.Hd==true?1:0,planar?.FullRange==true?1:0));
         _commands.RSSetViewport(box.X,box.Y,box.Width,box.Height);
         _commands.UpdateSubresource(in values,_data);
         _commands.PSSetShaderResource(0,image);
+        if(planar!=null) _commands.PSSetShaderResource(1,planar.Chroma);
         _commands.Draw(3,0);
     }
 

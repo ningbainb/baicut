@@ -23,6 +23,34 @@ public sealed class AngleClock
         return remaining>0?(long)Math.Ceiling(90_000*remaining):0;
     }
 
+    // Bound the union, not the project resolution. Do not allocate a
+    // mostly transparent full UHD backing for a few distant thumbnails.
+    public static FrameRect? Join(IReadOnlyList<FrameRect> boxes)
+    {
+        if(boxes.Count is <2 or >6)return null;
+        int x=int.MaxValue,y=int.MaxValue,right=0,bottom=0;
+        long painted=0;
+        foreach(var b in boxes)
+        {
+            if(b.Width<=0 || b.Height<=0 || b.X<0 || b.Y<0 ||
+               (long)b.X+b.Width>8192 || (long)b.Y+b.Height>8192)return null;
+            x=Math.Min(x,b.X); y=Math.Min(y,b.Y);
+            right=Math.Max(right,b.X+b.Width);bottom=Math.Max(bottom,b.Y+b.Height);
+            painted+=(long)b.Width*b.Height;
+        }
+        long pixels=(long)(right-x)*(bottom-y);
+        // Two BGRA buffers. Cap additional backing at 12 MiB.
+        return pixels<=1920*1080 && (pixels-painted)*8<=12L*1024*1024
+            ? new FrameRect(x,y,right-x,bottom-y):null;
+    }
+
+    // The compositor anticipates up to 8 ms. When that is the only reason
+    // two frames are due, keep the older one for this pass. Do not prolong
+    // a genuine backlog, a gap in source timestamps or a paused seek.
+    public static bool KeepDue(long interval,long nextLate,double speed)=>
+        speed>0 && interval is >0 and <=1_000_000 &&
+        nextLate<Math.Min(interval/4,80_000*Math.Min(1,speed));
+
     public bool Sync(long tick,double seconds,bool running,double speed)
     {
         long delta=tick-At(seconds);

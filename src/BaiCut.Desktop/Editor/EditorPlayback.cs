@@ -352,7 +352,10 @@ internal sealed partial class EditorWindow
                     _originalFrames=new OriginalFrames(candidate){Parked=_parked};
                     _originalFrames.CoverageChanged+=CoverageChanged;
                 }
-                _originalFrames?.Plan(state,sources,_position,_tracks);
+#if BAICUT_DIAGNOSTICS
+                if(!_disableIndex)
+#endif
+                    _originalFrames?.Plan(state,sources,_position,_tracks);
             }
             DrawCoverage();
             if(!play && _quality==720 && !_compareOriginal && _position==0 && !_bypassProxyWait &&

@@ -1,14 +1,20 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([ValidateSet('hevc','h264')][string]$LongGop,[switch]$SixAngles,[switch]$PlaybackIndex,
+param([ValidateSet('hevc','h264')][string]$LongGop,[switch]$SixAngles,[switch]$PlaybackIndex,[switch]$MotionOnly,
     [ValidateRange(0,4)][int]$LoadWorkers=0,[ValidateRange(0,60000)][int]$MaxUnpreparedMs=0,[switch]$NoBuild,[switch]$CheckPixels,[switch]$Multi4K,[switch]$Original4K,[switch]$ShortGop,
     [switch]$Dynamic4K,[switch]$Complex,[switch]$WaitForIndex,[switch]$Uncached,[switch]$VaryDepth,[switch]$AfterIdle,[string]$Fixture,
     [ValidateRange(0,10000)][int]$MaxOverlayGapMs=0,[ValidateRange(1,25)][int]$Cycles=1,[ValidateRange(0,60000)][int]$MaxVisibleMs=0)
 if($PlaybackIndex -and (!$LongGop -or $MaxOverlayGapMs -gt 0)){throw 'PlaybackIndex needs LongGop and measures seeks only. Test playback cadence separately.'}
+if($MotionOnly){
+    if(!$SixAngles -or !$Uncached -or !$LongGop -or $WaitForIndex -or $MaxUnpreparedMs -or $MaxVisibleMs){
+        throw 'Use MotionOnly with SixAngles, LongGop and Uncached, without seek limits.'
+    }
+}
 if($SixAngles){$Complex=$true}
 if($LongGop){
-    if(!$Fixture -or $ShortGop -or $Uncached -or $Cycles -lt 3){throw 'Specify the original synthetic -Fixture and at least three cycles for this comparison.'}
-    $Complex=$WaitForIndex=$VaryDepth=$true
+    if(!$Fixture -or $ShortGop -or ($Uncached -and $PlaybackIndex) -or $Cycles -lt 3){throw 'Specify the original synthetic -Fixture and at least three cycles for this comparison.'}
+    $Complex=$VaryDepth=$true
+    if(!$Uncached){$WaitForIndex=$true}
 }elseif($VaryDepth -or $AfterIdle){$Uncached=$true}
 if($Uncached){
     if($ShortGop -or $WaitForIndex -or $Cycles -lt 3){throw 'Uncached requires at least three long-GOP cycles and no index wait.'}
@@ -37,6 +43,7 @@ try {
         New-Item -Path "$dest/check-pixels.bench" -ItemType File |Out-Null
         $source="color=c=blue:s=1920x1080:r=60,drawbox=c=red:t=fill:enable='eq(mod(floor(t),3),0)',drawbox=c=0x00d600:t=fill:enable='eq(mod(floor(t),3),1)',drawgrid=w=102:h=102:t=2:c=white@.2"
     }
+    if($MotionOnly){New-Item -Path "$dest/motion-only.bench" -ItemType File|Out-Null}
     if($PlaybackIndex){New-Item -Path "$dest/play-without-capture.bench" -ItemType File|Out-Null}
     if($SixAngles -and $LongGop){New-Item -Path "$dest/check-resume.bench" -ItemType File|Out-Null}
     if($LongGop){$LongGop|Set-Content "$dest/longgop.bench"}
@@ -137,11 +144,22 @@ try {
     if($CheckPixels){
         # Compare the actual synthetic WinUI window as composed by Windows,
         # independently of the player's much earlier SeekCompleted event.
-        $movie=Get-ChildItem -LiteralPath $dest -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
         $profile=Get-Content "$dest/preview.json" -Raw |ConvertFrom-Json
         if($Original4K -and ($profile.width -ne 3840 -or $profile.height -ne 2160 -or $profile.proxies -ne 0)){
             throw 'Full resolution was not preserved.'
         }
+        if($MotionOnly){
+            if(!$profile.indexDisabled -or $profile.totalSeeks -or $profile.cadence.Count -ne 6){throw 'Unexpected playback configuration.'}
+            . "$PSScriptRoot/measure-preview.ps1"
+            $early=Get-ChildItem -LiteralPath "$dest/motion" -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
+            $motion=Measure-BaiCutPreview $early @() 'unprepared' -Playback
+            $motion|ConvertTo-Json -Compress
+            if($MaxOverlayGapMs -gt 0 -and ($motion.longestPulseMs -ge $MaxOverlayGapMs -or $motion.pulseRate -lt 28.5)){
+                throw 'Slow composed inset cadence.'
+            }
+            return
+        }
+        $movie=Get-ChildItem -LiteralPath $dest -Filter 'BaiCut *.mp4' -File |Select-Object -First 1 -ExpandProperty FullName
         if($Uncached){
             if($profile.hits -ne 0 -or $profile.proxies -or $profile.waitMs -or $profile.decisions.Count -ne 24){throw 'Cold run used cached pixels, a proxy, an index wait or a fallback.'}
             foreach($decision in $profile.decisions){
@@ -165,7 +183,18 @@ try {
         }
         $observed=Measure-BaiCutPreview $movie $profile.observed 'visible'
         $observed|ConvertTo-Json -Compress
-        if($LongGop){
+        if($LongGop -and $Uncached){
+            if(!$profile.indexDisabled -or $profile.indexed -or $profile.indexBytes -or $profile.referenceCount -or
+                $profile.fallback -or $observed.matches -ne 24){throw 'Expected original uncached frames and no reference builder.'}
+            for($i=0;$i -lt 24;$i++){
+                $d=$profile.decisions[$i]
+                if(!$d.directPackets -or $d.hevc -ne ($LongGop -eq 'hevc') -or $d.referenceDepth -ne -1 -or
+                    ($i -lt 6 -and $d.packetDepth -ne 239)){throw "Unexpected cold dependency at $i."}
+            }
+            if($MaxUnpreparedMs -gt 0 -and $observed.maximum -ge $MaxUnpreparedMs){
+                throw "Cold window latency $($observed.maximum) ms exceeded the target (< $MaxUnpreparedMs ms)."
+            }
+        }elseif($LongGop){
             if($profile.decisions.Count -ne 27 -or $profile.hits -or $profile.proxies -or $profile.fallback -or
                 $profile.referenceCount -lt 1 -or $motion.matches -ne 3 -or $observed.matches -ne 24){
                 throw 'Expected three early and 24 prepared exact seeks without frame-cache hits or proxies.'

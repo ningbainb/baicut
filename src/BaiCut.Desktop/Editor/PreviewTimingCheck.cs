@@ -9,6 +9,8 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
+    private bool _disableIndex;
+
     // Player seek completion and the paused-frame image are different milestones.
     // Neither is a measurement of actual DWM presentation.
     private async Task CheckPreviewTiming(string folder)
@@ -44,11 +46,13 @@ internal sealed partial class EditorWindow
         bool cold=File.Exists(Path.Combine(folder,"cold.bench"));
         bool varied=File.Exists(Path.Combine(folder,"vary.bench"));
         bool longGop=File.Exists(Path.Combine(folder,"longgop.bench"));
+        _disableIndex=cold && longGop;
         bool six=File.Exists(Path.Combine(folder,"six.bench"));
         int loadWorkers=0;
         string loadPath=Path.Combine(folder,"load.bench");
         if(File.Exists(loadPath) && int.TryParse(File.ReadAllText(loadPath),out int load))
             loadWorkers=Math.Clamp(load,0,Math.Min(4,Environment.ProcessorCount/3));
+        bool motionOnly=complex && File.Exists(Path.Combine(folder,"motion-only.bench"));
         bool afterIdle=File.Exists(Path.Combine(folder,"idle.bench"));
         bool waitForIndex=File.Exists(Path.Combine(folder,"wait-for-index.bench"));
         _quality=multi && !original?720:2160;
@@ -121,6 +125,16 @@ internal sealed partial class EditorWindow
         // Spread seeks across the complete file, never just the first loop.
         long Target(int n)
         {
+            if(_disableIndex)
+            {
+                // All six 240-picture GOP tails first, starting at the same
+                // interior tail as the pre-index probe (79.983 s, five cycles).
+                // Then vary the depth while keeping the visible markers distinct.
+                int group=(n+1)%6, round=n/6;
+                int repeat=1+(group*2+round)%(cycles-1);
+                int distance=round==0 ? 239 : 60*(round-1)+(n*19+11)%60;
+                return (repeat*24L+4L*group)*90000+1500*distance;
+            }
             int slot=(n*7+(longGop?3:1))%24;
             int groups=cold?cycles-1:cycles;
             int step=groups%3==0?groups-1:3;
@@ -227,7 +241,7 @@ internal sealed partial class EditorWindow
         var observed=new List<object>();
         RecordingSession? diagnostic=null;
         Task<RecordedClip>? movie=null;
-        if(File.Exists(Path.Combine(folder,"check-pixels.bench")))(diagnostic,movie)=await StartProbe(folder);
+        if(!motionOnly && File.Exists(Path.Combine(folder,"check-pixels.bench")))(diagnostic,movie)=await StartProbe(folder);
         try
         {
 
@@ -238,7 +252,7 @@ internal sealed partial class EditorWindow
         var cpuSeeks = new List<double>();
         int fallback=0;
         var posters=new List<double>();
-        for(int n=0;n<24;n++)
+        for(int n=0;!motionOnly && n<24;n++)
         {
             long target=diagnostic==null?Edit.Duration*((n*37+9)%95+2)/100:
                 Target(n);
@@ -282,7 +296,7 @@ internal sealed partial class EditorWindow
             pulseX=(origin.X+_canvas.ActualWidth*.062)/_root.ActualWidth,
             pulseY=(origin.Y+_canvas.ActualHeight*.054)/_root.ActualHeight};
         var stats=new{
-            longGop,six,loadWorkers,repeatedGroups=_originalFrames?.RepeatedGroups,sharedReferenceBytes=_originalFrames?.SharedReferenceBytes,referenceCount=_originalFrames?.ReferenceCount,referenceBytes=_originalFrames?.ReferenceBytes,
+            longGop,six,loadWorkers,indexDisabled=_disableIndex,repeatedGroups=_originalFrames?.RepeatedGroups,sharedReferenceBytes=_originalFrames?.SharedReferenceBytes,referenceCount=_originalFrames?.ReferenceCount,referenceBytes=_originalFrames?.ReferenceBytes,
             afterIdle,sharedClock=cadence!=null,cadence,playBegin,playEnd,playWithoutCapture,builtDuringPlayback,extraReferences,uncovered,waitMs,durationSeconds=Edit.Duration/90000d,
             playbackWidth=_playbackPixels.Width,playbackHeight=_playbackPixels.Height,
             sourceWidth=_assets[source.SourceId].Width,sourceHeight=_assets[source.SourceId].Height,

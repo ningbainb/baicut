@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch]$NoBuild, [switch]$Hevc, [switch]$Reuse, [switch]$RequireGpu, [switch]$Complex, [switch]$Sustained,
+param([switch]$NoBuild, [switch]$Hevc, [switch]$Reuse, [switch]$RequireGpu, [switch]$Complex, [switch]$Sustained, [switch]$Burst,
     [ValidateSet(1080,2160)][int[]]$Height=@(1080,2160))
 
 # Only the harness uses FFmpeg to generate and inspect synthetic media.
@@ -36,19 +36,21 @@ try {
         $media=ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,duration,nb_frames,sample_rate -of json $file|ConvertFrom-Json
         $a=$media.streams|Where-Object codec_type -eq audio
         $v=$media.streams|Where-Object codec_type -eq video
-        $seconds=switch($variant){'sequence'{32.4}'sustained'{194.4}default{3.6}}
-        $codec=if($variant -in 'hevc','sustained'){'hevc'}else{'h264'}
+        $seconds=switch($variant){'sequence'{32.4}'burst'{32.4}'sustained'{194.4}default{3.6}}
+        $codec=if($variant -in 'hevc','burst','sustained'){'hevc'}else{'h264'}
         $expect=if($variant -eq 'reuse'){720}else{$lines}
         if($LASTEXITCODE -or $media.streams.Count -ne 2 -or $v.codec_name -ne $codec -or
             $v.height -ne $expect -or $v.width -ne [int]($expect*16/9) -or [int]$v.nb_frames -ne $row.frames -or
             $a.codec_name -ne 'aac' -or [math]::Abs([double]$v.duration - $seconds) -gt .001 -or
             [math]::Abs([double]$a.duration - $seconds) -gt .022){throw "Track, timing or frame count mismatch $file"}
-        if($variant -eq 'sustained'){
+        if($variant -in 'burst','sustained'){
             $log|ForEach-Object {$_.ToString()}|Set-Content -LiteralPath "$dir/worker.log" -Encoding utf8NoBOM
-            if([int]$v.nb_frames -ne 5832){throw 'Unexpected sustained timeline length'}
+            if([int]$v.nb_frames -ne [int]($seconds*30)){throw 'Unexpected sustained timeline length'}
         }
-        if($RequireGpu -and $lines -eq 2160 -and $variant -in 'sequence','sustained' -and
+        if($RequireGpu -and $lines -eq 2160 -and $variant -in 'sequence','burst','sustained' -and
             !($log -match 'Timestamp matched [1-9]')){throw 'Timestamped inset cache was not exercised.'}
+        if($RequireGpu -and $variant -in 'sequence','burst','sustained' -and
+           !($log -match 'Reassigned [1-9]')){throw 'Adjacent angle readers were reopened.'}
         if($RequireGpu -and $variant -eq 'shared' -and !($log -match 'Shared angles [1-9]')){throw 'Duplicate plane was decoded twice.'}
         if($RequireGpu -and $variant -eq 'sparse' -and $lines -eq 2160 -and !($log -match 'Native NV12 [1-9]')){throw 'Clean sections did not bypass RGB conversion.'}
         if($variant -eq 'reuse' -and !($log -match 'Reused [1-9]')){throw 'Static frame reuse was not exercised.'}
@@ -56,11 +58,11 @@ try {
         $row
     }
     New-ExportFixture 540 30 880 '540'
-    if($Sustained){
+    if($Sustained -or $Burst){
         # A single dual-audio HEVC job, no preliminary compatibility runs.
         Write-Host "Sustained 4K export in $dir"
         New-ExportFixture 2160 30 440 '2160'
-        $job=Invoke-LayerExport 2160 'sustained'
+        $job=Invoke-LayerExport 2160 $(if($Burst){'burst'}else{'sustained'})
         $job|ConvertTo-Json|Set-Content -LiteralPath "$dir/report.json" -Encoding utf8NoBOM
         $job|Format-List
         return

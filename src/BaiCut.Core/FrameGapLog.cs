@@ -3,7 +3,7 @@ namespace BaiCut.Core;
 // The recording clock excludes pauses. WGC's raw source time and the arrival
 // clock share the QPC epoch, so their difference measures delivery delay.
 public readonly record struct FrameGap(long EndPts, long SourceTicks, long Interval, long Arrival,
-    long Delay, long PrecedingDelay, long LockWait, int QueueDepth)
+    long Delay, long PrecedingDelay, long LockWait, int QueueDepth, int EmptyProbes=0, long LastEmpty=0)
 {
     public double GapMs => Interval / (double)TimeSpan.TicksPerMillisecond;
     public double DelayMs => Delay / (double)TimeSpan.TicksPerMillisecond;
@@ -19,24 +19,31 @@ public sealed class FrameGapLog
     private long _pts=-1, _arrival, _one=long.MinValue, _two=long.MinValue, _three=long.MinValue, _max;
     private int _used, _shortest;
 
-    public FrameGapLog(int capacity) => _events=new FrameGap[Math.Clamp(capacity,1,2048)];
+    private readonly long _threshold;
+    public long Origin { get; private set; }
+    public FrameGapLog(int capacity,long threshold=TimeSpan.TicksPerSecond/20)
+    {
+        _events=new FrameGap[Math.Clamp(capacity,1,2048)];
+        _threshold=Math.Max(1,threshold);
+    }
     public int Count {get;private set;}
     public long Longest => Interlocked.Read(ref _max);
 
-    public void Add(long pts,long source,long arrival,long wait,int depth)
+    public void Add(long pts,long source,long arrival,long wait,int depth,int emptyProbes=0,long lastEmpty=0)
     {
         if (pts<=_pts) return;
+        if (_pts<0) Origin=source-pts;
         long delay=arrival-source;
         long gap=pts-_pts;
         if (_pts>=0 && gap>_max) Interlocked.Exchange(ref _max,gap);
-        if (_pts>=0 && gap>TimeSpan.TicksPerSecond/20)
+        if (_pts>=0 && gap>_threshold)
         {
             Count++;
             if (_used<_events.Length || gap>_events[_shortest].Interval)
             {
                 int i=_used<_events.Length ? _used++ : _shortest;
                 _events[i]=new(pts,source,gap,arrival-_arrival,delay,
-                    Math.Max(_one,Math.Max(_two,_three)),wait,depth);
+                    Math.Max(_one,Math.Max(_two,_three)),wait,depth,emptyProbes,lastEmpty);
                 if (_used==_events.Length)
                 {
                     _shortest=0;

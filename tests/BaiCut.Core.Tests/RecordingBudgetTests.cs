@@ -16,6 +16,8 @@ public class RecordingBudgetTests
         Assert.InRange(budget.Initial,2,4);
         Assert.InRange(budget.Maximum,budget.Queue+6,14);
         Assert.True(budget.Backpressure<budget.Queue);
+        Assert.Equal(w>=3840 ? 7 : budget.Maximum,budget.ExportMaximum);
+        Assert.InRange(budget.ExportMaximum,7,budget.Maximum);
         Assert.True(budget.EstimateBytes(w,h)<4L*w*h*4+16L*w*h*3/2);
     }
 

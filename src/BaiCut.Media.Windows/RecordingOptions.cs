@@ -18,6 +18,7 @@ public sealed record RecordingOptions(string Directory, int Fps = 60, int Resolu
     public bool SelectedApplicationOnly {get;init;}
     public string? MicrophoneId {get;init;}
     internal int GapHistory { get; init; } = 12;
+    internal long GapThreshold { get; init; } = TimeSpan.TicksPerSecond/20;
     internal IDesktopSurfaces? SyntheticDesktop {get;init;}
     internal Action<long, short[]>? TestSystem { get; init; }
     internal Action<long, short[]>? TestSignal { get; init; }

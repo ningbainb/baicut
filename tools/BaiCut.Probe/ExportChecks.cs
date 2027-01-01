@@ -11,7 +11,7 @@ internal static class ExportChecks
     // before launching the probe so that optional command-line tools cannot help.
     internal static async Task<int> Layers(string folder, int height, string variant)
     {
-        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse" or "shared" or "sequence" or "sustained" or "sparse")) return 2;
+        if(height is not (1080 or 2160) || variant is not ("compat" or "auto" or "hevc" or "active" or "cancel" or "trim" or "fx" or "reuse" or "shared" or "sequence" or "burst" or "sustained" or "sparse")) return 2;
         EditorMedia.ExportTrace = Console.Error.WriteLine;
         var source = await VideoAsset.Load(Path.Combine(folder, variant=="reuse"?"slow.mp4":height + ".mp4"));
         var tracks = new Dictionary<Guid, StudioTrack>();
@@ -53,7 +53,7 @@ internal static class ExportChecks
                 foreach(var item in before.Layers)session.SetLayer(item with {Start=90000, Length=90000});
                 session.SetDialogue(new CaptionTrack([new(Guid.NewGuid(),135000,216000,"中段字幕")]));
             }
-            if(variant is "sequence" or "sustained")
+            if(variant is "sequence" or "burst" or "sustained")
             {
                 // Repeat timeline metadata, not files. Every 3.6 s the main
                 // reader seeks backwards and both independently timed PiPs restart.
@@ -68,13 +68,13 @@ internal static class ExportChecks
         string name=$"layers-{height}-{variant}";
         using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(variant switch {"sustained"=>20,"sequence"=>6,_=>3}));
         var progress=new Status();
-        var usage=variant=="sustained"?new LiveUsage(folder):null;
+        var usage=variant is "burst" or "sustained"?new LiveUsage(folder):null;
         var watch=Stopwatch.StartNew();
         if(variant=="cancel")stop.CancelAfter(350);
         try
         {
             var output=await EditorMedia.Export(session.Current,assets,height,height==1080?60:30,folder,name,usage,
-                stop.Token,tracks,variant is "hevc" or "sustained"?ExportCodec.Hevc:ExportCodec.H264,variant!="compat",progress);
+                stop.Token,tracks,variant is "hevc" or "burst" or "sustained"?ExportCodec.Hevc:ExportCodec.H264,variant!="compat",progress);
             if(variant=="cancel")throw new InvalidOperationException("Cancelled job produced a file.");
             if (variant is "reuse" && !progress.Mode.Contains("D3D11"))
                 throw new InvalidOperationException("GPU composition was not used.");
@@ -87,6 +87,37 @@ internal static class ExportChecks
             if(Directory.EnumerateFiles(folder,".baicut-*.partial.mp4").Any())throw;
             Console.WriteLine("Cancelled, no partial file.");
         }
+        return 0;
+    }
+
+    // A backwards cut at an IDR followed by an early, non-IDR end.
+    // The caller compares compressed video samples against the source.
+    internal static async Task<int> PacketCuts(string folder,ExportCodec codec)
+    {
+        EditorMedia.ExportTrace=Console.Error.WriteLine;
+        var source=await VideoAsset.Load(Path.Combine(folder,"source.mp4"));
+        var assets=new Dictionary<Guid,VideoAsset>{{source.Id,source}};
+        var clips=new EditClip[]{
+            new(Guid.NewGuid(),source.Id,4*90000,4*90000),
+            new(Guid.NewGuid(),source.Id,0,3*90000)};
+        var session=new EditSession(new Dictionary<Guid,long>{{source.Id,source.Duration}},clips,default);
+        var tracks=new Dictionary<Guid,StudioTrack>();
+        string audio=Path.Combine(folder,"sound.wav");
+        if(File.Exists(audio))
+        {
+            var id=Guid.NewGuid();
+            tracks[id]=await StudioTrack.Load(audio,LayerType.Audio);
+            if(!session.SetLayer(new(id,LayerType.Audio,9000,6*90000,0,.5)))throw new InvalidDataException();
+        }
+        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var status=new Status();
+        var timer=Stopwatch.StartNew();
+        string file=await EditorMedia.Export(session.Current,assets,source.Height,60,folder,"cut",null,
+            stop.Token,tracks,codec,true,status);
+        using var process=Process.GetCurrentProcess();
+        Console.WriteLine(JsonSerializer.Serialize(new{name=Path.GetFileName(file),ms=timer.ElapsedMilliseconds,
+            mode=status.Mode,peakMiB=process.PeakWorkingSet64/1048576}));
+        if(!status.Mode.Contains("原画快剪"))throw new InvalidDataException("Packet copy path not used.");
         return 0;
     }
 

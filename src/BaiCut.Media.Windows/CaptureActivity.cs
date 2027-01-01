@@ -12,9 +12,9 @@ internal sealed class CaptureActivity : IDisposable
     private bool _pressure;
     private readonly BaiCut.Core.CaptureLoad _load=new();
 
-    public void Observe(long events,int queued)
+    public void Observe(long events,int queued,int misses)
     {
-        bool busy=_load.Update(Environment.TickCount64,events,queued);
+        bool busy=_load.Update(Environment.TickCount64,events,queued,misses);
         if (_marker==null || busy==_pressure) return;
         if (busy) _marker.Set(); else _marker.Reset();
         _pressure=busy;

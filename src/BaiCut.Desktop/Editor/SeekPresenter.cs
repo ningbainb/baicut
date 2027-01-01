@@ -266,7 +266,7 @@ internal sealed class SeekPresenter : IDisposable
                     Latencies.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
                     Decisions.Enqueue(new{target=EditSession.Time(request.Run.SourceStart+request.Tick-request.Run.From).Ticks,
                         stamp=_video.DecodedStamp,end=_video.DecodedEnd,readMs=Math.Round(_video.ReadMs,2),
-                        referenceDepth=_video.ReferenceDepth,packetDepth=_video.PacketDepth,hevc=_video.Hevc,
+                        referenceDepth=_video.ReferenceDepth,refreshDepth=_video.RefreshDepth,packetDepth=_video.PacketDepth,hevc=_video.Hevc,
                         wasTrimmed,readyBefore,directPackets=_video.DirectPackets,indexed=_video.Indexed,hardware=_video.HardwareFrames});
                 }
 #endif

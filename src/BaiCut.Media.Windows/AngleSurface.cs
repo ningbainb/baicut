@@ -17,6 +17,11 @@ public sealed class AngleSurface : IDisposable
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _context;
     private readonly List<Plane> _planes=[];
+    private readonly OverlayBatch? _batch;
+    private bool _queued;
+    private readonly Output? _group;
+    private int _visible=-1;
+    public FrameRect? GroupBox=>_group?.Box;
     private readonly object _clockLock=new();
     private readonly AngleClock _clock=new();
     private readonly AutoResetEvent _wake=new(false);
@@ -37,14 +42,23 @@ public sealed class AngleSurface : IDisposable
             using var guard=_context.QueryInterface<ID3D11Multithread>();
             guard.SetMultithreadProtected(true);
             using var dxgi=_device.QueryInterface<IDXGIDevice1>();
-            // The limit is per device, shared by all flip chains. Each
-            // feed may issue one Present on the same master-clock tick.
-            dxgi.MaximumFrameLatency=(uint)Math.Clamp(feeds.Count,1,6);
             using var adapter=dxgi.GetAdapter();
             using var factory=adapter.GetParent<IDXGIFactory2>();
             long allBytes=feeds.Sum(f=>(long)f.Source.Width*f.Source.Height*3/2);
             int depth=(int)Math.Clamp((20L<<20)/Math.Max(1,allBytes),3,8);
-            foreach(var feed in feeds)_planes.Add(new Plane(this,factory,feed,depth));
+            if (feeds.Count>1)
+            {
+                try { _batch=new OverlayBatch(_device); }
+                catch(SharpGen.Runtime.SharpGenException) { /* Use the video processor. */ }
+            }
+            foreach(var feed in feeds)_planes.Add(new Plane(this,feed,depth));
+            if(_planes.All(p=>p.Planar) && AngleClock.Join(feeds.Select(f=>f.Box).ToArray()) is { } box)
+            {
+                try {_group=new Output(this,factory,box,true);}
+                catch(SharpGen.Runtime.SharpGenException){ /* Separate chains below. */ }
+            }
+            dxgi.MaximumFrameLatency=_group!=null?1u:(uint)Math.Clamp(feeds.Count,1,6);
+            if(_group==null)foreach(var plane in _planes)plane.Connect(factory);
         }
         catch{DisposeResources();throw;}
     }
@@ -52,8 +66,9 @@ public sealed class AngleSurface : IDisposable
     public bool Parked {get{lock(_clockLock)return _parked;}}
     public int[] Presented()=>_planes.Select(plane=>plane.Presented).ToArray();
     public object[] Cadence()=>_planes.Select(plane=>plane.Cadence()).ToArray();
-    public nint Chain(int index)=>_planes[index].Chain.NativePointer;
-    public void Resize(int index,double width,double height)=>_planes[index].Resize(width,height);
+    private Output Surface(int index)=>_group??_planes[index].Separate!;
+    public nint Chain(int index)=>Surface(index).Chain.NativePointer;
+    public void Resize(int index,double width,double height)=>Surface(index).Resize(width,height);
 
     public void Sync(long tick,bool playing,double speed,bool force=false)
     {
@@ -98,6 +113,11 @@ public sealed class AngleSurface : IDisposable
                 long until=9000;
                 foreach(var plane in _planes)
                     until=Math.Min(until,plane.Show(tick,revision,rate,submitted));
+                // Upload all due planes before the first driver present.
+                // A late or cancelled pass must not publish an older epoch.
+                if(_group!=null)PresentGroup(tick,revision,rate);
+                else if(_queued) { _batch!.Submit(_context); _queued=false; }
+                foreach(var plane in _planes)plane.Present(revision,submitted);
                 // Wake on producer publication, a clock update or the next
                 // display deadline. No spin loop when the user pauses.
                 if(rate>0)deadline.Until(until/(90d*rate)-(Now-submitted)*1000);
@@ -140,7 +160,56 @@ public sealed class AngleSurface : IDisposable
     private void DisposeResources()
     {
         foreach(var plane in _planes)plane.Dispose();
+        _group?.Dispose();_batch?.Dispose();
         _context.Dispose();_device.Dispose();_wake.Dispose();
+    }
+
+    // A single transparent swap chain latches co-timed angles together.
+    // Each layer still owns its last uploaded NV12 sample so mixed rates
+    // can redraw without holding a producer slot or a borrowed surface.
+    private sealed class Output : IDisposable
+    {
+        internal readonly IDXGISwapChain1 Chain;
+        internal readonly ID3D11Texture2D Image;
+        internal readonly FrameRect Box;
+        internal Output(AngleSurface owner,IDXGIFactory2 factory,FrameRect box,bool transparent)
+        {
+            Box=box;
+            Chain=factory.CreateSwapChainForComposition(owner._device,new SwapChainDescription1{
+                Width=(uint)box.Width,Height=(uint)box.Height,Format=Format.B8G8R8A8_UNorm,
+                SampleDescription=new SampleDescription(1,0),BufferUsage=Usage.RenderTargetOutput,
+                BufferCount=2,Scaling=Scaling.Stretch,SwapEffect=SwapEffect.FlipSequential,
+                AlphaMode=transparent?AlphaMode.Premultiplied:AlphaMode.Ignore
+            },null);
+            try {Image=Chain.GetBuffer<ID3D11Texture2D>(0);}
+            catch {Chain.Dispose();throw;}
+        }
+        internal void Resize(double width,double height)
+        {
+            if(width<=0 || height<=0)return;
+            using var surface=Chain.QueryInterface<IDXGISwapChain2>();
+            surface.MatrixTransform=System.Numerics.Matrix3x2.CreateScale((float)(width/Box.Width),(float)(height/Box.Height));
+        }
+        public void Dispose(){Image.Dispose();Chain.Dispose();}
+    }
+
+    private void PresentGroup(long tick,int revision,double rate)
+    {
+        int mask=0;
+        for(int i=0;i<_planes.Count;i++)
+            if(_planes[i].Visible(tick,revision))mask|=1<<i;
+        if(!_queued && mask==_visible)return;
+        _queued=false;
+        if(_closed || revision!=Volatile.Read(ref _revision))return;
+        _batch!.Begin(_group!.Image,clear:true);
+        for(int i=0;i<_planes.Count;i++)
+            if((mask&(1<<i))!=0)_planes[i].Paint(_batch,_group.Box);
+        _batch.Submit(_context);
+        if(_closed || revision!=Volatile.Read(ref _revision))return;
+        // Give a continuous set one refresh to reach the compositor.
+        // Explicit seek and pause remain immediate.
+        _group.Chain.Present(rate is >0 and <=1 ? 1u : 0u,PresentFlags.None).CheckError();
+        _visible=mask;
     }
 
     private sealed class Plane : IDisposable
@@ -158,7 +227,11 @@ public sealed class AngleSurface : IDisposable
         private readonly AngleSurface _owner;
         private readonly Feed _feed;
         private readonly long _end;
-        private readonly ID3D11Texture2D _back,_yuv;
+        internal Output? Separate {get;private set;}
+        internal bool Planar=>_planar!=null;
+        private readonly ID3D11Texture2D? _yuv;
+        private readonly PlanarLayer? _planar;
+        private long _prepared=-1;
         private Nv12Converter? _convert;
         private int _epoch;
         private long _requested=-1;
@@ -168,12 +241,11 @@ public sealed class AngleSurface : IDisposable
         private double _submitted;
         private int _rendered,_late;
         internal int Presented=>Volatile.Read(ref _rendered);
-        internal object Cadence()=>new{displayed=_rendered,superseded=_late,
+        internal object Cadence()=>new{displayed=_rendered,superseded=_late,planar=_planar!=null,grouped=_owner._group!=null,box=_feed.Box,
             longestIntervalMs=Math.Round(Interlocked.Read(ref _maxInterval)*1000d/Stopwatch.Frequency,2)};
-        internal readonly IDXGISwapChain1 Chain;
         internal Task Worker {get;private set;}=Task.CompletedTask;
 
-        internal Plane(AngleSurface owner,IDXGIFactory2 factory,Feed feed,int maximum)
+        internal Plane(AngleSurface owner,Feed feed,int maximum)
         {
             _owner=owner;_feed=feed;
             var asset=feed.Source;
@@ -183,13 +255,9 @@ public sealed class AngleSurface : IDisposable
             for(int i=0;i<capacity;i++)_spare.Enqueue(new Slot(size));
             try
             {
-                Chain=factory.CreateSwapChainForComposition(owner._device,new SwapChainDescription1{
-                    Width=(uint)feed.Box.Width,Height=(uint)feed.Box.Height,Format=Format.B8G8R8A8_UNorm,
-                    SampleDescription=new SampleDescription(1,0),BufferUsage=Usage.RenderTargetOutput,
-                    BufferCount=2,Scaling=Scaling.Stretch,SwapEffect=SwapEffect.FlipSequential,AlphaMode=AlphaMode.Ignore
-                },null);
-                _back=Chain.GetBuffer<ID3D11Texture2D>(0);
-                _yuv=owner._device.CreateTexture2D(new Texture2DDescription{
+                if(owner._batch!=null && asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6)
+                    _planar=PlanarLayer.TryCreate(owner._device,new(asset.Width,asset.Height));
+                if(_planar==null)_yuv=owner._device.CreateTexture2D(new Texture2DDescription{
                     Width=(uint)asset.Width,Height=(uint)asset.Height,MipLevels=1,ArraySize=1,
                     Format=Format.NV12,SampleDescription=new SampleDescription(1,0),BindFlags=BindFlags.Decoder
                 });
@@ -197,11 +265,17 @@ public sealed class AngleSurface : IDisposable
             catch{Dispose();throw;}
         }
 
-        internal void Resize(double width,double height)
+        internal void Connect(IDXGIFactory2 factory)=>Separate=new(_owner,factory,_feed.Box,false);
+        internal bool Visible(long tick,int epoch)=>
+            epoch==Volatile.Read(ref _epoch) && (_prepared>=0 || _lastEpoch==epoch) &&
+            tick>=_feed.Layer.Start && tick<_feed.Layer.Start+_feed.Layer.Length &&
+            EditSession.Time(tick-_feed.Layer.Start+_feed.Layer.Offset).Ticks<_end;
+
+        internal void Paint(OverlayBatch batch,FrameRect area)
         {
-            if(width<=0 || height<=0)return;
-            using var surface=Chain.QueryInterface<IDXGISwapChain2>();
-            surface.MatrixTransform=System.Numerics.Matrix3x2.CreateScale((float)(width/_feed.Box.Width),(float)(height/_feed.Box.Height));
+            var b=_feed.Box;
+            batch.Paint(_planar!.Luma,new(b.X-area.X,b.Y-area.Y,b.Width,b.Height),
+                _feed.Layer.Opacity/100d,planar:_planar);
         }
 
         internal void Seek(long tick,int revision)
@@ -305,7 +379,11 @@ public sealed class AngleSurface : IDisposable
                 }
                 while(_ready.TryPeek(out var next) && next.Start<=target+50)
                 {
-                    if(current!=null){_spare.Enqueue(current);_late++;}
+                    if(current!=null)
+                    {
+                        if(Separate==null && _lastEpoch==epoch && AngleClock.KeepDue(next.Start-current.Start,target-next.Start,speed))break;
+                        _spare.Enqueue(current);_late++;
+                    }
                     current=_ready.Dequeue();
                 }
                 if(current==null)return _ready.TryPeek(out var future)?(future.Start-target)*9/1000:9000;
@@ -313,32 +391,49 @@ public sealed class AngleSurface : IDisposable
             try
             {
                 var asset=_feed.Source;
-                _convert??=new Nv12Converter(_owner._device,_owner._context,(uint)asset.Width,(uint)asset.Height,
-                    (uint)Math.Clamp(asset.Fps,1,120),new(_feed.Box.Width,_feed.Box.Height),
-                    new FrameRect(0,0,asset.Width,asset.Height),PausedVideo.Space(current.Hd,current.Full));
-                _owner._context.UpdateSubresource(_yuv,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(current.Bytes,0),(uint)asset.Width,0);
-                _convert.Convert(_yuv,_back);
-                if(!_owner._closed && Volatile.Read(ref _epoch)==epoch)
+                if(_planar!=null)
                 {
-                    Chain.Present(0,PresentFlags.None).CheckError();
-                    // Base spacing on the start of this common pass. Driver
-                    // queue time must not accumulate for the later planes.
-                    _submitted=submitted;
-                    _lastEpoch=epoch;_lastPts=current.Start;
-                    long stamp=Stopwatch.GetTimestamp();
-                    // Exclude the very first frame, held before play begins.
-                    if(_rendered>1)_maxInterval=Math.Max(_maxInterval,stamp-_lastPresent);
-                    _lastPresent=stamp;
-                    _rendered++;
+                    _planar.Upload(_owner._context,current.Bytes,asset.Width,current.Hd,current.Full);
+                    if(Separate is { } targetPlane)
+                    {
+                        _owner._batch!.Begin(targetPlane.Image);
+                        _owner._batch.Paint(_planar.Luma,new(0,0,_feed.Box.Width,_feed.Box.Height),planar:_planar);
+                    }
+                    _owner._queued=true;
                 }
+                else
+                {
+                    _convert??=new Nv12Converter(_owner._device,_owner._context,(uint)asset.Width,(uint)asset.Height,
+                        (uint)Math.Clamp(asset.Fps,1,120),new(_feed.Box.Width,_feed.Box.Height),
+                        new FrameRect(0,0,asset.Width,asset.Height),PausedVideo.Space(current.Hd,current.Full));
+                    _owner._context.UpdateSubresource(_yuv!,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(current.Bytes,0),(uint)asset.Width,0);
+                    _convert.Convert(_yuv!,Separate!.Image);
+                }
+                _prepared=current.Start;
                 return (current.End-target)*9/1000;
             }
             finally {lock(_gate){_spare.Enqueue(current);Monitor.PulseAll(_gate);}}
         }
 
+        internal void Present(int epoch,double submitted)
+        {
+            long pts=_prepared;
+            _prepared=-1;
+            if(pts<0 || _owner._closed || Volatile.Read(ref _epoch)!=epoch)return;
+            if(Separate is { } plane)plane.Chain.Present(0,PresentFlags.None).CheckError();
+            // All co-timed angles must use exactly the same spacing origin.
+            _submitted=submitted;
+            _lastEpoch=epoch;_lastPts=pts;
+            long stamp=Stopwatch.GetTimestamp();
+            if(_rendered>1)_maxInterval=Math.Max(_maxInterval,stamp-_lastPresent);
+            _lastPresent=stamp;
+            _rendered++;
+        }
+
         public void Dispose()
         {
-            _convert?.Dispose();_yuv?.Dispose();_back?.Dispose();Chain?.Dispose();
+            _planar?.Dispose();
+            _convert?.Dispose();_yuv?.Dispose();Separate?.Dispose();
         }
     }
 }

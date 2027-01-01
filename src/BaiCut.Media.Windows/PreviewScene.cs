@@ -90,9 +90,16 @@ public sealed partial class PausedVideo
         private int _pitch,_rows;
         private bool _hd,_full;
         internal ID3D11Texture2D Image=>_rgb!;
+        internal PlanarLayer? Planar {get;private set;}
+        private bool _tryPlanar=asset.Width<=width*6 && asset.Height<=height*6;
         internal bool Fits(PreviewScene.Item item)=>asset.Id==item.Video?.Id &&
             width==item.Rect.Width && height==item.Rect.Height;
-        internal bool KeepConverter=>_avc!=null && (long)asset.Width*asset.Height<=1920*1080;
+        internal bool Park()
+        {
+            if(_avc==null || (long)asset.Width*asset.Height>1920*1080 || !_avc.Park())return false;
+            _data=null;_scratch=null;
+            return true;
+        }
         private void ReleaseReader()
         {
             _avc?.Dispose();_avc=null;
@@ -133,6 +140,16 @@ public sealed partial class PausedVideo
 
         internal void Convert(PausedVideo owner)
         {
+            if(_tryPlanar && _rows==asset.Height)
+            {
+                Planar??=PlanarLayer.TryCreate(owner._gpu,new(asset.Width,asset.Height));
+                if (Planar!=null)
+                {
+                    Planar.Upload(owner._context,_data!,_pitch,_hd,_full);
+                    return;
+                }
+            }
+            Planar?.Dispose();Planar=null;_tryPlanar=false;
             if(_buffer==null || _buffer.Description.Height!=_rows)
             {
                 _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();
@@ -146,7 +163,7 @@ public sealed partial class PausedVideo
         }
         public void Dispose()
         {
-            _processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();ReleaseReader();
+            Planar?.Dispose();_processor?.Dispose();_buffer?.Dispose();_rgb?.Dispose();ReleaseReader();
         }
     }
 
@@ -264,6 +281,11 @@ public sealed partial class PausedVideo
             if(item.Video!=null)
             {
                 int slot=_slotsForItem[index];
+                if(slot>=0 && _overlays[slot]!.Planar is { } planar)
+                {
+                    _draw.Paint(planar.Luma,item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,planar:planar);
+                    continue;
+                }
                 using var view=_gpu.CreateShaderResourceView(slot<0?_picture:_overlays[slot]!.Image);
                 _draw.Paint(view,item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true);
             }

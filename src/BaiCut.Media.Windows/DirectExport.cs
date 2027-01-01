@@ -72,6 +72,9 @@ public static partial class EditorMedia
                 string adapter=board.Description.Description.Trim();
                 string label="D3D11 合成 · "+adapter;
                 status?.Report(label);
+                using var deadline=new PresentationTimer(token.WaitHandle);
+                var pacer=new ExportPacer(dxgi,label,status,(long)size.Width*size.Height,deadline);
+                pacer.Priority(CaptureActivity.Active);
                 var encoder=CaptureEncoding.Plan(codec,true,false);
                 HardwareVideo.Write(gpu,(uint)size.Width,(uint)size.Height,(uint)request.Fps,tmp,
                     audio.Length>0, false,encoder,(pool,send,sendAudio)=>
@@ -80,9 +83,8 @@ public static partial class EditorMedia
                     using var canvas=new ExportCanvas(gpu,context,edit,scene,size,keys,request.Fps);
                     using var output=new Nv12Converter(gpu,context,(uint)size.Width,(uint)size.Height,(uint)request.Fps);
                     using var mixer=new ExportMixer(audio);
-                    var pacer=new ExportPacer(dxgi,label,status,(long)size.Width*size.Height);
-                    int run=0;
-                    long reportAt=0;
+                    int run=0,traced=-1;
+                    long reportAt=0, emptied=0;
                     long leaseTicks=0,renderTicks=0,outputTicks=0,writeTicks=0,mixTicks=0;
                     bool time=ExportTrace!=null;
                     IMFSample? reserved=null;
@@ -90,7 +92,7 @@ public static partial class EditorMedia
                     {
                         if(reserved!=null)return reserved;
                         long start=time?Stopwatch.GetTimestamp():0;
-                        reserved=Lease(pool,token);
+                        reserved=Lease(pool,token,deadline,ref emptied);
                         if(time)leaseTicks+=Stopwatch.GetTimestamp()-start;
                         return reserved;
                     }
@@ -99,12 +101,15 @@ public static partial class EditorMedia
                     {
                         token.ThrowIfCancellationRequested();
                         pacer.Next(token);
+                        canvas.Recording=pacer.Recording;
                         var frame=grid.At(i);
                         while (run+1<runs.Count && runs[run+1].From<=frame.Start) run++;
                         int after=run;
                         while (after+1<runs.Count && runs[after+1].From<=frame.End) after++;
                         long? next=frame.End<grid.End && runs[after].Source==runs[run].Source
                             ? runs[after].SourceStart+frame.End-runs[after].From : null;
+                        bool cut=time && traced!=run;
+                        long cutTime=cut?RecordingSession.Now:0;
                         long a=time?Stopwatch.GetTimestamp():0;
                         long waited=leaseTicks;
                         // Only clean NV12 copies need an output before rendering.
@@ -125,6 +130,11 @@ public static partial class EditorMedia
                         if (sendAudio!=null) mixer.Through(frame.End,sendAudio,token);
                         if(time)
                         {
+                            if(cut)
+                            {
+                                traced=run;
+                                ExportTrace?.Invoke($"Cut {run} ticks={cutTime} frame={i} render={Ms(b-a)} ms preroll={canvas.MainPreroll} decoder={canvas.MainDecode} concurrent={canvas.Recording}");
+                            }
                             renderTicks+=b-a-(leaseTicks-waited);outputTicks+=c-b;writeTicks+=d-c;mixTicks+=Stopwatch.GetTimestamp()-d;
                         }
                         if(time && i==0)Phase("First sample");
@@ -138,6 +148,9 @@ public static partial class EditorMedia
                     static long Ms(long ticks)=>ticks*1000/Stopwatch.Frequency;
                     ExportTrace?.Invoke($"Worker ms: pool={Ms(leaseTicks)} scene={Ms(renderTicks)} (main={Ms(canvas.MainTicks)} pip={Ms(canvas.InsetTicks)} layers={Ms(canvas.BatchTicks)} submit={Ms(canvas.SubmitTicks)}) NV12={Ms(outputTicks)} writer={Ms(writeTicks)} mix={Ms(mixTicks)}.");
                     ExportTrace?.Invoke($"In-place overlays {canvas.DirectOverlays}/{grid.Frames}. Shared angles {canvas.SharedAngles}.");
+                    if(emptied>0) ExportTrace?.Invoke($"Encoder backpressure waits {emptied}.");
+                    if(canvas.ReboundAngles>0)ExportTrace?.Invoke($"Reassigned {canvas.ReboundAngles} adjacent angle readers.");
+                    if(canvas.PlanarDraws>0) ExportTrace?.Invoke($"Planar draws {canvas.PlanarDraws}.");
                     if(canvas.BufferedAngles>0) ExportTrace?.Invoke($"Timestamp matched {canvas.BufferedAngles} inset frames.");
                     if(canvas.NativeFrames>0) ExportTrace?.Invoke($"Native NV12 {canvas.NativeFrames}/{grid.Frames}.");
                     if (canvas.ReusedFrames>0) ExportTrace?.Invoke($"Reused {canvas.ReusedFrames} stable compositions.");
@@ -181,7 +194,7 @@ public static partial class EditorMedia
 
     // The recording callback drops on pressure. Offline export always waits
     // for a returned texture; it must never drop a requested output frame.
-    private static IMFSample Lease(IMFVideoSampleAllocatorEx pool,CancellationToken token)
+    private static IMFSample Lease(IMFVideoSampleAllocatorEx pool,CancellationToken token,PresentationTimer deadline,ref long emptied)
     {
         var start=Stopwatch.GetTimestamp();
         for (;;)
@@ -191,38 +204,45 @@ public static partial class EditorMedia
             catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode==Vortice.MediaFoundation.ResultCode.SampleallocatorEmpty)
             {
                 if (Stopwatch.GetElapsedTime(start).TotalSeconds>3) throw new TimeoutException("Encoder held the entire texture pool.");
-                token.WaitHandle.WaitOne(1);
+                ++emptied;
+                if (deadline.Signaled(1)) token.ThrowIfCancellationRequested();
             }
         }
     }
 }
 
-internal sealed class ExportPacer(IDXGIDevice gpu,string label,IProgress<string>? status,long pixels)
+internal sealed class ExportPacer(IDXGIDevice gpu,string label,IProgress<string>? status,long pixels,PresentationTimer deadline)
 {
     private long _refresh;
     private bool _recording;
+    public bool Recording=>_recording;
     private readonly ExportCadence _clock=new();
     internal long LimitedFrames { get; private set; }
     internal long WaitedMilliseconds { get; private set; }
+    private static long Now=>Stopwatch.GetElapsedTime(0).Ticks/TimeSpan.TicksPerMillisecond;
+
+    // Also lower the device priority before the sink allocates 4K surfaces.
+    internal void Priority(bool active)
+    {
+        if (_recording==active) return;
+        _recording=active;
+        _=gpu.SetGPUThreadPriority(active?-5:0);
+        status?.Report(active?"录制优先 · 后台导出":label);
+    }
 
     public void Next(CancellationToken token)
     {
-        long now=Environment.TickCount64;
+        long now=Now;
         if (!_recording && now<_refresh) return;
         while(true)
         {
             bool active=CaptureActivity.Read(out bool pressure);
             int delay=_clock.Delay(now,active,pressure,pixels);
-            if (_recording!=active)
-            {
-                _recording=active;
-                _=gpu.SetGPUThreadPriority(active?-5:0);
-                status?.Report(active?"录制优先 · 后台导出":label);
-            }
+            Priority(active);
             if(!active){_refresh=now+50;return;}
             if(delay==0)break;
-            if(token.WaitHandle.WaitOne(Math.Min(delay,80))) token.ThrowIfCancellationRequested();
-            long wake=Environment.TickCount64;
+            if(deadline.Signaled(Math.Min(delay,80))) token.ThrowIfCancellationRequested();
+            long wake=Now;
             WaitedMilliseconds+=wake-now;
             now=wake;
         }

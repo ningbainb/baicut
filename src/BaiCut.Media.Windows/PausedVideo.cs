@@ -39,6 +39,7 @@ public sealed partial class PausedVideo : IDisposable
     public bool Indexed {get; private set;}
     public bool HardwareFrames=>_reader?.Direct==true;
     public int ReferenceDepth=>Indexed?-1:_avc?.ReferenceDepth??-1;
+    public int RefreshDepth=>Indexed?-1:_avc?.RefreshDepth??-1;
     public int PacketDepth=>Indexed?-1:_avc?.PacketDepth??-1;
     public bool Hevc=>_avc?.Hevc==true;
     public bool DirectPackets=>!Indexed && _avc?.DirectPackets==true;
@@ -155,9 +156,10 @@ public sealed partial class PausedVideo : IDisposable
             _planes?.Dispose();_planes=null;_color?.Dispose();_color=null;
             _processed?.Dispose();_processed=null; _picture?.Dispose();
             _decodedTime=-1;
-            _picture=Texture((uint)main.Width,(uint)main.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
+            _picture=null!;
             _mainSize=main;
         }
+        _picture??=Texture((uint)main.Width,(uint)main.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
         if (cancelled()) return false;
         long target=EditSession.Time(sourceTime).Ticks;
         void Upload(nint data,int pitch,int rows,bool hd,bool full)
@@ -310,16 +312,20 @@ public sealed partial class PausedVideo : IDisposable
         // retained by the D3D context, without detaching the visible panel.
         for(int i=0;i<_overlays.Length;i++)
         {
-            if(keepWorkspace && _overlays[i]?.KeepConverter==true)continue;
+            if(keepWorkspace && _overlays[i]?.Park()==true)continue;
             _overlays[i]?.Dispose();_overlays[i]=null;
         }
         _decodedTime=-1;
         if(keepWorkspace)
         {
-            // Decoder pictures dominate CPU storage. Release them first.
-            // Recreating the D3D video processor and effect pipeline on
-            // the next click would serialize GPU setup with decoding.
-            _scratch=null;
+            // The front buffer owns the displayed image. Release full-size
+            // CPU and RGB copies, keeping the converter and compiled pipeline.
+            // Recreate output textures only when a new image is requested.
+            _picture?.Dispose();_picture=null!;
+            _processed?.Dispose();_processed=null;
+            _unpacked=null;_scratch=null;
+            _context.ClearState();
+            _context.Flush();
             return;
         }
         _effect?.Release();_effect=null;_controls=null;

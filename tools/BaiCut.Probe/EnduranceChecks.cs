@@ -34,7 +34,7 @@ internal static class EnduranceChecks
                     Math.Max(.001, watch.Elapsed.TotalSeconds) / Environment.ProcessorCount, 3);
                 var seen = new List<Sample>();
                 var recording = new RecordingSession(RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut test window"),
-                    new RecordingOptions(folder,60,height,false){GapHistory=1024,Codec=hevc?CaptureCodec.Hevc:CaptureCodec.H264});
+                    new RecordingOptions(folder,60,height,false){GapHistory=1024,GapThreshold=TimeSpan.TicksPerSecond/40,Codec=hevc?CaptureCodec.Hevc:CaptureCodec.H264});
                 var result = recording.RunAsync();
                 try
                 {
@@ -73,6 +73,7 @@ internal static class EnduranceChecks
                 var late = seen.Where(p => p.Second >= seconds - 300).ToArray();
                 double? first = seconds >= 660 ? Mid(early.Select(s => s.WorkingMiB)) : null;
                 double? last = seconds >= 660 ? Mid(late.Select(s => s.WorkingMiB)) : null;
+                var intervals=recording.Gaps.Snapshot();
                 var stats = new
                 {
                     codec=clip.Encoding.Label,
@@ -94,9 +95,12 @@ internal static class EnduranceChecks
                     clip.MaxSourceGapMs,clip.SourceGaps,clip.ArrivalGaps,
                     clip.SlowConversions,clip.SlowWrites,clip.RecoveredUpdates,
                     displayHz = source.RefreshRate,
-                    sourcePresents = source.Presents,
-                    gapEvidence = recording.Gaps.Snapshot().Select(timeline.Match).ToArray(),
-                    recording.EarlyMisses, recording.Polls, recording.PolledFrames,
+                    sourcePresents = source.Presents, readableStatistics=timeline.Readable,
+                    // Join the export's diagnostic cut times on one monotonic clock.
+                    originTicks=recording.Gaps.Origin,
+                    gapEvidence = intervals.Where(g=>g.GapMs>50).Select(timeline.Match).ToArray(),
+                    shorterGaps = intervals.Where(g=>g.GapMs<=50).Select(g=>new[]{g.EndPts,g.Interval}).ToArray(),
+                    recording.EarlyMisses, recording.Polls, recording.PolledFrames, recording.LatePolls,
                     averageCpu = Cpu(),
                     peakWorkingMiB = Math.Round(process.PeakWorkingSet64 / 1048576d, 2),
                     earlyMedianMiB = first,
