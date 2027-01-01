@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 #define APP_DISPLAY_NAME    L"BaiCut"
-#define APP_VERSION         L"0.1.0-alpha.23"
+#include "BaiCutBuildVersion.h"
 #define APP_PUBLISHER       L"BaiCut"
 #define UNINSTALL_REG_KEY   L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BaiCut"
 #define FOOTER_MAGIC        "BAICUTSETUP1"

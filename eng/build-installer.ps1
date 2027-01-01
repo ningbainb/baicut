@@ -4,6 +4,8 @@ param([Parameter(Mandatory)][string] $Archive, [Parameter(Mandatory)][string] $O
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. "$PSScriptRoot/native-version.ps1"
+$versionInfo=Get-BaiCutBuildVersion
 $zipPath = (Resolve-Path -LiteralPath $Archive).Path
 $outPath = [IO.Path]::GetFullPath($Output)
 New-Item -Path (Split-Path -Parent $outPath) -ItemType Directory -Force | Out-Null
@@ -18,12 +20,21 @@ if (!(Test-Path -LiteralPath $zig)) { throw 'Zig 0.13.0 not found.' }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('baicut-setup-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $tmp -ItemType Directory -Force | Out-Null
 try {
+    Write-BaiCutBuildHeader $tmp $versionInfo
     # Embed only the shipped file names. Uninstall must leave unknown content intact.
     $payload=[IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $paths=@($payload.Entries | ForEach-Object FullName)
         foreach($required in 'App/BaiCut.exe','App/BaiCut.portable','BaiCut.exe','BaiCut.Editor.exe'){
             if($required -notin $paths){throw "Missing $required in archive."}
+        }
+        # Never wrap a stale portable ZIP in an installer labelled with a newer version.
+        foreach($name in 'App/BaiCut.exe','App/BaiCut.dll','BaiCut.exe','BaiCut.Editor.exe'){
+            $entry=$payload.GetEntry($name)
+            if(!$entry){throw "Missing executable $name"}
+            $local=Join-Path $tmp ('check-'+$name.Replace('/','-'))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$local)
+            Assert-BaiCutFileVersion $local $versionInfo -Managed:($name.StartsWith('App/'))
         }
         $lines=foreach($path in $paths){
             if(($path -notin 'BaiCut.exe','BaiCut.Editor.exe','快速上手.txt' -and !$path.StartsWith('App/')) -or
@@ -35,12 +46,13 @@ try {
     $resObj = Join-Path $tmp 'BaiCutSetup.res'
     $stubExe = Join-Path $tmp 'BaiCutSetupStub.exe'
 
-    & $zig rc /nologo "/fo$resObj" $rcSrc
+    & $zig rc /nologo "/I$tmp" "/fo$resObj" $rcSrc
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $resObj)) { throw 'Resource compile failed.' }
 
     & $zig cc -target x86_64-windows-gnu -O2 -municode '-Wl,--subsystem,windows' -I $tmp -o $stubExe $cSrc $resObj -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ladvapi32 -lkernel32
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $stubExe)) { throw 'Installer stub compile failed.' }
 
+    Assert-BaiCutFileVersion $stubExe $versionInfo
     $stubBytes = [IO.File]::ReadAllBytes($stubExe)
     $zipLen = (Get-Item -LiteralPath $zipPath).Length
     if ($stubBytes.Length -gt 512 * 1024) { throw "Unexpected stub size: $($stubBytes.Length)" }

@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $Installer, [string] $PreviousInstaller)
+param([Parameter(Mandatory)][string] $Installer, [string] $PreviousInstaller, [switch] $SkipRecorderLaunch)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . "$PSScriptRoot/bar-controls.ps1"
@@ -49,7 +49,14 @@ try {
     if ($PreviousInstaller) {
         $after = @(Get-InstallationManifest)
         Invoke-IsolatedSetup $previous.FullName
-        if ((Get-Item -LiteralPath $runtime).VersionInfo.ProductVersion.Split('+')[0] -eq $version) { throw 'Downgrade failed' }
+        $restored=@(Get-InstallationManifest)
+        if((Get-Item -LiteralPath $runtime).VersionInfo.ProductVersion.Split('+')[0] -eq $version -or
+           @($before|Where-Object {$_ -notin $restored}).Count){throw 'Downgrade changed original files.'}
+        $extra=@($restored|Where-Object {$_ -notin $before})
+        if($extra.Count){
+            Write-Warning "Older installer left $($extra.Count) files that were added later."
+            foreach($item in $extra){Write-Host ('Retained: '+$item.Substring(0,$item.Length-65))}
+        }
         Invoke-IsolatedSetup $setup
         if (Compare-Object $after @(Get-InstallationManifest)) { throw 'Reinstall changed payload hashes.' }
         Write-Host "Upgrade, downgrade, reinstall passed: $version"
@@ -66,25 +73,38 @@ try {
     }
     if ((Get-Item -LiteralPath $unExe).Length -gt 512 * 1024) { throw 'Uninstall.exe unexpectedly large.' }
     if (!(Test-Path -LiteralPath $runtime)) { throw 'Missing App/BaiCut.exe' }
+    $packageVersion=(Get-Item -LiteralPath $setup).VersionInfo.ProductVersion
+    foreach($native in $recExe,$edExe,$unExe){
+        if((Get-Item -LiteralPath $native).VersionInfo.ProductVersion -cne $version -or
+            $packageVersion -cne $version){throw "Unexpected installed version for $native."}
+    }
+    Write-Host "Matching version for installer, runtime, launchers and uninstaller: $version"
     # Keep test app data, guide markers and the single-instance mutex separate from the real installed copy.
     # Verify the installed layout above before enabling the temporary portable profile just for launch checks.
-    foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
-        if ($running.Path -and (Test-Path -LiteralPath (Join-Path (Split-Path $running.Path) 'BaiCut.portable'))) {
-            throw 'Close the portable copy before the isolated launch checks.'
+    if(!$SkipRecorderLaunch){
+        foreach ($running in (Get-Process BaiCut -ErrorAction SilentlyContinue)) {
+            if ($running.Path -and (Test-Path -LiteralPath (Join-Path (Split-Path $running.Path) 'BaiCut.portable'))) {
+                throw 'Close the portable copy before the isolated launch checks.'
+            }
         }
     }
     $isolatedMarker = Join-Path $installDir 'App/BaiCut.portable'
     $null = New-Item -ItemType File -Path $isolatedMarker
     $flags = New-Item -ItemType Directory -Path (Join-Path $installDir 'Data/Guides') -Force
     $null = New-Item -ItemType File -Path (Join-Path $flags.FullName 'intro.fold-b.v1.seen')
+    $null = New-Item -ItemType File -Path (Join-Path $flags.FullName 'onboarding.tour.editor.completed')
     Write-Host 'Installed launchers use a temporary portable data profile for UI checks.'
-    $app = Start-BaiCutEntry $recExe $runtime
-    $null = Wait-BarControl '录制设置' 12000
-    Invoke-BarControl '录制设置'
-    $null = Wait-BarControl '退出 BaiCut'
-    Invoke-BarControl '退出 BaiCut'
-    if (!$app.WaitForExit(6000) -or $app.ExitCode) { throw 'Installed BaiCut.exe did not exit cleanly.' }
-    Write-Host 'Installed recorder bar launched and exited cleanly.'
+    if($SkipRecorderLaunch){
+        Write-Warning 'Recorder UI launch skipped. Installer, editor and uninstall checks remain active.'
+    }else{
+        $app = Start-BaiCutEntry $recExe $runtime
+        $null = Wait-BarControl '录制设置' 12000
+        Invoke-BarControl '录制设置'
+        $null = Wait-BarControl '退出 BaiCut'
+        Invoke-BarControl '退出 BaiCut'
+        if (!$app.WaitForExit(6000) -or $app.ExitCode) { throw 'Installed BaiCut.exe did not exit cleanly.' }
+        Write-Host 'Installed recorder bar launched and exited cleanly.'
+    }
 
     # Verify installed BaiCut.Editor.exe launches and exits cleanly
     $app = $null

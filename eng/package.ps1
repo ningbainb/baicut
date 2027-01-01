@@ -9,9 +9,9 @@ Set-StrictMode -Version Latest
 if ($Portable -and $BundleModels) { throw 'Specify either -Portable or -BundleModels, not both.' }
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $props=([xml](Get-Content -LiteralPath 'Directory.Build.props' -Raw)).Project.PropertyGroup
-    $version="$($props.VersionPrefix)-$($props.VersionSuffix)".TrimEnd('-')
-    if ($version -notmatch '^[a-z0-9.-]+$') { throw 'Unexpected version.' }
+    . "$PSScriptRoot/native-version.ps1"
+    $versionInfo=Get-BaiCutBuildVersion
+    $version=$versionInfo.Product
     $name = if ($Portable) { "BaiCut-$version-portable-win-x64" } else { "BaiCut-$version-win-x64" }
     $root=(New-Item -ItemType Directory -Path ("artifacts/packages/"+[guid]::NewGuid().ToString('N')) -Force).FullName
     $package=Join-Path $root $name
@@ -57,8 +57,8 @@ try {
     $extra=Get-ChildItem -LiteralPath (Join-Path $folder 'runtimes') -Directory | Where-Object { $_.Name -ne 'win-x64' }
     if ($extra) {throw "Non-target native runtimes in package: $($extra.Name -join ', ')."}
     $exe=Join-Path $folder 'BaiCut.exe'
-    $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-    if (!$info.ProductVersion.StartsWith($version)) {throw "Version mismatch: $($info.ProductVersion)"}
+    Assert-BaiCutFileVersion $exe $versionInfo -Managed
+    Assert-BaiCutFileVersion (Join-Path $folder 'BaiCut.dll') $versionInfo -Managed
     # A release must reject internal UI diagnostics before starting XAML.
     $proc=Start-Process -FilePath $exe -PassThru -WindowStyle Hidden -ArgumentList ('--check-ui "'+$root+'"')
     if (!$proc.WaitForExit(10000) -or $proc.ExitCode -ne 2) {throw 'Unexpected diagnostics build.'}
@@ -69,6 +69,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $folder 'BaiCut.portable'),"portable-v1",[Text.Encoding]::ASCII)
     & "$PSScriptRoot/build-launcher.ps1" -Source 'src/BaiCut.Desktop/Native/EditorLauncher.c' -Output (Join-Path $package 'BaiCut.exe')
     Copy-Item -LiteralPath (Join-Path $package 'BaiCut.exe') -Destination (Join-Path $package 'BaiCut.Editor.exe')
+    Assert-BaiCutFileVersion (Join-Path $package 'BaiCut.Editor.exe') $versionInfo
     $weights=(New-Item -Path (Join-Path $folder 'Models') -ItemType Directory -Force).FullName
     if ($BundleModels) {
         $settings=@{Offline=$Offline;SpeechOnly=$false}

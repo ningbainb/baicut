@@ -1,6 +1,7 @@
+#include "BaiCutBuildVersion.h"
 1 VERSIONINFO
-FILEVERSION 0,1,0,23
-PRODUCTVERSION 0,1,0,23
+FILEVERSION BAICUT_VERSION_PARTS
+PRODUCTVERSION BAICUT_VERSION_PARTS
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -10,8 +11,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "BaiCut\0"
             VALUE "ProductName", "BaiCut\0"
-            VALUE "FileVersion", "0.1.0.23\0"
-            VALUE "ProductVersion", "0.1.0-alpha.23\0"
+            VALUE "FileVersion", BAICUT_FILE_TEXT
+            VALUE "ProductVersion", BAICUT_PRODUCT_TEXT
         END
     END
     BLOCK "VarFileInfo"
