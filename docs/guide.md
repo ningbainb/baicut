@@ -13,6 +13,8 @@
 
 ## Alpha 28 设备自检
 
+[下载设备自检包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip) · [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip.sha256) · [自愿反馈](https://github.com/ningbainb/baicut/issues/new?template=hardware.yml)
+
 不知道自己的显卡能不能流畅录制时，解压独立的设备自检包，双击 `BaiCut.Check.exe` 后点「开始自检」。无需安装 BaiCut、开发环境或 FFmpeg。默认检查 1080p60 H.264 和 4K60 HEVC，最后导出一段带画中画与字幕的短片。只关心 1080p 时可取消勾选 4K。双显卡用户可以选择「高性能优先」或「系统默认」，报告会列出实际选中的录制显卡。
 
 自检只录程序生成的测试图。不要在正式录制时运行。结束后请先看报告，再决定是否把文字分享给开发者。无需上传自己的录屏、截图或工程。短测中的掉帧和最长间隔只反映当次环境。[更多说明](../tools/BaiCut.Check/quickstart.txt)
@@ -27,7 +29,7 @@
 
 ## Alpha 27 手机联动与多轨快剪
 
-本节适用于 Windows 11 x64 本地预览版。官网仍提供已公开的 Alpha 19。
+Alpha 28 已包含下列手机联动和剪辑功能，适用于 Windows 11 x64。
 
 ### 把手机画面录进剪辑台
 
@@ -110,7 +112,7 @@
 
 ## Alpha 26 多轨导出与读稿卡
 
-本节适用于 0.1.0-alpha.26 本地预览版。便携版解压到新目录，保留旧版的数据和素材。
+下列功能已包含在 Alpha 28 中。便携版解压到新目录，保留旧版的数据和素材。
 
 ### 只拍口播
 
@@ -140,7 +142,7 @@
 
 ## Alpha 25 快剪与录制
 
-仅适用于本地预览版。便携版解压到新文件夹，保留旧目录中的 Data、Recordings 和外部原片。已发布的早期版本没有下面的全部入口。
+下列功能已包含在 Alpha 28 中。便携版解压到新文件夹，保留旧目录中的 Data、Recordings 和外部原片。已发布的早期版本没有下面的全部入口。
 
 ### 用两次快剪留下中间一句
 
@@ -182,26 +184,26 @@
 
 ## 安装与校验
 
-**[下载 Windows 11 x64 安装程序](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe)** · [GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.19) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.19/BaiCut-0.1.0-alpha.19-Setup-win-x64.exe.sha256)
+**[下载 Windows 11 x64 安装程序](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe)** · [GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe.sha256)
 
 公开测试版未签名。先保存工程并退出旧版，再在下载目录用 PowerShell 核对文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.19-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x64.exe'
 ```
 
-期望值为 `a73a91e9ade5fcd54f97f56b0fb984829500954bb32c90dbf86a09cb4f1e8894`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
+期望值为 `f265f479533fcf125c4b68dcb6bc42c9a896ff6fe18c1144caaa5ef58cb5e60b`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
 
 <details>
 <summary>安装版、便携版和离线版怎么选？</summary>
 
-以下列出本地构建的三种包。GitHub 本次提供安装程序和校验文件。便携版和含模型的完整离线包可自行构建。
+本次提供安装包、[轻量便携版](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip)、[便携版校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip.sha256)及[解码组件对应源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-avc-source.zip)。含模型的完整离线包可自行构建。
 
 | 构建产物 | 本地包大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 37.09 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 37.31 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
-| 完整离线 ZIP | 1,274.48 MiB | Whisper 和 Qwen3 | 同轻量便携版 |
+| 轻量便携 ZIP | 38.39 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 38.61 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 完整离线 ZIP | 自行构建 | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
 
@@ -217,7 +219,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.19-Setup-win-x
 2. BaiCut 用 GitHub 给出的大小和 SHA-256 校验文件。检查失败时不会启动安装。保存工程并关闭其他窗口，再点「退出并安装」，确认安装目录。
 3. 便携版与完整离线版默认手动检查，点「另行安装」会打开独立的 Windows 安装程序。继续便携使用时，请把新 ZIP 解压到另一个目录，保留旧目录和模型。
 
-Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不可用，可到[官网下载](https://baicut.1521003.xyz/#start)或打开 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。公开测试版没有代码签名，请核对下载来源。
+从 Alpha 19 升级前，先停止录制、备份工程并退出其他窗口。回退时，建议先卸载 Alpha 28 再安装 Alpha 19，使用升级前的工程副本。直接覆盖回退会留下新版解码组件及三份说明文件。Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不可用，可到[官网下载](https://baicut.1521003.xyz/#start)或打开 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。公开测试版没有代码签名，请核对下载来源。
 
 ### 第一次使用
 
@@ -235,7 +237,7 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
 
 <img src="images/mini.png" width="202" alt="点计时器后切换到紧凑录制条">
 
-### 输入预览与口播（Alpha 24 本地预览）
+### 输入预览与口播
 
 **录之前，先看画面和音量。** 点录制条上的摄像头或麦克风。开启开关或选择输入，摄像头下方会显示 16∶9 取景区，麦克风下方会显示最近约两秒的音量。关掉面板会停止预览，录制开关仍保留。如果正式录制不需要这个输入，记得把开关关掉。
 
@@ -260,7 +262,7 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
   <img src="images/alpha24-prompt-edit.png" width="46%" alt="编辑稿件、显示行数和从光标处读">
 </p>
 
-### 录制条操作（Alpha 23 本地预览）
+### 录制条操作
 
 **只给观众看想展示的画面**　点录制条左端切到「屏幕」或「区域」，打开「…」，分别选择「隐藏桌面文件」和「隐藏任务栏」。录制或暂停中也可点「…」随时切换。功能只处理成片中的桌面区域。你仍然可以操作桌面图标和任务栏，文件不会被移动。
 
@@ -300,12 +302,12 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
 <img src="images/alpha23-studio.png" width="398" alt="口播模式的麦克风、镜像和柔肤按钮"><br>
 <img src="images/alpha23-recording-warning.png" width="366" alt="模拟掉帧状态，三角形提示可点开查看">
 
-### 录屏时看讲稿（Alpha 22 本地预览）
+### 录屏时看讲稿
 
 1. 在窗口、屏幕或区域模式点 **「… → 提词器」**，粘贴讲稿。拖动顶部空白处移动浮窗，按住右下角调整大小。字号可调到 16–40，滑块只改变背景透明度，双击恢复 92%。
 2. 选录制目标和倒计时时会暂时隐藏讲稿。录制开始后，点讲稿左上角的播放键开始滚动。可选 0.3× 至 2.5× 共八档。滚轮或编辑会暂停，读到末尾再点播放可从头读。
 3. 录制中，点展开录制条上暂停左侧的文稿图标即可打开或收起。紧凑模式先点击时器展开。浮窗获取焦点后按 Esc 也能收起。
-4. 默认定速滚动可不接麦克风。Alpha 25 添加了[录屏语音跟行](#录制时看取景随声音读稿)。[口播提词卡](#输入预览与口播alpha-24-本地预览)与录屏浮窗共用讲稿，开关独立。
+4. 默认定速滚动可不接麦克风。Alpha 25 添加了[录屏语音跟行](#录制时看取景随声音读稿)。[口播提词卡](#输入预览与口播)与录屏浮窗共用讲稿，开关独立。
 5. 屏幕与区域录制要求 Windows 确认排除浮窗，无法确认时会收起并提示。用其他录屏、投屏或桌面共享工具时请先检查对方实际看到的画面。
 
 讲稿保存在本机应用数据目录的 `prompter.json`，便携版在 `Data` 目录。点击关闭会收起并保留草稿。清空文本再关闭可清除文稿。分享便携目录时请留意其中的个人资料。讲稿不写入剪辑工程、字幕或 AI 对话。
@@ -398,7 +400,7 @@ Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不�
 | 工程 | Ctrl+S 保存 .baicut.json，Ctrl+Shift+S 另存，Ctrl+O 重开。工程用相对路径引用媒体，请保留原始文件、侧边文件和衍生素材 |
 | 导出 | Ctrl+E 导出整段，Alt+X 导出选定范围。提供 H.264 / HEVC MP4 和纯音频 M4A，允许选择 720p 至 4K 上限和 30 / 60 fps。同名自动编号 |
 
-### 跨轨剪辑（Alpha 20 预览版）
+### 跨轨剪辑
 
 ![剪辑台同时选中字幕、主轨片段和画中画](images/multitrack.png)
 

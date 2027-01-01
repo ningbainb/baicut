@@ -20,7 +20,7 @@ curl.exe -fsS -r 0-99 -D - -o NUL https://baicut.1521003.xyz/assets/flight.mp4
 ## 发布 Windows 包
 
 1. 确认版本、提交和支持范围。一旦发布请使用新版本号修复问题，避免同一 URL 返回两份不同的程序。
-2. 用本地构建、隔离升级和回退检查确认安装程序。发布 `v<版本>` 时只上传 `BaiCut-<版本>-Setup-win-x64.exe` 及同名 `.sha256`。预览标签须标为预发布。确认 GitHub 附件状态为 `uploaded`，并且 `digest`、实际大小、本地校验记录相符。
+2. 用本地构建、隔离升级和回退检查确认安装程序。发布 `v<版本>` 时上传 `BaiCut-<版本>-Setup-win-x64.exe` 和便携 ZIP。如包含 BaiCut.Avc，必须附对应源码 ZIP。独立自检工具可另附。每个文件均附同名 `.sha256`。仅安装程序和它的校验文件走官网加速，其他附件从 GitHub 下载。预览标签须标为预发布。确认 GitHub 附件状态为 `uploaded`，并且 `digest`、实际大小、本地校验记录相符。
 3. 验证 GitHub 直连和 `https://baicut.1521003.xyz/releases/download/v<版本>/BaiCut-<版本>-Setup-win-x64.exe`。检查完整文件摘要、分段下载、安装入口、README 与网站的版本和校验命令。安装包按版本缓存 24 小时。
 4. 更新客户端独立访问 GitHub 版本 API。加速线路仅提供文件内容。它不接受自定义源地址，也不会决定安装哪个版本、使用什么摘要。当前安装包未签名，请遵循设备安全要求。
 

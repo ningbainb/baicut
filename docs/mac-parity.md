@@ -1,6 +1,6 @@
 # Windows 与 DogSC 的功能对照
 
-对应 BaiCut **0.1.0-alpha.27 本地预览版**，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
+录制与剪辑功能对照基于 Alpha 27，已包含在 **Alpha 28 公开测试版**中。另见[Alpha 28 原画快剪与性能数据](performance.md#alpha-28-原画跳转与并发导出)，本轮参照 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。Alpha 25 参照 [DogSC v0.4.4](https://github.com/laogou717/dogsc/tree/81b45fb3f5818812ffa73ea0c754b34aabda4469)。既有功能基于 [DogSC v0.4.3](https://github.com/laogou717/dogsc/tree/f57b46968b81fbf4bed287fe6e5ee68eb65639bc) 的[公开功能和交互](https://github.com/laogou717/dogsc/blob/f57b46968b81fbf4bed287fe6e5ee68eb65639bc/README.md#功能)。这是按源码和 Windows 实测做的对照，未在同一批真实项目和两台硬件上做盲测。
 
 ## Alpha 27
 
@@ -43,7 +43,7 @@
 
 ## Alpha 24 录制条入口核对
 
-对应 [DogSC 0.4.4 的准备条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderSetupSurface.swift)、[设置菜单](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[录制条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift)和[相机口播](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CameraStudio.swift)。[Windows 操作说明与截图](guide.md#输入预览与口播alpha-24-本地预览) · [性能和验证记录](performance.md)
+对应 [DogSC 0.4.4 的准备条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderSetupSurface.swift)、[设置菜单](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[录制条](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift)和[相机口播](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/CameraStudio.swift)。[Windows 操作说明与截图](guide.md#输入预览与口播) · [性能和验证记录](performance.md)
 
 | 用户操作 | Windows 实现和入口 | 仍有差异或待验证 |
 | --- | --- | --- |
@@ -82,7 +82,7 @@
 
 ### 提词器入口和录制设置
 
-对照 [RecorderConfigurationViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[RecorderViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift) 和 [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift)。Mac 在设置的「文件与画质」下方显示提词器，展开的录制条在暂停前提供直接入口。Windows 之前仅口播对话框有讲稿。Alpha 22 已补独立浮窗，Alpha 23 将录制标记收进「…」，详见[使用步骤](guide.md#录屏时看讲稿alpha-22-本地预览)。
+对照 [RecorderConfigurationViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift)、[RecorderViews](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderViews.swift) 和 [RecorderMemo](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/RecorderMemo.swift)。Mac 在设置的「文件与画质」下方显示提词器，展开的录制条在暂停前提供直接入口。Windows 之前仅口播对话框有讲稿。Alpha 22 已补独立浮窗，Alpha 23 将录制标记收进「…」，详见[使用步骤](guide.md#录屏时看讲稿)。
 
 口播卡片参照 [StudioPrompter](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompter.swift)，匹配逻辑参照 [StudioPrompterScript](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterScript.swift)。Mac 用 [Apple 本机语音识别](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/Sources/DogSCApp/Capture/StudioPrompterSpeech.swift) 获取识别片段，Windows 在选择麦克风且勾选「本机语音跟行」时使用本机 Whisper，支持试读和录制。验证过合成中文识别、跳到下一句、手动翻行和从光标处继续。真实麦克风只验证了电平。未测真人跟行延迟、长口播偏稿率与混合语言。
 

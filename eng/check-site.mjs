@@ -68,5 +68,30 @@ assert(html.includes('href="https://github.com/ningbainb/baicut/releases/tag/' +
 const hash = html.match(/<code class="checksum">([0-9a-f]{64})<\/code>/)?.[1];
 assert(hash && readFileSync(resolve(repo, 'docs/release-check.md'), 'utf8').split('\n')
   .some(line => line.includes(url.href) && line.includes(hash)), 'Unverified installer');
-assert(readFileSync(resolve(repo,'README.md'),'utf8').includes(url.href), 'Outdated README');
+const guide = readFileSync(resolve(repo, 'docs/guide.md'), 'utf8');
+const report = readFileSync(resolve(repo, 'docs/release-check.md'), 'utf8');
+const readme = readFileSync(resolve(repo, 'README.md'), 'utf8');
+const version = tag.slice(1);
+assert(readme.includes(url.href) && guide.includes(url.href), 'Outdated installer link');
+assert(guide.includes(hash) && guide.includes(installer), 'Outdated installation guide');
+const folder = new URL('./', url);
+for (const [suffix, label] of [
+  ['portable-win-x64.zip', 'portable'],
+  ['Check-win-x64.zip', 'device check'],
+  ['avc-source.zip', 'decoder source'],
+]) {
+  const name = 'BaiCut-' + version + '-' + suffix;
+  const link = new URL(name, folder).href;
+  assert(html.includes('href="' + link + '"'), 'Missing ' + label);
+  assert(readme.includes(link) && guide.includes(link), 'Missing guide or README link for ' + name);
+  assert(report.split('\n').some(line => line.includes(link) && /[a-f0-9]{64}/.test(line)),
+    'Missing digest for ' + name);
+  if (suffix !== 'avc-source.zip') assert(html.includes('href="' + link + '.sha256"'), 'Missing checksum for ' + name);
+}
+for (const link of html.matchAll(/href="(https:\/\/[^"]+\/releases\/(?:download|tag)\/[^"]+)"/g)) {
+  const parts = new URL(link[1]).pathname.split('/');
+  assert.equal(parts[parts.indexOf('releases') + 2], tag, 'Mixed release versions in the website');
+}
+assert(existsSync(resolve(repo, '.github/ISSUE_TEMPLATE/hardware.yml')));
+assert(html.includes('href="https://github.com/ningbainb/baicut/issues/new?template=hardware.yml"'));
 console.log('Verified site assets, links, deployment boundaries and versioned installer.');
