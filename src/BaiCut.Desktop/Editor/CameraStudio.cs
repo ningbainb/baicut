@@ -120,7 +120,8 @@ internal sealed partial class EditorWindow
         dialog.Closing += (_, _) => {stopped=true;read?.Stop();};
         try
         {
-            await camera.Start(folder,true,input!=null,()=>stopped,video,input,fullHd,codec,mirror);
+            await camera.Start(folder,true,input!=null,()=>stopped,video,input,fullHd,codec,mirror,
+                preferRate:!deviceMode&&RecorderSettings.Load().PreferCameraRate);
             var elapsed = Stopwatch.StartNew();
             if (!stopped)
             {

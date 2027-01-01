@@ -60,13 +60,18 @@ public sealed class PortraitProcessor : IDisposable
         var rgb=Input;
         for(int y=0;y<Height;y++)
         {
-            int row=((2*y+1)*height/(Height*2))*width;
+            // Cover the input footprint symmetrically. A nearest-neighbour
+            // pick at exactly 2x always favoured the lower right pixel.
+            int row=(4*y+1)*height/(Height*4)*width*4;
+            int next=(4*y+3)*height/(Height*4)*width*4;
             for(int x=0;x<Width;x++)
             {
-                int n=(row+(2*x+1)*width/(Width*2))*4,p=y*Width+x;
-                rgb[p]=data[n+2]*(1f/255);
-                rgb[p+Area]=data[n+1]*(1f/255);
-                rgb[p+Area*2]=data[n]*(1f/255);
+                int p=y*Width+x,u=(4*x+1)*width/(Width*4)*4,v=(4*x+3)*width/(Width*4)*4;
+                int a=row+u,b=row+v,c=next+u,d=next+v;
+                const float factor=1f/(4*255);
+                rgb[p]=(data[a+2]+data[b+2]+data[c+2]+data[d+2])*factor;
+                rgb[p+Area]=(data[a+1]+data[b+1]+data[c+1]+data[d+1])*factor;
+                rgb[p+Area*2]=(data[a]+data[b]+data[c]+data[d])*factor;
             }
         }
     }
@@ -81,13 +86,16 @@ public sealed class PortraitProcessor : IDisposable
         float gu=c*(hd?-.187324f:-.344136f),gv=c*(hd?-.468124f:-.714136f);
         for(int y=0;y<Height;y++)
         {
-            int v=(2*y+1)*height/(Height*2);
-            int uvRow=(height+v/2)*width;
+            int top=(4*y+1)*height/(Height*4),bottom=(4*y+3)*height/(Height*4);
+            int uv1=(height+top/2)*width,uv2=(height+bottom/2)*width;
+            top*=width;bottom*=width;
             for(int x=0;x<Width;x++)
             {
-                int u=(2*x+1)*width/(Width*2),p=y*Width+x,uv=uvRow+(u&~1);
-                float lum=(data[v*width+u]-(full?0:16))*l;
-                float cb=data[uv]-128,cr=data[uv+1]-128;
+                int p=y*Width+x,u=(4*x+1)*width/(Width*4),v=(4*x+3)*width/(Width*4);
+                int a=uv1+(u&~1),b=uv1+(v&~1),cc=uv2+(u&~1),d=uv2+(v&~1);
+                float lum=((data[top+u]+data[top+v]+data[bottom+u]+data[bottom+v])*.25f-(full?0:16))*l;
+                float cb=(data[a]+data[b]+data[cc]+data[d])*.25f-128;
+                float cr=(data[a+1]+data[b+1]+data[cc+1]+data[d+1])*.25f-128;
                 rgb[p]=Math.Clamp(lum+red*cr,0,1);
                 rgb[p+Area]=Math.Clamp(lum+gu*cb+gv*cr,0,1);
                 rgb[p+Area*2]=Math.Clamp(lum+blue*cb,0,1);

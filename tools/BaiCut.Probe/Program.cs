@@ -10,6 +10,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--portrait-motion",var sequence])
+            return PortraitMotionChecks.Run(Path.GetFullPath(sequence));
         if(args is ["--packet-export",var muxFolder,"hevc" or "h264"])
             return ExportChecks.PacketCuts(Path.GetFullPath(muxFolder),args[2]=="hevc"?ExportCodec.Hevc:ExportCodec.H264).GetAwaiter().GetResult();
         if(args is ["--layers-export",var path,var resolution,var variant] && int.TryParse(resolution,out int size))

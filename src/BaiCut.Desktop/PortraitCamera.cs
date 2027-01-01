@@ -28,7 +28,7 @@ internal sealed class PortraitCamera
     private volatile PortraitBackground _mode;
     private WriteableBitmap? _bitmap;
     private int _posting;
-    private long _last;
+    private readonly CameraCadence _cadence=new();
 
     internal PortraitCamera(MediaPlayer player,ImageBrush picture,PortraitBackground mode,Action failed,Action<bool> notice)
     {
@@ -43,7 +43,7 @@ internal sealed class PortraitCamera
     {
         if(_mode==mode)return;
 #if BAICUT_DIAGNOSTICS
-        _start=_frames;_presented=0;_coverage=0;_measured=0;
+        _start=_frames;_presented=0;_coverage=0;_measured=0;_received=_skipped=0;
 #endif
         _mode=mode;
     }
@@ -54,13 +54,21 @@ internal sealed class PortraitCamera
         // Auto-reset coalesces camera ticks during a busy UI or a slow model.
         // Cap preview work on high-speed devices independently of recording.
         long t=Stopwatch.GetTimestamp();
-        if(t-Interlocked.Read(ref _last)<Stopwatch.Frequency/45)return;
-        Interlocked.Exchange(ref _last,t);
+#if BAICUT_DIAGNOSTICS
+        Interlocked.Increment(ref _received);
+#endif
+        if(!_cadence.Take(t,Stopwatch.Frequency))
+        {
+#if BAICUT_DIAGNOSTICS
+            Interlocked.Increment(ref _skipped);
+#endif
+            return;
+        }
         try{_ready.Set();}catch(ObjectDisposedException){}
     }
 
 #if BAICUT_DIAGNOSTICS
-    private int _frames,_measured,_start;
+    private int _frames,_measured,_start,_received,_skipped;
     private double _coverage;
     private readonly double[] _latency=new double[512],_interval=new double[512];
     private long _presented;
@@ -76,7 +84,7 @@ internal sealed class PortraitCamera
             }
             var session=_player.PlaybackSession;
             string coverage=_measured>0?$" foreground={_coverage/_measured:P1}":"";
-            return $"frames={_frames-_start}{coverage} source={session.NaturalVideoWidth}x{session.NaturalVideoHeight} size={_bitmap?.PixelWidth}x{_bitmap?.PixelHeight} processing95={P95(_latency.Take(_frames).Skip(_start)):F2}ms present95={P95(_interval.Take(_frames).Skip(_start+1)):F2}ms workMiB={Environment.WorkingSet>>20}";
+            return $"frames={_frames-_start} input={_received} pacedOut={_skipped}{coverage} source={session.NaturalVideoWidth}x{session.NaturalVideoHeight} size={_bitmap?.PixelWidth}x{_bitmap?.PixelHeight} processing95={P95(_latency.Take(_frames).Skip(_start)):F2}ms present95={P95(_interval.Take(_frames).Skip(_start+1)):F2}ms workMiB={Environment.WorkingSet>>20}";
         }
     }
 #endif
@@ -109,7 +117,9 @@ internal sealed class PortraitCamera
                 if(!first)_ready.WaitOne();
                 first=false;
                 if(_closed)return;
-                if(Volatile.Read(ref _posting)!=0)continue;
+                // A notification may arrive while the UI still reads the
+                // sole output buffer. Remember one pending frame, never a list.
+                if(Interlocked.CompareExchange(ref _posting,2,1)!=0)continue;
                 var mode=_mode;
 #if BAICUT_DIAGNOSTICS
                 long started=Stopwatch.GetTimestamp();
@@ -148,7 +158,10 @@ internal sealed class PortraitCamera
 #endif
                     }
                     catch(Exception){if(!_closed)_failed();}
-                    finally{Volatile.Write(ref _posting,0);}
+                    finally
+                    {
+                        if(Interlocked.Exchange(ref _posting,0)==2&&!_closed)_ready.Set();
+                    }
                 }))return;
             }
         }

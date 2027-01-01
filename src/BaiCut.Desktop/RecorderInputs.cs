@@ -60,7 +60,7 @@ internal sealed partial class RecorderWindow
         bool missing=selected!=null && !_loadingDevices && !_devices.Any(x=>x.Id==selected);
         bool preview=InputVisible && !missing;
         if(!preview)_=_preview.Stop();
-        var card=Row(290,60+rows*38+(camera?98:sound?46:36)+(preview?camera?312:52:0));
+        var card=Row(290,60+rows*38+(camera?98:sound?46:36)+(preview?camera?352:52:0));
         TitleRow(card,label,Dismiss);
         void Set(bool value)
         {
@@ -114,7 +114,7 @@ internal sealed partial class RecorderWindow
             {
                 if(preview)
                 {
-                    Place(card,_preview.Show(true,selected,254,_inputMirror,container:card,background:_settings.CameraBackground),18,y+4);
+                    Place(card,_preview.Show(true,selected,254,_inputMirror,container:card,background:_settings.CameraBackground,preferRate:_settings.PreferCameraRate),18,y+4);
                     y+=151;
                     Place(card,Icon("mirror",Secondary,16),20,y+11);
                     Place(card,TextSlot("镜像",180,38,13),46,y);
@@ -125,7 +125,9 @@ internal sealed partial class RecorderWindow
                     Segment(card,y+39,"外观",76,["圆形","圆角","原比例"],_settings.CameraShape,n=>_settings.CameraShape=n);
                     Segment(card,y+79,"AI 背景",76,["原景","抠图","虚化"],(int)_settings.CameraBackground,
                         n=>_settings.CameraBackground=(PortraitBackground)n);
-                    y+=122;
+                    Segment(card,y+119,"低光",76,["帧率优先","随设备"],_settings.PreferCameraRate?0:1,
+                        n=>_settings.PreferCameraRate=n==0);
+                    y+=162;
                 }
                 Divider(card,y+3);
                 Segment(card,y+14,"采集分辨率",110,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);

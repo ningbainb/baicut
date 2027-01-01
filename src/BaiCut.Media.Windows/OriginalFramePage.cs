@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Vortice.Direct3D11;
 
@@ -101,7 +100,7 @@ internal sealed class OriginalFramePage : IDisposable
     }
 
     internal bool TryRead(VideoAsset source,long target,Func<bool> cancelled,
-        ref byte[]? unpacked,ref byte[]? scratch,Action<nint,int,int,bool,bool> emit)
+        ref DecodeBuffer? unpacked,ref byte[]? scratch,Action<nint,int,int,bool,bool> emit)
     {
         Frame frame;
         lock(_frames)
@@ -122,10 +121,9 @@ internal sealed class OriginalFramePage : IDisposable
             var info=new FileInfo(source.Path);
             if(info.Length!=_length || info.LastWriteTimeUtc.Ticks!=_modified)return false;
             int bytes=checked(_pitch*_rows*3/2);
-            if(unpacked==null || unpacked.Length<bytes)unpacked=GC.AllocateUninitializedArray<byte>(bytes,pinned:true);
+            var data=DecodeBuffer.Require(ref unpacked,bytes);
             const int lanes=3;
             int workers=Environment.ProcessorCount>=8?lanes:1;
-            var data=unpacked;
             var pool=scratch??=new byte[MaxBlock*workers];
             int failed=0;
             void Unpack(int lane)
@@ -139,7 +137,7 @@ internal sealed class OriginalFramePage : IDisposable
                     var block=frame.Bands[i];
                     var input=temp[..block.Bytes];
                     if(RandomAccess.Read(_file,input,block.Offset)!=block.Bytes ||
-                       !BrotliDecoder.TryDecompress(input,data.AsSpan(offset,n),out int actual) || actual!=n)
+                       !BrotliDecoder.TryDecompress(input,data.Bytes.Slice(offset,n),out int actual) || actual!=n)
                     {Interlocked.Exchange(ref failed,1);return;}
                 }
             }
@@ -148,7 +146,7 @@ internal sealed class OriginalFramePage : IDisposable
         }
         catch(Exception e) when(e is IOException or ObjectDisposedException or UnauthorizedAccessException or AggregateException)
         {return false;}
-        emit(Marshal.UnsafeAddrOfPinnedArrayElement(unpacked,0),_pitch,_rows,_hd,_full);
+        emit(unpacked!.Address,_pitch,_rows,_hd,_full);
         GC.KeepAlive(unpacked);
         return true;
     }

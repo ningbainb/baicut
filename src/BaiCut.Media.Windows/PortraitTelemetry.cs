@@ -7,21 +7,40 @@ namespace BaiCut.Media.Windows;
 // callback of the main player, not timeline timer ticks or paused thumbnails.
 public static class PortraitTelemetry
 {
-    private readonly record struct Row(long Clock,long Stamp,int Width,int Height,double X,double Y,double Zoom);
+    private readonly record struct Row(long Clock,long Entry,long Stamp,int Width,int Height,double X,double Y,double Zoom,int Gc,long Pause);
+    private static readonly List<(long Qpc,long Media)> Clocks=[];
+    public static void Position(long media)
+    {
+        lock(Rows)if(_active&&Clocks.Count<40000)Clocks.Add((Stopwatch.GetTimestamp(),media));
+    }
     private static readonly List<Row> Rows=[];
     private static bool _active;
-    public static void Begin(){lock(Rows){Rows.Clear();_active=true;}}
-    internal static void Present(long t,int width,int height,double x,double y,double zoom)
+    private static long _allocated,_paused;
+    private static int _gen0,_gen2;
+    public static void Begin()
+    {
+        lock(Rows)
+        {
+            Rows.Clear();Clocks.Clear();
+            _allocated=GC.GetTotalAllocatedBytes();_paused=GC.GetTotalPauseDuration().Ticks;
+            _gen0=GC.CollectionCount(0);_gen2=GC.CollectionCount(2);
+            _active=true;
+        }
+    }
+    internal static void Present(long start,long t,int width,int height,double x,double y,double zoom)
     {
         lock(Rows)
         {
             if(!_active||Rows.Count>=40000)return;
-            Rows.Add(new(Stopwatch.GetTimestamp(),t,width,height,x,y,zoom));
+            Rows.Add(new(Stopwatch.GetTimestamp(),start,t,width,height,x,y,zoom,GC.CollectionCount(0),GC.GetTotalPauseDuration().Ticks));
         }
     }
 
-    public static string End()
+    public static string End(string path)
     {
+        long allocated=GC.GetTotalAllocatedBytes()-_allocated;
+        double pauseMs=(GC.GetTotalPauseDuration().Ticks-_paused)/10000d;
+        int g0=GC.CollectionCount(0)-_gen0,g2=GC.CollectionCount(2)-_gen2;
         Row[] samples;
         lock(Rows){_active=false;samples=Rows.ToArray();Rows.Clear();}
         if(samples.Length<10)throw new InvalidDataException("No pointer effect delivered by the player.");
@@ -31,9 +50,39 @@ public static class PortraitTelemetry
             moved:Math.Abs(b.X-a.X)+Math.Abs(b.Y-a.Y)>.00001,zoomed:Math.Abs(a.Zoom-b.Zoom)>.00001)).ToArray();
         var wall=delta.Select(v=>v.ms).Order().ToArray();
         var duration=Ms(samples[^1].Clock-samples[0].Clock);
+        if(Clocks.Count==0)throw new InvalidDataException("No player clock samples");
+        // For 1x continuous playback only. Extrapolate from the previous
+        // playback-session tick, retaining its age for quality checks.
+        var work=new double[delta.Length];
+        var lead=new double[delta.Length];
+        var idle=new double[delta.Length];
+        int j=0,collections=0;
+        using(var output=new StreamWriter(path))
+        {
+            output.WriteLine("pts90,delta90,wallMs,deliveryWaitMs,effectMs,aheadMs,clockAgeMs,gc,pauseMs");
+            for(int i=0;i<delta.Length;i++)
+            {
+                var a=samples[i];var b=samples[i+1];
+                while(j+1<Clocks.Count&&Clocks[j+1].Qpc<=b.Clock)j++;
+                double age=Ms(b.Clock-Clocks[j].Qpc);
+                lead[i]=(b.Stamp-Clocks[j].Media)/90d-age;
+                work[i]=Ms(b.Clock-b.Entry);
+                idle[i]=Ms(b.Entry-a.Clock);
+                if(delta[i].ms>50&&a.Gc!=b.Gc)collections++;
+                output.WriteLine(FormattableString.Invariant($"{b.Stamp},{b.Stamp-a.Stamp},{delta[i].ms:F3},{idle[i]:F3},{work[i]:F3},{lead[i]:F3},{age:F3},{b.Gc-a.Gc},{(b.Pause-a.Pause)/10000d:F3}"));
+            }
+        }
+        var slow=Enumerable.Range(0,delta.Length).Where(i=>delta[i].ms>50).ToArray();
+        var workOrder=work.Order().ToArray();
         int moves=delta.Count(v=>v.moved),zooms=delta.Count(v=>v.zoomed);
         if(duration<=0||moves==0||zooms==0)throw new InvalidDataException("No pointer or zoom motion reached the renderer.");
         return JsonSerializer.Serialize(new{
+            allocatedMiB=Round(allocated/1048576d),gc=g0,full=g2,pauseMs=Round(pauseMs),
+            insideOver50=work.Count(v=>v>50),waitOver50=idle.Count(v=>v>50),
+            work95=Round(workOrder[(int)(work.Length*.95)]),workMax=Round(workOrder[^1]),waitMax=Round(idle.Max()),
+            lateCount=lead.Count(x=>x<0),minAhead=Round(lead.Min()),medianAhead=Round(lead.Order().ElementAt(lead.Length/2)),
+            longWorkMax=Round(slow.Select(i=>work[i]).DefaultIfEmpty().Max()),
+            lateSlow=slow.Count(i=>lead[i]<0),longWithGC=collections,clockSamples=Clocks.Count,
             frames=samples.Length,size=$"{samples[0].Width}x{samples[0].Height}",wallMs=Round(duration),
             elapsedMediaMs=Round((samples[^1].Stamp-samples[0].Stamp)/90d),fps=Round(1000*delta.Length/duration),
             p95Ms=Round(wall[(int)(wall.Length*.95)]),p99Ms=Round(wall[(int)(wall.Length*.99)]),
@@ -43,13 +92,20 @@ public static class PortraitTelemetry
     }
 }
 
+public sealed partial class AngleSurface
+{
+    public bool[] DiagnosticWorkers()=>_planes.Select(p=>!p.Worker.IsCompleted).ToArray();
+}
+
 internal sealed partial class PointerEffect
 {
+    [ThreadStatic]private static long _entry;
+    partial void ProbeEntered()=>_entry=Stopwatch.GetTimestamp();
     partial void ProbePresented(long tick,Vortice.Direct3D11.ID3D11Texture2D surface)
     {
         if(_camera==null)return;
         var desc=surface.Description;
         var pose=_camera.At(tick-_timelineStart,_spatial?.Shots);
-        PortraitTelemetry.Present(tick,(int)desc.Width,(int)desc.Height,pose.CursorX,pose.CursorY,pose.Scale);
+        PortraitTelemetry.Present(_entry,tick,(int)desc.Width,(int)desc.Height,pose.CursorX,pose.CursorY,pose.Scale);
     }
 }

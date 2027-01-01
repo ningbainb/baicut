@@ -1,5 +1,9 @@
 # DogSC 迁移评估
 
+## Alpha 32 采集与播放
+
+参考 [CameraCaptureDeviceConfigurator](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CameraCaptureDeviceConfigurator.swift) 在会话边界管理设备格式的设计，以及 [CameraRecorder](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CameraRecorder.swift) 的预览过期帧处理。Windows 端使用曝光优先级与有界预览队列。GPU 帧接口由 BaiCut 按 Windows SDK 的公开定义实现。
+
 ## Alpha 31 AI 人像
 
 继续对照 [DogSC 0.4.5 的渲染器](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/SharedFrameRenderer.swift) 与 [贴纸背景过渡](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/StickerTransition.swift)。上游的画布模糊、贴纸下的整层模糊与摄影机取景各自独立。此版本未发现按人物逐像素分离背景的源码。BaiCut 沿用人像布局和主轨缩放时钟，用 [MediaPipe Selfie Segmenter](../third_party/mediapipe/NOTICE.md) 实现 Windows 本地分割，保留独立摄像头轨。

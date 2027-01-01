@@ -24,17 +24,32 @@ public static class DevicePreview
 
     // Initialize from the UI apartment so Windows can surface its consent prompt.
     // The MediaPlayer consumes the native video source without a CPU frame copy.
-    public static async Task Camera(string? id,Func<MediaSource,CancellationToken,Task> show,CancellationToken token)
+    public static async Task Camera(string? id,Func<MediaSource,CancellationToken,Task> show,CancellationToken token,
+        bool preferRate=false)
     {
         token.ThrowIfCancellationRequested();
-        using var capture=new MediaCapture();
-        var settings=new MediaCaptureInitializationSettings
+        async Task<MediaCapture> Open(MediaCaptureSharingMode sharing)
         {
-            StreamingCaptureMode=StreamingCaptureMode.Video,
-            SharingMode=MediaCaptureSharingMode.SharedReadOnly,
-            MemoryPreference=MediaCaptureMemoryPreference.Auto
-        };
-        if(!string.IsNullOrWhiteSpace(id))settings.VideoDeviceId=id;
+            var camera=new MediaCapture();
+            try
+            {
+                var settings=new MediaCaptureInitializationSettings{
+                    StreamingCaptureMode=StreamingCaptureMode.Video,SharingMode=sharing,
+                    MemoryPreference=MediaCaptureMemoryPreference.Auto};
+                if(!string.IsNullOrWhiteSpace(id))settings.VideoDeviceId=id;
+                await camera.InitializeAsync(settings);
+                return camera;
+            }
+            catch{camera.Dispose();throw;}
+        }
+        MediaCapture? controlled=null;
+        if(preferRate)
+        {
+            try{controlled=await Open(MediaCaptureSharingMode.ExclusiveControl);}
+            catch(Exception e) when(e is COMException or InvalidOperationException or NotSupportedException)
+            {token.ThrowIfCancellationRequested();}
+        }
+        using var capture=controlled??await Open(MediaCaptureSharingMode.SharedReadOnly);
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);
         void Failed(MediaCapture _,MediaCaptureFailedEventArgs e)
         {
@@ -43,8 +58,8 @@ public static class DevicePreview
         capture.Failed+=Failed;
         try
         {
-            await capture.InitializeAsync(settings);
             token.ThrowIfCancellationRequested();
+            using var rate=controlled!=null?CameraRate.Acquire(capture.VideoDeviceController):null;
             using var source=ColorSource(capture)??throw new NotSupportedException("设备没有可用的彩色视频流。");
             await show(source,lifetime.Token);
         }

@@ -9,6 +9,11 @@ public sealed class AngleClock
     private bool _running;
     public double Rate=>_rate;
 
+    // Only start an upcoming angle when it is within one second of
+    // playback. Paused and exact seeks need only the currently visible feeds.
+    public static bool NeedsDecoder(long tick,long start,long length,double rate)=>
+        tick-start<length&&(tick>=start||rate>0&&start-tick<=90_000*rate);
+
     public long At(double seconds)=>
         _base+(long)Math.Round(Math.Clamp(seconds-_time,0,.100)*90_000*_rate);
 

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using BaiCut.Core;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -37,11 +36,11 @@ internal sealed class PlanarLayer : IDisposable
         catch(SharpGen.Runtime.SharpGenException){return null;}
     }
 
-    internal void Upload(ID3D11DeviceContext context,byte[] pixels,int pitch,bool hd,bool full)
+    internal void Upload(ID3D11DeviceContext context,DecodeBuffer pixels,int pitch,bool hd,bool full)
     {
         if(pitch<_area.Right || pixels.Length<(long)pitch*_area.Bottom*3/2)
             throw new InvalidDataException("Incomplete NV12 layer.");
-        context.UpdateSubresource(_image,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(pixels,0),(uint)pitch,0);
+        context.UpdateSubresource(_image,0,null,pixels.Address,(uint)pitch,0);
         GC.KeepAlive(pixels);
         Hd=hd;
         FullRange=full;

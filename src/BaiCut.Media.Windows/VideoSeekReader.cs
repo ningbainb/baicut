@@ -98,7 +98,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     private byte[]? _restoreBuffer;
     public VideoAsset Source {get;}
     public bool Hd {get;}
-    private byte[]? _pageBuffer;
+    private DecodeBuffer? _pageBuffer;
     public bool FullRange {get;}
     public long Stamp {get;private set;}
     public long End {get;private set;}
@@ -125,7 +125,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             _exportable=description.Exportable;
             // Each background 4K frame thread retains its own decoding
             // workspace. Reserve the wider worker pool for user seeks.
-            int threads=plane?1:compact?2:background?(Hevc && Environment.ProcessorCount>=12?4:3):
+            int threads=plane||(background&&compact&&!Hevc)?1:compact?2:background?(Hevc && Environment.ProcessorCount>=12?4:3):
                 Math.Clamp(Environment.ProcessorCount/2,4,6);
             _decoder=bc_avc_open_codec(_width,_height,threads,Hevc?1:0);
             if(_decoder==0)throw new NotSupportedException("No native video decoder");
@@ -136,7 +136,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     internal bool Park()
     {
         Stamp=End=-1;
-        _pageBuffer=_restoreBuffer=null;
+        _pageBuffer?.Dispose();_pageBuffer=null;_restoreBuffer=null;
         return bc_avc_park(_decoder)==1;
     }
 
@@ -172,12 +172,11 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         if(_packets!=null){_demux?.Dispose();_demux=null;}
     }
 
-    private bool Copy(long stamp,long end,Func<bool> cancelled,ref byte[]? unpacked,
+    private bool Copy(long stamp,long end,Func<bool> cancelled,ref DecodeBuffer? unpacked,
         Action<nint,int,int,bool,bool> emit,long? decoderStamp=null)
     {
         int size=checked(_width*_height*3/2);
-        if(unpacked==null || unpacked.Length<size)unpacked=GC.AllocateUninitializedArray<byte>(size,pinned:true);
-        nint pixels=Marshal.UnsafeAddrOfPinnedArrayElement(unpacked,0);
+        nint pixels=DecodeBuffer.Require(ref unpacked,size).Address;
         if(bc_avc_copy(_decoder,pixels,size,decoderStamp??stamp)!=1 || cancelled())return false;
         Stamp=stamp;End=end;
         emit(pixels,_width,_height,Hd,FullRange);
@@ -188,7 +187,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     // The native reference API uses the frame number relative to this IDR.
     // Translate back to the original sample's PTS before publishing a frame.
     private bool RestoreAndDecode(Mp4PacketSource source,int first,int reference,int last,
-        Func<bool> cancelled,ref byte[]? unpacked,Action<nint,int,int,bool,bool> emit)
+        Func<bool> cancelled,ref DecodeBuffer? unpacked,Action<nint,int,int,bool,bool> emit)
     {
         int depth=reference-first;
         bool Feed(int sample,int label,bool sync=false)
@@ -243,10 +242,17 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                     {
                         var frame=table.Frame(sample);
                         if(!wantsThumbnail(frame.Stamp,frame.End))continue;
-                        if(!FromTable(input,store,frame.Stamp,abort,ref _pageBuffer,
-                            (ptr,pitch,rows,_,_)=>thumbnail(new MappedSubresource(ptr,(uint)pitch,
-                                checked((uint)(pitch*rows*3/2))),frame.Stamp,frame.End)))
-                            return abort()?false:null;
+                        // At most five strip tiles. Do not retain a separate
+                        // full-resolution NV12 frame for the rest of the scan.
+                        DecodeBuffer? tile=null;
+                        try
+                        {
+                            if(!FromTable(input,store,frame.Stamp,abort,ref tile,
+                                (ptr,pitch,rows,_,_)=>thumbnail(new MappedSubresource(ptr,(uint)pitch,
+                                    checked((uint)(pitch*rows*3/2))),frame.Stamp,frame.End)))
+                                return abort()?false:null;
+                        }
+                        finally{tile?.Dispose();}
                     }
                 }
                 first=until;
@@ -286,11 +292,10 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                         if(wantsThumbnail(at.Stamp,at.End))
                         {
                             int size=checked(_width*_height*3/2);
-                            var page=_pageBuffer??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
-                            var data=Marshal.UnsafeAddrOfPinnedArrayElement(page,0);
+                            using var page=new DecodeBuffer(size);
+                            var data=page.Address;
                             if(bc_avc_copy(_decoder,data,size,n)!=1)return null;
                             thumbnail(new MappedSubresource(data,(uint)_width,(uint)size),at.Stamp,at.End);
-                            GC.KeepAlive(page);
                         }
                     }
                 }
@@ -304,7 +309,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     }
 
     private bool FromTable(Mp4PacketSource source,SeekReferences? store,long target,Func<bool> cancelled,
-        ref byte[]? unpacked,Action<nint,int,int,bool,bool> emit)
+        ref DecodeBuffer? unpacked,Action<nint,int,int,bool,bool> emit)
     {
         if(!source.Table.Locate(target+50,out int first,out int last) || bc_avc_begin(_decoder)!=1)return false;
         PacketDepth=last-first;
@@ -368,7 +373,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     }
 
     private bool DecodePackets(Mp4PacketSource source,int first,int last,bool prefix,Func<bool> cancelled,
-        ref byte[]? unpacked,Action<nint,int,int,bool,bool> emit)
+        ref DecodeBuffer? unpacked,Action<nint,int,int,bool,bool> emit)
     {
         for(int i=first;i<=last;i++)
         {
@@ -381,7 +386,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         return false;
     }
 
-    internal bool Read(long target,Func<bool> cancelled,ref byte[]? unpacked,
+    internal bool Read(long target,Func<bool> cancelled,ref DecodeBuffer? unpacked,
         Action<nint,int,int,bool,bool> emit,SeekReferences? store=null)
     {
         Interlocked.Exchange(ref _progress,Environment.TickCount64);
@@ -480,11 +485,11 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             if(i!=last)continue;
             if(at>tick+50 || end<=tick+50)return false;
             int size=checked(_width*_height*3/2);
-            var pixels=_pageBuffer??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+            var pixels=DecodeBuffer.Require(ref _pageBuffer,size);
             if(!CopyReady(pixels,stamp))return false;
             token.ThrowIfCancellationRequested();
             Stamp=at;End=end;
-            upload(Marshal.UnsafeAddrOfPinnedArrayElement(pixels,0),_width,_height);
+            upload(pixels.Address,_width,_height);
             GC.KeepAlive(pixels);
             _nextExport=i+1;
             return true;
@@ -497,29 +502,29 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     public bool Range(long start,long end,Action<MappedSubresource,int,long,long> save,Func<bool> abort)
     {
         int size=checked(_width*_height*3/2);
-        var page=_pageBuffer??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+        var page=DecodeBuffer.Require(ref _pageBuffer,size);
         return PlayForward(start,end,(stamp,until)=>
         {
             if(!CopyReady(page,stamp))return false;
-            save(new MappedSubresource(Marshal.UnsafeAddrOfPinnedArrayElement(page,0),(uint)_width,(uint)size),
+            save(new MappedSubresource(page.Address,(uint)_width,(uint)size),
                 _height,stamp,until);
             GC.KeepAlive(page);
             return true;
         },abort);
     }
 
-    // A producer hands us an exclusively owned, pinned slot. Writing NV12
+    // A producer hands us an exclusively owned slot. Writing NV12
     // into that slot avoids retaining and copying another full image per feed.
-    internal bool CopyReady(byte[] pinned,long stamp)
+    internal bool CopyReady(DecodeBuffer slot,long stamp)
     {
-        int result=bc_avc_copy(_decoder,Marshal.UnsafeAddrOfPinnedArrayElement(pinned,0),pinned.Length,stamp);
-        GC.KeepAlive(pinned);
+        int result=bc_avc_copy(_decoder,slot.Address,slot.Length,stamp);
+        GC.KeepAlive(slot);
         return result==1;
     }
 
     internal bool PlayForward(long start,long end,Func<long,long,bool> deliver,Func<bool> abort)
     {
-        // Zero-reorder MP4s can feed the same pinned ring directly from a
+        // Zero-reorder MP4s can feed the same frame ring directly from a
         // sequential file. On any layout change restart MF at the first
         // undelivered timestamp, never republish earlier frames.
         if(_plane)
@@ -596,6 +601,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     {
         if(_disposed)return;
         _disposed=true;
+        _pageBuffer?.Dispose();
         if(_decoder!=0){bc_avc_close(_decoder);_decoder=0;}
         _packets?.Dispose();
         _demux?.Dispose();

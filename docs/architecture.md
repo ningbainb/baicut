@@ -1,5 +1,31 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 32 相机节奏与 4K 回调
+
+### 设备帧率
+
+相机规格中的 30 fps 是协商值。诊断时读取 `MediaFrameReader` 的 `SystemRelativeTime`，再对比播放器通知、预览处理和 UI 交付。设备流、预览和主录制时钟分开统计。`CameraCadence` 保留下一次预览的目标时刻，允许少量到达抖动。UI 写入 BGRA 缓冲期间只记一次待处理通知，编码不等预览。
+
+`CameraRate` 在摄像头会话内管理低光选项。仅在帧率优先、设备可控制并处于自动曝光时生效。优先使用 [ExposurePriorityVideoControl](https://learn.microsoft.com/en-us/uwp/api/windows.media.devices.exposurepriorityvideocontrol)。若系统报告不支持，尝试读取 UVC 驱动的 [KSPROPERTY_CAMERACONTROL_AUTO_EXPOSURE_PRIORITY](https://learn.microsoft.com/en-us/windows-hardware/drivers/stream/ksproperty-cameracontrol-auto-exposure-priority)。仅处理结构大小和原始值可确认的响应。临时关闭可变帧率，保留快门和增益的自动选择。会话关闭或启动失败时恢复原值并读回。驱动拒绝或失联时静默退回设备能力。共享只读路径、麦克风和外接采集卡模式不改曝光策略。
+
+### GPU 表面与内存
+
+Windows SDK 的 .NET 投影为 `ProcessVideoFrameContext` 和每个 `VideoFrame` 分别登记原生内存压力。检查本地 SDK 的 IL 后确认该构建每个对象登记 1,200,000 字节。三个对象 × 60 帧每秒对应每秒约 216 MB 的登记量，不代表实际显存分配。同一视频流不断封装帧对象会触发频繁的完整回收。
+
+`EffectFrames` 只在 BaiCut 自己创建的 [IBasicVideoEffect](https://learn.microsoft.com/en-us/uwp/api/windows.media.effects.ibasicvideoeffect) 和 [IVideoCompositor](https://learn.microsoft.com/en-us/uwp/api/windows.media.effects.ivideocompositor) 接口表上提供帧方法。其余入口、属性与关闭行为沿用 C#/WinRT。实现依据 Windows SDK 的 `Windows.Media.Effects.h` 和 `Windows.Media.h`。帧调用中借用上下文，依次取原始时间、表面和 D3D11 纹理，沿用同一绘制实现。每个成功获取的接口只释放一次，播放器持有的帧不执行 Close。没有改动系统接口表或关闭全局 GC。
+
+画中画在播放到切点前约一秒才唤起解码，暂停时只处理当前时间范围内的片段。AI 副轨预取目标从 180 ms 缩至 120 ms，30 fps 时从 6 槽减至 4 槽，单槽包含 NV12 和蒙版。紧凑模式下 H.264 后台索引用一个解码线程，保留前台跳转的并行度。
+
+`DecodeBuffer` 使用带确定性释放的 `SafeHandle`。4K NV12 单帧约 11.9 MiB，帧槽由生产者、待显示队列、呈现线程或空闲池独占。停用时只回收空闲槽，关闭时等待解码与呈现结束后再释放全部槽位。原画索引的小图生成后立即归还原帧。暂停工作区和导出读取器随所属对象释放缓冲，不要求全局 GC 或强制裁剪进程工作集。
+
+同一个 `VideoAsset` 的读取器可以通过弱引用复用不可变 MP4 采样表。每次打开仍核对 MP4 的数据边界和完整 `moov` 元数据摘要。各线程保留自己的文件句柄与压缩包缓冲。临时元数据在解析完成后释放，文件变化时重新检查表格。
+
+### 如何复查
+
+- `eng/test-portrait-uhd.ps1 -NativeCanvas` 的诊断配置会输出 `delivery-*.csv`。每帧记录前一回调结束到本次进入的耗时、效果处理用时、PTS、最近的主播放器时间采样年龄、估算的时间余量和 GC 暂停。余量只适用于连续一倍速的本项测试。显示器扫描时刻不在这个回调中。
+- `dotnet run --project tools/BaiCut.Probe -c Release -- --portrait-motion <目录>` 读取同一目录下的 `com` 和 `pha` PNG 序列，最多 300 帧。输入文件需同名同尺寸，人物在参考图中以白色表示。默认只输出统计，未把测试素材编入安装包。
+- `eng/test-portrait.ps1 -Matte -Subtitles -InspectDialog` 测试录制元数据、画中画、字幕、取景、工程往返与切点前后机位唤醒。只使用合成画面。物理设备测试仅在用户要求时显式运行诊断版 `--verify-portrait-camera`。
+
 ## Alpha 31 本机人像处理
 
 `PortraitStyle.Background` 和 `BlurAmount` 保存在视频层和换轨前的画中画样式中。新录屏从 `.camera.json` 载入人像设置。没有选用背景效果的工程保留原有格式。任一视频层使用效果时，最低工程格式为 16。静音或隐藏预览不会改写摄像头原始视频。

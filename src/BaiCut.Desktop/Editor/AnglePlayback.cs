@@ -85,6 +85,9 @@ internal sealed partial class EditorWindow
         }
 
         internal bool Parked=>_output?.Parked==true;
+#if BAICUT_DIAGNOSTICS
+        internal bool[] Workers()=>_output?.DiagnosticWorkers()??[];
+#endif
         internal int[] Presented()=>_output?.Presented()??[];
         internal object[]? Cadence()=>_output?.Cadence();
         internal void Sync(long tick,bool playing,double speed,bool force=false)=>_output?.Sync(tick,playing,speed,force);

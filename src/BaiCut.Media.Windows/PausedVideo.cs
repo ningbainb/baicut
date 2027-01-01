@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using BaiCut.Core;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -22,7 +21,8 @@ public sealed partial class PausedVideo : IDisposable
     private readonly IDXGISwapChain1 _chain;
     private readonly ID3D11Texture2D _back;
     private readonly OriginalFrames? _original;
-    private byte[]? _unpacked,_scratch;
+    private DecodeBuffer? _unpacked;
+    private byte[]? _scratch;
     private readonly CaptureSize _size;
     private ID3D11Texture2D _picture=null!;
     private long _decodedTime=-1;
@@ -260,7 +260,7 @@ public sealed partial class PausedVideo : IDisposable
                     if(ok && !cancelled())
                     {
                         DecodedStamp=_avc!.Stamp;DecodedEnd=_avc.End;
-                        Upload(Marshal.UnsafeAddrOfPinnedArrayElement(_unpacked!,0),
+                        Upload(_unpacked!.Address,
                             source.Width,source.Height,_avc.Hd,_avc.FullRange);
                         GC.KeepAlive(_unpacked);
                     }
@@ -330,7 +330,7 @@ public sealed partial class PausedVideo : IDisposable
             // Recreate output textures only when a new image is requested.
             _picture?.Dispose();_picture=null!;
             _processed?.Dispose();_processed=null;
-            _unpacked=null;_scratch=null;
+            _unpacked?.Dispose();_unpacked=null;_scratch=null;
             _context.ClearState();
             _context.Flush();
             return;
@@ -340,7 +340,7 @@ public sealed partial class PausedVideo : IDisposable
         _picture?.Dispose();_picture=null!;_processed?.Dispose();_processed=null;
         _mainSize=default;
         ReleaseImages();
-        _unpacked=null;_scratch=null;
+        _unpacked?.Dispose();_unpacked=null;_scratch=null;
         _context.ClearState();_context.Flush();
         using var device=_gpu.QueryInterfaceOrNull<IDXGIDevice3>();
         device?.Trim();
@@ -348,6 +348,7 @@ public sealed partial class PausedVideo : IDisposable
 
     public void Dispose()
     {
+        _unpacked?.Dispose();
         ReleaseComposite();
         _avc?.Dispose(); _reader?.Dispose(); _effect?.Release(); _color?.Dispose(); _planes?.Dispose();
         _back?.Dispose(); _chain?.Dispose();

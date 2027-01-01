@@ -88,6 +88,7 @@ internal sealed class SpatialPlan(SpatialShot[] shots, long sourceStart, int bac
     public int Background { get; } = background;
 }
 
+[WinRTExposedType(typeof(EffectFrames.Pointer))]
 internal sealed partial class PointerEffect : IBasicVideoEffect
 {
     [ComImport, Guid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -192,13 +193,28 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         }
         catch { Release(); throw; }
     }
+    partial void ProbeEntered();
     partial void ProbePresented(long tick,Vortice.Direct3D11.ID3D11Texture2D surface);
+    internal void ProcessSurface(nint context)
+    {
+        ProbeEntered();
+        using var source=EffectFrames.Video(context,0,true,out var time);
+        using var output=EffectFrames.Video(context,1,false,out _);
+        RunFrame(source,output,time??TimeSpan.Zero);
+    }
+
     public void ProcessFrame(ProcessVideoFrameContext context)
     {
+        ProbeEntered();
         var frame = context.InputFrame;
-        long t = EditSession.Ticks(frame.RelativeTime ?? TimeSpan.Zero);
         using var source = CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var output = CaptureInterop.GetTexture(context.OutputFrame.Direct3DSurface);
+        RunFrame(source,output,frame.RelativeTime??TimeSpan.Zero);
+    }
+
+    private void RunFrame(Vortice.Direct3D11.ID3D11Texture2D source,Vortice.Direct3D11.ID3D11Texture2D output,TimeSpan time)
+    {
+        long t=EditSession.Ticks(time);
         Render(source,output,t);
         ProbePresented(t,output);
     }

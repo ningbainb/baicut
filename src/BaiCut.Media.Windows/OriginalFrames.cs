@@ -624,7 +624,7 @@ public sealed class OriginalFrames : IDisposable
         }
     }
 
-    internal bool TryReadAlias(VideoAsset alias,long target,Func<bool> cancelled,ref byte[]? unpacked,ref byte[]? scratch,
+    internal bool TryReadAlias(VideoAsset alias,long target,Func<bool> cancelled,ref DecodeBuffer? unpacked,ref byte[]? scratch,
         Action<nint,int,int,bool,bool> emit)
     {
         VideoAsset? source;
@@ -633,7 +633,7 @@ public sealed class OriginalFrames : IDisposable
         return source!=null && TryRead(source,target,cancelled,ref unpacked,ref scratch,emit,false);
     }
 
-    internal bool TryRead(VideoAsset asset,long target,Func<bool> cancelled,ref byte[]? unpacked,ref byte[]? scratch,
+    internal bool TryRead(VideoAsset asset,long target,Func<bool> cancelled,ref DecodeBuffer? unpacked,ref byte[]? scratch,
         Action<nint,int,int,bool,bool> emit,bool countHit=true)
     {
         OriginalFramePage page;

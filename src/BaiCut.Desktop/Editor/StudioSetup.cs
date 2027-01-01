@@ -27,6 +27,7 @@ internal sealed partial class EditorWindow
             var devices=await DeviceInformation.FindAllAsync(kind);
             return devices.Select(x=>(x.Id,x.Name)).ToArray();
         }
+        bool preferRate=!deviceMode&&RecorderSettings.Load().PreferCameraRate;
         var cameras = await Sources(DeviceClass.VideoCapture);
         if (_closed || _leavingStudio) return null;
         if (cameras.Length == 0) { Notify(deviceMode ? "未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。" : "未检测到摄像头。"); return null; }
@@ -93,7 +94,7 @@ internal sealed partial class EditorWindow
             bool enabled=usePrompt.IsChecked==true;
             feed.Children.Clear();
             if(show.IsChecked==true && choose.SelectedIndex>=0)
-                feed.Children.Add(cameraPreview.Show(true,cameras[choose.SelectedIndex].Id,396,mirror.IsChecked==true));
+                feed.Children.Add(cameraPreview.Show(true,cameras[choose.SelectedIndex].Id,396,mirror.IsChecked==true,preferRate:preferRate));
             else
             {
                 _=cameraPreview.Stop();

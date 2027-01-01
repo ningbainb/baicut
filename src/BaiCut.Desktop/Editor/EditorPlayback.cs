@@ -758,6 +758,9 @@ internal sealed partial class EditorWindow
     {
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
         long tick=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
+#if BAICUT_DIAGNOSTICS
+        PortraitTelemetry.Position(tick);
+#endif
         // Keep the correct paused image until playback has advanced on
         // the new clock. Otherwise a stale frame flashes after a long seek.
         if(_resumeFrameAt is { } expected)

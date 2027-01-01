@@ -46,14 +46,14 @@ internal sealed class InputPreview
 
     internal delegate Task SpeechMeter(string id,Action<float> level,CancellationToken token);
     public Grid Show(bool camera,string? id,double width,bool mirror=false,SpeechMeter? follow=null,Panel? container=null,
-        PortraitBackground background=PortraitBackground.Original)
+        PortraitBackground background=PortraitBackground.Original,bool preferRate=false)
     {
         Detach();
-        if(_current==null || _current.Camera!=camera || _current.Device!=id || _current.Follow!=follow ||
+        if(_current==null || _current.PreferRate!=preferRate || _current.Camera!=camera || _current.Device!=id || _current.Follow!=follow ||
             (_current.Background==PortraitBackground.Original)!=(background==PortraitBackground.Original))
         {
             var before=Stop();
-            _current=new Preview(camera,id,width,follow,background);
+            _current=new Preview(camera,id,width,follow,background){PreferRate=preferRate};
             _stop=new();
             _released=Open(before,_current,_stop);
         }
@@ -84,7 +84,7 @@ internal sealed class InputPreview
                 view.Demonstrate();
                 return;
             }
-            if(view.Camera)await DevicePreview.Camera(view.Device,view.Play,source.Token);
+            if(view.Camera)await DevicePreview.Camera(view.Device,view.Play,source.Token,view.PreferRate);
             else await view.Listen(source.Token);
             if(!source.IsCancellationRequested)view.Unavailable(false);
         }
@@ -124,6 +124,7 @@ internal sealed class InputPreview
     private sealed class Preview
     {
         public readonly bool Camera;
+        public bool PreferRate {get;init;}
         public readonly string? Device;
         public readonly SpeechMeter? Follow;
         public readonly Grid View;

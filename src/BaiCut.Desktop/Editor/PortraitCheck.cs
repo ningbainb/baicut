@@ -6,7 +6,7 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private bool _probeNativePortrait;
+    private bool _probeNativePortrait,_probeSingle;
     private async Task CheckUhdPortrait(string folder,int span,Func<Func<bool>,string,Task> wait)
     {
         using var process=System.Diagnostics.Process.GetCurrentProcess();
@@ -16,7 +16,7 @@ internal sealed partial class EditorWindow
             _previewPixels.Width!=3840 || _probeNativePortrait&&_playbackPixels.Width!=3840)
             throw new InvalidDataException("Expected a 30 minute UHD source.");
         Program.Trace($"UHD playback source={asset.Width}x{asset.Height} seconds={asset.Duration/90000d:F2} playback={_playbackPixels} effect={Edit.Layers[0].Portrait!.Background}");
-        foreach(int start in new[]{0,900,1800-span-6})
+        foreach(int start in _probeSingle?new[]{0}:new[]{0,900,1800-span-6})
         {
             if(start>0){Seek(start*90000L);await Task.Delay(500);}
             Play();
@@ -38,7 +38,7 @@ internal sealed partial class EditorWindow
             }
             var duration=elapsed.Elapsed.TotalSeconds;
             var use=(process.TotalProcessorTime-cpu).TotalSeconds*100/(Environment.ProcessorCount*duration);
-            Program.Trace($"UHD pointer {start} "+PortraitTelemetry.End());
+            Program.Trace($"UHD pointer {start} "+PortraitTelemetry.End(Path.Combine(folder,$"delivery-{start}.csv")));
             Program.Trace($"Cadence {start} cameraFps={(feed.Presented()[0]-before)/duration:F2} cpu={use:F2}% "+System.Text.Json.JsonSerializer.Serialize(feed.Cadence()));
             PausePlayback();
         }
@@ -47,11 +47,18 @@ internal sealed partial class EditorWindow
 
     private async Task CheckPortrait(string folder,Func<Func<bool>,string,Task> wait)
     {
+        if(File.Exists(Path.Combine(folder,"split-only.bench")))
+        {
+            await ImportMany([Path.Combine(folder,"portrait.baicut.json")],false);
+            await VerifySplit(wait);
+            return;
+        }
         var uhd=Path.Combine(folder,"uhd-portrait.bench");
         bool longForm=File.Exists(uhd);
         if(longForm)
         {
             _probeNativePortrait=File.Exists(Path.Combine(folder,"native-portrait.bench"));
+            _probeSingle=File.Exists(Path.Combine(folder,"sample-one.bench"));
             _quality=2160;
         }
         await ImportMany([Path.Combine(folder,"sample.mp4")],false);
@@ -94,6 +101,12 @@ internal sealed partial class EditorWindow
                 Portrait=layer.Portrait with{Background=PortraitBackground.Cutout}};
             if(!_session!.SetLayer(layer with{Length=split})||!_session.SetLayer(next))
                 throw new InvalidOperationException("Split portrait.");
+            if(File.Exists(Path.Combine(folder,"subtitle.bench")))
+            {
+                _session.SetDialogue(new CaptionTrack([
+                    new CaptionCue(Guid.NewGuid(),4500,split-4500,"背景虚化"),
+                    new CaptionCue(Guid.NewGuid(),split+4500,layer.Length-4500,"AI 人像抠图")]));
+            }
             await Persist(path);
         }
         var request=Edit;
@@ -126,10 +139,27 @@ internal sealed partial class EditorWindow
             Program.Trace($"Exported {Path.GetFileName(exported)} in {elapsed.ElapsedMilliseconds} ms");
         }
         GC.KeepAlive(sequence);
-        await LoadProject(path);
+        if(matte&&File.Exists(Path.Combine(folder,"subtitle.bench")))
+            await ImportMany([path],false);
+        else await LoadProject(path);
         if(!Edit.Layers.Select(l=>l.Portrait).SequenceEqual(request.Layers.Select(l=>l.Portrait))||Edit.Clips[0].Pointer?.Glide!=true)
             throw new InvalidDataException("Portrait or mouse path changed on disk");
+        if(matte&&File.Exists(Path.Combine(folder,"subtitle.bench")))await VerifySplit(wait);
         Program.Trace("Framing and cursor project round trip passed");
+    }
+
+    private async Task VerifySplit(Func<Func<bool>,string,Task> wait)
+    {
+            if(Edit.Dialogue.Cues.Count!=2)throw new InvalidDataException("Caption round trip.");
+            await wait(()=>Ready&&_player!=null&&!_opening&&_angles!=null,"Split camera project");
+            var splitFeed=_angles!;
+            await wait(()=>splitFeed.Presented() is [>0,0],"Paused opening frame");
+            if(splitFeed.Workers() is not [true,false])throw new InvalidOperationException("A future camera opened early.");
+            Play();
+            await wait(()=>_position>=324000,"Transition to second portrait");
+            PausePlayback();
+            if(splitFeed.Presented() is not [>0,>0])throw new InvalidOperationException("No picture after the cut.");
+            Program.Trace("Portrait activation across the split "+System.Text.Json.JsonSerializer.Serialize(splitFeed.Cadence()));
     }
 }
 #endif

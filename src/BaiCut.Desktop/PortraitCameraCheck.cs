@@ -12,7 +12,7 @@ internal sealed partial class RecorderWindow
     // cannot do so. Never save or inspect a screenshot of a real camera.
     private async Task InspectPortraitCamera(string folder,bool live)
     {
-        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(16));
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(19));
         async Task Check(MediaSource source,CancellationToken end)
         {
             _settings.CameraBackground=PortraitBackground.Cutout;
@@ -25,13 +25,13 @@ internal sealed partial class RecorderWindow
                     throw new InvalidOperationException("No protected AI camera frames.");
                 int initial=bubble.MatteCount;
                 var sample=System.Diagnostics.Stopwatch.StartNew();
-                await Task.Delay(live?3150:600,end);
+                await Task.Delay(live?4300:600,end);
                 int split=bubble.MatteCount;
                 if(!live)await Inspection.SaveAsync((Microsoft.UI.Xaml.FrameworkElement)bubble.Content,folder,"matte-cutout");
                 Program.Trace($"Cutout fps={(split-initial)/sample.Elapsed.TotalSeconds:F2} "+bubble.MatteStats);
                 bubble.ChangeMatte(PortraitBackground.Blur);
                 sample.Restart();
-                await Task.Delay(live?3150:650,end);
+                await Task.Delay(live?4300:650,end);
                 Program.Trace($"Blur fps={(bubble.MatteCount-split)/sample.Elapsed.TotalSeconds:F2} "+bubble.MatteStats);
                 if(split-initial<5||bubble.MatteCount-split<5||bubble!=_bubble||!bubble.Protected)
                     throw new InvalidOperationException("Camera missed a treatment.");
@@ -40,7 +40,7 @@ internal sealed partial class RecorderWindow
             }
             finally{EndBubble();await bubble.Released.WaitAsync(TimeSpan.FromSeconds(3));}
         }
-        if(live)await DevicePreview.Camera(null,Check,stop.Token);
+        if(live)await DevicePreview.Camera(null,Check,stop.Token,preferRate:true);
         else
         {
             _camera=true;

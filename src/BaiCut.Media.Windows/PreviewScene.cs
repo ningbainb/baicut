@@ -1,5 +1,4 @@
 using BaiCut.Core;
-using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Windows.Graphics.Imaging;
@@ -93,7 +92,8 @@ public sealed partial class PausedVideo
         private bool _systemOnly;
         private Nv12Converter? _processor;
         private ID3D11Texture2D? _buffer,_rgb;
-        private byte[]? _data,_scratch;
+        private DecodeBuffer? _data;
+        private byte[]? _scratch;
         private int _pitch,_rows;
         private bool _hd,_full;
         internal ID3D11Texture2D Image=>_rgb!;
@@ -104,14 +104,14 @@ public sealed partial class PausedVideo
         internal bool Park()
         {
             if(_avc==null || (long)asset.Width*asset.Height>1920*1080 || !_avc.Park())return false;
-            _data=null;_scratch=null;
+            _data?.Dispose();_data=null;_scratch=null;
             return true;
         }
         private void ReleaseReader()
         {
             _avc?.Dispose();_avc=null;
             _frames?.Dispose();_frames=null;
-            _data=null;_scratch=null;
+            _data?.Dispose();_data=null;_scratch=null;
         }
 
         internal bool Decode(OriginalFrames? cache,long target,Func<bool> cancelled)
@@ -139,8 +139,7 @@ public sealed partial class PausedVideo
             return _frames.Read(target,cancelled,(bytes,pitch,rows)=>
             {
                 int length=checked(pitch*rows*3/2);
-                if(_data==null || _data.Length<length)_data=GC.AllocateUninitializedArray<byte>(length,pinned:true);
-                Marshal.Copy(bytes,_data,0,length);
+                DecodeBuffer.Require(ref _data,length).CopyFrom(bytes,length);
                 _pitch=pitch;_rows=rows;_hd=_frames.Hd;_full=_frames.FullRange;
             });
         }
@@ -165,7 +164,8 @@ public sealed partial class PausedVideo
                 _processor=new Nv12Converter(owner._gpu,owner._context,(uint)asset.Width,(uint)_rows,(uint)Math.Clamp(asset.Fps,1,120),
                     new(width,height),new FrameRect(0,0,asset.Width,asset.Height),Space(_hd,_full));
             }
-            owner._context.UpdateSubresource(_buffer,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(_data!,0),(uint)_pitch,0);
+            owner._context.UpdateSubresource(_buffer,0,null,_data!.Address,(uint)_pitch,0);
+            GC.KeepAlive(_data);
             _processor!.Convert(_buffer,_rgb!);
         }
         public void Dispose()

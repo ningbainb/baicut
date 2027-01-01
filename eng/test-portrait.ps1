@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([switch]$NoBuild,[switch]$DirectOnly,[switch]$InspectDialog,[switch]$PanelOnly,[switch]$Matte)
+param([switch]$NoBuild,[switch]$DirectOnly,[switch]$InspectDialog,[switch]$PanelOnly,[switch]$Matte,[switch]$Subtitles)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path $PSScriptRoot)
@@ -89,6 +89,7 @@ try{
     @{samples=$samples;mode=1;glide=$true}|ConvertTo-Json -Depth 5|Set-Content "$dir/sample.cursor.json" -Encoding utf8NoBOM
     @{offset=0;screenLength=90000*$duration;shape=1;background=if($Matte){2}else{0}}|ConvertTo-Json -Compress|Set-Content "$dir/sample.camera.json" -Encoding utf8NoBOM
     $null=New-Item -ItemType File -Path "$dir/portrait.bench"
+    if($Subtitles){$null=New-Item -ItemType File -Path "$dir/subtitle.bench"}
     if($DirectOnly){$null=New-Item -ItemType File -Path "$dir/direct-only.bench"}
     if($PanelOnly){$InspectDialog=$true;$null=New-Item -ItemType File -Path "$dir/panel-only.bench"}
     if($InspectDialog){$null=New-Item -ItemType File -Path "$dir/dialog.bench"}

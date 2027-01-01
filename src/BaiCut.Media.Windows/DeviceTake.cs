@@ -12,13 +12,14 @@ public sealed class DeviceTake : IAsyncDisposable
 {
     private readonly MediaCapture _device = new();
     private EventWaitHandle? _captureMarker;
+    private CameraRate? _rate;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _path;
     private bool _recording, _paused, _disposed, _created,_withMicrophone;
     public string? Failure { get; private set; }
 
     public async Task Start(string folder, bool camera, bool microphone, Func<bool>? canceled = null,
-        string? videoId = null, string? audioId = null, bool fullHd = false, CaptureCodec codec=CaptureCodec.H264, bool mirror=false)
+        string? videoId = null, string? audioId = null, bool fullHd = false, CaptureCodec codec=CaptureCodec.H264, bool mirror=false,bool preferRate=false)
     {
         if (!camera && !microphone) throw new ArgumentException("需要选择输入设备。");
         if (_disposed || _path != null) throw new InvalidOperationException();
@@ -49,11 +50,17 @@ public sealed class DeviceTake : IAsyncDisposable
             codec==CaptureCodec.Hevc?MediaEncodingProfile.CreateHevc(quality):MediaEncodingProfile.CreateMp4(quality);
         if (!microphone) profile.Audio = null;
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
-        try {await _device.StartRecordToStorageFileAsync(profile,file);}
+        var rate=camera&&preferRate?CameraRate.Acquire(_device.VideoDeviceController):null;
+        try
+        {
+            await _device.StartRecordToStorageFileAsync(profile,file);
+            _rate=rate;rate=null;
+        }
         catch(Exception error) when(camera && codec==CaptureCodec.Hevc && error is not (UnauthorizedAccessException or IOException or OperationCanceledException))
         {
             throw new NotSupportedException("设备无法开始 HEVC 录制，请尝试 H.264 或较低分辨率。",error);
         }
+        finally{rate?.Dispose();}
         if(camera)_captureMarker=CaptureActivity.Announce();
         _withMicrophone=microphone;
         _recording = true;
@@ -99,6 +106,7 @@ public sealed class DeviceTake : IAsyncDisposable
             finally
             {
                 _disposed = true;
+                _rate?.Dispose();_rate=null;
                 _captureMarker?.Dispose();
                 _device.Dispose();
             }

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using BaiCut.Core;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -10,7 +9,7 @@ namespace BaiCut.Media.Windows;
 // Pooled, silent PiP feeds. Each decoder reads forward on its own worker,
 // filling a short bounded queue. Only the common presentation thread touches
 // the immediate context. No per-frame WinUI callbacks or per-angle audio clocks.
-public sealed class AngleSurface : IDisposable
+public sealed partial class AngleSurface : IDisposable
 {
     public sealed record Feed(VideoAsset Source,LayerClip Layer,FrameRect Box,CaptureSize Canvas=default);
     private readonly PortraitClock? _portraitClock;
@@ -85,12 +84,10 @@ public sealed class AngleSurface : IDisposable
         {
             bool jump=_clock.Sync(tick,Now,playing,speed);
             _playing=playing;
-            if(jump || force || _parked && playing)
-            {
-                _parked=false;
-                _revision++;
-                foreach(var plane in _planes)plane.Seek(tick,_revision);
-            }
+            bool seek=jump||force||_parked&&playing;
+            if(seek){_parked=false;_revision++;}
+            if(!_parked)
+                foreach(var plane in _planes)plane.Schedule(tick,_revision,playing?speed:0,seek);
         }
         _presenter??=Task.Factory.StartNew(Render,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         _wake.Set();
@@ -234,14 +231,15 @@ public sealed class AngleSurface : IDisposable
     {
         private sealed class Slot(int size)
         {
-            private byte[]? _bytes;
-            public byte[] Bytes=>_bytes??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+            private DecodeBuffer? _pixels;
+            public DecodeBuffer Pixels=>_pixels??=new DecodeBuffer(size);
             public byte[]? Map;
-            public void Trim(){_bytes=null;Map=null;}
+            public void Trim(){_pixels?.Dispose();_pixels=null;Map=null;}
             public long Start,End;
             public bool Hd,Full;
         }
         private readonly object _gate=new();
+        private readonly Slot[] _slots;
         private readonly Queue<Slot> _ready=new(),_spare=new();
         private readonly AngleSurface _owner;
         private readonly Feed _feed;
@@ -255,7 +253,7 @@ public sealed class AngleSurface : IDisposable
         private Nv12Converter? _convert;
         private int _epoch;
         private long _requested=-1;
-        private bool _pending,_retire;
+        private bool _pending,_retire,_scheduled;
         private long _lastPresent,_lastPts,_maxInterval;
         private int _lastEpoch=-1;
         private double _submitted;
@@ -271,8 +269,12 @@ public sealed class AngleSurface : IDisposable
             var asset=feed.Source;
             _end=EditSession.Time(Math.Min(asset.Duration,feed.Layer.Offset+feed.Layer.Length)).Ticks;
             int size=checked(asset.Width*asset.Height*3/2);
-            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*.18),3,8));
-            for(int i=0;i<capacity;i++)_spare.Enqueue(new Slot(size));
+            // A decoded portrait also owns a 144 KiB mask. Four slots at
+            // 30 Hz still cover over 100 ms of normal decoder jitter.
+            bool treatment=feed.Layer.Portrait is {Background:not PortraitBackground.Original};
+            int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*(treatment?.12:.18)),3,treatment?6:8));
+            _slots=new Slot[capacity];
+            for(int i=0;i<capacity;i++)_spare.Enqueue(_slots[i]=new Slot(size));
             try
             {
                 if(owner._batch!=null && (feed.Layer.Portrait!=null || asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6))
@@ -305,9 +307,15 @@ public sealed class AngleSurface : IDisposable
                 _feed.Layer.Opacity/100d,planar:_planar);
         }
 
-        internal void Seek(long tick,int revision)
+        // Called under the shared clock lock. Don't construct a decoder or
+        // a WinML session for a shot several minutes down the timeline.
+        internal void Schedule(long tick,int revision,double rate,bool seek)
         {
             var layer=_feed.Layer;
+            bool wanted=AngleClock.NeedsDecoder(tick,layer.Start,layer.Length,rate);
+            if(_scheduled==wanted&&(!seek||!wanted))return;
+            _scheduled=wanted;
+            if(!wanted){Park();return;}
             long frame=EditSession.Time(Math.Max(0,tick-layer.Start)+layer.Offset).Ticks;
             lock(_gate)
             {
@@ -375,14 +383,14 @@ public sealed class AngleSurface : IDisposable
                             if(Stale())return false;
                             slot=_spare.Dequeue();
                         }
-                        bool copied=reader.CopyReady(slot.Bytes,pts);
+                        bool copied=reader.CopyReady(slot.Pixels,pts);
                         slot.Start=pts;slot.End=end;slot.Hd=reader.Hd;slot.Full=reader.FullRange;
                         if(copied && model!=null && !Stale())
                         {
                             // Work ahead on the decoder thread, never the presenter.
                             // The slot's NV12 bytes and mask share the same seek epoch.
                             slot.Map??=new byte[PortraitProcessor.Bytes];
-                            model.Nv12(slot.Bytes,_feed.Source.Width,_feed.Source.Height,slot.Hd,slot.Full);
+                            model.Nv12(slot.Pixels.Bytes,_feed.Source.Width,_feed.Source.Height,slot.Hd,slot.Full);
                             model.Evaluate(slot.Map,portrait!.Background,portrait.BlurAmount);
                         }
                         bool wake;
@@ -434,7 +442,7 @@ public sealed class AngleSurface : IDisposable
                 var asset=_feed.Source;
                 if(_planar!=null)
                 {
-                    _planar.Upload(_owner._context,current.Bytes,asset.Width,current.Hd,current.Full);
+                    _planar.Upload(_owner._context,current.Pixels,asset.Width,current.Hd,current.Full);
                     if(current.Map is {} map)
                         (_mask??=new MatteTexture(_owner._device)).Upload(_owner._context,map);
                     if(Separate is { } targetPlane)
@@ -449,7 +457,7 @@ public sealed class AngleSurface : IDisposable
                     _convert??=new Nv12Converter(_owner._device,_owner._context,(uint)asset.Width,(uint)asset.Height,
                         (uint)Math.Clamp(asset.Fps,1,120),new(_feed.Box.Width,_feed.Box.Height),
                         new FrameRect(0,0,asset.Width,asset.Height),PausedVideo.Space(current.Hd,current.Full));
-                    _owner._context.UpdateSubresource(_yuv!,0,null,Marshal.UnsafeAddrOfPinnedArrayElement(current.Bytes,0),(uint)asset.Width,0);
+                    _owner._context.UpdateSubresource(_yuv!,0,null,current.Pixels.Address,(uint)asset.Width,0);
                     _convert.Convert(_yuv!,Separate!.Image);
                 }
                 _prepared=current.Start;
@@ -477,6 +485,7 @@ public sealed class AngleSurface : IDisposable
 
         public void Dispose()
         {
+            foreach(var slot in _slots)slot.Trim();
             _mask?.Dispose();_planar?.Dispose();
             _convert?.Dispose();_yuv?.Dispose();Separate?.Dispose();
         }

@@ -61,7 +61,7 @@ internal sealed partial class EditorWindow
         try
         {
             _take = new DeviceTake();
-            await _take.Start(_folder, camera, true, () => _cancelStart);
+            await _take.Start(_folder, camera, true, () => _cancelStart,preferRate:camera&&RecorderSettings.Load().PreferCameraRate);
             if (_cancelStart)
             {
                 _takeBusy = false;

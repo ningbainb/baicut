@@ -506,6 +506,9 @@ internal sealed partial class RecorderWindow : Window
             if(_closing||_session!=null||UpdateBlock()!=null)return;
         }
         _closing = true;
+        // Keep the dispatcher alive until camera control has been restored.
+        try{await _preview.Stop().WaitAsync(TimeSpan.FromSeconds(4));}
+        catch(TimeoutException){ /* A disconnected device may not return. */ }
         Close();
     }
 }

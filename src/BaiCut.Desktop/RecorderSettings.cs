@@ -8,6 +8,7 @@ internal sealed class RecorderSettings
 {
     public bool Dark { get; set; }
     public bool Screen { get; set; }
+    public bool PreferCameraRate {get;set;}=true;
     public bool PreviewCamera {get;set;}=true;
     public int CameraShape {get;set;}
     public BaiCut.Core.PortraitBackground CameraBackground {get;set;}

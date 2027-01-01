@@ -12,6 +12,7 @@ internal sealed record PortraitInput(LayerClip Layer,int Width,int Height,Portra
 // MediaComposition fallback for audible insets, non-H.264 media, mixed photo
 // layers and the OS encoder. Reuse the D3D11 shader from direct export. Only
 // retain a private copy when the source texture cannot be sampled directly.
+[WinRT.WinRTExposedType(typeof(EffectFrames.Portrait))]
 internal sealed class PortraitCompositor : IVideoCompositor
 {
     private ID3D11Device? _gpu;
@@ -52,30 +53,35 @@ internal sealed class PortraitCompositor : IVideoCompositor
 
     public void CompositeFrame(CompositeVideoFrameContext context)
     {
-        var info=_input??throw new InvalidOperationException();
         var frame=context.OutputFrame;
         var baseFrame=context.BackgroundFrame;
         using var output=CaptureInterop.GetTexture(frame.Direct3DSurface);
         using var background=CaptureInterop.GetTexture(baseFrame.Direct3DSurface);
+        var surfaces=context.SurfacesToOverlay;
+        using var image=surfaces.Count==0?null:CaptureInterop.GetTexture(surfaces[0]);
+        Composite(output,background,image,frame.RelativeTime??baseFrame.RelativeTime??TimeSpan.Zero);
+    }
+
+    internal void Composite(ID3D11Texture2D output,ID3D11Texture2D background,ID3D11Texture2D? image,TimeSpan time)
+    {
+        var info=_input??throw new InvalidOperationException();
         if(_draw==null)
         {
             _gpu=output.Device.QueryInterface<ID3D11Device>();
             _context=_gpu.ImmediateContext;
             _draw=new OverlayBatch(_gpu);
         }
-        var surfaces=context.SurfacesToOverlay;
-        if(surfaces.Count==0)
+        if(image==null)
         {
             _context!.CopyResource(output,background);
             return;
         }
-        long tick=EditSession.Ticks(frame.RelativeTime??baseFrame.RelativeTime??TimeSpan.Zero);
+        long tick=EditSession.Ticks(time);
         var size=output.Description;
         var pose=info.Layer.Portrait!.Layout(info.Layer,(int)size.Width,(int)size.Height,
             info.Width,info.Height,info.Clock?.ZoomAt(tick)??1);
         var target=Bind(output,BindFlags.RenderTarget,ref _target);
         _context!.CopyResource(target,background);
-        using var image=CaptureInterop.GetTexture(surfaces[0]);
         var sample=Bind(image,BindFlags.ShaderResource,ref _sample);
         if(sample!=image)_context.CopyResource(sample,image);
         using var view=_gpu!.CreateShaderResourceView(sample);

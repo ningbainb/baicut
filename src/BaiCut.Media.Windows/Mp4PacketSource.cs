@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using BaiCut.Core;
 
@@ -9,6 +11,26 @@ namespace BaiCut.Media.Windows;
 // one unfragmented video track are eligible. Every failure falls back to MF.
 internal sealed class Mp4PacketSource : IDisposable
 {
+    // A long recording can have hundreds of thousands of entries. Indexers,
+    // jumps and export can share their immutable table, never a packet or
+    // stream. Revalidate the movie bytes and data bounds on every open.
+    private sealed record Entry(Mp4Movie Box,byte[] Digest,WeakReference<Mp4SampleTable> Table);
+    private sealed class Lookup
+    {
+        private volatile Entry? _last;
+        internal Mp4SampleTable Read(VideoAsset asset,Mp4Movie box,ReadOnlySpan<byte> movie)
+        {
+            var previous=_last;
+            Span<byte> digest=stackalloc byte[32];
+            SHA256.HashData(movie,digest);
+            if(previous!=null && previous.Box==box && digest.SequenceEqual(previous.Digest)
+                && previous.Table.TryGetTarget(out var existing))return existing;
+            var table=Mp4SampleTable.Parse(movie,box.DataStart,box.DataEnd,asset.Width,asset.Height);
+            _last=new(box,digest.ToArray(),new(table));
+            return table;
+        }
+    }
+    private static readonly ConditionalWeakTable<VideoAsset,Lookup> Tables=new();
     private readonly FileStream _file;
     private readonly byte[] _packet;
     internal Mp4SampleTable Table {get;}
@@ -28,11 +50,12 @@ internal sealed class Mp4PacketSource : IDisposable
         {
             input=new FileStream(source.Path,FileMode.Open,FileAccess.Read,FileShare.Read,64*1024,FileOptions.RandomAccess);
             if(Mp4Movie.Locate(input) is not { } box)return null;
-            byte[] movie=GC.AllocateUninitializedArray<byte>(box.Bytes);
+            using var buffer=new DecodeBuffer(box.Bytes);
+            var movie=buffer.Bytes;
             input.Position=box.Start+box.Header;
             input.ReadExactly(movie);
             source.ObserveLead(movie);
-            var table=Mp4SampleTable.Parse(movie,box.DataStart,box.DataEnd,source.Width,source.Height);
+            var table=Tables.GetValue(source,static _=>new()).Read(source,box,movie);
             if(Math.Abs(table.DurationTicks-EditSession.Time(source.Duration).Ticks)>TimeSpan.TicksPerMillisecond)return null;
             var result=new Mp4PacketSource(input,table);
             input=null;
