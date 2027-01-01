@@ -40,7 +40,10 @@ static int bc_planes_init(BCPlanes *a, int width, int height, int track_skips)
     a->pitch=(width+127)&~127;
     a->rows=((height+31)&~31)+4;
     a->cols=width/16;
-    a->map_bytes=track_skips?((a->cols*(height/16)*4+63)&~63):0;
+    // A HEVC origin covers a full 32x32 CTU. Using a separate map on
+    // each side of the toggle keeps the previous allocation intact.
+    int entries=track_skips?a->cols*(height/16):((width+31)/32)*((height+31)/32);
+    a->map_bytes=(entries*4+63)&~63;
     a->payload=64+2*a->map_bytes;
     a->plane[0]=a->payload;
     a->plane[1]=a->plane[0]+a->pitch*a->rows+64;
@@ -92,29 +95,42 @@ static uint8_t *bc_picture_buffer(const BCPlanes *a,const AVFrame *pic)
     return base;
 }
 
-// Trim only byte-identical ends of a known zero-motion strip. An identity
-// is tied to its allocation. No shortcut for a different layout or allocator.
-void bc_trim_strip(AVCodecContext *ctx,AVFrame *dst,const AVFrame *ref,int *first,int y,int *length)
+int bc_hevc_origins(AVCodecContext *ctx, AVFrame *dst, const AVFrame *ref,
+                    uint32_t **old, uint32_t **next, const uint32_t **source)
 {
     const BCPlanes *a=ctx->opaque;
-    int x=*first,count=*length;
-    if(ctx->get_buffer2!=bc_get_picture || !a || !a->map_bytes || x<0 || y<0 || count<1 ||
-       x+count>a->cols || y>=a->height/16)return;
+    if(ctx->get_buffer2!=bc_get_picture || !a || !a->map_bytes ||
+       ctx->codec_id!=AV_CODEC_ID_HEVC || !dst || !ref)return 0;
     uint8_t *to=bc_picture_buffer(a,dst);
     uint8_t *from=bc_picture_buffer(a,ref);
-    if(!to || !from || to==from)return;
+    if(!to || !from || to==from)return 0;
+    unsigned current=*(uint32_t*)to,input=*(uint32_t*)from;
+    if(current>1 || input>1)return 0;
+    *old=(uint32_t*)(to+64+(1-current)*a->map_bytes);
+    *next=(uint32_t*)(to+64+current*a->map_bytes);
+    *source=(const uint32_t*)(from+64+input*a->map_bytes);
+    return 1;
+}
+
+// Return the two per-allocation origin rows to the CAVLC raster. The
+// first block was already reconstructed by the normal zero-motion path.
+int bc_avc_strip(AVCodecContext *ctx,AVFrame *dst,const AVFrame *ref,int x,int y,int count,
+                 const uint32_t **prior,const uint32_t **incoming)
+{
+    const BCPlanes *a=ctx->opaque;
+    if(ctx->get_buffer2!=bc_get_picture || !a || !a->map_bytes || x<1 || y<0 || count<1 ||
+       x+count>a->cols || y>=a->height/16)return 0;
+    uint8_t *to=bc_picture_buffer(a,dst);
+    uint8_t *from=bc_picture_buffer(a,ref);
+    if(!to || !from || to==from)return 0;
     unsigned current=*(uint32_t*)to,source=*(uint32_t*)from;
-    if(current>1 || source>1)return;
+    if(current>1 || source>1)return 0;
     int offset=64+(x+y*a->cols)*4;
     uint8_t *old=to+offset+(1-current)*a->map_bytes;
     uint8_t *next=to+offset+current*a->map_bytes;
     uint8_t *input=from+offset+source*a->map_bytes;
-    memcpy(next,input,count*4);
-    if(!memcmp(old,input,count*4)){*length=0;return;}
-    int lo=0,hi=count;
-    const uint32_t *last=(const uint32_t*)old,*incoming=(const uint32_t*)input;
-    while(lo<hi && last[lo]==incoming[lo])++lo;
-    while(hi>lo && last[hi-1]==incoming[hi-1])--hi;
-    *first=x+lo;
-    *length=hi-lo;
+    memcpy(next-4,input-4,(count+1)*4);
+    *prior=(const uint32_t*)old;
+    *incoming=(const uint32_t*)input;
+    return 1;
 }

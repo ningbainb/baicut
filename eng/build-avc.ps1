@@ -62,7 +62,7 @@ try {
         & $tar -xf $archive
         if($LASTEXITCODE){throw 'FFmpeg extraction failed'}
     }else{
-        & $tar -xf $archive 'ffmpeg-9.1/libavcodec/h264_slice.c' 'ffmpeg-9.1/libavcodec/h264dec.c' 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c'
+        & $tar -xf $archive 'ffmpeg-9.1/libavcodec/h264_slice.c' 'ffmpeg-9.1/libavcodec/h264dec.c' 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c' 'ffmpeg-9.1/libavcodec/hevc/cabac.c' 'ffmpeg-9.1/libavcodec/hevc/mvs.c'
         if($LASTEXITCODE){throw 'FFmpeg source refresh failed'}
     }
     if(!$WithoutSkipRuns){
@@ -83,6 +83,15 @@ $reuse=@'
         avctx->pix_fmt != AV_PIX_FMT_YUV420P || !avctx->opaque) {
         ff_h264_free_tables(h);
         h->context_initialized = 0;
+    } else {
+        extern int bc_avc_parking(const AVCodecContext *);
+        if (bc_avc_parking(avctx)) {
+            /* alloc_picture() lazily recreates this set as a unit. */
+            av_refstruct_pool_uninit(&h->qscale_table_pool);
+            av_refstruct_pool_uninit(&h->mb_type_pool);
+            av_refstruct_pool_uninit(&h->motion_val_pool);
+            av_refstruct_pool_uninit(&h->ref_index_pool);
+        }
     }
 '@
         if(!$decode.Contains($free)){throw 'Unexpected H.264 flush layout'}
@@ -115,6 +124,53 @@ function Set-CodecHook([string]$Text,[string]$Token,[string]$Replacement) {
     return $Text.Replace($Token,$Replacement)
 }
 $code+=[Environment]::NewLine+[IO.File]::ReadAllText("$src/ReferenceAvc.inc")
+# A frame worker never shares a live vector array with another picture.
+# Reuse only returned entries in FFmpeg's synchronized, ref-counted pools.
+# Share after the normal dimension reinitialization, like vp9.c.
+$avcSetup='    h->width_from_caller    = h1->width_from_caller;'
+$s=Set-CodecHook $s $avcSetup @'
+    if (h->context_initialized && h1->context_initialized &&
+        h->mb_width==h1->mb_width && h->mb_height==h1->mb_height &&
+        h->mb_stride==h1->mb_stride && h->b_stride==h1->b_stride &&
+        h1->qscale_table_pool && h1->mb_type_pool && h1->motion_val_pool && h1->ref_index_pool) {
+        av_refstruct_replace(&h->qscale_table_pool,h1->qscale_table_pool);
+        av_refstruct_replace(&h->mb_type_pool,h1->mb_type_pool);
+        av_refstruct_replace(&h->motion_val_pool,h1->motion_val_pool);
+        av_refstruct_replace(&h->ref_index_pool,h1->ref_index_pool);
+    }
+
+    h->width_from_caller    = h1->width_from_caller;
+'@
+$header=[IO.File]::ReadAllText("$src/SeekPrefix.h")+"`n"
+$code+="`n"+$header+[IO.File]::ReadAllText("$src/AvcPrefix.inc")+"`n"
+$admission=@'
+    sl->mb_skip_run = -1;
+
+    av_assert0(h->block_offset
+'@
+$s=Set-CodecHook $s $admission @'
+    BCSeekPrefix *bc_avc=bc_prefix_owner(avctx);
+    if(bc_avc && !bc_avc_admit(h,sl,bc_avc)){
+        atomic_store(&bc_avc->bad,1);return AVERROR_INVALIDDATA;
+    }
+    sl->mb_skip_run = -1;
+
+    av_assert0(h->block_offset
+'@
+$endRow=@'
+                if (sl->mb_y >= h->mb_height) {
+                    ff_tlog(h->avctx, "slice end %d %d\n",
+'@
+$s=Set-CodecHook $s $endRow @'
+                if(bc_avc && sl->mb_y>=BC_AVC_ROWS) {
+                    int done=bc_avc_band(h,sl,bc_avc);
+                    if(done<0){atomic_store(&bc_avc->bad,1);return AVERROR_INVALIDDATA;}
+                    if(done)goto finish;
+                    if(atomic_load(&bc_avc->full))bc_avc=NULL;
+                }
+                if (sl->mb_y >= h->mb_height) {
+                    ff_tlog(h->avctx, "slice end %d %d\n",
+'@
 $entry='    if (ff_decode_skip_all_pixels(avctx)) {'
 $s=Set-CodecHook $s $entry @'
     int bc_action=bc_avc_reference(h,0);
@@ -128,6 +184,103 @@ finish:
 '@
 $hevcFile=Join-Path $local 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c'
 $h=[IO.File]::ReadAllText($hevcFile)
+$hevcSetup=@'
+        if (l->sps != l0->sps) {
+            ret = set_sps(s, l, l0->sps);
+            if (ret < 0)
+                return ret;
+        }
+'@
+$share=@'
+        if (l->sps && l->sps==l0->sps && l0->tab_mvf_pool && l0->rpl_tab_pool) {
+            av_refstruct_replace(&l->tab_mvf_pool,l0->tab_mvf_pool);
+            av_refstruct_replace(&l->rpl_tab_pool,l0->rpl_tab_pool);
+        }
+'@
+$h=Set-CodecHook $h $hevcSetup ($hevcSetup+"`n"+$share)
+# The per-CTU table is an array of pointers into the slice-level rpl
+# allocation. Keep the pinned FFmpeg type in the sizeof expression.
+$h=Set-CodecHook $h 'ctb_count   * sizeof(RefPicListTab)' 'ctb_count * sizeof(*((HEVCFrame *)0)->rpl_tab)'
+$bins=Join-Path $local 'ffmpeg-9.1/libavcodec/hevc/cabac.c'
+[IO.File]::AppendAllText($bins,"`n"+[IO.File]::ReadAllText("$src/HevcBins.inc"),[Text.UTF8Encoding]::new($false))
+# Only a registered, isolated seek may enter the partial raster.
+$motion=Join-Path $local 'ffmpeg-9.1/libavcodec/hevc/mvs.c'
+$mv=Set-CodecHook ([IO.File]::ReadAllText($motion)) '    const HEVCFrame *ref = s->collocated_ref;' @'
+    extern int bc_hevc_temporal_available(int,int,int,int);
+    const HEVCFrame *ref=bc_hevc_temporal_available(x0,y0,nPbW,nPbH) ? s->collocated_ref : NULL;
+'@
+[IO.File]::WriteAllText($motion,$mv,[Text.UTF8Encoding]::new($false))
+$prefix=$header+[IO.File]::ReadAllText("$src/HevcPrefix.inc")
+$unit='static void hls_prediction_unit(HEVCLocalContext *lc,'
+$h=Set-CodecHook $h $unit ($prefix+"`n"+$unit)
+$h=Set-CodecHook $h '    if (current_mv.pred_flag & PF_L0) {' @'
+    if (bc_band) bc_motion(x0,y0,nPbW,nPbH,&current_mv);
+    if (current_mv.pred_flag & PF_L0) {
+'@
+$h=Set-CodecHook $h '    return hls_decode_entry(s, gb);' '    return bc_decode_band(s,gb,nal);'
+$clear=@'
+    memset(l->horizontal_bs, 0, l->bs_width * l->bs_height);
+    memset(l->vertical_bs,   0, l->bs_width * l->bs_height);
+    memset(l->cbf_luma,      0, sps->min_tb_width * sps->min_tb_height);
+    memset(l->is_pcm,        0, (sps->min_pu_width + 1) * (sps->min_pu_height + 1));
+'@
+$h=Set-CodecHook $h $clear '    if(!bc_prefix_owner(s->avctx))bc_filter_maps(l,sps,0,0);'
+$raster='static int hls_decode_entry(HEVCContext *s, GetBitContext *gb)'
+$h=Set-CodecHook $h $raster ([IO.File]::ReadAllText("$src/HevcSkip.inc")+"`n"+$raster)
+$loop='    while (more_data && ctb_addr_ts < sps->ctb_size) {'
+$h=Set-CodecHook $h $loop ("    BCHevcRun bc;`n    int bc_scan=!bc_band && bc_hevc_open_run(&bc,s,l);`n"+$loop)
+$first=@'
+        hls_decode_neighbour(lc, l, pps, sps, x_ctb, y_ctb, ctb_addr_ts);
+
+        ret = ff_hevc_cabac_init(lc, pps, ctb_addr_ts, slice_data, slice_size, 0);
+'@
+$fast=@'
+        if (bc_scan) {
+            int n=bc_hevc_run(&bc,lc,l,pps,x_ctb,y_ctb,ctb_addr_ts);
+            if (n) { ctb_addr_ts+=n; continue; }
+        }
+        if (bc_band && !bc_band->possible && !bc_band->provisional) {
+            int row=y_ctb>>5;
+            if(row>=BC_ROWS)return sps->ctb_size;
+            if((x_ctb>>5)>=BC_FRONT-row){
+                if(row==BC_ROWS-1)return sps->ctb_size;
+                ctb_addr_ts=(row+1)*sps->ctb_width;
+                continue;
+            }
+        }
+        hls_decode_neighbour(lc, l, pps, sps, x_ctb, y_ctb, ctb_addr_ts);
+
+        if (bc_band && !x_ctb) {
+            const int row=y_ctb>>5;
+            if(row==BC_ROWS) {
+                // Start downstream workers at the normal row barrier, but
+                // keep all output private until every remaining PU is checked.
+                bc_filter_maps(l,sps,BC_ROWS*32,0);
+                bc_band->provisional=1;
+                atomic_store(&bc_band->log->full,-s->poc);
+            }
+            const uint8_t *data=s->data+s->sh.offset[row];
+            int size=s->sh.size[row];
+            if(row && ff_init_cabac_decoder(&lc->cc,data,size)<0)return AVERROR_INVALIDDATA;
+            ret=ff_hevc_cabac_init(lc,pps,ctb_addr_ts,data,size,1);
+        } else ret=ff_hevc_cabac_init(lc,pps,ctb_addr_ts,slice_data,slice_size,0);
+'@
+$h=Set-CodecHook $h $first $fast
+$filter=@'
+        ff_hevc_hls_filters(lc, l, pps, x_ctb, y_ctb, ctb_size);
+    }
+
+    if (x_ctb + ctb_size >= sps->width &&
+'@
+$h=Set-CodecHook $h $filter @'
+        if (bc_scan) {
+            bc.plain[ctb_addr_rs]=bc_hevc_plain(l,sps,x_ctb,y_ctb);
+            bc_hevc_commit(&bc,lc,l,pps,x_ctb,y_ctb,ctb_addr_rs);
+        } else ff_hevc_hls_filters(lc, l, pps, x_ctb, y_ctb, ctb_size);
+    }
+
+    if (x_ctb + ctb_size >= sps->width &&
+'@
 $before='static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,'
 $h=Set-CodecHook $h $before ([IO.File]::ReadAllText("$src/ReferenceHevc.inc")+"`n"+$before)
 $h=Set-CodecHook $h '    s->poc               = s->sh.poc;' @'
@@ -164,10 +317,13 @@ $h=Set-CodecHook $h '    av_log(s->avctx, AV_LOG_DEBUG, "Decoded frame with POC'
     (Get-Item 'ffmpeg-9.1/libavcodec/h264_slice.c').LastWriteTimeUtc=[datetime]::UtcNow
     (Get-Item 'ffmpeg-9.1/libavcodec/h264dec.c').LastWriteTimeUtc=[datetime]::UtcNow
     (Get-Item 'ffmpeg-9.1/libavcodec/hevc/hevcdec.c').LastWriteTimeUtc=[datetime]::UtcNow
+    (Get-Item 'ffmpeg-9.1/libavcodec/hevc/mvs.c').LastWriteTimeUtc=[datetime]::UtcNow
+    (Get-Item 'ffmpeg-9.1/libavcodec/hevc/cabac.c').LastWriteTimeUtc=[datetime]::UtcNow
     & $bash -c ("cd build && make -j$Jobs libavcodec/libavcodec.a libavutil/libavutil.a > ../compile.log 2>&1")
     if($LASTEXITCODE){Get-Content compile.log -Tail 16;throw 'AVC build failed.'}
     $lib=Join-Path $output 'BaiCut.Avc.dll'
-    zig.exe cc -target x86_64-windows-gnu -O3 -s -shared -ffunction-sections -fdata-sections -I "$local/build" -I "$local/ffmpeg-9.1" "$src/BaiCutAvc.c" build/libavcodec/libavcodec.a build/libavutil/libavutil.a -lbcrypt -luser32 -ladvapi32 -lole32 -lshell32 -o $lib
+    $prefixEnabled=[int](!$WithoutSkipRuns)
+    zig.exe cc -target x86_64-windows-gnu "-DBC_ENABLE_PREFIX=$prefixEnabled" -O3 -s -shared -ffunction-sections -fdata-sections -I "$local/build" -I "$local/ffmpeg-9.1" "$src/BaiCutAvc.c" build/libavcodec/libavcodec.a build/libavutil/libavutil.a -lbcrypt -luser32 -ladvapi32 -lole32 -lshell32 -o $lib
     if($LASTEXITCODE){throw 'AVC link failed.'}
     [IO.File]::WriteAllText("$output/recipe.txt",$settings+[Environment]::NewLine+"WithoutSkipRuns=$($WithoutSkipRuns.IsPresent)")
     Copy-Item -LiteralPath $archive -Destination "$output/ffmpeg-9.1.tar.xz" -Force

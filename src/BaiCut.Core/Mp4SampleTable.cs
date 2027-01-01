@@ -142,6 +142,27 @@ public sealed class Mp4SampleTable
             key+(target-key-1)/step*step;
     }
 
+    // A scene change may refresh much of a sparse screen without an IDR.
+    // This bounds speculative work, never grants permission to omit a packet.
+    // Only the decoder can certify dependency coverage from the syntax itself.
+    public int PrefixCandidate(int first,int last) =>
+        first<0 || last<first || last>=SampleCount || (!Hevc && _prefix[5]!=66) // AVC Baseline
+        ? -1 : ProbePosition(_sizes.AsSpan(first,last-first+1),Hevc);
+
+    public static int ProbePosition(ReadOnlySpan<int> bytes,bool hevc=true)
+    {
+        if (bytes.Length is <64 or >512 || bytes[0]<=0) return -1;
+        long total=0;
+        for(int i=1;i<bytes.Length;i++)total+=bytes[i];
+        // CAVLC has a higher baseline cost on unchanged screen content.
+        // Demand an even closer size match to the IDR for that codec.
+        long floor=hevc?Math.Max(bytes[0]/2,6*total/(bytes.Length-1)):
+            Math.Max(3L*bytes[0]/5,5*total/(2*(bytes.Length-1)));
+        for(int i=bytes.Length-1;i>=48;i--)
+            if(bytes[i]>=floor)return i;
+        return -1;
+    }
+
     // Packet sizes only nominate a possible repeated closed GOP. Before
     // sharing decoder state, compare the complete compressed video payload.
     public int PacketLayout(int key)
@@ -173,6 +194,33 @@ public sealed class Mp4SampleTable
             if(!equal(left,right,bytes))return false;
         }
         return true;
+    }
+
+    public bool IsSync(int sample)=>Array.BinarySearch(_sync,sample)>=0;
+
+    // Each discontinuity must start at a sync sample. The MP4 flag alone
+    // is insufficient. ToAnnexB verifies every picture against the bitstream.
+    // Rejoin adjacent audio-only splits before testing the output frame grid.
+    public List<(int First,int Count)>? PacketCuts(EditSnapshot edit,int fps)
+    {
+        if(fps is not (30 or 60) || _scale!=(long)_delta*fps)return null;
+        int step=90000/fps;
+        var result=new List<(int,int)>();
+        for(int i=0;i<edit.Clips.Count;i++)
+        {
+            var cut=edit.Clips[i];
+            long length=cut.Length;
+            while(i+1<edit.Clips.Count && edit.Clips[i+1] is { } next &&
+                next.SourceId==cut.SourceId && next.Start==cut.Start+length)
+            {
+                length+=next.Length;
+                i++;
+            }
+            if(cut.Start<0 || length<=0 || cut.Start%step!=0 || length%step!=0 ||
+               cut.Start/step+length/step>SampleCount || !IsSync((int)(cut.Start/step)))return null;
+            result.Add(((int)(cut.Start/step),(int)(length/step)));
+        }
+        return result.Count>0?result:null;
     }
 
     public int GroupEnd(int key)

@@ -11,7 +11,27 @@
  * All nontrivial prediction, filtering, field, slice and format cases
  * remain in the unmodified path. Never read beyond a coded picture.
  */
-void bc_trim_strip(AVCodecContext *,AVFrame *,const AVFrame *,int *,int,int *);
+int bc_avc_strip(AVCodecContext *,AVFrame *,const AVFrame *,int,int,int,
+                 const uint32_t **,const uint32_t **);
+
+static inline void bc_avc_pixels(AVFrame *out,const H264Ref *ref,int x,int y,int count)
+{
+    for(int p=0;p<3;p++) {
+        int span=p?8:16;
+        int width=count*span;
+        int dst=out->linesize[p],src=ref->linesize[p];
+        const uint8_t *from=ref->data[p]+((size_t)y*src+x)*span;
+        uint8_t *to=out->data[p]+((size_t)y*dst+x)*span;
+        for(int j=0;j<span;j++) {
+            int pos=0;
+            for(;pos+64<=width;pos+=64)memcpy(to+pos,from+pos,64);
+            if(width-pos>=32){memcpy(to+pos,from+pos,32);pos+=32;}
+            if(width-pos>=16){memcpy(to+pos,from+pos,16);pos+=16;}
+            if(width-pos>=8)memcpy(to+pos,from+pos,8);
+            to+=dst;from+=src;
+        }
+    }
+}
 
 #include <emmintrin.h>
 
@@ -38,7 +58,8 @@ static inline void bc_clear_predictions(void *base, size_t size)
 static inline void bc_copy_pskip_run(const H264Context *h, H264SliceContext *sl)
 {
     if (sl->mb_skip_run <= 0 || sl->slice_type != AV_PICTURE_TYPE_P ||
-        sl->deblocking_filter || h->ps.pps->slice_group_count != 1 || FIELD_OR_MBAFF_PICTURE(h) || sl->list_count != 1 ||
+        sl->deblocking_filter || h->postpone_filter || h->ps.pps->slice_group_count != 1 ||
+        FIELD_OR_MBAFF_PICTURE(h) || sl->list_count != 1 ||
         sl->pwt.use_weight || sl->pwt.use_weight_chroma || h->pixel_shift ||
         !sl->prev_mb_skipped || !IS_SKIP(h->cur_pic.mb_type[sl->mb_xy]) ||
         sl->ref_cache[0][scan8[0]] != 0 ||
@@ -70,14 +91,18 @@ static inline void bc_copy_pskip_run(const H264Context *h, H264SliceContext *sl)
             return;
     }
 
-    int start = x, width = count;
-    bc_trim_strip(h->avctx, dst, ref->parent->f, &start, y, &width);
-    for (int plane = 0; width && plane < 3; ++plane) {
-        int span = plane ? 8 : 16;
-        for (int line = span*y; line < span*(y+1); ++line)
-            memcpy(dst->data[plane] + (size_t)line*dst->linesize[plane] + span*start,
-                   ref->data[plane] + (size_t)line*ref->linesize[plane] + span*start,
-                   span*width);
+    const uint32_t *old,*source;
+    if (!bc_avc_strip(h->avctx,dst,ref->parent->f,x,y,count,&old,&source))
+        bc_avc_pixels(dst,ref,x,y,count);
+    else if(memcmp(old,source,count*4)) {
+        // An unchanged island in the middle of a long run can cover
+        // most of a window. Do not rewrite the whole strip for its ends.
+        for(int i=0;i<count;) {
+            if(old[i]==source[i]){i++;continue;}
+            int first=i++;
+            while(i<count && old[i]!=source[i])++i;
+            bc_avc_pixels(dst,ref,x+first,y,i-first);
+        }
     }
 
     const int first = sl->mb_xy + 1;

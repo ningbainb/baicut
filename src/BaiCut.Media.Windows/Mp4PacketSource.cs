@@ -56,6 +56,16 @@ internal sealed class Mp4PacketSource : IDisposable
         return Mp4SampleTable.ToAnnexB(packet,key,Table.Hevc);
     }
 
+    // Expose only the current Annex B sample. The sink owns its own
+    // copy before the next packet can reuse this bounded buffer.
+    internal ArraySegment<byte> MuxPacket(int sample,bool key)
+    {
+        if(!Read(sample,key,out _,out int bytes,out _,out _))
+            throw new InvalidDataException("A closed GOP was expected.");
+        int skip=key?Table.Header.Length:0;
+        return new(_packet,skip,bytes-skip);
+    }
+
     internal bool Matches(int first,int other,Func<bool> cancelled,int limit=16*1024*1024)
     {
         const int block=64*1024;

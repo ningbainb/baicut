@@ -4,11 +4,20 @@ namespace BaiCut.Core;
 // restrictive: a new decoration or effect must not silently disappear.
 public static class ExportPlan
 {
-    public static bool Clean(EditSnapshot edit)=>
-        edit.Look==default && edit.Layers.Count==0 && edit.Dialogue.Cues.Count==0 &&
-        !edit.Sounds.Enabled && !edit.Keys.Enabled &&
-        edit.Clips.All(c=>c.Volume==1 && c.Caption==null && c.Regions==null && c.Spatial==null &&
+    // Keep this list positive. Any edit that paints a pixel or changes its
+    // time must still go through the composited export path.
+    private static bool PlainPictures(EditSnapshot edit)=>
+        edit.Look==default && edit.Dialogue.Cues.Count==0 && !edit.Keys.Enabled &&
+        edit.Clips.All(c=>c.Caption==null && c.Regions==null && c.Spatial==null &&
             c.Pointer==null && c.Finish==null && c.Inset==null);
+
+    public static bool SamePictures(EditSnapshot edit,Guid source)=>
+        PlainPictures(edit) && !edit.Sounds.Enabled && edit.Clips.All(c=>c.SourceId==source) &&
+        edit.Layers.All(l=>l.Card==null && l.MainStyle==null && l.Animation==null &&
+            l.Kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound);
+
+    public static bool Clean(EditSnapshot edit)=>
+        PlainPictures(edit) && !edit.Sounds.Enabled && edit.Layers.Count==0 && edit.Clips.All(c=>c.Volume==1);
 
     public static bool Identity(EditSnapshot edit,Guid source,long duration)
     {

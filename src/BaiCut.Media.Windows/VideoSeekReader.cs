@@ -23,6 +23,8 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern int bc_avc_begin(nint handle);
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
+    private static extern int bc_avc_prefix(nint handle,int frames);
+    [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern int bc_avc_park(nint handle);
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern nint bc_avc_anchor(nint handle,int step,long goal,int bytes);
@@ -41,7 +43,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern void bc_avc_close(nint handle);
 
-    private sealed record Descriptor(long Bytes,long Modified,bool Hevc,bool Hd,bool FullRange);
+    private sealed record Descriptor(long Bytes,long Modified,bool Hevc,bool Hd,bool FullRange,bool Exportable);
     private static readonly ConditionalWeakTable<VideoAsset,Descriptor> Descriptors=new();
     private IMFSourceReader? _demux;
     private IMFSourceReader Demux
@@ -72,11 +74,15 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         bool hd=native.GetUInt32(Keys.YuvMatrix,out uint matrix).Success && matrix!=0?
             matrix==(uint)VideoTransferMatrix.Bt709:_height>=720;
         bool full=native.GetUInt32(Keys.VideoNominalRange,out uint range).Success && range==1;
-        return new(file.Length,file.LastWriteTimeUtc.Ticks,hevc,hd,full);
+        bool exportable=(!native.GetUInt32(Keys.TransferFunction,out var transfer).Success || transfer<15) &&
+            (!native.GetUInt64(Keys.PixelAspectRatio,out var aspect).Success || (uint)aspect==(uint)(aspect>>32));
+        return new(file.Length,file.LastWriteTimeUtc.Ticks,hevc,hd,full,exportable);
     }
     private readonly int _width,_height;
     private readonly long _period;
-    private readonly bool _plane;
+    private readonly bool _plane, _exportable;
+    private int _nextExport=-1;
+    internal int Preroll {get;private set;}
     internal bool Hevc {get;}
     private nint _decoder;
     private bool _disposed,_checkedTable;
@@ -86,6 +92,9 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     internal bool Advancing=>Environment.TickCount64-Interlocked.Read(ref _progress)<140;
     internal int ReferenceDepth {get;private set;}=-1;
     internal int PacketDepth {get;private set;}=-1;
+    internal int RefreshDepth {get;private set;}=-1;
+    private int _failedCandidate=-1,_unsuitable;
+    private bool _prefixSupported;
     private byte[]? _restoreBuffer;
     public VideoAsset Source {get;}
     public bool Hd {get;}
@@ -113,6 +122,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             if(file.Length!=description.Bytes || file.LastWriteTimeUtc.Ticks!=description.Modified)
                 throw new IOException("The source changed while the editor was open.");
             Hevc=description.Hevc;Hd=description.Hd;FullRange=description.FullRange;
+            _exportable=description.Exportable;
             // Each background 4K frame thread retains its own decoding
             // workspace. Reserve the wider worker pool for user seeks.
             int threads=plane?1:compact?2:background?(Hevc && Environment.ProcessorCount>=12?4:3):
@@ -219,13 +229,29 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             int until=table.GroupEnd(first);
             int length=until-first;
             if(length<=(Hevc?24:72) || length>Mp4SampleTable.MaxChain)return null;
-            if(store.Finished(Source.Id,first)){first=until;continue;}
             if(abort())return false;
             int layout=table.PacketLayout(first);
-            // A thumbnail that has not been produced still needs a real decode.
-            bool needsThumbnail=wantsThumbnail?.Invoke(table.Frame(first).Stamp,table.Frame(until-1).End)==true;
-            if(!needsThumbnail && store.ShareGroup(Source.Id,first,layout,input,abort))
-            {first=until;continue;}
+            if(store.Finished(Source.Id,first) || store.ShareGroup(Source.Id,first,layout,input,abort))
+            {
+                // A missing filmstrip tile used to force a second complete
+                // index of an otherwise byte-identical group. Decode only
+                // the requested original sample using the verified entries.
+                if(thumbnail!=null && wantsThumbnail!=null &&
+                    wantsThumbnail(table.Frame(first).Stamp,table.Frame(until-1).End))
+                {
+                    for(int sample=first;sample<until;sample++)
+                    {
+                        var frame=table.Frame(sample);
+                        if(!wantsThumbnail(frame.Stamp,frame.End))continue;
+                        if(!FromTable(input,store,frame.Stamp,abort,ref _pageBuffer,
+                            (ptr,pitch,rows,_,_)=>thumbnail(new MappedSubresource(ptr,(uint)pitch,
+                                checked((uint)(pitch*rows*3/2))),frame.Stamp,frame.End)))
+                            return abort()?false:null;
+                    }
+                }
+                first=until;
+                continue;
+            }
             if(abort())return false;
             if(bc_avc_begin(_decoder)!=1)return null;
             try
@@ -309,12 +335,48 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                RestoreAndDecode(source,first,reference,last,cancelled,ref unpacked,emit))return true;
             if(cancelled() || armed && bc_avc_begin(_decoder)!=1)return false;
         }
+        if(!_plane && _unsuitable<2 && !cancelled())
+        {
+            int position=source.Table.PrefixCandidate(first,last);
+            if(position>0 && first+position!=_failedCandidate && BeginPrefix(PacketDepth+1))
+            {
+                if(DecodePackets(source,first,last,true,cancelled,ref unpacked,emit))
+                {
+                    RefreshDepth=bc_avc_prefix(_decoder,0);
+                    _prefixSupported=true;
+                    _unsuitable=0;
+                    return true;
+                }
+                if(cancelled())return false;
+                // A different GOP may refresh later. A failed attempt
+                // cannot turn off support already demonstrated by this file.
+                _failedCandidate=first+position;
+                if(!_prefixSupported)_unsuitable++;
+                if(bc_avc_begin(_decoder)!=1)return false;
+            }
+        }
+        return DecodePackets(source,first,last,false,cancelled,ref unpacked,emit);
+    }
+
+    private bool BeginPrefix(int frames)
+    {
+        // Older replaceable ABI 5 builds only support regular decoding.
+        try { if(bc_avc_prefix(_decoder,frames)==1)return true; }
+        catch(EntryPointNotFoundException) { }
+        _unsuitable=2;
+        return false;
+    }
+
+    private bool DecodePackets(Mp4PacketSource source,int first,int last,bool prefix,Func<bool> cancelled,
+        ref byte[]? unpacked,Action<nint,int,int,bool,bool> emit)
+    {
         for(int i=first;i<=last;i++)
         {
             Interlocked.Exchange(ref _progress,Environment.TickCount64);
             if(cancelled() || !source.Read(i,i==first,out var ptr,out int size,out long stamp,out long end))return false;
-            if(bc_avc_push(_decoder,ptr,size,stamp,(i==first?1:0)|(i==last?0:2),end-stamp)!=1)return false;
-            if(i==last)return Copy(stamp,end,cancelled,ref unpacked,emit);
+            long label=prefix?i-first:stamp;
+            if(bc_avc_push(_decoder,ptr,size,label,(i==first?1:0)|(i==last?0:2),prefix?1:end-stamp)!=1)return false;
+            if(i==last)return Copy(stamp,end,cancelled,ref unpacked,emit,label);
         }
         return false;
     }
@@ -324,7 +386,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     {
         Interlocked.Exchange(ref _progress,Environment.TickCount64);
         DirectPackets=false;
-        ReferenceDepth=PacketDepth=-1;
+        ReferenceDepth=PacketDepth=RefreshDepth=-1;
         if(cancelled())return false;
         PrepareTable();
         if(_packets!=null)
@@ -390,6 +452,40 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             if((flags&Invalid)!=0 || sample==null || !Push(sample,stamp,_period,n==0,0))break;
         }
         bc_avc_begin(_decoder); // flush pictures, retaining only the reusable pool
+    }
+
+    // Single-threaded MP4 export while recording on shared memory. Consume
+    // each access unit once, discard preroll before copying and upload only
+    // the selected original frame. Reject reordering or an uncertain PTS.
+    internal bool ReadExport(long tick,CancellationToken token,LocalFrames.Receive upload)
+    {
+        if(!_plane || !_exportable)return false;
+        PrepareTable();
+        if(_packets is not {} source || !source.Table.Locate(tick+50,out int key,out int last))return false;
+        bool restart=_nextExport<=key || _nextExport>last;
+        if(restart && bc_avc_begin(_decoder)!=1)return false;
+        int first=restart?key:_nextExport;
+        Preroll=last-first;
+        _nextExport=-1;
+        for(int i=first;i<=last;i++)
+        {
+            token.ThrowIfCancellationRequested();
+            if(!source.Read(i,i==key,out var p,out int count,out long at,out long end) ||
+                bc_avc_push(_decoder,p,count,at,i==key?1:0,end-at)!=1 ||
+                bc_avc_ready(_decoder,out long stamp,out _)!=1 || stamp!=at)return false;
+            if(i!=last)continue;
+            if(at>tick+50 || end<=tick+50)return false;
+            int size=checked(_width*_height*3/2);
+            var pixels=_pageBuffer??=GC.AllocateUninitializedArray<byte>(size,pinned:true);
+            if(!CopyReady(pixels,stamp))return false;
+            token.ThrowIfCancellationRequested();
+            Stamp=at;End=end;
+            upload(Marshal.UnsafeAddrOfPinnedArrayElement(pixels,0),_width,_height);
+            GC.KeepAlive(pixels);
+            _nextExport=i+1;
+            return true;
+        }
+        return false;
     }
 
     // Index in presentation order with the same decoder and bounded pool.

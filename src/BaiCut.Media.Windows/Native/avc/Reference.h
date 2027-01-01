@@ -3,7 +3,7 @@
 // No AVFrame, pointer, private FFmpeg struct or padding goes to disk.
 API uint8_t *bc_avc_anchor(BCReader *r, int step, int64_t at, int bytes)
 {
-    if (!r || r->armed || r->codec->thread_count > 8 ||
+    if (!r || r->prefix.count || r->armed || r->codec->thread_count > 8 ||
         (r->width | r->height) & 15) return NULL;
     int capacity=r->width*r->height*2;
     if (step) {

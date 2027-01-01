@@ -9,14 +9,19 @@
 #include <libavutil/frame.h>
 
 #include "PlanePool.h"
+#include "SeekPrefix.h"
+#ifndef BC_ENABLE_PREFIX
+#define BC_ENABLE_PREFIX 1
+#endif
 #define API __declspec(dllexport)
 typedef struct BCReader {
     BCPlanes surfaces; // first member, also used by the optional allocator
+    BCSeekPrefix prefix;
     AVCodecContext *codec;
     uint8_t *anchor;
     int armed, step, length;
     int64_t goal;
-    atomic_int invalid;
+    atomic_int invalid,parking;
     atomic_llong filled;
     AVPacket *packet;
     AVFrame *frame;
@@ -49,6 +54,7 @@ API BCReader *bc_avc_open_codec(int width, int height, int threads, int hevc)
     r->width = width;
     r->height = height;
     atomic_init(&r->invalid,0);
+    atomic_init(&r->parking,0);
     atomic_init(&r->filled,-1);
     r->codec = avcodec_alloc_context3(avc);
     r->frame = av_frame_alloc();
@@ -77,8 +83,40 @@ API int bc_avc_begin(BCReader *r)
     if (!r) return 0;
     av_frame_unref(r->frame);
     avcodec_flush_buffers(r->codec);
+    r->prefix.count=0;
     r->armed=0; // reuse one buffer for this edit burst
     return 1;
+}
+
+// This mode is opt-in and accepts one contiguous IDR-relative packet
+// sequence only. Partial pictures are private decoder inputs. No draining,
+// anchoring or copying one is permitted. A failure requires a fresh flush.
+BCSeekPrefix *bc_prefix_owner(AVCodecContext *ctx)
+{
+    BCReader *r=ctx->opaque;
+    return r && r->prefix.count ? &r->prefix : NULL;
+}
+
+API int bc_avc_prefix(BCReader *r,int frames)
+{
+    if(!r || r->armed)return 0;
+    BCSeekPrefix *p=&r->prefix;
+    if(!frames){
+        int full=p->count && !atomic_load(&p->bad) ? atomic_load(&p->full) : 0;
+        return full>0 ? full : 0;
+    }
+    if(!BC_ENABLE_PREFIX || p->count || frames<64 || frames>512 ||
+       (r->width&(r->codec->codec_id==AV_CODEC_ID_HEVC?31:15)) || (r->height&15) || !r->surfaces.pool)return 0;
+    p->w=r->width;p->h=r->height;p->count=frames;p->decoded=p->submitted=0;
+    atomic_init(&p->bad,0);
+    atomic_init(&p->full,0);
+    return 1;
+}
+
+int bc_avc_parking(const AVCodecContext *ctx)
+{
+    const BCReader *r=ctx->opaque;
+    return r && atomic_load(&r->parking);
 }
 
 // Release the expensive pixel allocations on idle. avcodec_flush_buffers
@@ -86,7 +124,11 @@ API int bc_avc_begin(BCReader *r)
 // Keep the reusable thread contexts and scratch tables for a later seek.
 API int bc_avc_park(BCReader *r)
 {
-    if (!bc_avc_begin(r)) return 0;
+    if (!r) return 0;
+    atomic_store(&r->parking,1);
+    int ok=bc_avc_begin(r);
+    atomic_store(&r->parking,0);
+    if (!ok) return 0;
     av_freep(&r->anchor);
     BCPlanes *a = &r->surfaces;
     if (a->pool) {
@@ -102,6 +144,13 @@ API int bc_avc_park(BCReader *r)
 API int bc_avc_push(BCReader *r, const uint8_t *data, int bytes, int64_t pts, int flags, int64_t duration)
 {
     if (!r || !data || bytes < 4 || bytes > 32*1024*1024 || pts < 0) return 0;
+    if(r->prefix.count){
+        if(pts!=r->prefix.submitted || pts>=r->prefix.count || atomic_load(&r->prefix.bad)){
+            atomic_store(&r->prefix.bad,1);
+            return 0;
+        }
+        r->prefix.submitted++;
+    }
     AVPacket *p = r->packet;
     if (av_new_packet(p, bytes) < 0) return 0;
     memcpy(p->data, data, bytes);
@@ -124,7 +173,7 @@ API int bc_avc_push(BCReader *r, const uint8_t *data, int bytes, int64_t pts, in
 // picture is exposed per demuxed access unit. Drain delayed frames at EOF.
 API int bc_avc_drain(BCReader *r, int first)
 {
-    if (!r) return -1;
+    if (!r || r->prefix.count) return -1;
     if (first && avcodec_send_packet(r->codec, NULL)<0) return -1;
     int result=avcodec_receive_frame(r->codec,r->frame);
     if (result==AVERROR_EOF || result==AVERROR(EAGAIN)) return 0;
@@ -133,7 +182,7 @@ API int bc_avc_drain(BCReader *r, int first)
 
 API int bc_avc_ready(BCReader *r, int64_t *pts, int64_t *duration)
 {
-    if (!r || !pts || !duration) return -1;
+    if (!r || r->prefix.count || !pts || !duration) return -1;
     AVFrame *f=r->frame;
     if (!f->data[0]) return 0;
     if (f->pts<0 || f->decode_error_flags || (f->flags&AV_FRAME_FLAG_CORRUPT)) return -1;
@@ -146,7 +195,8 @@ API int bc_avc_ready(BCReader *r, int64_t *pts, int64_t *duration)
 // an intermediate picture or a frame with a different presentation time.
 API int bc_avc_copy(BCReader *r, uint8_t *dst, int capacity, int64_t pts)
 {
-    if (!r || !dst || capacity < r->width * r->height * 3 / 2) return 0;
+    if (!r || !dst || capacity < r->width * r->height * 3 / 2 ||
+        (r->prefix.count && pts!=r->prefix.count-1)) return 0;
     AVFrame *f = r->frame;
     if (!f->data[0] || f->pts != pts) {
         if (avcodec_send_packet(r->codec, NULL) < 0) return 0;
@@ -155,6 +205,7 @@ API int bc_avc_copy(BCReader *r, uint8_t *dst, int capacity, int64_t pts)
             if (f->decode_error_flags || (f->flags & AV_FRAME_FLAG_CORRUPT)) return 0;
         } while (f->pts != pts);
     }
+    if (r->prefix.count && (atomic_load(&r->prefix.full)<=0 || atomic_load(&r->prefix.bad)))return 0;
     if (r->armed && (atomic_load(&r->invalid) ||
         (!r->step && (pts<=r->goal || atomic_load(&r->filled)!=r->goal)))) return 0;
     if (f->format != AV_PIX_FMT_YUV420P || f->width != r->width || f->height != r->height ||

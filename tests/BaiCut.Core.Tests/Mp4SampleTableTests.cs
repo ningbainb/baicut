@@ -130,6 +130,64 @@ public class Mp4SampleTableTests
     }
 
     [Fact]
+    public void PacketCutsRequireIndependentStartsAndDoNotRetainEditedVideo()
+    {
+        var table=Mp4SampleTable.Parse(Movie(),100,138,3840,2160);
+        var source=Guid.NewGuid();
+        EditClip Clip(long start,long length)=>new(Guid.NewGuid(),source,start,length);
+        var lengths=new Dictionary<Guid,long>{{source,4500}};
+        EditSnapshot Edit(params EditClip[] clips)=>new EditSession(lengths,clips,default).Current;
+        var split=Edit(Clip(0,1500),Clip(1500,1500) with {Volume=0},Clip(0,1500));
+        Assert.True(ExportPlan.SamePictures(split,source));
+        Assert.False(ExportPlan.Clean(split));
+        Assert.Equal(new[]{(0,2),(0,1)},table.PacketCuts(split,60));
+        Assert.Equal(new[]{(2,1)},table.PacketCuts(Edit(Clip(3000,1500)),60));
+        Assert.Null(table.PacketCuts(split,30));
+        Assert.Null(table.PacketCuts(Edit(Clip(1500,3000)),60));
+        Assert.Null(table.PacketCuts(Edit(Clip(0,3500)),60));
+        Assert.False(ExportPlan.SamePictures(split,Guid.NewGuid()));
+        Assert.False(ExportPlan.SamePictures(Edit(Clip(0,4500) with {Caption=new("必须渲染")}),source));
+        var track=new EditSession(source,4500);
+        track.SetLayer(new(Guid.NewGuid(),LayerType.Audio,0,4500));
+        Assert.True(ExportPlan.SamePictures(track.Current,source));
+        track.SetLayer(new(Guid.NewGuid(),LayerType.Video,0,4500));
+        Assert.False(ExportPlan.SamePictures(track.Current,source));
+    }
+
+    [Fact]
+    public void BaselineSceneMustStandOutFromBothDeltasAndTheKey()
+    {
+        var bytes=Enumerable.Repeat(45000,240).ToArray();
+        bytes[0]=150000;
+        bytes[47]=140000;
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes,false));
+        bytes[120]=135000;
+        Assert.Equal(120,Mp4SampleTable.ProbePosition(bytes,false));
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes,true));
+        bytes[0]=210000;
+        Assert.Equal(120,Mp4SampleTable.ProbePosition(bytes,false));
+        bytes[0]=230000;
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes,false));
+        Array.Fill(bytes,70000,0,120);
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes,false));
+    }
+
+    [Fact]
+    public void LargeSparsePayloadOnlyNominatesAPrefixAttempt()
+    {
+        var bytes=Enumerable.Repeat(1200,240).ToArray();
+        bytes[0]=42000;
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes));
+        bytes[125]=34000;
+        Assert.Equal(125,Mp4SampleTable.ProbePosition(bytes));
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes.AsSpan(0,125)));
+        Array.Fill(bytes,16000,1,113);
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(bytes));
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition([12,42,33,10]));
+        Assert.Equal(-1,Mp4SampleTable.ProbePosition(new int[513]));
+    }
+
+    [Fact]
     public void HevcRequiresCompleteParameterSetsAndClosedRandomAccess()
     {
         byte[] movie=Movie(hevc:true);

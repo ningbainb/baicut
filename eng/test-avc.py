@@ -36,6 +36,7 @@ create = bind("open_codec", P, I, I, I, I)
 close = bind("close", None, P)
 begin = bind("begin", I, P)
 park = bind("park", I, P)
+prefix = bind("prefix", I, P, I)
 push = bind("push", I, P, P, I, L, I, L)
 ready = bind("ready", I, P, ct.POINTER(L), ct.POINTER(L))
 drain = bind("drain", I, P, I)
@@ -50,7 +51,8 @@ patched = "WithoutSkipRuns=True" not in Path(lib._name).with_name("recipe.txt").
 def check(directory, label, width, height, generator, bframes, slices, hevc=False):
     fmt = "hevc" if hevc else "h264"
     file = directory / (label + "." + fmt)
-    params = f"keyint=35:min-keyint=35:scenecut=0:slices={slices}"
+    gop = 70 if label.endswith('-cut') else 35
+    params = f"keyint={gop}:min-keyint={gop}:scenecut=0:slices={slices}"
     if hevc:
         params += ":open-gop=0:log-level=error:pools=3:frame-threads=2"
     command("ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", generator,
@@ -122,6 +124,30 @@ def check(directory, label, width, height, generator, bframes, slices, hevc=Fals
                 submit(n, dependency=n != last)
             verify(position, last*10000)
         print(f"{label}: {decoded} sequential frames correct, 8 exact seeks correct")
+        if label.endswith("-cut") and patched:
+            # The first 64 pictures still depend on the true IDR. A caller
+            # must never obtain partial pixels, even via ready()/drain().
+            require(begin(ctx) and prefix(ctx, 64), "prefix packet order setup")
+            require(not push(ctx, raw, 8, 1, 1, 1), "noncontiguous prefix was accepted")
+            for count in (64, 70):
+                require(begin(ctx) and prefix(ctx, count), "cannot arm the isolated prefix")
+                for n in range(count):
+                    submit(n, dependency=n != count-1, clock=n)
+                require(ready(ctx, ct.byref(L()), ct.byref(L())) < 0 and drain(ctx, 0) < 0,
+                        "unverified partial frame exposed")
+                require(copy(ctx, frame, len(frame), count-3) == 0, "wrong prefix PTS")
+                if count == 64:
+                    require(copy(ctx, frame, len(frame), 63) == 0 and not prefix(ctx, 0),
+                            "unproven scene cut")
+                else:
+                    verify(69, 69)
+                    require(prefix(ctx, 0) == 64, "expected one complete refresh")
+            require(park(ctx), "prefix cleanup")
+            for n in range(18):
+                submit(n)
+            verify(17, 170000)
+            print(f"{label}: partial rejection, refresh and ordinary restart correct")
+            return
         # Build a reference from normal decode, release the pixel pool,
         # replace only the seed, then compare the newly decoded pictures
         # against the independent FFmpeg frame hashes above.
@@ -179,8 +205,19 @@ with tempfile.TemporaryDirectory(prefix="BaiCut-avc-") as folder:
     root = Path(folder)
     check(root, "screen", 3840, 2160, "color=c=0x203865:s=3840x2160:r=60,drawgrid=w=100:h=100:t=1:c=white@0.4[bg];"
           "testsrc2=s=512x288:r=60[fg];[bg][fg]overlay=x=900+850*sin(t*2.7):y=500+300*cos(t)", 0, 1)
+    check(root, "avc-cut", 1280, 720,
+          "color=c=0x13253a:s=1280x720:r=60,drawgrid=w=71:h=53:t=2:c=0x646464,"
+          "drawbox=c=0xffee28:t=fill:enable='gte(n,64)'", 0, 1)
     check(root, "multiple-slices", 640, 368, "testsrc2=s=640x368:r=60", 0, 4)
     check(root, "padded-height", 960, 540, "testsrc2=s=960x540:r=60", 0, 1)
     check(root, "reordered", 1280, 720, "testsrc2=s=1280x720:r=60", 3, 1)
+    # Skip runs next to moving, fractional-pixel and intra edges. Non-CTU
+    # aligned height exercises the partial bottom row and reference restores.
+    check(root, "hevc-scroll", 1408, 784,
+          "color=c=0x51637b:s=1408x784:r=60,drawgrid=w=98:h=61:t=3:c=white@0.6[bg];"
+          "testsrc2=s=276x164:r=60[fg];[bg][fg]overlay=x=610+500*sin(t*6):y=310+298*cos(t*5)", 0, 1, True)
+    check(root, "hevc-cut", 1280, 720,
+          "color=c=0x13253a:s=1280x720:r=60,drawgrid=w=71:h=53:t=2:c=0x646464,"
+          "drawbox=c=0xffee28:t=fill:enable='gte(n,64)'", 0, 1, True)
     check(root, "hevc-main", 960, 544, "testsrc2=s=960x544:r=60", 0, 1, True)
     check(root, "hevc-reordered", 1280, 720, "testsrc2=s=1280x720:r=60", 3, 1, True)
