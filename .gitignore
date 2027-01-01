@@ -43,5 +43,6 @@ artifacts/
 *.download
 Models/
 .wrangler/
+/feedback/wrangler.local.jsonc
 .dev.vars
 .dev.vars.*

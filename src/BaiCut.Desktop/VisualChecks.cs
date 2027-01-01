@@ -17,6 +17,11 @@ internal sealed partial class RecorderWindow
                 await Inspection.SaveAsync(_root, folder, name);
             }
 
+            if(File.Exists(Path.Combine(folder,"support.bench")))
+            {
+                await UpdateWindow.InspectAsync(this,folder);
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"bubble.bench")))
             {
                 _camera=true;

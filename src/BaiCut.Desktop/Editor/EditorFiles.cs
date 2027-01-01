@@ -616,6 +616,7 @@ internal sealed partial class EditorWindow
             var content = Rail(16, true);
             content.Children.Add(report); content.Children.Add(progress);
             var running = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "正在导出", Content = content, CloseButtonText = "取消导出" };
+            using var exportSignal=AppUpdates.BeginExport();
             using var cancel = _exportCancel = new CancellationTokenSource();
             // Avoid a second 4K seek graph and background indexing behind a modal.
             ParkPreview(true);
@@ -700,8 +701,33 @@ internal sealed partial class EditorWindow
                 }
                 catch (Exception) { copy.Content = Copy("剪贴板忙，请重试", 12, Text); }
             }, 146, height: 32, fill: Well);
-            if (codec.SelectedIndex != 2) info.Children.Add(copy);
-            var result = await new ContentDialog
+            var metrics=new Dictionary<string,string>{
+                ["stage"]="export",["durationMs"]=((long)(duration*1000)).ToString(),
+                ["elapsedMs"]=((long)timer.Elapsed.TotalMilliseconds).ToString(),
+                ["segments"]=range.Clips.Count.ToString(),["overlays"]=range.Layers.Count.ToString(),
+                ["subtitles"]=range.Dialogue.Cues.Count.ToString(),
+                ["acceleration"]=acceleration.IsChecked==true?"on":"off"
+            };
+            string? gpu=null;
+            if(codec.SelectedIndex!=2)
+            {
+                var dimensions=EditorMedia.Size(range,_assets,limits[resolution.SelectedIndex]);
+                metrics["width"]=dimensions.Width.ToString();metrics["height"]=dimensions.Height.ToString();
+                metrics["codec"]=codec.SelectedIndex==1?"HEVC":"H264";
+                metrics["fps"]=fps.SelectedIndex==0?"30":"60";
+                metrics["mode"]=stage.Name.Contains("原画快剪")?"passthrough":
+                    stage.Name.Contains("硬件编码")?"hardware":stage.Name.Contains("兼容编码")?"software":"unknown";
+                const string d3d="D3D11 合成 · ";
+                if(stage.Name.StartsWith(d3d,StringComparison.Ordinal))gpu=stage.Name[d3d.Length..].Split('\n')[0];
+            }
+            _exportContext=new("export",metrics,gpu);
+            bool feedback=false;
+            ContentDialog? completed=null;
+            var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+            if(codec.SelectedIndex!=2)buttons.Children.Add(copy);
+            buttons.Children.Add(Word("反馈此问题","反馈本次导出",()=>{feedback=true;completed?.Hide();},122,height:32,fill:Well));
+            info.Children.Add(buttons);
+            completed = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
                 Title = "导出完成",
@@ -709,12 +735,27 @@ internal sealed partial class EditorWindow
                 PrimaryButtonText = "播放视频",
                 SecondaryButtonText = "在文件夹中显示",
                 CloseButtonText = "完成"
-            }.ShowAsync();
+            };
+            var result=await completed.ShowAsync();
+            if(feedback){_dialog=false;OpenFeedback();return;}
             if (result == ContentDialogResult.Primary) Process.Start(new ProcessStartInfo(output) { UseShellExecute = true });
             else if (result == ContentDialogResult.Secondary) Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", output } });
         }
         catch (OperationCanceledException) { Notify("已取消导出。"); }
-        catch (Exception ex) { Notify("导出失败。" + ex.Message); }
+        catch (Exception ex)
+        {
+            _exportContext=FeedbackContext.Error("export","export",ex.HResult);
+            Notify("导出失败。"+ex.Message+" 可在剪辑设置中反馈。");
+            if(!_closed&&Program.Inspect==null)
+            {
+                try{
+                    var failed=new ContentDialog{XamlRoot=_root.XamlRoot,Title="导出失败",
+                        Content="原片和工程保留。可以查看错误代码、反馈此问题，或稍后重试。",
+                        PrimaryButtonText="反馈此问题",CloseButtonText="关闭"};
+                    if(await failed.ShowAsync()==ContentDialogResult.Primary){_dialog=false;OpenFeedback();}
+                }catch(Exception){ /* The owner may already have closed. */ }
+            }
+        }
         finally
         {
             _dialog = false;

@@ -54,6 +54,7 @@ static BOOL g_noStart = FALSE;
 static BOOL g_noStartMenu = FALSE;
 static BOOL g_uninstall = FALSE;
 static BOOL g_isolated = FALSE;
+static BOOL g_fromApp = FALSE;
 static const WCHAR *const payload[] = {
 #include "payload.inc"
 };
@@ -157,9 +158,96 @@ static void EnsureParentW(const WCHAR *file) {
     if (slash) { *slash = 0; EnsureDirTreeW(parent); }
 }
 
-// Stage, backup and live files share a volume. Only the compiled manifest can be
-// replaced. Keep old files available until the final (uninstaller) rename succeeds.
-static BOOL CommitPayloadW(const WCHAR *stage, const WCHAR *dest, BOOL update, BOOL *restored) {
+// Only this dedicated, profile-free child can be terminated on timeout. It
+// reports readiness after creating a real WinUI window and pumping its dispatcher.
+static BOOL CheckRuntimeW(const WCHAR *dest) {
+    WCHAR exe[MAX_PATH], args[MAX_PATH + 64];
+    if (!SafeTargetW(dest, L"App\\BaiCut.exe", exe)) return FALSE;
+    // Shell error dialogs (including the 16-bit compatibility dialog for a
+    // truncated apphost) must never block an unattended transaction.
+    DWORD kind = 0;
+    if (!GetBinaryTypeW(exe, &kind) || kind != SCS_64BIT_BINARY) return FALSE;
+    if (swprintf(args, ARRAYSIZE(args), L"\"%ls\" --baicut-update-probe", exe) <= 0) return FALSE;
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {0};
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    UINT previous = GetErrorMode();
+    SetErrorMode(previous | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    BOOL suppress = GetEnvironmentVariableW(L"DOTNET_DISABLE_GUI_ERRORS", NULL, 0) == 0;
+    if (suppress) SetEnvironmentVariableW(L"DOTNET_DISABLE_GUI_ERRORS", L"1");
+    BOOL created = CreateProcessW(exe, args, NULL, NULL, FALSE, 0, NULL, dest, &si, &pi);
+    if (suppress) SetEnvironmentVariableW(L"DOTNET_DISABLE_GUI_ERRORS", NULL);
+    SetErrorMode(previous);
+    if (!created) return FALSE;
+    CloseHandle(pi.hThread);
+    DWORD status = WaitForSingleObject(pi.hProcess, 45000), code = 1;
+    if (status == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+    else {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    CloseHandle(pi.hProcess);
+    return code == 73;
+}
+
+// For an interactive upgrade only, also watch the requested normal launch.
+// The profile-free probe already proved UI readiness. A user who closes the
+// recorder normally is successful; never terminate a real user process.
+static BOOL StartRecorderW(const WCHAR *dest) {
+    WCHAR exe[MAX_PATH], args[MAX_PATH + 3];
+    if (!SafeTargetW(dest, L"App\\BaiCut.exe", exe)) return FALSE;
+    if (swprintf(args, ARRAYSIZE(args), L"\"%ls\"", exe) <= 0) return FALSE;
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {0};
+    if (!CreateProcessW(exe, args, NULL, NULL, FALSE, 0, NULL, dest, &si, &pi)) return FALSE;
+    CloseHandle(pi.hThread);
+    DWORD code = 0;
+    if (WaitForSingleObject(pi.hProcess, 3500) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+
+// Use the same per-user marker as the app. No trace, hardware details or media
+// are collected. Isolated installation tests never touch the user's preferences.
+static void RecordOutcomeW(BOOL failed) {
+    WCHAR local[MAX_PATH], dir[MAX_PATH], file[MAX_PATH];
+    if (g_isolated || FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, local)) ||
+        !SafeTargetW(local, L"BaiCut\\Updates", dir)) return;
+    EnsureDirTreeW(dir);
+    if (!SafeTargetW(dir, L"rollback", file)) return;
+    char version[96];
+    int n = WideCharToMultiByte(CP_UTF8, 0, APP_VERSION, -1, version, sizeof(version), NULL, NULL);
+    if (n <= 1) return;
+    if (!failed) {
+        char previous[96]; DWORD bytes = 0;
+        HANDLE f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f == INVALID_HANDLE_VALUE) return;
+        BOOL match = ReadFile(f, previous, sizeof(previous), &bytes, NULL) &&
+            bytes == (DWORD)(n - 1) && memcmp(previous, version, bytes) == 0;
+        CloseHandle(f);
+        if (match) DeleteFileW(file);
+        return;
+    }
+    HANDLE f = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD written;
+        WriteFile(f, version, (DWORD)(n - 1), &written, NULL);
+        CloseHandle(f);
+    }
+}
+
+static BOOL RestoreFileW(const WCHAR *from, const WCHAR *to) {
+    for (int tries = 0; ; ++tries) {
+        if (MoveFileW(from, to)) return TRUE;
+        DWORD error = GetLastError();
+        if (tries == 12 || (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED)) return FALSE;
+        Sleep(80);
+    }
+}
+
+// Keep the full displaced payload on the same volume until the new build is responsive.
+static BOOL CommitPayloadW(const WCHAR *stage, const WCHAR *dest, BOOL update, BOOL launchAfter, BOOL *restored, BOOL *startupFailed) {
     const size_t count = ARRAYSIZE(payload) + 1;
     BOOL old[ARRAYSIZE(payload) + 1] = { FALSE };
     BOOL placed[ARRAYSIZE(payload) + 1] = { FALSE };
@@ -186,7 +274,16 @@ static BOOL CommitPayloadW(const WCHAR *stage, const WCHAR *dest, BOOL update, B
         if (!MoveFileW(src, dst)) break;
         placed[i] = TRUE;
     }
-    if (i == count) { DeleteTreeW(backup); return TRUE; }
+    if (i == count) {
+        if (update) SetStatusAsync(L"正在验证新版启动与界面响应…", 84);
+        if (!update || (CheckRuntimeW(dest) && (!launchAfter || StartRecorderW(dest)))) {
+            DeleteTreeW(backup);
+            return TRUE;
+        }
+        *startupFailed = TRUE;
+        SetStatusAsync(L"新版未能启动，正在恢复旧版…", 86);
+        i = count - 1;
+    }
 
     // Including i is important: the old file may already be in the backup.
     for (size_t n = i + 1; n > 0; --n) {
@@ -195,7 +292,7 @@ static BOOL CommitPayloadW(const WCHAR *stage, const WCHAR *dest, BOOL update, B
         const WCHAR *entry = j == count - 1 ? L"Uninstall.exe" : payload[j];
         if (!SafeTargetW(stage, entry, src) || !SafeTargetW(dest, entry, dst) ||
             !SafeTargetW(backup, entry, saved) ||
-            (placed[j] && !MoveFileW(dst, src)) || (old[j] && !MoveFileW(saved, dst))) {
+            (placed[j] && !RestoreFileW(dst, src)) || (old[j] && !RestoreFileW(saved, dst))) {
             *restored = FALSE; // Never remove an unreturned original.
         }
     }
@@ -318,6 +415,10 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
     BOOL update = SafeTargetW(installDir, L"Uninstall.exe", uninstaller) &&
         GetFileAttributesW(uninstaller) != INVALID_FILE_ATTRIBUTES &&
         SafeTargetW(installDir, L"BaiCut.exe", target) && GetFileAttributesW(target) != INVALID_FILE_ATTRIBUTES;
+    // The caller exits normally after launching setup. Do not race that exit.
+    if (g_fromApp) {
+        for (int tries = 0; tries < 80 && InUseW(installDir); ++tries) Sleep(125);
+    }
     BOOL ok = wcslen(installDir) > 3 && !InUseW(installDir) &&
         SafeTargetW(installDir, L"Uninstall.exe", uninstaller) &&
         (update || GetFileAttributesW(uninstaller) == INVALID_FILE_ATTRIBUTES);
@@ -373,11 +474,13 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
          CopyRangeToFile(hSelf, 0, footer.offset, stub);
     CloseHandle(hSelf);
     SetStatusAsync(L"正在安装到目标目录…", 76);
-    BOOL restored = TRUE;
-    ok = ok && !InUseW(installDir) && CommitPayloadW(stageDir, installDir, update, &restored);
+    BOOL restored = TRUE, startupFailed = FALSE;
+    ok = ok && !InUseW(installDir) && CommitPayloadW(stageDir, installDir, update, launchAfter, &restored, &startupFailed);
+    if (update && (ok || startupFailed || g_fromApp)) RecordOutcomeW(!ok);
     DeleteTreeW(stageDir);
     if (!ok) {
-        wcsncpy(errOut, restored ? L"安装未完成。请关闭占用文件的程序并检查可用空间后重试。"
+        wcsncpy(errOut, startupFailed && restored ? L"新版启动检查未通过，已恢复旧版。您的工程与录制未更改。"
+                          : restored ? L"安装未完成。请关闭占用文件的程序并检查可用空间后重试。"
                                 : L"安装未完成。请保留安装目录下的 .baicut-recovery 备份并检查文件占用。", errCap - 1);
         CoUninitialize();
         return FALSE;
@@ -418,7 +521,7 @@ static BOOL PerformInstall(const WCHAR *installDir, BOOL mkDesktop, BOOL mkStart
     if (!g_isolated) RegisterUninstaller(installDir, uninstallExe, iconPath);
     SetStatusAsync(L"安装完成！", 100);
 
-    if (launchAfter) {
+    if (launchAfter && !update) {
         ShellExecuteW(NULL, L"open", recExe, NULL, installDir, SW_SHOWNORMAL);
     }
     CoUninitialize();
@@ -644,6 +747,7 @@ static void ParseArgs(LPWSTR cmdLine) {
         else if (_wcsicmp(argv[i], L"/NODESKTOP") == 0) g_noDesktop = TRUE;
         else if (_wcsicmp(argv[i], L"/NOSTART") == 0) g_noStart = TRUE;
         else if (_wcsicmp(argv[i], L"/ISOLATED") == 0) g_isolated = TRUE;
+        else if (_wcsnicmp(argv[i], L"/FROMAPP=", 9) == 0 && wcstoul(argv[i]+9, NULL, 10)) g_fromApp = TRUE;
         else if (_wcsicmp(argv[i], L"/NOSTARTMENU") == 0) g_noStartMenu = TRUE;
         else if (_wcsnicmp(argv[i], L"/DIR=", 5) == 0) {
             wcsncpy(g_installDir, argv[i] + 5, MAX_PATH - 1);
@@ -670,7 +774,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nSho
 
     if (g_silent) {
         WCHAR err[256] = {0};
-        return PerformInstall(g_installDir, !g_noDesktop, !g_noStartMenu, !g_noStart, err, 256) ? 0 : 1;
+        BOOL installed = PerformInstall(g_installDir, !g_noDesktop, !g_noStartMenu, !g_noStart, err, 256);
+        if (!installed && g_fromApp) RecordOutcomeW(TRUE);
+        return installed ? 0 : 1;
     }
 
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_PROGRESS_CLASS };

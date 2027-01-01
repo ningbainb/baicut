@@ -1,239 +1,212 @@
 using System.Diagnostics;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Windows.Graphics;
-using Windows.UI;
 
 namespace BaiCut.Desktop;
 
 internal sealed partial class UpdateWindow : Window
 {
-    private static UpdateWindow? _active;
-    internal static bool IsOpen => _active != null;
-    private readonly Window _owner;
-    private readonly Func<string?> _block;
-    private readonly StackPanel _body = new() { Spacing = 16, Margin = new Thickness(24, 20, 24, 22) };
-    private readonly TextBlock _status = new() { FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _detail = new() { FontSize = 13, Opacity = .78, TextWrapping = TextWrapping.Wrap, LineHeight = 20 };
-    private readonly ProgressBar _bar = new() { Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed };
-    private readonly Button _action = new() { MinWidth = 108, CornerRadius = new CornerRadius(9) };
-    private readonly Button _later = new() { Content = "关闭", MinWidth = 72, CornerRadius = new CornerRadius(9) };
-    private readonly CheckBox _auto = new() { Content = "每天空闲时自动检查更新", IsChecked = AppUpdates.Automatic, FontSize = 13 };
-    private readonly HyperlinkButton _notes = new() { Content = "发行说明 ↗", FontSize = 13, Padding = new Thickness(0, 4, 0, 4) };
-    private readonly CancellationTokenSource _stop = new();
-    private bool _closed, _busy;
+    private readonly ProgressBar _bar=new(){Minimum=0,Maximum=100};
+    private TextBlock? _detail;
+    private bool _busy,_checked,_canPause,_hasError;
+    private volatile bool _paused;
     private BaiCutRelease? _next;
     private string? _package;
+    private string _title="检查更新",_message="仅从 GitHub 查询已发布的 Windows 版本。";
+    private string _stage="check";
+    private int _code;
+    private CancellationTokenSource? _operation;
 
-    internal static void Open(Window owner, bool dark, Func<string?> block)
+    private void Status(string title,string text,bool error=false)
     {
-        if (_active != null) { _active.Activate(); return; }
-        var view = _active = new UpdateWindow(owner, dark, block);
-        view.Activate();
-        _ = view.Run();
+        _title=title;_message=text;_hasError=error;
+        if(!_closed && _page==Page.Update)Draw();
     }
 
-    private UpdateWindow(Window owner, bool dark, Func<string?> block)
+    private UIElement UpdatePanel()
     {
-        _owner = owner;
-        _block = block;
-        Title = "BaiCut 更新";
-        BaiCutBrand.Apply(this);
-        var screen = Native.WorkArea(WinRT.Interop.WindowNative.GetWindowHandle(owner));
-        var dpi = Native.GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96d;
-        int width = Math.Min(screen.Width, (int)(468 * dpi));
-        int height = Math.Min(screen.Height, (int)(392 * dpi));
-        AppWindow.MoveAndResize(new RectInt32(Program.Inspect == null ? screen.Left + (screen.Width - width) / 2 : -5000,
-            Program.Inspect == null ? screen.Top + (screen.Height - height) / 2 : -2800, width, height));
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-            presenter.IsMaximizable = presenter.IsResizable = false;
-
-        SolidColorBrush Fill(byte value) => new(Color.FromArgb(255, value, value, value));
-        var surface = new ScrollViewer
+        var card=Stack(9);
+        var info=Stack(3);
+        info.Children.Add(Text("当前版本  "+AppUpdates.Current+"  ·  "+AppUpdates.LastChecked,12,false,Dim));
+        info.Children.Add(Text(_title,18,true));
+        var headline=new Grid{ColumnSpacing=14};
+        headline.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        headline.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+        Place(headline,new Border{Background=Paper,Width=45,Height=45,CornerRadius=new(12),Child=Icon(
+            _hasError?"\uE7BA":_package!=null?"\uE73E":"\uE895",_hasError?Amber:Blue,21)});
+        Place(headline,info,1);
+        card.Children.Add(headline);
+        _detail=Text(_message,13,false,_hasError?Amber:Dim);card.Children.Add(_detail);
+        if(_busy)
         {
-            RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
-            Background = Fill(dark ? (byte)30 : (byte)247), Content = _body
-        };
-        Content = surface;
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13 };
-        top.Children.Add(BaiCutBrand.Logo(50));
-        var heading = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        heading.Children.Add(new TextBlock { Text = "BaiCut", FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
-        heading.Children.Add(new TextBlock { Text = $"当前版本  {AppUpdates.Current}  ·  {(AppStorage.Portable ? "便携版" : "Windows x64")}", FontSize = 12, Opacity = .70 });
-        top.Children.Add(heading);
-        _body.Children.Add(top);
-        var info = new StackPanel { Spacing = 8 };
-        info.Children.Add(_status);
-        info.Children.Add(_detail);
-        info.Children.Add(_bar);
-        _body.Children.Add(new Border
+            if(_bar.Parent is Panel previous)previous.Children.Remove(_bar);
+            _bar.IsIndeterminate=!_canPause;
+            card.Children.Add(_bar);
+        }
+        _body.Children.Add(Card(card,true));
+        void Setting(string name,string help,bool current,Func<bool,bool> change)
         {
-            Background = Fill(dark ? (byte)45 : (byte)255), Child = info, CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(17, 15, 17, 15), MinHeight = 115
-        });
-        var controls = new StackPanel { Spacing = 1 };
-        controls.Children.Add(_auto);
-        controls.Children.Add(new TextBlock
+            var lines=Stack(2);lines.Children.Add(Text(name,14,true));lines.Children.Add(Text(help,12,false,Dim));
+            _body.Children.Add(Pair(lines,Toggle(name,current,b=>{
+                var ok=change(b);Draw();
+                if(!ok)Hint("无法写入设置，请检查数据目录权限。");
+            })));
+        }
+        Setting("每天空闲时检查更新","同一版本每天最多提醒一次。",AppUpdates.Automatic,AppUpdates.SetAutomatic);
+        if(!AppStorage.Portable&&AppUpdates.Automatic)
         {
-            Text = "只查询 GitHub 公开版本。下载和安装都由你确认。",
-            FontSize = 12, Opacity = .7, TextWrapping = TextWrapping.Wrap
-        });
-        _body.Children.Add(controls);
-        var buttons = new Grid();
-        buttons.Children.Add(_notes);
-        _notes.HorizontalAlignment = HorizontalAlignment.Left;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        _action.Background = Fill(dark ? (byte)245 : (byte)23);
-        _action.Foreground = Fill(dark ? (byte)20 : (byte)255);
-        actions.Children.Add(_later);
-        actions.Children.Add(_action);
-        buttons.Children.Add(actions);
-        _body.Children.Add(buttons);
-        _notes.Click += (_, _) =>
+            Setting("空闲时自动下载","仅下载已验证的版本，录制或导出时暂停。",AppUpdates.AutoStage,AppUpdates.SetAutoStage);
+            if(AppUpdates.AutoStage)
+                Setting("退出录制条时自动安装","仅在主动退出、无其他窗口或任务且复核通过时安装。",AppUpdates.AutoInstall,AppUpdates.SetAutoInstall);
+        }
+        if(AppUpdates.LastFailure is {} bad && BaiCutRelease.SupportedVersion(bad))
         {
-            try { using var page = Process.Start(new ProcessStartInfo(_next?.Notes ?? BaiCutRelease.Releases) { UseShellExecute = true }); }
-            catch { _detail.Text = "无法启动浏览器。请访问 baicut.1521003.xyz 查看版本。"; }
-        };
-        _action.Click += (_, _) => _ = Run();
-        _later.Click += (_, _) => Close();
-        _auto.Click += (_, _) =>
+            _body.Children.Add(Text("上次升级 "+bad+" 未完成，已暂停此版本的自动重试。",13,false,Amber));
+            _body.Children.Add(Button("反馈升级回退",()=>ReportUpdate("rollback"),link:true,glyph:"\uE939"));
+        }
+        if(_hasError)_body.Children.Add(Button("反馈此次问题",()=>ReportUpdate(_stage),link:true,glyph:"\uE939"));
+        _body.Children.Add(new Border{Height=1,Background=Line});
+        if(_next!=null)
         {
-            if (!AppUpdates.SetAutomatic(_auto.IsChecked == true))
+            _body.Children.Add(Text("这次更新了什么",15,true));
+            var notes=Text(_next.Changes.Length==0?"暂无摘要，可打开发行说明查看详情。":_next.Changes,13,false,Dim);
+            notes.LineHeight=22;
+            _body.Children.Add(notes);
+        }
+        else _body.Children.Add(WithIcon("\uEA18",AppStorage.Portable?
+            "只下载便携 ZIP，解压到新目录，原有 Data 和 Recordings 保持不变。":
+            "下载及安装前复核版本、签名清单和文件摘要。安装程序未做 Windows 代码签名。"));
+        var notesButton=Button("发行说明",()=>{
+            try{Launch(_next?.Notes??BaiCutRelease.Releases);}
+            catch{Hint("无法启动浏览器，请访问 baicut.1521003.xyz。");}
+        },link:true,glyph:"\uE8A7");
+        var controls=Stack(8,true);
+        if(_busy)
+        {
+            if(_canPause)controls.Children.Add(Button(_paused?"继续":"暂停",()=>{_paused=!_paused;Draw();}));
+            controls.Children.Add(Button("取消",()=>_operation?.Cancel()));
+        }
+        else
+        {
+            bool download=_next!=null&&_package==null;
+            if(_next!=null)
             {
-                _auto.IsChecked = AppUpdates.Automatic;
-                _detail.Text = "无法保存偏好，请检查数据目录的写入权限。";
+                var later=Button("稍后提醒",()=>{AppUpdates.RemindLater(_next);Close();});
+                controls.Children.Add(later);
             }
-        };
-        _owner.Closed += OnOwnerClosed;
-        Closed += (_, _) =>
+            var action=_next==null?"重新检查":download?AppStorage.Portable?"下载 ZIP":"下载更新":
+                AppStorage.Portable?"打开文件夹":"退出并安装";
+            controls.Children.Add(Button(action,()=>_=RunUpdate(),true));
+        }
+        if(_compact)
         {
-            _owner.Closed -= OnOwnerClosed;
-            _closed = true;
-            _active = null;
-            _stop.Cancel();
-            if (!_busy) _stop.Dispose();
-        };
+            var column=Stack(4);column.Children.Add(notesButton);column.Children.Add(controls);return column;
+        }
+        return Pair(notesButton,controls);
     }
 
-    private void OnOwnerClosed(object sender, WindowEventArgs args) => Close();
-
-    private void Status(string title, string description)
+    private void ReportUpdate(string stage)
     {
-        _status.Text = title;
-        _detail.Text = description;
+        var data=new Dictionary<string,string>{{"stage",stage}};
+        if(stage!="rollback")data["code"]=unchecked((uint)_code).ToString();
+        UseContext(new("update",data,null,stage=="rollback"?"上次升级未完成，当前仍在使用旧版。":null));
+        Navigate(Page.Feedback);
     }
 
-    private void Idle()
+    private async Task RunUpdate()
     {
-        _bar.IsIndeterminate = false;
-        _bar.Visibility = Visibility.Collapsed;
-        _later.Content = "关闭";
-        _action.IsEnabled = true;
-        _action.Content = _next == null ? "重新检查" : _package == null ? "下载安装包" :
-            AppStorage.Portable ? "另行安装" : "退出并安装";
-    }
-
-    private async Task Run()
-    {
-        if (_busy || _closed) return;
-        _busy = true;
-        _bar.Visibility = Visibility.Visible;
-        _bar.IsIndeterminate = true;
-        _action.IsEnabled = false;
-        _action.Content = "请稍候";
-        _later.Content = "取消";
-        var token = _stop.Token;
+        if(_busy||_closed||Program.Inspect!=null)return;
+        _busy=true;_canPause=false;_paused=false;
+        _operation=CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        var token=_operation.Token;
         try
         {
-            if (_next == null)
+            if(_next==null)
             {
-                if (!BaiCutRelease.SupportedVersion(AppUpdates.Current))
+                _stage="check";_checked=true;
+                if(!BaiCutRelease.SupportedVersion(AppUpdates.Current))
+                {Status("开发构建","请从发行说明选择公开版本。");return;}
+                Status("正在检查更新…","正在向 GitHub 查询可用版本。");
+                _next=await AppUpdates.Check(token);
+                if(_closed)return;
+                if(_next==null){Status("已是最新版本","当前通道暂无更高版本。");return;}
+                var cached=Path.Combine(AppUpdates.Staging,_next.Name);
+                if(File.Exists(cached))
                 {
-                    Status("开发构建", "请从发行说明选择公开版本。");
-                    return;
+                    try
+                    {
+                        using var verified=await UpdateClient.OpenVerified(_next,cached,token);
+                        _package=cached;
+                    }
+                    catch(IOException){}catch(InvalidDataException){}
                 }
-                Status("正在检查更新…", "正在向 GitHub 查询 Windows 版本。");
-                _next = await AppUpdates.Check(token);
-                if (_closed) return;
-                if (_next == null) Status("已是最新版本", "当前通道暂无更高版本。");
-                else Status("发现新版本  " + _next.Version,
-                    $"Windows x64  ·  {_next.Size / 1048576d:F1} MiB。下载后将核对 SHA-256。" +
-                    (AppStorage.Portable ? "这是独立安装版，不会升级便携目录。" : "当前安装包未签名。"));
+                Status((_package==null?"发现新版本  ":"已下载并校验  ")+_next.Version,
+                    $"{(_next.Portable?"便携 ZIP":"Windows 安装包")} · {_next.Size/1048576d:F2} MiB · 已验签更新清单 · 程序未签名");
             }
-            else if (_package == null)
+            else if(_package==null)
             {
-                Status("正在下载更新", "正在连接加速线路…");
-                var progress = new Progress<Transfer>(p =>
-                {
-                    if (_closed || !_busy || _package != null) return;
-                    _bar.IsIndeterminate = false;
-                    _bar.Value = 100d * p.Received / p.Total;
-                    _detail.Text = $"{(p.Official ? "GitHub 直连" : "加速下载")}  ·  {p.Received / 1048576d:F1} / {p.Total / 1048576d:F1} MiB";
+                _stage="download";_canPause=true;_bar.Value=0;
+                Status("正在下载更新","优先从 GitHub 下载。");
+                var progress=new Progress<Transfer>(p=>{
+                    if(_closed||!_busy||!_canPause)return;
+                    _bar.Value=100d*p.Received/p.Total;
+                    _message=$"{(p.Official?"GitHub 直连":"官网加速")}  ·  {p.Received/1048576d:F1} / {p.Total/1048576d:F1} MiB";
+                    if(_page==Page.Update&&_detail!=null)_detail.Text=_message;
                 });
-                _package = await UpdateClient.Public.Download(_next, AppUpdates.Staging, progress, token);
-                if (_closed) return;
-                Status("校验通过  ·  " + _next.Version, AppStorage.Portable ?
-                    "这是未签名的 Windows 安装版。会打开安装向导，便携版本身和数据保持原样。" :
-                    "请保存工程并关闭其他 BaiCut 窗口。确认后将退出并打开安装向导，Windows 可能提示发布者未知。");
+                var media=DispatcherQueue.CreateTimer();
+                media.Interval=TimeSpan.FromMilliseconds(650);
+                media.Tick+=(_,_)=>{
+                    if(_closed||_page!=Page.Update||_detail==null)return;
+                    _detail.Text=_paused?"下载已暂停。":EditorMedia.RecordingActive||AppUpdates.Exporting?"正在录制或导出，等待任务结束。":_message;
+                };
+                media.Start();
+                try{_package=await AppUpdates.Stage(_next,progress,token,()=>_paused);}
+                finally{media.Stop();_canPause=false;}
+                Status("校验通过  ·  "+_next.Version,_next.Portable?
+                    "请将 ZIP 解压到新目录，保留旧目录的 Data 和 Recordings。":
+                    "先保存工程并关闭其他窗口，确认后将退出并安装。安装包未做 Windows 代码签名。");
             }
             else
             {
-                if (_block() is { } reason) { Status("暂时不能安装", reason); return; }
-                Status("正在复核安装包…", "请稍候。");
-                using var verified = await UpdateClient.OpenVerified(_next, _package, token);
-                if (_closed) return;
-                if (AppUpdates.StartSetup(_package, _block) is { } message)
+                _stage="verify";
+                if(!_next.Portable&&_block() is {} reason){Status("暂时不能安装",reason);return;}
+                Status("正在复核版本…","确认此版本未撤回，且文件与已签名的摘要一致。");
+                await AppUpdates.ConfirmRelease(_next,token);
+                using var verified=await UpdateClient.OpenVerified(_next,_package,token);
+                token.ThrowIfCancellationRequested();
+                if(_closed)return;
+                if(_next.Portable)
                 {
-                    Status("暂时不能安装", message);
-                    return;
+                    using var process=Process.Start(new ProcessStartInfo("explorer.exe"){ArgumentList={"/select,",_package},UseShellExecute=true});
+                    Status("便携包已就绪","已打开下载目录。解压到新文件夹后使用。");return;
                 }
-                Close();
-                if (!AppStorage.Portable) _owner.Close();
+                _stage="install";
+                if(AppUpdates.StartSetup(_package,_block) is {} message){Status("暂时不能安装",message);return;}
+                Close();_owner.Close();
             }
         }
-        catch (Exception) when (_closed) { }
-        catch (InvalidDataException)
+        catch(Exception)when(_closed){}
+        catch(OperationCanceledException)when(token.IsCancellationRequested)
+        {Status("操作已取消","当前版本和工程保持不变。");}
+        catch(InvalidDataException ex)
         {
-            _package = null;
-            _next = null;
-            Status("无法验证更新", "版本信息不完整，或文件与 GitHub 校验值不符。没有运行安装包。");
+            _package=null;_next=null;_code=ex.HResult;
+            Status("更新验证未通过","版本可能已撤回、过期，或签名和文件摘要不匹配。未启动安装。",true);
         }
-        catch (Exception ex)
+        catch(Exception ex)
         {
-            if (_package != null && ex is FileNotFoundException or DirectoryNotFoundException) _package = null;
-            Status(_next == null ? "检查暂未完成" : _package == null ? "下载未完成" : "未能启动安装程序",
-                ex is IOException or UnauthorizedAccessException ? "请检查磁盘空间和写入权限，再重试。" :
-                "当前版本不受影响。可以稍后重试，也可以从发行说明获取安装包。");
+            _code=ex.HResult;
+            if(ex is FileNotFoundException or DirectoryNotFoundException)_package=null;
+            Status("更新未完成",ex is IOException or UnauthorizedAccessException?
+                "请检查磁盘空间、文件占用和写入权限。":"请检查网络后重试，也可以手动查看发行说明。",true);
         }
         finally
         {
-            _busy = false;
-            if (_closed) _stop.Dispose();
-            else Idle();
+            _busy=false;_canPause=false;
+            _operation.Dispose();_operation=null;
+            if(!_closed&&_page==Page.Update)Draw();
         }
     }
-
-#if BAICUT_DIAGNOSTICS
-    internal static async Task InspectAsync(Window owner, string folder)
-    {
-        if (!BaiCutRelease.SupportedVersion(AppUpdates.Current)) throw new InvalidDataException("Missing app version");
-        var view = new UpdateWindow(owner, false, () => "blocked");
-        try
-        {
-            view.Status("已是最新版本", "当前通道暂无更高版本。");
-            view.Idle();
-            view.Activate();
-            await Task.Delay(280);
-            await Inspection.SaveAsync((FrameworkElement)view.Content, folder, "updates");
-            if (AppUpdates.StartSetup("invalid", () => null) == null) throw new InvalidOperationException();
-            if (!AppUpdates.SetAutomatic(false) || AppUpdates.Automatic || !AppUpdates.SetAutomatic(true) || !AppUpdates.Automatic)
-                throw new InvalidOperationException("Update preference");
-        }
-        finally { view.Close(); }
-    }
-#endif
 }

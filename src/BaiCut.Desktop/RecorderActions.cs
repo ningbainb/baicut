@@ -255,6 +255,7 @@ internal sealed partial class RecorderWindow
                 _takeTitle="";
                 _last=clip;
                 _metrics=DescribeTake(clip);
+                _lastTakeContext=CaptureSummary(clip);
                 _flow.Complete();
             }
         }

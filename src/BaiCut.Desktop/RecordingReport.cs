@@ -12,6 +12,26 @@ internal sealed partial class RecorderWindow
     // window names, pointer data, audio, frame pixels or per-frame history.
     private sealed record TakeMetrics(string Format,string Adapter,(string Key,string Value)[] Rows,string Details);
     private TakeMetrics? _metrics;
+    private FeedbackContext? _lastTakeContext;
+    private void OpenRecorderFeedback()
+    {
+        if(_session!=null)return;
+        Dismiss();
+        UpdateWindow.Feedback(this,Dark,UpdateBlock,_lastTakeContext??new("record"));
+    }
+
+    private static FeedbackContext CaptureSummary(RecordedClip clip)
+    {
+        var duration=clip.Duration.TotalMilliseconds;
+        return new("record",new()
+        {
+            ["width"]=clip.Size.Width.ToString(),["height"]=clip.Size.Height.ToString(),
+            ["codec"]=clip.Encoding.Codec==CaptureCodec.Hevc?"HEVC":"H264",
+            ["actualFps"]=((int)Math.Round(clip.Submitted*1000/Math.Max(duration,1))).ToString(),
+            ["gapMs"]=((long)Math.Max(0,Math.Round(clip.MaxSourceGapMs))).ToString(),
+            ["drops"]=clip.Dropped.ToString(),["durationMs"]=((long)Math.Max(0,duration)).ToString()
+        },clip.Adapter);
+    }
 
     private static TakeMetrics DescribeTake(RecordedClip clip)
     {
@@ -66,7 +86,8 @@ internal sealed partial class RecorderWindow
         Place(card,TextSlot("静止画面也可能产生长间隔。",318,20,11.5,Secondary),20,y+11);
         Place(card,TextSlot("可到剪辑台「标记 → 检查长帧」定位回看。",318,20,11.5,Secondary),20,y+31);
         var label=Label("复制性能数据",12.5,Accent,600);
-        Place(card,Key(label,318,33,"复制性能数据，不含路径和窗口标题",()=>
+        Place(card,Key(Label("反馈这次录制",12.5,Accent,600),148,33,"反馈这次录制",OpenRecorderFeedback,Wash,Well,9,false),190,y+58);
+        Place(card,Key(label,160,33,"复制性能数据，不含路径和窗口标题",()=>
         {
             try
             {

@@ -129,6 +129,12 @@ internal sealed partial class RecorderWindow : Window
         _bottom = work.Bottom - Px(50);
         if (Program.Inspect == null) PrepareFirstUse();
         Render(false);
+        if(Program.UpdateProbe)
+        {
+            AppWindow.Show(false);
+            _ = VerifyFirstFrame();
+            return;
+        }
         Activate();
         _outline = null;
         ShapeWindow(_to);
@@ -162,6 +168,24 @@ internal sealed partial class RecorderWindow : Window
             }
         }
 #endif
+    }
+
+    private async Task VerifyFirstFrame()
+    {
+        try
+        {
+            // Only signal success after startup, composition, layout and scheduled
+            // dispatcher continuations succeeded. This branch never enters recording.
+            for(int attempt=0;attempt<150&&(!_root.IsLoaded||_root.ActualWidth==0);attempt++)
+                await Task.Delay(40);
+            if(!_root.IsLoaded||_bar==null||_bar.ActualWidth<=0||_root.XamlRoot==null||
+                !File.Exists(Path.Combine(AppContext.BaseDirectory,"Assets","BaiCut.png")))
+                throw new InvalidDataException();
+            await Task.Delay(650);
+            Environment.ExitCode=73;
+        }
+        catch{Environment.ExitCode=1;}
+        finally{Quit();}
     }
 
     private int Px(double value) => (int)Math.Round(value * _scale);
@@ -463,14 +487,23 @@ internal sealed partial class RecorderWindow : Window
         Phase is not (RecorderPhase.Idle or RecorderPhase.Review)
             ? "录制、保存或恢复正在进行。请等任务结束后再安装。" : null;
 
-    private void Quit()
+    private bool _quitting;
+    private async void Quit()
     {
-        if (_closing) return;
+        if (_closing||_quitting) return;
         if (_session != null)
         {
             _closeAfterSave = true;
             Stop();
             return;
+        }
+        if(!_closeAfterSave&&Program.Inspect==null&&AppUpdates.AutoInstall)
+        {
+            _quitting=true;
+            try { await AppUpdates.TryApplyOnExit(UpdateBlock); }
+            catch { /* Updating is optional. */ }
+            finally { _quitting=false; }
+            if(_closing||_session!=null||UpdateBlock()!=null)return;
         }
         _closing = true;
         Close();

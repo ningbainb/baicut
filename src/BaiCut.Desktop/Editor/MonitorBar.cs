@@ -275,17 +275,18 @@ internal sealed partial class EditorWindow
             var silence = new Slider { Header = "保留短停顿，压缩超过此毫秒数的停顿", Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
             var save=new CheckBox{Content="自动保存工程到项目库或当前文件",IsChecked=_autoSave};
             var snap = new CheckBox { Content = "时间线自动吸附", IsChecked = _snapping };
-            bool openUpdates = false;
+            bool openUpdates = false,openFeedback=false;
             bool openWhisperDialog = false;
             bool openQwenDialog = false;
             ContentDialog? dialog = null;
-            var updates = Matrix([-1, 6, 98]);
+            var updates = Matrix([-1, 6, 98, 6, 72]);
             Put(updates, Copy("BaiCut  " + AppUpdates.Current, 12.5, Text, 590));
             Put(updates, Word(AppUpdates.Available ? "发现新版本" : "检查更新", "检查 BaiCut 更新", () =>
             {
                 openUpdates = true;
                 dialog?.Hide();
             }, 0, height: 27, fill: AppUpdates.Available ? Tint : Well), 2);
+            Put(updates,Word("反馈","问题反馈与进度",()=>{openFeedback=true;dialog?.Hide();},0,height:27,fill:Well),4);
             panel.Children.Add(updates);
             if(File.Exists(Path.Combine(AppContext.BaseDirectory,"BaiCut.Avc.dll")))
                 panel.Children.Add(Copy("原画解码使用 FFmpeg 9.1 · LGPL 2.1 或更高版本",11.5,Sub,530));
@@ -311,6 +312,7 @@ internal sealed partial class EditorWindow
             dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "剪辑设置", Content = new ScrollViewer { Content = panel, MaxHeight = 470 }, PrimaryButtonText = "保存", SecondaryButtonText = "AI 设置", CloseButtonText = "取消" };
             var result = await dialog.ShowAsync();
             if (openUpdates) { _dialog = false; OpenUpdates(); return; }
+            if (openFeedback) { _dialog=false;OpenFeedback();return; }
             if (openWhisperDialog) { _dialog = false; await EnsureSpeechModelAsync(); return; }
             if (openQwenDialog) { _dialog = false; await EnsureLanguageModelAsync(); return; }
             if (result == ContentDialogResult.Secondary) { _dialog = false; await AISettings(); return; }

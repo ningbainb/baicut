@@ -170,7 +170,8 @@ internal sealed partial class RecorderWindow
         TitleRow(card, "录制设置", Dismiss);
         Place(card, Key(Label(AppUpdates.Available ? "新版本" : "更新", 12, TextInk, 590), 59, 26, "检查 BaiCut 更新",
             () => { Dismiss(); UpdateWindow.Open(this, Dark, UpdateBlock); }, Well), 96, 15);
-        Place(card, Key(Label("使用帮助  F1", 12, Accent, 580), 92, 26, "使用帮助  F1", OpenRecorderHelp, Wash), 164, 15);
+        Place(card, Key(Label("反馈", 12, TextInk, 580), 46, 26, "问题反馈", OpenRecorderFeedback, Well), 159, 15);
+        Place(card, Key(Label("帮助", 12, Accent, 580), 48, 26, "使用帮助  F1", OpenRecorderHelp, Wash), 210, 15);
         void Setting(int y,string icon,string name,string detail,bool active,Action open)
         {
             var row=Row(288,40);
@@ -444,6 +445,10 @@ internal sealed partial class RecorderWindow
         label.TextLineBounds = TextLineBounds.Full;
         label.MaxLines = 3;
         Place(card, label, 20, 54);
+        Place(card, Key(Label("反馈问题", 12, Accent, 580), 88, 33, "反馈此次录制问题", () =>
+        {
+            Dismiss();UpdateWindow.Feedback(this,Dark,UpdateBlock,new("record",new(){["stage"]="record"}));
+        },Wash,Well,10),20,115);
         Place(card, Key(Label("知道了", 13, Inverse, 600), 78, 33, "知道了", Dismiss, Accent, Accent, 10, false), 231, 115);
         return card;
     }

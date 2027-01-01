@@ -1,0 +1,15 @@
+{
+  "name": "baicut-feedback",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "baicut-feedback.1521003.xyz", "custom_domain": true }],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "152100329", "simple": { "limit": 12, "period": 60 } }
+  ],
+  "d1_databases": [
+    { "binding": "INBOX", "database_name": "baicut-feedback", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ]
+}

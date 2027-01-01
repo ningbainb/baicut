@@ -11,6 +11,14 @@
   <img src="images/live.png" width="42%" alt="录制期间可以标记、暂停或停止">
 </p>
 
+## Alpha 29 本机体验 · 私密反馈
+
+在录制条点「… → 反馈」，或在项目库、剪辑设置里找「问题反馈」。刚完成导出或遇到错误时，可以从当前任务打开反馈页。展开可选摘要，确认要分享哪些数据。预览后再提交，默认不会附加设备信息或任务摘要。
+
+<img src="images/support-feedback.png" width="720" alt="反馈编辑页，设备与导出摘要均未勾选，使用合成示例">
+
+回执保存在当前 Windows 用户下。进「我的反馈」点「刷新进度」，一次可查最近 50 条。收到修复版本时可转到更新页。未收到确认时，刷新后仍是「待确认」可用同一回执重试。移除本机回执会失去查询能力。远端记录的处理和删除请看[反馈说明](support.md)。
+
 ## Alpha 28 设备自检
 
 [下载设备自检包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip) · [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip.sha256) · [自愿反馈](https://github.com/ningbainb/baicut/issues/new?template=hardware.yml)
@@ -210,6 +218,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x
 </details>
 
 ### 软件内更新
+
+**Alpha 29 本机体验**　安装版默认空闲检查，可分别开启自动下载和退出录制条时自动安装。录制或导出会暂停下载，有未保存的工作或其他窗口占用时暂缓安装。请先备份工程，核对更新摘要后再操作。便携版只提供经校验的 ZIP，需解压到新目录。两个版本都会复核发布者签名清单和文件摘要。
+
+<img src="images/support-updates.png" width="720" alt="新版更新面板示例，空闲自动下载默认关闭">
+
+**Alpha 28 公开版**
 
 在录制条点「… → 更新」。剪辑时，在项目库左侧或「剪辑设置」点「检查更新」。安装版每天在空闲时向 GitHub 查询一次公开版本。取消勾选「每天空闲时自动检查更新」即可只在需要时手动检查。更新检查不发送录屏、字幕、工程或文件路径。
 

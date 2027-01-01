@@ -9,6 +9,7 @@ internal static class Program
 {
     internal static string? Inspect { get; private set; }
     internal static bool Editing { get; private set; }
+    internal static bool UpdateProbe { get; private set; }
     internal static int StudioMode { get; private set; }
     internal static string? EditorPath { get; private set; }
     internal static string? EditorCheck { get; private set; }
@@ -20,12 +21,20 @@ internal static class Program
     private static RecorderApp? _app;
     internal static void Trace(string s)
     {
-        if (Inspect != null) File.AppendAllText(Path.Combine(Inspect, "trace.txt"), s + Environment.NewLine);
+        if (Inspect != null && !UpdateProbe) File.AppendAllText(Path.Combine(Inspect, "trace.txt"), s + Environment.NewLine);
     }
 
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--baicut-update-probe"])
+        {
+            // Exercise the real WinUI startup in an empty, never-saved profile. Do not
+            // contend with another user's recorder, acquire input devices or show a tour.
+            UpdateProbe=true;
+            Inspect=Path.Combine(Path.GetTempPath(),"BaiCut-Readiness-"+Guid.NewGuid().ToString("N"));
+            Environment.ExitCode=1;
+        }
         if (args is [var dropped] && dropped.EndsWith(".dogscproject", StringComparison.OrdinalIgnoreCase) && Directory.Exists(dropped))
             args = ["--editor", Path.Combine(Path.GetFullPath(dropped), "project.json")];
         if (args is ["--editor",var folder] && folder.EndsWith(".dogscproject", StringComparison.OrdinalIgnoreCase) && Directory.Exists(folder))
@@ -62,7 +71,7 @@ internal static class Program
             else if (args is ["--editor", "--camera-device"]) StudioMode = 2;
             else if (args.Length == 2) EditorPath = args[1];
         }
-        else if (args.Length == 1 && File.Exists(args[0]))
+        else if (!UpdateProbe && args.Length == 1 && File.Exists(args[0]))
         {
             Editing = true;
             EditorPath = Path.GetFullPath(args[0]);
@@ -119,6 +128,7 @@ internal static class Program
     internal static void Failure(Exception error)
     {
         Environment.ExitCode = 1;
+        if (UpdateProbe) return;
         if (Inspect is not null)
         {
             File.WriteAllText(Path.Combine(Inspect, "failure.txt"), error.ToString());

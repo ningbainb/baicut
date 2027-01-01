@@ -82,7 +82,7 @@ internal sealed partial class RecorderWindow
 
     private Canvas RecorderHelp()
     {
-        var card = Row(302, 248);
+        var card = Row(302, 288);
         TitleRow(card, "使用帮助", Dismiss);
         void Item(int y, string icon, string label, Action click)
         {
@@ -101,7 +101,8 @@ internal sealed partial class RecorderWindow
             else { _sheet = Sheet.None; Toast("请从完整解压的目录打开《快速上手》"); }
         });
         Item(170, "logo", "重播开场动画", () => FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark, true));
-        Place(card, TextSlot("在剪辑台按 F1 可重看剪辑演示。", 267, 22, 12, Secondary), 19, 214);
+        Item(210, "window", "问题反馈与处理进度", OpenRecorderFeedback);
+        Place(card, TextSlot("在剪辑台按 F1 可重看剪辑演示。", 267, 22, 12, Secondary), 19, 254);
         return card;
     }
 

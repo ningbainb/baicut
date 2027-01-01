@@ -8,7 +8,7 @@ namespace BaiCut.Desktop;
 internal readonly record struct Transfer(bool Official, long Received, long Total);
 
 /// <summary>Only GitHub supplies the expected digest. The edge serves bytes only.</summary>
-internal sealed class UpdateClient(HttpClient http)
+internal sealed class UpdateClient(HttpClient http, bool preferGitHub=false)
 {
     internal static UpdateClient Public { get; } = new(new HttpClient(new SocketsHttpHandler
     {
@@ -19,9 +19,9 @@ internal sealed class UpdateClient(HttpClient http)
     {
         Timeout = Timeout.InfiniteTimeSpan,
         DefaultRequestHeaders = { { "User-Agent", "BaiCut-Windows-Updater" } }
-    });
+    }, preferGitHub:true);
 
-    internal async Task<BaiCutRelease?> Check(string installed, CancellationToken token)
+    internal async Task<BaiCutRelease?> Check(string installed, CancellationToken token, bool portable=false)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
@@ -30,10 +30,10 @@ internal sealed class UpdateClient(HttpClient http)
         if (response.StatusCode != HttpStatusCode.OK) throw new HttpRequestException("Release feed unavailable");
         await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, limit.Token).ConfigureAwait(false);
         var json = await response.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false);
-        return BaiCutRelease.Find(json, installed);
+        return BaiCutRelease.Find(json, installed, portable);
     }
 
-    internal async Task<string> Download(BaiCutRelease release, string folder, IProgress<Transfer>? progress, CancellationToken token)
+    internal async Task<string> Download(BaiCutRelease release, string folder, IProgress<Transfer>? progress, CancellationToken token, Func<bool>? paused=null)
     {
         Directory.CreateDirectory(folder);
         var destination = Path.Combine(folder, release.Name);
@@ -47,14 +47,15 @@ internal sealed class UpdateClient(HttpClient http)
             catch (InvalidDataException) { /* replace only after a valid new download */ }
         }
 
+        bool direct=preferGitHub||release.Portable;
         try
         {
-            await TransferFile(false).ConfigureAwait(false);
+            await TransferFile(direct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (!token.IsCancellationRequested &&
+        catch (Exception ex) when (!release.Portable && !token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidDataException or OperationCanceledException or HttpIOException)
         {
-            await TransferFile(true).ConfigureAwait(false);
+            await TransferFile(!direct).ConfigureAwait(false);
         }
         return destination;
 
@@ -64,6 +65,7 @@ internal sealed class UpdateClient(HttpClient http)
             string temp = Path.Combine(folder, $"{release.Name}.{Guid.NewGuid():N}.part");
             try
             {
+                while(paused?.Invoke()==true)await Task.Delay(600,token).ConfigureAwait(false);
                 progress?.Report(new(official, 0, release.Size));
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromMinutes(20));
@@ -85,6 +87,11 @@ internal sealed class UpdateClient(HttpClient http)
                         long count = 0, lastReport = 0;
                         while (true)
                         {
+                            if(paused?.Invoke()==true)
+                            {
+                                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                                do { await Task.Delay(600,deadline.Token).ConfigureAwait(false); } while(paused());
+                            }
                             idle.CancelAfter(timeout);
                             int n = await source.ReadAsync(bytes.AsMemory(), idle.Token).ConfigureAwait(false);
                             if (n == 0) break;

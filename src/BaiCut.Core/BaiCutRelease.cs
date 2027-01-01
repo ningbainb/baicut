@@ -14,11 +14,14 @@ public sealed partial record BaiCutRelease
     public string Version { get; }
     public long Size { get; }
     public string Sha256 { get; }
-    public string Name => $"BaiCut-{Version}-Setup-win-x64.exe";
+    public bool Portable { get; private init; }
+    public string Changes { get; private init; } = "";
+    private string Proof { get; init; } = "";
+    public string Name => Portable ? $"BaiCut-{Version}-portable-win-x64.zip" : $"BaiCut-{Version}-Setup-win-x64.exe";
     public string Notes => $"{Releases}/tag/v{Version}";
     private string Path => $"releases/download/v{Version}/{Name}";
     public string Official => $"{Repo}/{Path}";
-    public string Accelerated => Website + Path;
+    public string Accelerated => Portable ? Official : Website + Path;
 
     private BaiCutRelease(string version, long size, string sha256) =>
         (Version, Size, Sha256) = (version, size, sha256);
@@ -46,7 +49,7 @@ public sealed partial record BaiCutRelease
 
     // Use /releases, not /releases/latest, so an alpha can discover another alpha.
     // Derive both download URLs locally. Never accept an arbitrary redirect from metadata.
-    public static BaiCutRelease? Find(ReadOnlyMemory<byte> data, string installed)
+    public static BaiCutRelease? Find(ReadOnlyMemory<byte> data, string installed, bool portable = false)
     {
         if (Rank(installed) is not { } best) return null;
         using var document = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 16 });
@@ -69,6 +72,7 @@ public sealed partial record BaiCutRelease
         if (newest == null) return null;
         if (!selected.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException();
+        var (notes, proof) = SplitNotes(String(selected, "body") ?? "");
         foreach (var asset in assets.EnumerateArray())
         {
             if (asset.ValueKind != JsonValueKind.Object || String(asset, "state") != "uploaded" ||
@@ -77,7 +81,10 @@ public sealed partial record BaiCutRelease
                 String(asset, "digest") is not { Length: 71 } digest ||
                 !digest.StartsWith("sha256:", StringComparison.Ordinal) || digest.AsSpan(7).ContainsAnyExcept("0123456789abcdefABCDEF"))
                 continue;
-            var release = new BaiCutRelease(newest, size, digest[7..].ToLowerInvariant());
+            var release = new BaiCutRelease(newest, size, digest[7..].ToLowerInvariant())
+            {
+                Portable = portable, Changes = notes, Proof = proof
+            };
             if (String(asset, "name") == release.Name && String(asset, "browser_download_url") == release.Official)
                 return release;
         }

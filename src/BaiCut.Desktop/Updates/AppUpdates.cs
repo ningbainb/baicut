@@ -5,7 +5,7 @@ using BaiCut.Media.Windows;
 
 namespace BaiCut.Desktop;
 
-internal static class AppUpdates
+internal static partial class AppUpdates
 {
     internal static readonly string Current = typeof(AppUpdates).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "dev";
@@ -35,6 +35,7 @@ internal static class AppUpdates
         try
         {
             Directory.CreateDirectory(Home);
+            if(!value&&!SetAutoStage(false))return false;
             File.WriteAllText(Preference, value ? "daily" : "manual");
             return Automatic == value;
         }
@@ -82,9 +83,23 @@ internal static class AppUpdates
                         _available = BaiCutRelease.Newer(File.ReadAllText(Hint), Current);
                     if (ClaimDailyCheck())
                     {
-                        try { await Check(CancellationToken.None); }
-                        catch { /* A manual check can retry immediately. */ }
-                        if (!closed() && _available && Automatic && idle() && !UpdateWindow.IsOpen) notify();
+                        BaiCutRelease? available=null;
+                        try { available=await Check(CancellationToken.None); }
+                        catch { /* Never prompt for an unverified or stale update. */ }
+                        if (!closed() && available!=null && !Failed(available) && Automatic && idle() && !UpdateWindow.IsOpen)
+                        {
+                            if(!Snoozed(available))notify();
+                            if(AutoStage)
+                            {
+                                try
+                                {
+                                    // Only the owner dispatcher may sample idle(). Activity itself is
+                                    // checked using the cross-process capture indicator during transfer.
+                                    await Stage(available,null,CancellationToken.None,()=>!AutoStage || UpdateWindow.IsOpen,background:true);
+                                }
+                                catch { /* Leave foreground retry available. */ }
+                            }
+                        }
                     }
                     await Task.Delay(TimeSpan.FromHours(24));
                 }
@@ -99,7 +114,8 @@ internal static class AppUpdates
         await Checking.WaitAsync(token);
         try
         {
-            var release = await UpdateClient.Public.Check(Current, token);
+            var release = await UpdateClient.Public.Check(Current, token, AppStorage.Portable);
+            if(release!=null)VerifyManifest(release);
             _available = release != null;
             try
             {
@@ -152,9 +168,13 @@ internal static class AppUpdates
         return occupied;
     }
 
-    internal static string? StartSetup(string path, Func<string?> block)
+    private static bool _setupStarted;
+    internal static string? StartSetup(string path, Func<string?> block, bool onExit=false)
     {
+        if (_setupStarted)return "安装程序已经启动。";
         if (Program.Inspect != null) return "诊断模式不会启动安装程序。";
+        if (AppStorage.Portable || !Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase))return "便携版仅支持解压到新目录。";
+        if (EditorMedia.RecordingActive || Exporting)return "请先停止录制和导出。";
         if (block() is { } message) return message;
         string? folder = InstalledFolder();
         if (folder != null && OtherWindows(folder))
@@ -163,10 +183,20 @@ internal static class AppUpdates
         {
             UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!
         };
-        if (folder != null) start.ArgumentList.Add("/DIR=" + folder);
+        if (folder != null)
+        {
+            start.ArgumentList.Add("/DIR=" + folder);
+            start.ArgumentList.Add("/FROMAPP="+Environment.ProcessId);
+            if(onExit)
+            {
+                foreach(var option in new[]{"/S","/NOSTART","/NODESKTOP","/NOSTARTMENU"})start.ArgumentList.Add(option);
+            }
+        }
+        else if(onExit)return "只能在已安装的程序目录自动升级。";
         // Interactive setup preserves the user's directory and shortcut choices.
         using var setup = Process.Start(start);
         if (setup == null) return "安装程序未启动，请重试。";
+        _setupStarted=true;
         if (Program.Editing && folder != null) Environment.ExitCode = UpdatingExitCode;
         return null;
     }

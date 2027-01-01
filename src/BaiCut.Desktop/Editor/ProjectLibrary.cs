@@ -156,6 +156,7 @@ internal sealed partial class EditorWindow
         _catalogRail.Children.Add(foot);
         _catalogRail.Children.Add(Word(AppUpdates.Available ? "发现新版本" : "检查更新",
             "检查 BaiCut 更新", OpenUpdates, 0, "\uE895", height: 34, fill: AppUpdates.Available ? Tint : null));
+        _catalogRail.Children.Add(Word("问题反馈","反馈问题与查看处理进度",OpenFeedback,0,"\uE939",height:34));
         _catalogRail.Children.Add(Word("使用帮助", "使用帮助  F1", ShowEditorHelp, 0, "\uE897", height: 34));
         _catalogRail.Children.Add(Word("开始录制","打开录制条",StartRecorder,0,"\uE7C8",height:34));
         _catalogRail.Children.Add(Word("导入手机视频","复制所选视频，拔线后继续剪辑",()=>_=NewCatalogProject(true),0,"\uE8EA",height:34));

@@ -25,6 +25,10 @@
 - 网站素材只使用有权公开的演示数据。当前样片由 BaiCut 的导出管线处理合成页面和鼠标轨迹。只允许跟踪 `site/assets/flight.mp4` 这一个经过确认的演示视频。任何新增媒体请在评审中写明来源和授权，并更新部署检查。
 - 提交前检查 `README.md`、`docs/guide.md` 和 `site/index.html` 中的版本、实测范围与发布状态。安全问题参阅 [SECURITY.md](SECURITY.md)。
 
+## 反馈和更新检查
+
+改动反馈协议时运行 `node eng/check-feedback.mjs`，本地使用支持 `node:sqlite` 的 Node.js 版本。改动界面时运行 `./eng/test-support.ps1`。两者只用合成数据。安装器变更还要用上一版和当前版的安装包运行 `eng/test-rollback.ps1`，从损坏入口与运行时配置验证文件恢复。真实服务、私库权限和清单签名检查见[维护手册](docs/support.md)。任何公开发行仍需额外确认。
+
 ## 版本和发布
 
 - 应用使用 `MAJOR.MINOR.PATCH`，预览使用 `v0.1.0-alpha.1` 一类标签。当前版本来源为 [Directory.Build.props](Directory.Build.props)，本次公开测试后缀为 `alpha.28`，日常开发使用 `dev`。应用、工程 schema、缓存格式独立编号。
