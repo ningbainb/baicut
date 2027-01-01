@@ -17,6 +17,10 @@ function Get-BaiCutBuildVersion {
     [pscustomobject]@{ Product="$prefix-$label".TrimEnd('-'); File=$file; Parts=$file.Replace('.',',') }
 }
 
+function Get-BaiCutManualHeading($Version) {
+    "BaiCut $($Version.Product)  ·  Windows 11 x64"
+}
+
 function Write-BaiCutBuildHeader([string]$Directory,$Version) {
     $header=@"
 #define BAICUT_VERSION_PARTS $($Version.Parts)

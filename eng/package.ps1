@@ -81,7 +81,8 @@ try {
     }
     $tips=Get-Content -LiteralPath 'docs/portable.txt' -Encoding utf8 -Raw
     $guide=Get-Content -LiteralPath 'docs/quickstart.txt' -Encoding utf8 -Raw
-    [IO.File]::WriteAllText((Join-Path $package '快速上手.txt'),$tips+[Environment]::NewLine+$guide,[Text.UTF8Encoding]::new($true))
+    $manual = @((Get-BaiCutManualHeading $versionInfo),$tips.Trim(),$guide.Trim()) -join ([Environment]::NewLine * 2)
+    [IO.File]::WriteAllText((Join-Path $package '快速上手.txt'),$manual+[Environment]::NewLine,[Text.UTF8Encoding]::new($true))
 
     Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY_NOTICES.md' -Destination $folder
     $licenses=(New-Item -Path (Join-Path $folder 'third_party') -ItemType Directory -Force).FullName

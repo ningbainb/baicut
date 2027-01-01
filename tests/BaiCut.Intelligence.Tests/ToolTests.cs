@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Reflection;
 using System.Text.Json;
 using BaiCut.Core;
 
@@ -6,6 +7,17 @@ namespace BaiCut.Intelligence.Tests;
 
 public class ToolTests
 {
+    [Fact]
+    public void ManualHasOnlyTheCurrentProductVersionAndExplainsPacketExport()
+    {
+        var version = typeof(StudioTools).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+        var guide = StudioTools.HelpFor("使用说明");
+        Assert.StartsWith($"BaiCut {version}  ·  Windows 11 x64\n", guide);
+        Assert.Single(guide.Split('\n'), line => line.Contains("Windows 11 x64", StringComparison.Ordinal));
+        Assert.Contains("独立解码", StudioTools.HelpFor("原画快剪"));
+    }
+
     [Fact]
     public async Task NamedMarkerRangeStaysInTheDraftUntilOneUndoableCommit()
     {

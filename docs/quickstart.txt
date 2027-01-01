@@ -1,5 +1,4 @@
-BaiCut  ·  Bai 剪辑
-Windows 11 x64 测试版  ·  0.1.0-alpha.27
+BaiCut  ·  详细使用说明
 
 手机联动
 

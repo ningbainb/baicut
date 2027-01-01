@@ -25,9 +25,15 @@ try {
     $payload=[IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $paths=@($payload.Entries | ForEach-Object FullName)
-        foreach($required in 'App/BaiCut.exe','App/BaiCut.portable','BaiCut.exe','BaiCut.Editor.exe'){
+        foreach($required in 'App/BaiCut.exe','App/BaiCut.portable','BaiCut.exe','BaiCut.Editor.exe','快速上手.txt'){
             if($required -notin $paths){throw "Missing $required in archive."}
         }
+        $manual=[IO.StreamReader]::new($payload.GetEntry('快速上手.txt').Open())
+        try {
+            if ($manual.ReadLine() -cne (Get-BaiCutManualHeading $versionInfo)) {
+                throw 'Packaged quickstart does not match the application version.'
+            }
+        } finally { $manual.Dispose() }
         # Never wrap a stale portable ZIP in an installer labelled with a newer version.
         foreach($name in 'App/BaiCut.exe','App/BaiCut.dll','BaiCut.exe','BaiCut.Editor.exe'){
             $entry=$payload.GetEntry($name)
