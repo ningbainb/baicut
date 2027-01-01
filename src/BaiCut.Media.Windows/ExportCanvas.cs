@@ -141,7 +141,7 @@ internal sealed class ExportCanvas : IDisposable
     }
 
     private static CaptureSize InsetSize(PreviewScene.Item item,VideoAsset video) =>
-        item.Clip.Framing is {Zoom:>100}
+        item.Clip.Portrait==null && item.Clip.Framing is {Zoom:>100}
             ? new(video.Width,video.Height) : new(item.Rect.Width,item.Rect.Height);
 
     private void ReadAngles(long tick, long mainTime, CancellationToken token)
@@ -283,6 +283,7 @@ internal sealed class ExportCanvas : IDisposable
         if (box!=_bounds) _draw!.Paint(_ramp!,_bounds,opaque:true);
         if (!direct) _draw!.Paint(_effect==null?_base.Picture:_image!,box,opaque:true);
         if (_border!=null) _draw!.Paint(_border,_bounds);
+        double? zoom=null;
         foreach (var index in _visible)
         {
             var item=_scene.Items[index];
@@ -290,8 +291,8 @@ internal sealed class ExportCanvas : IDisposable
             {
                 var layer=_copies.Contains(index)?_base:_angles[item.Plane];
                 if (layer.Planar!=null) ++PlanarDraws;
-                _draw!.Paint(layer.Planar?.Luma??layer.Picture,
-                    item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true,planar:layer.Planar);
+                if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
+                _draw!.Video(layer.Planar?.Luma??layer.Picture,item,_size,zoom??1,layer.Planar);
                 continue;
             }
             var tile=Cached((item.Path,item.Rect.Width,item.Rect.Height),()=>new CaptionFrame(item.Rect,

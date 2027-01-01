@@ -6,6 +6,21 @@ namespace BaiCut.Core.Tests;
 
 public class Mp4SampleTableTests
 {
+    [Fact]
+    public void OnlyCompensatePresentationOffsetsConfirmedByTheEditList()
+    {
+        static byte[] Clip(uint start,uint ctts)
+        {
+            var table=Box("stbl",Box("stts",U(0,1,180,1000)),Box("ctts",U(0,2,1,ctts,179,0)));
+            var media=Box("mdia",Box("mdhd",U(0,0,0,60000,180000)),Box("hdlr",U(0,0),"vide"u8.ToArray()),Box("minf",table));
+            return Box("trak",Box("edts",Box("elst",U(0,1,3000,start,65536))),media);
+        }
+        Assert.Equal(333333,VideoGaps.ReorderingLead(Clip(2000,2000)));
+        Assert.Equal(0,VideoGaps.ReorderingLead(Clip(6000,2000)));
+        Assert.Equal(0,VideoGaps.ReorderingLead(Clip(0,2000)));
+        Assert.Equal(0,VideoGaps.ReorderingLead(GapFile([0,1,10,1000])));
+    }
+
     private static byte[] GapFile(uint[] times,uint[]? order=null)
     {
         var stbl=Box("stbl",Box("stts",U(times)),order==null?[]:Box("ctts",U(order)));

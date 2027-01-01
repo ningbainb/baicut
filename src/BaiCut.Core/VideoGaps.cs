@@ -7,6 +7,43 @@ namespace BaiCut.Core;
 // array. A static screen can legitimately have long intervals between updates.
 public sealed record VideoGaps(int Count,IReadOnlyList<TimeSpan90> Worst)
 {
+    // MF's raw MP4 samples can include the composition delay before the
+    // first displayed frame. Accept only one untrimmed unit-rate edit where
+    // the first CTTS offset explains the entire lead. Never infer it from FPS.
+    public static long ReorderingLead(ReadOnlySpan<byte> movie)
+    {
+        long lead=0;int tracks=0;bool found=false;
+        while(!movie.IsEmpty)
+        {
+            if(++tracks>256)return 0;
+            var box=Next(movie);movie=movie[box.Length..];
+            if(!box[4..8].SequenceEqual("trak"u8))continue;
+            var track=box[8..];
+            var media=Find(track,"mdia"u8);
+            var handler=Find(media,"hdlr"u8);
+            if(handler.Length<12||!handler[8..12].SequenceEqual("vide"u8))continue;
+            if(found)return 0;
+            found=true;
+            var edits=Find(track,"edts"u8,true);
+            if(edits.IsEmpty)return 0;
+            var edit=Find(edits,"elst"u8);
+            if(edit.Length!=20||U32(edit,0)!=0||U32(edit,4)!=1||U32(edit,16)!=65536)return 0;
+            int start=U32(edit,12);
+            if(start==0)return 0;
+            var h=Find(media,"mdhd"u8);
+            int version=U32(h,0);
+            if(version is not (0 or 0x01000000))return 0;
+            int scale=U32(h,version==0?12:20);
+            if(scale<=0||start>scale/4)return 0;
+            var table=Find(Find(media,"minf"u8),"stbl"u8);
+            var ctts=Find(table,"ctts"u8,true);
+            if(ctts.Length<16||ctts.Length%8!=0||U32(ctts,0)!=0||
+               U32(ctts,4)!=ctts.Length/8-1||U32(ctts,8)==0||U32(ctts,12)!=start)return 0;
+            lead=((long)start*TimeSpan.TicksPerSecond+scale/2)/scale;
+        }
+        return lead;
+    }
+
     public static VideoGaps Read(ReadOnlySpan<byte> movie,long from,long until,CancellationToken token=default)
     {
         Require(from>=0 && until>from && Find(movie,"mvex"u8,true).IsEmpty);

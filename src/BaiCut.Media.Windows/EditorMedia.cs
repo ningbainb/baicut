@@ -13,6 +13,28 @@ namespace BaiCut.Media.Windows;
 public sealed class VideoAsset
 {
     internal MediaClip Source { get; }
+    private long _videoLead=-1;
+    internal void ObserveLead(ReadOnlySpan<byte> movie)
+    {
+        if(Volatile.Read(ref _videoLead)>=0)return;
+        long lead;
+        try{lead=VideoGaps.ReorderingLead(movie);}
+        catch(InvalidDataException){lead=0;}
+        Interlocked.CompareExchange(ref _videoLead,lead,-1);
+    }
+    internal long VideoLead
+    {
+        get
+        {
+            long prior=Volatile.Read(ref _videoLead);
+            if(prior>=0)return prior;
+            if(!LocalFrames.IsMovie(Path)||!System.IO.Path.IsPathFullyQualified(Path)||Path.StartsWith(@"\\",StringComparison.Ordinal))return 0;
+            try{ObserveLead(Mp4Movie.Metadata(Path));}
+            catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+            {Interlocked.CompareExchange(ref _videoLead,0,-1);}
+            return Volatile.Read(ref _videoLead);
+        }
+    }
     public Guid Id { get; }
     public string Path { get; }
     public int Width { get; }
@@ -438,7 +460,8 @@ public static partial class EditorMedia
         token.ThrowIfCancellationRequested();
         if (codec != ExportCodec.Audio) await WarmLens(edit, files, token);
         var sequence = codec == ExportCodec.Audio ? Plain(edit, files, false) : await Compose(edit, files, size,flatten:accelerate);
-        await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio);
+        await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio,
+            portraitClock:codec==ExportCodec.Audio?null:PortraitTiming(edit,files));
         bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files, token);
         bool audio = hasSfx || edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
             edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);

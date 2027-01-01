@@ -405,6 +405,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         }
         if(cancelled() || !Begin(target))return false;
         bool first=true;
+        long lead=Source.VideoLead;
         for(int i=0;i<Mp4SampleTable.MaxChain && !cancelled();i++)
         {
             Interlocked.Exchange(ref _progress,Environment.TickCount64);
@@ -417,6 +418,9 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             }
             long duration=sample.SampleDuration;
             if(duration<=0)duration=_period;
+            if(first&&stamp==0)lead=0;
+            if(stamp<lead-2)return false;
+            stamp=Math.Max(0,stamp-lead);
             long end=checked(stamp+duration);
             bool dependency=stamp>target+50 || end<=target+50;
             if(!Push(sample,stamp,duration,first,target,dependency))return false;
@@ -541,6 +545,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             }
         }
         if(!Begin(start))return false;
+        long lead=Source.VideoLead;
         bool first=true,draining=false;
         for(long i=0;_plane || i<Mp4SampleTable.MaxChain+512;i++)
         {
@@ -552,7 +557,8 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
                 if(sample!=null)
                 {
                     long length=sample.SampleDuration;
-                    if(!Push(sample,time,length>0?length:_period,first,start))return false;
+                    if(first&&time==0)lead=0;
+                    if(time<lead-2||!Push(sample,Math.Max(0,time-lead),length>0?length:_period,first,start))return false;
                     first=false;
                 }
                 else if((flags&SourceReaderFlag.EndOfStream)==0)continue;

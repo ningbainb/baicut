@@ -18,6 +18,8 @@ public sealed class StudioTrack
     public LayerType Kind { get; }
     public bool HasAudio { get; }
     private readonly int _width, _height;
+    public int Width=>_width;
+    public int Height=>_height;
     public long SourcePixels=>(long)_width*_height;
     public bool CanPlayPlane=>_video!=null && LocalFrames.IsMovie(Source);
     public VideoAsset AngleSource(Guid id)=>PreviewAsset(id)??throw new InvalidDataException("需要视频素材。");
@@ -60,8 +62,9 @@ public sealed class StudioTrack
         return new StudioTrack(file, kind, null, source, (int)video.Width, (int)video.Height);
     }
 
-    public FrameRect Frame(LayerClip cut, CaptureSize size)
+    public FrameRect Frame(LayerClip cut, CaptureSize size,double zoom=1)
     {
+        if(cut.Portrait is {} style)return style.Layout(cut,size.Width,size.Height,_width,_height,zoom).Aperture;
         int w = Math.Max(2, size.Width * cut.Scale / 100 & ~1);
         int h = Math.Max(2, size.Height * cut.Scale / 100 & ~1);
         var fit = new CaptureSize(w, h).Fit(_width, _height);
@@ -90,7 +93,7 @@ public sealed class StudioTrack
     }
 
     public static async Task Attach(MediaComposition sequence, EditSnapshot edit, CaptureSize size,
-        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false,bool separateVideo=false)
+        IReadOnlyDictionary<Guid, StudioTrack>? assets, bool audioOnly = false,bool separateVideo=false,PortraitClock? portraitClock=null)
     {
         foreach (var item in LayerLanes.PlaybackRuns(edit.Layers))
         {
@@ -146,11 +149,13 @@ public sealed class StudioTrack
                 clip.TrimTimeFromStart = offset;
                 if (clip.OriginalDuration > offset + duration) clip.TrimTimeFromEnd = clip.OriginalDuration - offset - duration;
                 clip.Volume = cut.Volume;
-                if (!audioOnly) Reframe(clip,cut,cut.Start);
+                if (!audioOnly && cut.Portrait==null) Reframe(clip,cut,cut.Start);
             }
             var fit = asset.Frame(cut, size);
-            var layer = new MediaOverlayLayer();
-            layer.Overlays.Add(new MediaOverlay(clip, new Rect(fit.X, fit.Y, fit.Width, fit.Height), cut.Opacity / 100d)
+            bool masked=!audioOnly&&cut.Portrait!=null;
+            var layer=masked?new MediaOverlayLayer(EffectBridge.Portrait(
+                new(cut,asset.Width,asset.Height,portraitClock))):new MediaOverlayLayer();
+            layer.Overlays.Add(new MediaOverlay(clip, new Rect(fit.X, fit.Y, fit.Width, fit.Height), masked?1:cut.Opacity / 100d)
             {
                 Delay = start,
                 AudioEnabled = asset.HasAudio && cut.Volume > 0

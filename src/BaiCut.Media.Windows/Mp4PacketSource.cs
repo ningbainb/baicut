@@ -31,6 +31,7 @@ internal sealed class Mp4PacketSource : IDisposable
             byte[] movie=GC.AllocateUninitializedArray<byte>(box.Bytes);
             input.Position=box.Start+box.Header;
             input.ReadExactly(movie);
+            source.ObserveLead(movie);
             var table=Mp4SampleTable.Parse(movie,box.DataStart,box.DataEnd,source.Width,source.Height);
             if(Math.Abs(table.DurationTicks-EditSession.Time(source.Duration).Ticks)>TimeSpan.TicksPerMillisecond)return null;
             var result=new Mp4PacketSource(input,table);

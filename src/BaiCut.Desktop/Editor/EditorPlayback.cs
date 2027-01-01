@@ -105,7 +105,9 @@ internal sealed partial class EditorWindow
                     var overlay=Edit.Layers[n];
                     if(overlay.AudioOnly || overlay.Card!=null || overlay.Opacity==0 || _position<overlay.Start ||
                        _position>=overlay.Start+overlay.Length || !_tracks.TryGetValue(overlay.MediaId,out var media)) continue;
-                    var rect=media.Frame(overlay,extent);
+                    if(overlay.Portrait is {} shape&&!shape.Layout(overlay,extent.Width,extent.Height,
+                        media.Width,media.Height,PortraitZoom).Contains(tx,ty))continue;
+                    var rect=media.Frame(overlay,extent,PortraitZoom);
                     if(tx<rect.X || ty<rect.Y || tx>=rect.X+rect.Width || ty>=rect.Y+rect.Height) continue;
                     _chosenLayer=overlay.Id; SwitchTab(Inspector.Layers); PaintCards(true); e.Handled=true; return;
                 }
@@ -297,7 +299,7 @@ internal sealed partial class EditorWindow
         _proxyLabel.Visibility=Visibility.Collapsed;
         _seekSerial++;
         _seeking = false;
-        _previewRuns=null; _previewScene=null;
+        _previewRuns=null; _previewScene=null;_portraitClock=null;
         _seekPresenter?.Dispose(); _seekPresenter=null;
         if (_player != null)
         {
@@ -388,12 +390,14 @@ internal sealed partial class EditorWindow
             if(_bakedCanvas && _quality==2160 && (long)size.Width*size.Height>2560*1440)
                 playback=EditorMedia.Size(state,sources,PlaybackLimit());
             _playbackPixels=playback;
-            var separate=!_compareOriginal && !_angleUnavailable && _quality==2160 && _bakedCanvas
+            bool portraits=!_compareOriginal&&state.Layers.Any(l=>l.Portrait!=null);
+            _portraitClock=portraits?EditorMedia.PortraitTiming(state,sources):null;
+            var separate=!_compareOriginal && !_angleUnavailable && (_quality==2160||portraits) && _bakedCanvas
                 ? AnglePlayback.Plan(state,extra,playback) : null;
             var sequence = _bakedCanvas ? await EditorMedia.Compose(state, sources, playback,runs,size) : EditorMedia.Plain(state, sources, !_compareOriginal,runs);
             if (!_compareOriginal)
             {
-                await StudioTrack.Attach(sequence,state,playback,extra,separateVideo:separate!=null);
+                await StudioTrack.Attach(sequence,state,playback,extra,separateVideo:separate!=null,portraitClock:_portraitClock);
                 await InteractionAudio.AttachAsync(sequence, state, sources, _thumbCancel.Token);
             }
             if (_closed || generation != _revision) return;
@@ -492,7 +496,7 @@ internal sealed partial class EditorWindow
             };
             if(separate!=null)
             {
-                _angles=new AnglePlayback(_angleCanvas,separate,playback);
+                _angles=new AnglePlayback(_angleCanvas,separate,playback,_portraitClock);
                 await _angles.Connect(()=>
                 {
                     if(_closed || _revision!=generation)return;
@@ -508,7 +512,7 @@ internal sealed partial class EditorWindow
             player.Source = _media;
             if (!play && !_directPreview)
             {
-                if (_bakedCanvas && _seekPresenter!=null && (_proxies.Count!=0 || (long)size.Width*size.Height>2560*1440))
+                if (_bakedCanvas && _seekPresenter!=null && (portraits || _proxies.Count!=0 || (long)size.Width*size.Height>2560*1440))
                 {
                     // Use the same surface for the first paused frame. Avoid creating
                     // another full composition and decoder just for a still.
@@ -576,7 +580,7 @@ internal sealed partial class EditorWindow
             var point = state.Map.Resolve(at)!.Value;
             var source = assets[point.SourceId];
             var canvas = new Canvas { Width = size.Width, Height = size.Height };
-            async Task AddFrame(MediaComposition? view, long time, FrameRect rect, double opacity = 1, string? photo = null)
+            async Task AddFrame(MediaComposition? view, long time, FrameRect rect, double opacity = 1, string? photo = null,PortraitFrame? aperture=null)
             {
                 var image = new BitmapImage { DecodePixelWidth = rect.Width };
                 if (view != null)
@@ -589,6 +593,14 @@ internal sealed partial class EditorWindow
                     var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(photo!);
                     using var stream = await file.OpenReadAsync();
                     await image.SetSourceAsync(stream);
+                }
+                if(aperture is {} pose)
+                {
+                    var card=new PortraitView(image);
+                    card.Draw(pose);
+                    card.Visual.Opacity=opacity;
+                    Pin(canvas,card.Visual,pose.X,pose.Y);
+                    return;
                 }
                 Pin(canvas, new Image
                 {
@@ -616,6 +628,13 @@ internal sealed partial class EditorWindow
                 var rect = track.Frame(layer, size);
                 long tick = at - layer.Start + layer.Offset;
                 if (tick >= track.Duration) continue;
+                if(layer.Portrait is {} style)
+                {
+                    var pose=style.Layout(layer,size.Width,size.Height,track.Width,track.Height,_portraitClock?.ZoomAt(at)??1);
+                    var pixels=new CaptureSize(1920,1080).Fit(track.Width,track.Height,false);
+                    await AddFrame(track.VideoOnly(),tick,pixels,layer.Opacity*.01,aperture:pose);
+                    continue;
+                }
                 var motion=layer.Animation?.At(layer,at,size,rect);
                 await AddFrame(layer.Kind == LayerType.Photo ? null : track.VideoOnly(layer), tick, motion?.Box??rect, motion?.Opacity??layer.Opacity/100d, track.Source);
             }

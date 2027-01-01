@@ -6,7 +6,9 @@ public readonly record struct PointerSample(long Tick, double X, double Y, bool 
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     CursorShape Shape=CursorShape.Arrow,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    bool Hold=false);
+    bool Hold=false,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool Dragging=false);
 
 // The recorder is the sole writer. Readers get the history only after capture has stopped.
 public sealed class PointerHistory
@@ -26,7 +28,7 @@ public sealed class PointerHistory
         if (_samples.Count != 0)
         {
             var last = _samples[^1];
-            if (!item.Click && item.Visible == last.Visible && item.X == last.X && item.Y == last.Y && item.Shape == last.Shape) return;
+            if (!item.Click && item.Visible == last.Visible && item.X == last.X && item.Y == last.Y && item.Shape == last.Shape && item.Dragging==last.Dragging) return;
             if (last.Visible && previous - last.Tick > 3000 && _samples.Count < PointerPath.Maximum - 1)
                 _samples.Add(last with { Tick = previous, Click = false, Hold = true });
         }

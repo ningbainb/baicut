@@ -12,7 +12,9 @@ namespace BaiCut.Media.Windows;
 // the immediate context. No per-frame WinUI callbacks or per-angle audio clocks.
 public sealed class AngleSurface : IDisposable
 {
-    public sealed record Feed(VideoAsset Source,LayerClip Layer,FrameRect Box);
+    public sealed record Feed(VideoAsset Source,LayerClip Layer,FrameRect Box,CaptureSize Canvas=default);
+    private readonly PortraitClock? _portraitClock;
+    private double _lastZoom=1;
     public static bool Supported=>VideoSeekReader.Available;
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _context;
@@ -29,11 +31,14 @@ public sealed class AngleSurface : IDisposable
     private Task? _presenter;
     private volatile bool _closed;
     private int _failed,_revision;
-    private bool _playing,_parked;
+    private volatile bool _playing;
+    private bool _parked;
     private static double Now=>Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
 
-    public AngleSurface(IReadOnlyList<Feed> feeds,Action fallback)
+    public AngleSurface(IReadOnlyList<Feed> feeds,Action fallback,PortraitClock? portraitClock=null)
     {
+        _portraitClock=portraitClock;
+        bool framed=feeds.Any(f=>f.Layer.Portrait!=null);
         _fallback=fallback;
         _device=GraphicsDevices.Open();
         _context=_device.ImmediateContext;
@@ -46,17 +51,19 @@ public sealed class AngleSurface : IDisposable
             using var factory=adapter.GetParent<IDXGIFactory2>();
             long allBytes=feeds.Sum(f=>(long)f.Source.Width*f.Source.Height*3/2);
             int depth=(int)Math.Clamp((20L<<20)/Math.Max(1,allBytes),3,8);
-            if (feeds.Count>1)
+            if (feeds.Count>1||framed)
             {
                 try { _batch=new OverlayBatch(_device); }
                 catch(SharpGen.Runtime.SharpGenException) { /* Use the video processor. */ }
             }
             foreach(var feed in feeds)_planes.Add(new Plane(this,feed,depth));
-            if(_planes.All(p=>p.Planar) && AngleClock.Join(feeds.Select(f=>f.Box).ToArray()) is { } box)
+            var group=framed&&feeds.Count==1?feeds[0].Box:AngleClock.Join(feeds.Select(f=>f.Box).ToArray());
+            if(_planes.All(p=>p.Planar) && group is { } box && (long)box.Width*box.Height<=1920*1080)
             {
                 try {_group=new Output(this,factory,box,true);}
                 catch(SharpGen.Runtime.SharpGenException){ /* Separate chains below. */ }
             }
+            if(framed&&_group==null)throw new NotSupportedException("Use the system portrait compositor.");
             dxgi.MaximumFrameLatency=_group!=null?1u:(uint)Math.Clamp(feeds.Count,1,6);
             if(_group==null)foreach(var plane in _planes)plane.Connect(factory);
         }
@@ -115,9 +122,17 @@ public sealed class AngleSurface : IDisposable
                     until=Math.Min(until,plane.Show(tick,revision,rate,submitted));
                 // Upload all due planes before the first driver present.
                 // A late or cancelled pass must not publish an older epoch.
-                if(_group!=null)PresentGroup(tick,revision,rate);
+                if(_group!=null)
+                {
+                    PresentGroup(tick,revision,rate);
+                    // Camera images may arrive at 24 Hz. Reposition the last NV12
+                    // sample at display cadence while the screen lens moves.
+                    if(_portraitClock!=null && _visible!=0 && rate>0 && until>1500 &&
+                        Math.Abs(_portraitClock.ZoomAt(tick+until)-_lastZoom)>.00001)
+                        until=1500;
+                }
                 else if(_queued) { _batch!.Submit(_context); _queued=false; }
-                foreach(var plane in _planes)plane.Present(revision,submitted);
+                foreach(var plane in _planes)plane.Present(revision,submitted,_playing);
                 // Wake on producer publication, a clock update or the next
                 // display deadline. No spin loop when the user pauses.
                 if(rate>0)deadline.Until(until/(90d*rate)-(Now-submitted)*1000);
@@ -198,18 +213,20 @@ public sealed class AngleSurface : IDisposable
         int mask=0;
         for(int i=0;i<_planes.Count;i++)
             if(_planes[i].Visible(tick,revision))mask|=1<<i;
-        if(!_queued && mask==_visible)return;
+        double zoom=mask==0?1:_portraitClock?.ZoomAt(tick)??1;
+        if(!_queued && mask==_visible && Math.Abs(_lastZoom-zoom)<.00001)return;
         _queued=false;
         if(_closed || revision!=Volatile.Read(ref _revision))return;
         _batch!.Begin(_group!.Image,clear:true);
         for(int i=0;i<_planes.Count;i++)
-            if((mask&(1<<i))!=0)_planes[i].Paint(_batch,_group.Box);
+            if((mask&(1<<i))!=0)_planes[i].Paint(_batch,_group.Box,zoom);
         _batch.Submit(_context);
         if(_closed || revision!=Volatile.Read(ref _revision))return;
         // Give a continuous set one refresh to reach the compositor.
         // Explicit seek and pause remain immediate.
         _group.Chain.Present(rate is >0 and <=1 ? 1u : 0u,PresentFlags.None).CheckError();
         _visible=mask;
+        _lastZoom=zoom;
     }
 
     private sealed class Plane : IDisposable
@@ -255,7 +272,7 @@ public sealed class AngleSurface : IDisposable
             for(int i=0;i<capacity;i++)_spare.Enqueue(new Slot(size));
             try
             {
-                if(owner._batch!=null && asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6)
+                if(owner._batch!=null && (feed.Layer.Portrait!=null || asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6))
                     _planar=PlanarLayer.TryCreate(owner._device,new(asset.Width,asset.Height));
                 if(_planar==null)_yuv=owner._device.CreateTexture2D(new Texture2DDescription{
                     Width=(uint)asset.Width,Height=(uint)asset.Height,MipLevels=1,ArraySize=1,
@@ -271,8 +288,15 @@ public sealed class AngleSurface : IDisposable
             tick>=_feed.Layer.Start && tick<_feed.Layer.Start+_feed.Layer.Length &&
             EditSession.Time(tick-_feed.Layer.Start+_feed.Layer.Offset).Ticks<_end;
 
-        internal void Paint(OverlayBatch batch,FrameRect area)
+        internal void Paint(OverlayBatch batch,FrameRect area,double zoom)
         {
+            if(_feed.Layer.Portrait is {} style)
+            {
+                var layout=style.Layout(_feed.Layer,_feed.Canvas.Width,_feed.Canvas.Height,
+                    _feed.Source.Width,_feed.Source.Height,zoom);
+                batch.Portrait(_planar!.Luma,layout,_feed.Layer.Opacity*.01,_planar,area.X,area.Y);
+                return;
+            }
             var b=_feed.Box;
             batch.Paint(_planar!.Luma,new(b.X-area.X,b.Y-area.Y,b.Width,b.Height),
                 _feed.Layer.Opacity/100d,planar:_planar);
@@ -415,8 +439,10 @@ public sealed class AngleSurface : IDisposable
             finally {lock(_gate){_spare.Enqueue(current);Monitor.PulseAll(_gate);}}
         }
 
-        internal void Present(int epoch,double submitted)
+        internal void Present(int epoch,double submitted,bool playing)
         {
+            // Do not count a stationary paused frame or a seek as a display stall.
+            if(!playing||epoch!=_lastEpoch)_lastPresent=0;
             long pts=_prepared;
             _prepared=-1;
             if(pts<0 || _owner._closed || Volatile.Read(ref _epoch)!=epoch)return;
@@ -425,8 +451,8 @@ public sealed class AngleSurface : IDisposable
             _submitted=submitted;
             _lastEpoch=epoch;_lastPts=pts;
             long stamp=Stopwatch.GetTimestamp();
-            if(_rendered>1)_maxInterval=Math.Max(_maxInterval,stamp-_lastPresent);
-            _lastPresent=stamp;
+            if(playing&&_lastPresent>0)_maxInterval=Math.Max(_maxInterval,stamp-_lastPresent);
+            _lastPresent=playing?stamp:0;
             _rendered++;
         }
 

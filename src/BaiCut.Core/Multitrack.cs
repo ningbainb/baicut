@@ -37,8 +37,11 @@ public sealed class TimelineSelection
 // values without storing another file, a recursive clip or an absolute path.
 public sealed record InsetPlacement(int Scale, int Left, int Top, int Opacity, VideoFraming? Framing)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PortraitStyle? Portrait { get; init; }
     internal void Validate()
     {
+        Portrait?.Validate();
         if(Scale is <5 or >100 || Left is <0 or >100 || Top is <0 or >100 || Opacity is <0 or >100 ||
            Framing is { } f && (f.Zoom is <100 or >400 || f.X is <0 or >100 || f.Y is <0 or >100))
             throw new InvalidDataException("原画中画的位置或取景无效。");
@@ -144,11 +147,11 @@ public sealed partial class EditSession
             ? new MainTrackStyle(clip.Caption,clip.Pointer,clip.Spatial,clip.Finish) : null;
         return new LayerClip(copy?Guid.NewGuid():clip.Id,LayerType.Video,start,clip.Length,
             clip.Start,copy ? 0 : clip.Volume,box?.Scale??28,box?.Left??94,box?.Top??92,box?.Opacity??100)
-        { SharedSource=media,Framing=box?.Framing,MainStyle=style };
+        { SharedSource=media,Framing=box?.Framing,Portrait=box?.Portrait,MainStyle=style };
     }
 
     private static InsetPlacement Box(LayerClip layer) =>
-        new(layer.Scale,layer.Left,layer.Top,layer.Opacity,layer.Framing);
+        new(layer.Scale,layer.Left,layer.Top,layer.Opacity,layer.Framing){Portrait=layer.Portrait};
 
     private static EditClip Promote(LayerClip layer,Guid source) =>
         new(layer.Id,source,layer.Offset,layer.Length,layer.Volume,layer.MainStyle?.Title)

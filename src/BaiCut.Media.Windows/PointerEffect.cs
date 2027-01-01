@@ -36,15 +36,22 @@ internal static class EffectBridge
         result = 0;
         try
         {
-            if (MarshalString.FromAbi(name) != ClassName) return unchecked((int)0x80040154);
-            result = MarshalInterface<IActivationFactory>.FromManaged(new Factory());
+            string id=MarshalString.FromAbi(name);
+            if (id is not (ClassName or PortraitName)) return unchecked((int)0x80040154);
+            result = MarshalInterface<IActivationFactory>.FromManaged(new Factory(id==PortraitName));
             return 0;
         }
         catch (Exception e) { return Marshal.GetHRForException(e); }
     }
-    private sealed class Factory : IActivationFactory
+    private const string PortraitName="BaiCut.Effects.PortraitFrame";
+    private sealed class Factory(bool portrait) : IActivationFactory
     {
-        public nint ActivateInstance() => MarshalInspectable<object>.FromManaged(new PointerEffect());
+        public nint ActivateInstance() => MarshalInspectable<object>.FromManaged(portrait?new PortraitCompositor():new PointerEffect());
+    }
+    internal static VideoCompositorDefinition Portrait(PortraitInput data)
+    {
+        _=Initialized.Value;
+        return new(PortraitName,new PropertySet {["portrait"]=data});
     }
     public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
         int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null,

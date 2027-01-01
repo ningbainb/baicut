@@ -24,6 +24,11 @@ public sealed partial class FollowTrack
         var raw = Raw(tick);
         if (!raw.Visible) return null;
         if (!AnimatedCursor) return new((float)raw.X,(float)raw.Y);
+        if(_look.Glide)
+        {
+            var point=_glide.Value.At(tick,raw);
+            return new((float)point.X,(float)point.Y);
+        }
         var p = _cursor.Value.At(tick);
         return new((float)p.X,(float)p.Y);
     }

@@ -29,12 +29,16 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     public Guid? SharedSource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public VideoFraming? Framing { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PortraitStyle? Portrait {get;init;}
     public Guid MediaId => SharedSource ?? Id;
     public bool AudioOnly => Kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound;
     internal void Validate()
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
         if (MainStyle!=null && Kind!=LayerType.Video) throw new InvalidDataException("片段样式只能随视频保存。");
+        if(Portrait!=null && Kind!=LayerType.Video)throw new InvalidDataException("人像框仅适用于视频图层。");
+        Portrait?.Validate();
         MainStyle?.Validate();
         Card?.Validate();
         if(Animation!=null && Kind is not (LayerType.Motion or LayerType.Photo))throw new InvalidDataException("该图层不支持贴图动效。");

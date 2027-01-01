@@ -109,7 +109,7 @@ internal sealed partial class EditorWindow
         {
             string? path = await take.Stop(keep);
             if (keep && path != null)
-                await AddLayer(path, _takeCamera ? LayerType.Video : LayerType.Narration, _takeAt);
+                await AddLayer(path, _takeCamera ? LayerType.Video : LayerType.Narration, _takeAt,portrait:_takeCamera);
         }
         catch (Exception ex) { Notify("录制未能加入工程。" + ex.Message); }
         finally
@@ -152,7 +152,7 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
-    private async Task AddLayer(string path, LayerType kind, long start, long offset = 0,bool muted=false)
+    private async Task AddLayer(string path, LayerType kind, long start, long offset = 0,bool muted=false,bool portrait=false)
     {
         if (_session == null) return;
         if (Edit.Layers.Count >= 2048 || Edit.Layers.Select(x => x.MediaId).Distinct().Count() >= 120) throw new InvalidOperationException("图层已达 120 个。");
@@ -163,6 +163,7 @@ internal sealed partial class EditorWindow
         if (length < 1) throw new InvalidOperationException("图层没有有效时长。");
         var id = Guid.NewGuid();
         var item = new LayerClip(id, kind, start, length, offset, muted ? 0 : kind == LayerType.Audio ? .38 : 1);
+        if(portrait)item=item with {Scale=29,Left=96,Top=47,Portrait=new()};
         _tracks.Add(id, asset);
         _session.SetLayer(item);
         _chosenLayer = id;
@@ -202,6 +203,21 @@ internal sealed partial class EditorWindow
             if (!Ready || !Edit.Layers.Contains(item)) return;
             if (_session!.SetLayer(layer)) { _chosenLayer = layer.Id; Changed(Math.Min(layer.Start, Edit.Duration)); }
         }
+        if(item.Kind==LayerType.Video)
+        {
+            panel.Children.Add(Copy("人像框",13,Text,620));
+            panel.Children.Add(PortraitChoices(item.Portrait?.Shape,shape=>{
+                if(!Ready||!Edit.Layers.Contains(item)||item.Portrait?.Shape==shape)return;
+                var next=item with{Portrait=shape==null?null:(item.Portrait??new PortraitStyle()) with{Shape=shape.Value}};
+                if(_session!.SetLayer(next))Changed(_position);
+            },true));
+            panel.Children.Add(Word($"画中画取景    {item.Framing?.Zoom??100}%","调整框内画面、圆角、描边与阴影",()=>_=EditVideoFraming(item),0,fill:Tint));
+            if(item.Portrait!=null)
+            {
+                panel.Children.Add(Tip($"主画面放大时，人像缩放至 {item.Portrait.DuringZoom}%。双击人像可调整取景。"));
+            }
+            if(item.Framing!=null)panel.Children.Add(Word("恢复完整画面","仅恢复框内画面",()=>Commit(item with {Framing=null}),0,fill:Well));
+        }
         panel.Children.Add(Copy($"{Stamp(item.Start, true)}  –  {Stamp(item.Start + item.Length, true)}", 12, Sub));
         Pair(panel, "定位开头", "移到播放头", () => { Seek(item.Start); FollowCursor(true); }, () =>
         {
@@ -224,16 +240,12 @@ internal sealed partial class EditorWindow
         if (!item.AudioOnly)
         {
             if(item.Kind==LayerType.Photo)LayerAnimationControls(panel,item,Commit);
-            if(item.Kind==LayerType.Video)
-            {
-                panel.Children.Add(Word($"画中画取景    {item.Framing?.Zoom??100}%", "缩放与拖动框内的画面",()=>_=EditVideoFraming(item),0,fill:Tint));
-                if(item.Framing!=null) panel.Children.Add(Word("恢复完整画面","仅恢复框内画面",()=>Commit(item with {Framing=null}),0,fill:Well));
-            }
+
             panel.Children.Add(Copy("画面大小", 12, Text, 600));
             Adjust(panel, 5, 100, item.Scale, "%", v => Commit(item with { Scale = v }));
             panel.Children.Add(Copy("画中画位置", 12, Text, 600));
             var group = Matrix([-1, -1, -1], [28, 28, 28]);
-            int[] points = [6, 50, 94];
+            int[] points = item.Portrait==null?[6,50,94]:[0,50,100];
             for (int n = 0; n < 9; n++)
             {
                 int x = points[n % 3], y = points[n / 3];

@@ -7,7 +7,11 @@ using Windows.Foundation.Collections;
 
 namespace BaiCut.Media.Windows;
 
-public sealed record PreviewRun(VideoAsset Source,long From,long SourceStart,long EffectTime,IPropertySet? Controls,FrameRect? Frame=null);
+public sealed record PreviewRun(VideoAsset Source,long From,long SourceStart,long EffectTime,IPropertySet? Controls,FrameRect? Frame=null)
+{
+    private readonly FollowTrack? _lens=Controls!=null && Controls.TryGetValue("camera",out var camera)?camera as FollowTrack:null;
+    internal double ZoomAt(long tick)=>_lens?.ScaleAt(tick-From)??1;
+}
 
 // A single on-demand decoder is used only while scrubbing. It does not open
 // an audio renderer. Color conversion, zoom, pointer and optics stay on the GPU.
@@ -128,6 +132,8 @@ public sealed partial class PausedVideo : IDisposable
             _controls=controls;
         }
     }
+
+    partial void InspectBackBuffer();
 
     public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare=false)
     {
@@ -298,6 +304,7 @@ public sealed partial class PausedVideo : IDisposable
         else _context.CopyResource(_back,_picture);
         if(cancelled())return false;
         if(prepare && !Indexed)return true;
+        InspectBackBuffer();
         _chain.Present(0,PresentFlags.None).CheckError();
         return true;
     }

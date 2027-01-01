@@ -34,6 +34,13 @@ public sealed class PreviewScene
             if(!sources.TryGetValue(clip.MediaId,out var video))
                 sources[clip.MediaId]=video=track.PreviewAsset(clip.MediaId);
             var rect=track.Frame(clip,size);
+            if(clip.Portrait is {} style && video!=null)
+            {
+                // Keep the plane at the largest required sampling density during zoom.
+                var f=style.Layout(clip,size.Width,size.Height,video.Width,video.Height,style.DuringZoom>100?2:1);
+                int Pixels(double wanted,int bound)=>Math.Min(bound,Math.Max(2,((int)Math.Ceiling(wanted)+1)&~1));
+                rect=new(0,0,Pixels(f.Width/Math.Abs(f.USize),video.Width),Pixels(f.Height/f.VSize,video.Height));
+            }
             int plane=-1;
             if(video!=null)
             {
@@ -275,19 +282,21 @@ public sealed partial class PausedVideo
             _draw.Paint(view,rect,opaque:true);
         }
         if(_decoration!=null)_draw.Paint(_decoration,bounds);
+        double? zoom=null;
         foreach(int index in _active)
         {
             var item=scene.Items[index];
             if(item.Video!=null)
             {
                 int slot=_slotsForItem[index];
+                if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
                 if(slot>=0 && _overlays[slot]!.Planar is { } planar)
                 {
-                    _draw.Paint(planar.Luma,item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,planar:planar);
+                    _draw.Video(planar.Luma,item,_size,zoom??1,planar);
                     continue;
                 }
                 using var view=_gpu.CreateShaderResourceView(slot<0?_picture:_overlays[slot]!.Image);
-                _draw.Paint(view,item.Rect,item.Clip.Opacity/100d,item.Clip.Framing,opaque:true);
+                _draw.Video(view,item,_size,zoom??1);
             }
             else
             {

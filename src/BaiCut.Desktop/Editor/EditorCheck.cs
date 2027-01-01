@@ -20,6 +20,11 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"portrait.bench")))
+            {
+                await CheckPortrait(folder,WaitUntil);
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"gaps.bench")))
             {
                 await ImportMany([Path.Combine(folder,"sample.mp4")],false);

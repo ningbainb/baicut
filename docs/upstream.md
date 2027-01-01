@@ -1,5 +1,14 @@
 # DogSC 迁移评估
 
+## Alpha 30 人像框和灵动光标
+
+对照 [DogSC 0.4.5 · 648c2d7](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。保留[上游 MIT 许可](../third_party/dogsc/LICENSE)。具体对照如下。
+
+- [CameraStyle](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/ProjectModel.swift#L1228-L1260)、[CameraMotion](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/CameraMotion.swift#L398-L417)、[CompositionScene](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/CompositionScene.swift#L405-L480) 与 [CameraContentFill](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/CameraContentFill.swift) 用于尺寸、贴边、主画面缩放联动、外框与框内裁切的计算。Windows 的普通视频轨仍可保持无框。
+- [ContinuousCornerMask](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/ContinuousCornerMask.swift) 的超椭圆轮廓已移植到 HLSL。阴影强度、偏移和半径沿用 [FrameScene](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/FrameScene.swift#L1474-L1496)。Windows 在同一绘制通道近似高斯阴影，取景框用 XAML 路径，因此不宣称逐像素等同于 Core Image。
+- [PointerGlide](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/PointerGlide.swift) 用于长距离光标运动的分组、曲率和节奏。保留原有双向弹簧模式。BaiCut 新录屏默认「灵动」，旧工程保持原有设置。拖动状态只保存到独立指针轨迹，不记录键入文本。
+- 原版的摄像头切换动效、美颜跟踪和全屏机位过渡仍需分别评估。本次的人像框是几何裁切，拍摄背景依然可见。
+
 ## Alpha 28 原片和多轨调度
 
 本轮核到 [DogSC 0.4.5 · 648c2d7](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。对照原画读取、暂停帧代次、Metal 导出队列和源时间戳。Windows 的压缩包重封装、解码证明、DXGI 合成和共享显存调度独立实现。文件定位和回退边界见[架构记录](architecture.md#alpha-28-原画跳转与并发导出)。未将 macOS 的调用耗时当作 Windows 达标依据。

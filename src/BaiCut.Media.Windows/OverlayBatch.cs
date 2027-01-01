@@ -21,7 +21,7 @@ internal sealed class OverlayBatch : IDisposable
     private static readonly Lazy<byte[]> Shader=new(()=>ScreenOptics.Load("Overlay"));
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Rectangle(Vector4 Box,Vector4 Crop,Vector4 Appearance);
+    private readonly record struct Rectangle(Vector4 Box,Vector4 Rim,Vector4 Crop,Vector4 Appearance);
 
     public OverlayBatch(ID3D11Device gpu)
     {
@@ -64,9 +64,34 @@ internal sealed class OverlayBatch : IDisposable
     {
         if(opacity<=0 || box.Width<=0 || box.Height<=0)return;
         var r=(framing??VideoFraming.Default).Bounds;
-        var values=new Rectangle(new(box.X,box.Y,box.Width,box.Height),
+        var values=new Rectangle(new(box.X,box.Y,box.Width,box.Height),default,
             new((float)r.Left,(float)r.Top,(float)(1-r.Left-r.Right),(float)(1-r.Top-r.Bottom)),
             new((float)opacity,planar!=null?2:opaque?1:0,planar?.Hd==true?1:0,planar?.FullRange==true?1:0));
+        Draw(image,box,values,planar);
+    }
+
+    internal void Portrait(ID3D11ShaderResourceView image,in PortraitFrame frame,double opacity,
+        PlanarLayer? planar=null,int left=0,int top=0)
+    {
+        if(opacity<=0)return;
+        var bounds=frame.Bounds;
+        var values=new Rectangle(new((float)(frame.X-left),(float)(frame.Y-top),(float)frame.Width,(float)frame.Height),
+            new((float)frame.Radius,(float)frame.Border,(float)frame.Blur,(float)frame.Shadow),
+            new((float)frame.U,(float)frame.V,(float)frame.USize,(float)frame.VSize),
+            new((float)opacity,planar!=null?2:1,planar?.Hd==true?1:0,planar?.FullRange==true?1:0));
+        Draw(image,bounds with {X=bounds.X-left,Y=bounds.Y-top},values,planar);
+    }
+
+    internal void Video(ID3D11ShaderResourceView image,PreviewScene.Item item,CaptureSize size,double zoom,PlanarLayer? planar=null)
+    {
+        var clip=item.Clip;
+        if(clip.Portrait is {} style && item.Video is {} source)
+            Portrait(image,style.Layout(clip,size.Width,size.Height,source.Width,source.Height,zoom),clip.Opacity*.01,planar);
+        else Paint(image,item.Rect,clip.Opacity*.01,clip.Framing,opaque:true,planar:planar);
+    }
+
+    private void Draw(ID3D11ShaderResourceView image,FrameRect box,in Rectangle values,PlanarLayer? planar)
+    {
         _commands.RSSetViewport(box.X,box.Y,box.Width,box.Height);
         _commands.UpdateSubresource(in values,_data);
         _commands.PSSetShaderResource(0,image);

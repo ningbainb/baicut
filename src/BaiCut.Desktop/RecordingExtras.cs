@@ -5,7 +5,7 @@ using BaiCut.Media.Windows;
 
 namespace BaiCut.Desktop;
 
-internal sealed record CameraSync(long Offset, long ScreenLength);
+internal sealed record CameraSync(long Offset, long ScreenLength, int Shape=1);
 
 internal sealed partial class RecorderWindow
 {
@@ -69,7 +69,7 @@ internal sealed partial class RecorderWindow
                 if (path == null || _cameraTake?.Failure != null) throw new InvalidOperationException();
                 File.Move(path, Path.ChangeExtension(clip.Path, ".camera.mp4"));
                 await WriteExtras(Path.ChangeExtension(clip.Path, ".camera.json"),
-                    new CameraSync(_offset, EditSession.Ticks(clip.Duration)));
+                    new CameraSync(_offset, EditSession.Ticks(clip.Duration),_settings.CameraShape));
             }
             catch (Exception) { warnings.Add("录屏已保存，摄像头未能自动叠加。请在保存目录中检查独立文件。"); }
         }
@@ -83,7 +83,7 @@ internal sealed partial class RecorderWindow
         {
             try
             {
-                await WriteExtras(Path.ChangeExtension(clip.Path, ".cursor.json"), new PointerRecording(history.Samples.ToArray(), _settings.Tracking ?? LensMode.Clicks));
+                await WriteExtras(Path.ChangeExtension(clip.Path, ".cursor.json"), new PointerRecording(history.Samples.ToArray(), _settings.Tracking ?? LensMode.Clicks,Glide:true));
                 if (history.Samples.Count == PointerPath.Maximum) warnings.Add("移动轨迹已达上限，后半段须手动补充光标。");
             }
             catch (Exception) { warnings.Add("独立光标文件未能写入。"); }

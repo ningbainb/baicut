@@ -11,7 +11,7 @@ internal sealed partial class EditorWindow
     private uint? _movingLayer, _sizingLayer;
     private Guid? _outlinedLayerId;
     private EditSnapshot? _outlinedLayerState;
-    private double _outlinedLayerScale;
+    private double _outlinedLayerScale,_outlinedZoom;
 
     private void PaintLayerHandles(CaptureSize size, double sx, double sy, bool live, bool force)
     {
@@ -38,15 +38,19 @@ internal sealed partial class EditorWindow
             }
             return;
         }
-        if (!force && _outlinedLayerId == target.Id && ReferenceEquals(_outlinedLayerState, Edit) &&
+        var zoom=target.Portrait==null?1:PortraitZoom;
+        if (!force && Math.Abs(_outlinedZoom-zoom)<.00001 && _outlinedLayerId == target.Id && ReferenceEquals(_outlinedLayerState, Edit) &&
             Math.Abs(_outlinedLayerScale - sx) < 0.001) return;
 
         _outlinedLayerId = target.Id;
         _outlinedLayerState = Edit;
         _outlinedLayerScale = sx;
+        _outlinedZoom=zoom;
         _editPlane.Children.Clear();
 
-        var fit = track!.Frame(target, size);
+        var fit = track!.Frame(target,size,zoom);
+        var pose=target.Portrait?.Layout(target,size.Width,size.Height,track.Width,track.Height,zoom);
+        double padX=(pose?.InsetX??0)*sx,padY=(pose?.InsetY??0)*sy;
         double bx = fit.X * sx, by = fit.Y * sy, bw = Math.Max(12, fit.Width * sx), bh = Math.Max(12, fit.Height * sy);
         double aspect = bw / bh;
 
@@ -59,6 +63,16 @@ internal sealed partial class EditorWindow
             Background = ColorOf(Blue, 18),
             CornerRadius = new CornerRadius(3)
         };
+        if(pose is {} aperture)
+        {
+            // Keep the image unobscured and match the outline to its aperture.
+            box.Background=null;
+            box.BorderThickness=new(0);
+            box.CornerRadius=new(0);
+            box.Child=new Microsoft.UI.Xaml.Shapes.Path{
+                Data=AperturePath(bw,bh,aperture.Radius*sx),Stretch=Microsoft.UI.Xaml.Media.Stretch.Fill,
+                Stroke=ColorOf(Blue),StrokeThickness=1.3,Fill=ColorOf(Blue,0)};
+        }
         Canvas.SetLeft(box, bx);
         Canvas.SetTop(box, by);
         _editPlane.Children.Add(box);
@@ -88,8 +102,10 @@ internal sealed partial class EditorWindow
         };
         void PlaceGrip()
         {
-            Canvas.SetLeft(grip, Canvas.GetLeft(box) + box.Width - 6.5);
-            Canvas.SetTop(grip, Canvas.GetTop(box) + box.Height - 6.5);
+            var fraction=target.Portrait?.Corner??0;
+            double inset=Math.Min(box.Width,box.Height)*fraction*(fraction>=.49?.2929:.23);
+            Canvas.SetLeft(grip,Canvas.GetLeft(box)+box.Width-inset-6.5);
+            Canvas.SetTop(grip,Canvas.GetTop(box)+box.Height-inset-6.5);
         }
         _editPlane.Children.Add(grip);
         PlaceGrip();
@@ -119,8 +135,8 @@ internal sealed partial class EditorWindow
             double dx = pt.Position.X - startPx, dy = pt.Position.Y - startPy;
             if (!moved && dx * dx + dy * dy < 4) return;
             moved = true;
-            Canvas.SetLeft(box, Math.Clamp(origL + dx, 0, Math.Max(0, _canvas.Width - box.Width)));
-            Canvas.SetTop(box, Math.Clamp(origT + dy, 0, Math.Max(0, _canvas.Height - box.Height)));
+            Canvas.SetLeft(box, Math.Clamp(origL+dx,padX,Math.Max(padX,_canvas.Width-box.Width-padX)));
+            Canvas.SetTop(box, Math.Clamp(origT+dy,padY,Math.Max(padY,_canvas.Height-box.Height-padY)));
             PlaceGrip();
             PlaceHint();
             e.Handled = true;
@@ -132,10 +148,10 @@ internal sealed partial class EditorWindow
             box.ReleasePointerCapture(e.Pointer);
             e.Handled = true;
             if (!moved) return;
-            double maxL = Math.Max(1, _canvas.Width - box.Width);
-            double maxT = Math.Max(1, _canvas.Height - box.Height);
-            int leftPct = _canvas.Width - box.Width < 1 ? target.Left : Math.Clamp((int)Math.Round(Canvas.GetLeft(box) / maxL * 100), 0, 100);
-            int topPct = _canvas.Height - box.Height < 1 ? target.Top : Math.Clamp((int)Math.Round(Canvas.GetTop(box) / maxT * 100), 0, 100);
+            double maxL = Math.Max(1, _canvas.Width - box.Width-2*padX);
+            double maxT = Math.Max(1, _canvas.Height - box.Height-2*padY);
+            int leftPct = _canvas.Width - box.Width < 1 ? target.Left : Math.Clamp((int)Math.Round((Canvas.GetLeft(box)-padX) / maxL * 100), 0, 100);
+            int topPct = _canvas.Height - box.Height < 1 ? target.Top : Math.Clamp((int)Math.Round((Canvas.GetTop(box)-padY) / maxT * 100), 0, 100);
             if (_session!.SetLayer(target with { Left = leftPct, Top = topPct })) Changed(_position);
         };
         box.PointerCaptureLost += (_, _) => { if (_movingLayer != null) { _movingLayer = null; _outlinedLayerId = null; PaintCards(true); } };

@@ -21,6 +21,8 @@ internal sealed class LocalFrames : IDisposable
     private readonly int _width,_height,_stride;
     private long _next=-1, _epoch;
     private readonly long _frame;
+    private readonly VideoAsset _asset;
+    private long _lead=-1;
     internal readonly bool Hd, FullRange;
 
     internal static bool IsHevc(Guid subtype)=>subtype==VideoFormatGuids.Hevc ||
@@ -67,6 +69,7 @@ internal sealed class LocalFrames : IDisposable
         MFStartup().CheckError();
         try
         {
+            _asset=asset;
             _width=asset.Width;
             _height=asset.Height;
             _frame=(long)Math.Round(TimeSpan.TicksPerSecond/Math.Clamp(asset.Fps,1,240));
@@ -78,7 +81,10 @@ internal sealed class LocalFrames : IDisposable
                 config.Set(SourceReaderAttributeKeys.D3DManager,_manager).CheckError();
             }
             else config.Set(SourceReaderAttributeKeys.DisableDxva,true).CheckError();
-            if(!export)config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
+            // LowLatency can deliver B pictures out of presentation order.
+            // Use normal reordering for a confirmed CTTS lead, retaining
+            // the low-latency path for BaiCut's zero-reorder recordings.
+            if(!export&&asset.VideoLead==0)config.Set(SinkWriterAttributeKeys.LowLatency,true).CheckError();
             _reader=MFCreateSourceReaderFromURL(asset.Path,config);
             using var native=_reader.GetNativeMediaType(Video,0);
             if (export && ((native.GetUInt32(Keys.TransferFunction, out var transfer).Success && transfer >= 15) ||
@@ -147,6 +153,8 @@ internal sealed class LocalFrames : IDisposable
             }
             long duration=sample.SampleDuration;
             if(duration<=0) duration=_frame;
+            if(_lead<0)_lead=raw>0?_asset.VideoLead:0;
+            if(_lead>0&&raw>=_lead-2)raw=Math.Max(0,raw-_lead);
             if (raw==0 && _next>0) _epoch=_next;
             else if (_epoch!=0 && Math.Abs(raw-_next)<=_frame/3) _epoch=0;
             long stamp=checked(raw+_epoch);

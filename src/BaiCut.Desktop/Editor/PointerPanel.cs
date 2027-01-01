@@ -119,7 +119,8 @@ internal sealed partial class EditorWindow
                 Selector("指针形状", (int)look.Shape, ["系统箭头", "指向手势", "文本光标", "十字准星", "禁止操作", "触摸圆点", "自动识别", "左右缩放", "上下缩放", "对角缩放 ↘", "对角缩放 ↗", "移动"], v => look with { Shape = (CursorShape)v });
                 Selector("指针颜色", look.Ink, ["经典黑色", "白色描边", "亮蓝色"], v => look with { Ink = v });
                 SliderField("大小", 50, 350, look.Size, 5, 130, v => v + "%", v => look with { Size = v });
-                Flag("平滑移动", look.Smooth, look with { Smooth = !look.Smooth });
+                Selector("移动方式", !look.Smooth?2:look.Glide?0:1, ["灵动","平滑","原始"],
+                    v => look with { Smooth=v!=2,Glide=v==0 });
                 if (look.Smooth) SliderField("倾斜", 0, 4, look.Tilt, 1, 2, n => n == 0 ? "关闭" : n.ToString(), n => look with { Tilt = n });
                 Flag("静止后隐藏", look.HideWhenIdle, look with { HideWhenIdle = !look.HideWhenIdle });
                 if (look.HideWhenIdle) SliderField("隐藏延迟", 200, 5000, Math.Min(5000, look.IdleMs), 100, 1200, x => $"{x / 1000d:0.##} 秒", v => look with { IdleMs = v });

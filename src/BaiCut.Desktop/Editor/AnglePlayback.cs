@@ -12,6 +12,8 @@ internal sealed partial class EditorWindow
     private readonly Canvas _angleCanvas=new(){IsHitTestVisible=false};
     private AnglePlayback? _angles;
     private bool _angleUnavailable;
+    private PortraitClock? _portraitClock;
+    private double PortraitZoom=>_portraitClock?.ZoomAt(_position)??1;
 
     // Audio always plays through the master player. Timed video with its
     // own audible mix and stacks containing photos stay in MediaComposition.
@@ -19,6 +21,7 @@ internal sealed partial class EditorWindow
     {
         private readonly List<(SwapChainPanel View,SeekPresenter.IPanel Host)> _views=[];
         private readonly Canvas _canvas;
+        private readonly PortraitClock? _clock;
         private readonly CaptureSize _size;
         private readonly AngleSurface.Feed[] _feeds;
         private AngleSurface? _output;
@@ -29,33 +32,44 @@ internal sealed partial class EditorWindow
         {
             if(!AngleSurface.Supported)return null;
             var layers=LayerLanes.PlaybackRuns(edit.Layers).Where(l=>!l.AudioOnly).ToArray();
-            if(layers.Length is <2 or >6)return null;
+            if(layers.Length is <1 or >6 || layers.Length==1 && layers[0].Portrait==null)return null;
             var feeds=new List<AngleSurface.Feed>();
             long pixels=0;
             foreach(var l in layers)
             {
-                if(l.Kind!=LayerType.Video || l.Framing is {Zoom:>100} || l.Opacity==0 ||
+                if(l.Kind!=LayerType.Video || l.Portrait==null && l.Framing is {Zoom:>100} || l.Opacity==0 ||
                    !tracks.TryGetValue(l.MediaId,out var media) || !media.CanPlayPlane ||
                    l.Offset>=media.Duration || l.Start>=edit.Duration ||
                    media.HasAudio && l.Volume>0)return null;
                 var asset=media.AngleSource(l.MediaId);
                 if(!PausedVideo.Supports(asset))return null;
                 pixels+=media.SourcePixels;
-                feeds.Add(new(asset,l,media.Frame(l,size)));
+                var extent=media.Frame(l,size);
+                if(l.Portrait is {} style)
+                {
+                    var b=style.Layout(l,size.Width,size.Height,media.Width,media.Height,style.DuringZoom>100?2:1).Bounds;
+                    int x=Math.Max(0,b.X),y=Math.Max(0,b.Y);
+                    extent=new(x,y,Math.Min(b.X+b.Width,size.Width)-x,Math.Min(b.Y+b.Height,size.Height)-y);
+                }
+                feeds.Add(new(asset,l,extent,size));
             }
-            return pixels<=2L*1920*1080?feeds.ToArray():null;
+            if(pixels>2L*1920*1080)return null;
+            if(layers.Any(l=>l.Portrait!=null) && (feeds.Count>1?
+                AngleClock.Join(feeds.Select(f=>f.Box).ToArray())==null:
+                (long)feeds[0].Box.Width*feeds[0].Box.Height>1920*1080))return null;
+            return feeds.ToArray();
         }
 
-        internal AnglePlayback(Canvas surface,AngleSurface.Feed[] feeds,CaptureSize size)
+        internal AnglePlayback(Canvas surface,AngleSurface.Feed[] feeds,CaptureSize size,PortraitClock? clock)
         {
-            _canvas=surface;_feeds=feeds;_size=size;
+            _canvas=surface;_feeds=feeds;_size=size;_clock=clock;
         }
 
         internal async Task Connect(Action fallback)
         {
             var queue=_canvas.DispatcherQueue;
             var output=await Task.Run(()=>new AngleSurface(_feeds,()=>
-                queue.TryEnqueue(()=>{if(!_disposed)fallback();})));
+                queue.TryEnqueue(()=>{if(!_disposed)fallback();}),_clock));
             if(_disposed){output.Dispose();return;}
             _output=output;
             bool grouped=output.GroupBox!=null;

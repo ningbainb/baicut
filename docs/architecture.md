@@ -1,5 +1,15 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 30 人像框与轨迹
+
+`PortraitStyle` 是可选视频层样式。它依据画布短边、源片比例、主轨缩放和独立取景参数求出亚像素坐标与纹理采样窗口。框内素材多覆盖边缘 1%。主画面从 1 到 1.565 倍时，人像按所选比例连续变化。贴边以可用空间和安全边距计算。既有无框层仍走普通矩形路径。相邻层只有在样式一致时才能合并解码区间。换轨前的外框和取景一起保留。
+
+`OverlayBatch` 用 D3D11 在一次绘制内处理连续圆角、白色外描边、投影与采样。暂停、导出、独立 NV12 预览和 Windows 自定义合成器共用同一着色器。单路静音摄像头也能使用有限大小的透明交换链，缩放时按主轨时钟重画上一张有效纹理，避免把 24 帧相机的节奏强加到 60 帧屏幕录制。在不支持的解码路径上使用 [Windows 自定义视频合成器](https://learn.microsoft.com/en-us/uwp/api/windows.media.effects.compositevideoframecontext)。取景弹窗按需读取一帧主画面，拖动不重建播放器。
+
+`VideoGaps.ReorderingLead` 只接受单个单位速率编辑段，并要求 MP4 首个合成偏移量与其媒体起点一致。已确认的重排素材保留正常解码顺序，校正 Windows 提供的原始时间。多段编辑和有意裁切不按帧率猜测延迟。相机相对于录屏的独立起点保持不变。
+
+`CursorGlide` 以整次指向动作拟合弧线，索引长度与符合条件的移动次数相关。播放和导出按时间二分取值。点击位置、方向逆转、细小移动、按住拖动及不可见间隔有各自的边界。原平滑光标仍可选，两条路径按需建立。
+
 ## Alpha 28 原画跳转与并发导出
 
 **上游依据**　对照 DogSC 提交 `648c2d7` 的 [原片读取](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/TimelinePreviewReader.swift#L134-L173)、[暂停帧](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Playback/EditorPlaybackPausedFrames.swift#L40-L80)、[合成队列](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/DirectExportPipeline.swift#L137-L151) 和 [录制时钟](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/ScreenCaptureOutput.swift#L302-L334)。沿用按时间戳核验、独立解码多轨、有限排队和显示前丢弃过期请求的思路。上游的三帧上限约束 Metal 提交。Windows 还要为编码器保留样本，两个数字不能直接互换。

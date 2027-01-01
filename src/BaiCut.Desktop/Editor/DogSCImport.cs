@@ -110,7 +110,8 @@ internal sealed partial class EditorWindow
                 "crosshair" => CursorShape.Cross, "resizeleftright" => CursorShape.Horizontal,
                 "resizeupdown" => CursorShape.Vertical, _=>CursorShape.Arrow
             };
-            samples.Add(inside ? new(tick,x,y,true,pressed,shape) : new(tick,0,0,false));
+            bool drag=Field(record,"isDragging").ValueKind==JsonValueKind.True;
+            samples.Add(inside ? new(tick,x,y,true,pressed,shape,Dragging:drag) : new(tick,0,0,false));
         }
         if(!samples.Any(s=>s.Visible))return null;
         var sorted=samples.OrderBy(s=>s.Tick).ThenByDescending(s=>s.Click).DistinctBy(s=>s.Tick).ToArray();
@@ -366,10 +367,15 @@ internal sealed partial class EditorWindow
             long length=kind=="edited" ? MacTicks(Number(segment,"sourceDuration")) : files[id].Length-begin;
             if(length<=0 || begin+length>files[id].Length+3000)throw new InvalidDataException("剪辑点超出原片时长，请核对录屏素材。");
             length=Math.Min(length,files[id].Length-begin);
+            var sceneStyle=Field(segment,"sceneStyle");
+            var motion=Field(sceneStyle,"motion");
+            if(motion.ValueKind!=JsonValueKind.Object)motion=Field(project,"motion");
+            var travel=Value(motion,"cursor");
             PointerLook? pointer=tracks.ContainsKey(id) ? new PointerLook(Visible:Field(style,"isVisible").ValueKind!=JsonValueKind.False,
                 HideWhenIdle:Field(style,"hideWhenIdle").ValueKind==JsonValueKind.True,
                 Rings:Field(style,"showsClickEffect").ValueKind!=JsonValueKind.False,
-                Press:Field(style,"pressesOnClick").ValueKind!=JsonValueKind.False) : null;
+                Press:Field(style,"pressesOnClick").ValueKind!=JsonValueKind.False,
+                Smooth:travel is not ("无" or "none")){Glide=travel is "灵动" or "glide"} : null;
             clips.Add(new EditClip(Guid.NewGuid(),id,begin,length){Pointer=pointer,Finish=MacFinish(Field(segment,"sceneStyle"))});
             if(Field(segment,"sceneStyle").ValueKind==JsonValueKind.Object || Field(segment,"crop").ValueKind==JsonValueKind.Object)
                 notes.Add("片段镜头质感按可识别参数导入。其余独立样式或裁切未迁移，保留全局画布。");
@@ -385,7 +391,10 @@ internal sealed partial class EditorWindow
                 long pos=begin+(long)Math.Round(shift*90000);
                 long trim=Math.Max(0,-pos);
                 if(trim>=length) continue;
-                await AddLayerSource(linked,type,duration+trim,length-trim,Math.Max(0,pos),default);
+                var camera=Field(sceneStyle,"camera");
+                if(camera.ValueKind!=JsonValueKind.Object)camera=Field(project,"camera");
+                await AddLayerSource(linked,type,duration+trim,length-trim,Math.Max(0,pos),
+                    type==LayerType.Video?camera:default,type==LayerType.Video);
             }
             duration+=length;
         }
@@ -441,11 +450,12 @@ internal sealed partial class EditorWindow
         _=new EditSession(files.ToDictionary(e=>e.Key,e=>e.Value.Length),clips,canvas,extras.Select(e=>e.Layer),captions);
         var title=Value(project,"title");
         if(string.IsNullOrWhiteSpace(title)) title=Path.GetFileNameWithoutExtension(folder);
-        var output=new ProjectFile(clips.Any(c=>c.NeedsSchema12) || extras.Any(e=>e.Layer.Animation!=null) ? 12 : clips.Any(c=>c.NeedsSchema11) ? 11 : clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
+        var output=new ProjectFile(extras.Any(e=>e.Layer.Portrait!=null)||clips.Any(c=>c.Pointer?.Glide==true)?15:
+            clips.Any(c=>c.NeedsSchema12) || extras.Any(e=>e.Layer.Animation!=null) ? 12 : clips.Any(c=>c.NeedsSchema11) ? 11 : clips.Any(c=>c.Spatial!=null) ? 10 : canvas.Finish != null || clips.Any(c => c.Finish != null) ? 9 : extras.Any(e=>e.Layer.Framing!=null) ? 8 : 6,title,files.Values.ToArray(),clips.ToArray(),canvas,marks.ToArray(),0,0,
             extras.ToArray(),captions.Cues.ToArray());
         return await CopyProject(output,destination,null,token,tracks,string.Join(Environment.NewLine,notes));
 
-        async Task AddLayerSource(string file,LayerType type,long start,long length,long offset,JsonElement details)
+        async Task AddLayerSource(string file,LayerType type,long start,long length,long offset,JsonElement details,bool portrait=false)
         {
             if(!layerCache.TryGetValue((file,type),out var source))
             {
@@ -465,6 +475,32 @@ internal sealed partial class EditorWindow
             var layer=new LayerClip(Guid.NewGuid(),type,start,length,offset,volume,size,Place("x"),Place("y"),
                 (int)Math.Clamp(Math.Round(Number(details,"opacity",1)*100),0,100)){SharedSource=source.Id,
                 Framing=type==LayerType.Video && zoom>100 ? new VideoFraming(zoom,50,50) : null};
+            if(portrait)
+            {
+                int Pct(JsonElement row,string key,double fallback,int min=0,int max=100) =>
+                    (int)Math.Clamp(Math.Round(Number(row,key,fallback)*100),min,max);
+                var shape=Value(details,"shape") switch
+                {
+                    "横向" or "圆角矩形" or "horizontal"=>PortraitShape.Horizontal,
+                    "纵向" or "vertical"=>PortraitShape.Vertical,
+                    "圆形" or "circle"=>PortraitShape.Circle,
+                    "原始比例" or "original"=>PortraitShape.Original,
+                    _=>PortraitShape.Square
+                };
+                var focus=Field(details,"contentPosition");
+                var crop=new VideoFraming(zoom,Pct(focus,"x",.5),Pct(focus,"y",.5));
+                layer=layer with {
+                    Scale=Pct(details,"size",.29,5),Left=Pct(position,"x",.96),Top=Pct(position,"y",.47),
+                    Opacity=Field(details,"isHidden").ValueKind==JsonValueKind.True?0:layer.Opacity,
+                    Portrait=new PortraitStyle(shape,Pct(details,"roundness",.5),
+                        (int)Math.Clamp(Math.Round(Number(details,"borderWidth",3)),0,18),
+                        Pct(details,"shadowStrength",.25),Pct(details,"scaleDuringZoom",.7,10,200),
+                        Field(details,"isMirrored").ValueKind!=JsonValueKind.False),
+                    Framing=crop==VideoFraming.Default?null:crop
+                };
+                if(Field(details,"isFullscreen").ValueKind==JsonValueKind.True)
+                    notes.Add("全屏摄像头已作为独立人像图层导入，请复核其布局。");
+            }
             if(type==LayerType.Photo && Enum.TryParse<StickerMotion>(Value(details,"animation"),true,out var entry) && Enum.IsDefined(entry))
             {
                 var curve=Enum.TryParse<ElementCurve>(Value(details,"animationCurve"),true,out var shape) &&

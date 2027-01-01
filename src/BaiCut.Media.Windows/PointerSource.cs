@@ -3,7 +3,7 @@ using BaiCut.Core;
 
 namespace BaiCut.Media.Windows;
 
-public sealed record PointerRecording(PointerSample[] Samples, LensMode Mode);
+public sealed record PointerRecording(PointerSample[] Samples, LensMode Mode, bool Glide=false);
 
 public sealed class PointerSource
 {
@@ -83,7 +83,7 @@ public sealed class PointerSource
                     {
                         PointerPath.Validate(data);
                         var points = data.Where(s => s.Click && s.Visible).Select(s => new MotionPoint(s.Tick, s.X, s.Y)).ToArray();
-                        if (data.Any(p => p.Visible)) return new PointerSource(data, points, new(rec.Mode));
+                        if (data.Any(p => p.Visible)) return new PointerSource(data, points, new(rec.Mode){Glide=rec.Glide});
                     }
                 }
                 if (CanOpen(focus, 1024 * 1024))

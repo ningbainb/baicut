@@ -10,6 +10,9 @@ public sealed record PointerLook(LensMode Mode = LensMode.Clicks, int Percent = 
     CursorShape Shape = CursorShape.Auto, ClickFeedback Feedback = ClickFeedback.Ripple, int RingSize = 100, int RingOpacity = 80, int RingInk = 0,
     LensFeel Feel = LensFeel.Balanced, LensEasing Easing = LensEasing.Spring, ZoomMove[]? Moves=null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Glide {get;init;}
+
     // An array deserialized twice has two identities. A camera shot crossing an
     // otherwise lossless split must remain one shot after saving and reopening.
     public static bool Same(PointerLook? a, PointerLook? b) =>
@@ -57,8 +60,9 @@ public sealed partial class FollowTrack
     private readonly LensShot[] _shots;
     private readonly Lazy<Key[]> _frames;
     private readonly Lazy<CursorSpring> _cursor;
+    private readonly Lazy<CursorGlide> _glide;
     private bool AnimatedCursor => _look.Smooth && _look.Visible;
-    public bool Prepared => _frames.IsValueCreated && (!AnimatedCursor || _cursor.IsValueCreated);
+    public bool Prepared => _frames.IsValueCreated && (!AnimatedCursor || (_look.Glide?_glide.IsValueCreated:_cursor.IsValueCreated));
     private readonly record struct Key(long Time, float X, float Y);
     public IReadOnlyList<LensShot> Shots => _shots;
     public PointerLook Style => _look;
@@ -84,6 +88,7 @@ public sealed partial class FollowTrack
         _clicks = _points.Where(p => p.Visible && p.Click).ToArray();
         var path = _points;
         _cursor = new(() => new CursorSpring(path));
+        _glide = new(() => new CursorGlide(path));
         _shots = Plan(start).ToArray();
         _frames = new(() => Simulate().ToArray());
     }
@@ -93,7 +98,7 @@ public sealed partial class FollowTrack
         look.Validate();
         _origin = input._origin; _length = input._length; _look = look; _ramp = look.TransitionMs * 90L;
         (_mass, _k, _damping) = Physics(look.Feel);
-        _points = input._points; _clicks = input._clicks; _cursor = input._cursor;
+        _points = input._points; _clicks = input._clicks; _cursor = input._cursor; _glide = input._glide;
         var prior = input._look;
         if (look.Mode == prior.Mode && look.Percent == prior.Percent && _ramp == input._ramp && look.HoldMs == prior.HoldMs &&
             look.Moves == prior.Moves && look.Shots == prior.Shots && look.X == prior.X && look.Y == prior.Y && look.Feel == prior.Feel && look.Easing == prior.Easing)
@@ -114,7 +119,11 @@ public sealed partial class FollowTrack
     public void Prepare()
     {
         _ = _frames.Value;
-        if (AnimatedCursor) _ = _cursor.Value;
+        if(AnimatedCursor)
+        {
+            if(_look.Glide)_=_glide.Value;
+            else _=_cursor.Value;
+        }
     }
 
     private IEnumerable<LensShot> Plan(long origin)
@@ -190,7 +199,7 @@ public sealed partial class FollowTrack
         long left = b.Tick - a.Tick <= Idle ? a.Tick : b.Tick - 5400;
         if (t <= left) return a;
         double s = (double)(t - left) / (b.Tick - left);
-        return new(t, a.X + (b.X - a.X) * s, a.Y + (b.Y - a.Y) * s, Shape: a.Shape);
+        return new(t, a.X + (b.X - a.X) * s, a.Y + (b.Y - a.Y) * s, Shape: a.Shape, Dragging:a.Dragging);
     }
 
     private IEnumerable<Key> Simulate()
@@ -403,13 +412,20 @@ public sealed partial class FollowTrack
         if (rawIndex >= 0 && _points[rawIndex].Hold) rawIndex--;
         var last = rawIndex >= 0 ? _points[rawIndex].Tick : 0;
         double angle = 0;
-        if (AnimatedCursor && cursor.Visible)
+        if(AnimatedCursor&&cursor.Visible&&_look.Glide)
+        {
+            var tip=_glide.Value.At(time,cursor);
+            cursor=cursor with {X=tip.X,Y=tip.Y};
+            angle=tip.Angle*_look.Tilt/2.5;
+        }
+        else if (AnimatedCursor && cursor.Visible)
         {
             var spring = _cursor.Value;
             var tip = spring.At(time);
             cursor = cursor with { X = tip.X, Y = tip.Y };
             angle = spring.Angle(time, last, tip.X, tip.Y, _look.Tilt);
         }
+        if(cursor.Dragging||(_look.Shape==CursorShape.Auto?cursor.Shape:_look.Shape)!=CursorShape.Arrow)angle=0;
         bool visible = cursor.Visible && _look.Visible && (!_look.HideWhenIdle || time - last <= _look.IdleMs * 90L);
         if (visible && (_arrival?.Evaluate(time) ?? _departure?.Evaluate(time - _length)) is { } bridge)
         {

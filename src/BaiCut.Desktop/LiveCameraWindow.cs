@@ -92,7 +92,7 @@ internal sealed partial class RecorderWindow
             _status.HorizontalAlignment=HorizontalAlignment.Center;
             _status.VerticalAlignment=VerticalAlignment.Center;
             _surface.Children.Add(_status);
-            _surface.Children.Add(new Border{BorderBrush=Ink(0xFFFFFF,68),BorderThickness=new(1.25),IsHitTestVisible=false});
+            _surface.Children.Add(new Border{BorderBrush=Ink(0xFFFFFF,56),BorderThickness=new(1),IsHitTestVisible=false});
             var grip=new DragHandle{Background=Empty};
             _surface.Children.Add(grip);
             _close=owner.Key(owner.Icon("close",Ink(0xFFFFFF),13),26,26,"隐藏摄像头预览",()=>
@@ -105,7 +105,11 @@ internal sealed partial class RecorderWindow
             _surface.Children.Add(_close);
             _surface.PointerEntered+=(_,_)=>_close.Visibility=Visibility.Visible;
             _surface.PointerExited+=(_,_)=>_close.Visibility=Visibility.Collapsed;
-            Content=_surface;
+            // Leave a transparent gutter around the aperture so the HWND
+            // boundary never aliases with the anti-aliased video rim.
+            _surface.Margin=new(12);
+            var panel=new Grid();panel.Children.Add(_surface);
+            Content=panel;
 
             _move=DispatcherQueue.CreateTimer();
             _move.Interval=TimeSpan.FromMilliseconds(12);
@@ -168,8 +172,10 @@ internal sealed partial class RecorderWindow
             _surface.CornerRadius=new(spec.Radius);
             ((Border)_surface.Children[2]).CornerRadius=_surface.CornerRadius;
             _close.Margin=new(0,spec.Radius==120?37:10,spec.Radius==120?37:10,0);
-            AppWindow.MoveAndResize(new RectInt32(x,y,w,h));
-            new PanelShape(w,h,new(0,0,w,h,Px(spec.Radius)),null,0,false).Apply(_handle);
+            int margin=Px(12);
+            AppWindow.MoveAndResize(new RectInt32(x-margin,y-margin,w+2*margin,h+2*margin));
+            new PanelShape(w+2*margin,h+2*margin,
+                new(margin-1,margin-1,margin+w+1,margin+h+1,Px(spec.Radius)+1),null,0,false).Apply(_handle);
         }
 
         internal void Present(MediaSource? source,bool screen)

@@ -1,6 +1,7 @@
 using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -10,92 +11,224 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    // Drag a single paused video frame, commit once. No player rebuild per pointer event.
+    // One source thumbnail, one undo transaction. Moving the photo inside the
+    // aperture never changes the clip placement or rebuilds a playback pipeline.
     private async Task EditVideoFraming(LayerClip layer)
     {
-        if (!Ready || _dialog || layer.Kind!=LayerType.Video || !_tracks.TryGetValue(layer.MediaId,out var media)) return;
+        if (!Ready||_dialog||layer.Kind!=LayerType.Video||!_tracks.TryGetValue(layer.MediaId,out var media))return;
         PausePlayback();
         _dialog=true;
         var initial=Edit;
         try
         {
-            var fit=media.Frame(layer with {Scale=100},new CaptureSize(432,250));
-            int width=fit.Width,height=fit.Height;
+            const double width=416,height=202;
+            var pixels=new CaptureSize(1120,840).Fit(media.Width,media.Height,false);
             long at=Math.Clamp(_position-layer.Start,0,Math.Max(0,layer.Length-1))+layer.Offset;
-            at=Math.Min(at,Math.Max(0,media.Duration-1));
             var input=media.VideoOnly();
-            using var thumb=await input.GetThumbnailAsync(EditSession.Time(at),width*2,height*2,VideoFramePrecision.NearestFrame);
+            using var thumb=await input.GetThumbnailAsync(EditSession.Time(Math.Min(at,media.Duration-1)),
+                pixels.Width,pixels.Height,VideoFramePrecision.NearestFrame);
             var bitmap=new BitmapImage();
             await bitmap.SetSourceAsync(thumb);
-            if (_closed || initial!=Edit) return;
-            var body=Rail(12,true);
-            body.Width=432;
-            var viewport=new Canvas { Width=width, Height=height, Background=ColorOf(0x151618),
-                Clip=new RectangleGeometry { Rect=new Windows.Foundation.Rect(0,0,width,height) } };
-            var frame=new Image { Source=bitmap, Stretch=Stretch.Fill, IsHitTestVisible=false };
-            viewport.Children.Add(frame);
-            var outer=Tile(0x151618,9);
-            outer.Height=height; outer.Width=width; outer.Child=viewport; outer.HorizontalAlignment=HorizontalAlignment.Center;
+            if(_closed||initial!=Edit)return;
+            var body=Rail(8,true);
+            body.Width=width;
+            body.Background=ColorOf(_night?0x2c2c2cu:0xfafafau);
+            var baseColor=EditorMedia.Swatches[Edit.Look.Background];
+            var gradient=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
+            gradient.GradientStops.Add(new GradientStop{Color=Paint(baseColor.Start),Offset=0});
+            gradient.GradientStops.Add(new GradientStop{Color=Paint(baseColor.End),Offset=1});
+            var viewport=new Canvas{Width=width,Height=height,Background=gradient};
+            var sceneImage=new Image{Stretch=Stretch.Fill,IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+            var sceneSize=EditorMedia.Size(initial,_assets,1080);
+            var sceneBox=new CaptureSize((int)width,(int)height).Fit(sceneSize.Width,sceneSize.Height);
+            var sceneAt=Math.Min(_position,initial.Duration-1);
+            bool compose=false,requesting=false;
+            viewport.Children.Add(sceneImage);
+            var face=new PortraitView(bitmap);
+            viewport.Children.Add(face.Visual);
+            var outer=new Grid{CornerRadius=new(14),Width=width,Height=height};
+            outer.Children.Add(viewport);
             body.Children.Add(outer);
-            var values=layer.Framing??VideoFraming.Default;
-            double zoom=values.Zoom/100d, fx=values.X/100d, fy=values.Y/100d;
-            var row=Matrix([48,-1,56,48]);
-            Put(row,Copy("取景",12,Text,650));
-            var slide=Put(row,new Slider { Minimum=100,Maximum=400,StepFrequency=1,Value=values.Zoom,
-                IsThumbToolTipEnabled=false },1);
-            var size=Put(row,Copy("",12,Sub,520),2); size.HorizontalAlignment=HorizontalAlignment.Center;
-            void Move()
+            var shapes=new Grid();body.Children.Add(shapes);
+            var view=layer.Framing??VideoFraming.Default;
+            var style=layer.Portrait??new PortraitStyle();
+            bool masked=layer.Portrait!=null;
+            double fx=view.X*.01,fy=view.Y*.01,rangeX=0,rangeY=0;
+            int zoom=view.Zoom;
+            var controls=Rail(2,true);
+            var tools=Matrix([-1,82,64,64]);
+            var hint=Copy("拖动取景，滚轮缩放",12,Sub);
+            Put(tools,hint);
+            Button mirror=null!,context=null!;
+            mirror=Put(tools,Word("镜像","切换人像镜像",()=>{
+                style=style with{Mirror=!style.Mirror};Redraw();
+            },60,fill:Well),2);
+            context=Put(tools,Word("看构图","对照当前主画面预览人像",()=>_=ToggleScene(),78,fill:Tint),1);
+            body.Children.Add(tools);
+            async Task ToggleScene()
             {
-                zoom=slide.Value/100;
-                frame.Width=width*zoom; frame.Height=height*zoom;
-                Canvas.SetLeft(frame,-fx*(frame.Width-width));
-                Canvas.SetTop(frame,-fy*(frame.Height-height));
-                size.Text=$"{slide.Value:0}%";
+                if(requesting)return;
+                try
+                {
+                    if(!compose && sceneImage.Source==null)
+                    {
+                        requesting=true;context.IsEnabled=false;
+                        hint.Text="正在读取当前帧…";
+                        // One paused main frame, taken only when the user asks.
+                        // Neither dragging nor a style change fetches another frame.
+                        var point=initial.Map.Resolve(sceneAt)!.Value;
+                        var source=_assets[point.SourceId];
+                        var cut=EditorMedia.RunAt(initial,sceneAt);
+                        var run=source.Original(cut,initial.Look,EditorMedia.LensFor(initial,_assets,cut));
+                        var area=initial.Look.Frame(new(sceneBox.Width,sceneBox.Height),source.Width,source.Height);
+                        using var frozen=await run.GetThumbnailAsync(EditSession.Time(point.Ticks-cut.Start),
+                            Math.Max(2,area.Width*2),Math.Max(2,area.Height*2),VideoFramePrecision.NearestFrame);
+                        var image=new BitmapImage();
+                        await image.SetSourceAsync(frozen);
+                        if(_closed||initial!=Edit)return;
+                        sceneImage.Source=image;
+                        sceneImage.Width=area.Width;sceneImage.Height=area.Height;
+                        Canvas.SetLeft(sceneImage,sceneBox.X+area.X);Canvas.SetTop(sceneImage,sceneBox.Y+area.Y);
+                    }
+                    compose=!compose;
+                    Redraw();
+                }
+                catch(Exception){hint.Text="主画面暂不可用";}
+                finally{requesting=false;context.IsEnabled=true;}
             }
-            void Reset() { fx=fy=.5; slide.Value=100; Move(); }
-            Put(row,Word("复位","恢复原始取景",Reset,44,fill:Well),3);
-            body.Children.Add(row);
-            body.Children.Add(Tip("滚轮或滑杆放大，在画面内拖动取景。外框的位置和尺寸保持不变。"));
-            slide.ValueChanged+=(_,_)=>Move();
-            viewport.PointerWheelChanged+=(_,e)=>
+            void Redraw()
             {
-                var delta=e.GetCurrentPoint(viewport).Properties.MouseWheelDelta;
-                slide.Value=Math.Clamp(slide.Value+delta/12d,100,400);
+                var ratio=(double)media.Width/media.Height;
+                double aspect=masked?style.Aspect(ratio):ratio;
+                double h=Math.Min(height-42,(width-46)/aspect),w=h*aspect;
+                double unit=Math.Min(w,h)/300d;
+                double x0=(width-w)*.5,y0=(height-h)*.5;
+                if(compose)
+                {
+                    // Keep the screen, safe margin and camera on the same scale.
+                    var canvas=new CaptureSize(sceneBox.Width,sceneBox.Height);
+                    var placed=masked?style.Layout(layer,canvas.Width,canvas.Height,media.Width,media.Height,PortraitZoom):default;
+                    if(masked)
+                    {
+                        w=placed.Width;h=placed.Height;
+                        x0=sceneBox.X+placed.X;y0=sceneBox.Y+placed.Y;
+                    }
+                    else
+                    {
+                        var rect=media.Frame(layer with{Portrait=null},canvas);
+                        w=rect.Width;h=rect.Height;x0=sceneBox.X+rect.X;y0=sceneBox.Y+rect.Y;
+                    }
+                    unit=Math.Min(canvas.Width,canvas.Height)/1080d;
+                }
+                sceneImage.Visibility=compose?Visibility.Visible:Visibility.Collapsed;
+                face.Visual.Opacity=compose?layer.Opacity*.01:1;
+                context.Content=Copy(compose?"看人像":"看构图",12,Blue,590);
+                hint.Text=compose?"主画面与当前人像":"拖动取景，滚轮缩放";
+                double uw=1/(zoom*.01),vh=uw;
+                if(masked)
+                {
+                    double scale=Math.Max(w/media.Width,h/media.Height)*1.01*zoom*.01;
+                    uw=w/(media.Width*scale);vh=h/(media.Height*scale);
+                }
+                rangeX=w*(1/uw-1);rangeY=h*(1/vh-1);
+                double u=(1-uw)*fx,v=(1-vh)*fy;
+                bool flip=masked&&style.Mirror;
+                var pose=new PortraitFrame(0,0,w,h,masked?Math.Min(w,h)*style.Corner:0,
+                    masked?style.Border*unit:0,14*unit,8*unit,masked?style.Shadow*.01:0,
+                    flip?1-u:u,v,flip?-uw:uw,vh,0,0);
+                face.Draw(pose);
+                Canvas.SetLeft(face.Visual,x0);
+                Canvas.SetTop(face.Visual,y0);
+                mirror.Visibility=masked?Visibility.Visible:Visibility.Collapsed;
+                mirror.Background=ColorOf(flip?Tint:Well);
+                mirror.Content=Copy(flip?"已镜像":"镜像",12,flip?Blue:Text,580);
+                controls.Visibility=masked?Visibility.Visible:Visibility.Collapsed;
+            }
+            Slider Knob(StackPanel host,string title,int min,int max,int value,string suffix,Action<int> change)
+            {
+                var row=Matrix([88,-1,56]);
+                row.Height=34;
+                Put(row,Copy(title,12.5,Text,540));
+                var slider=Put(row,new Slider{Minimum=min,Maximum=max,Value=value,StepFrequency=1,
+                    IsThumbToolTipEnabled=false,VerticalAlignment=VerticalAlignment.Center},1);
+                AutomationProperties.SetName(slider,title);
+                var read=Put(row,Copy(value+suffix,12,Sub,550),2);
+                read.HorizontalAlignment=HorizontalAlignment.Right;
+                slider.ValueChanged+=(_,e)=>{
+                    int next=(int)Math.Round(e.NewValue);
+                    read.Text=next+suffix;
+                    change(next);Redraw();
+                };
+                host.Children.Add(row);
+                return slider;
+            }
+            var scaleKnob=Knob(body,"框内缩放",100,400,zoom,"%",v=>zoom=v);
+            void Reset(){fx=fy=.5;scaleKnob.Value=100;zoom=100;Redraw();}
+            Put(tools,Word("复位","还原框内取景",Reset,60,fill:Well),3);
+            body.Children.Add(controls);
+            Knob(controls,"圆角",0,100,style.Roundness,"%",v=>style=style with {Roundness=v});
+            Knob(controls,"白色描边",0,18,style.Border," px",v=>style=style with {Border=v});
+            Knob(controls,"阴影",0,100,style.Shadow,"%",v=>style=style with {Shadow=v});
+            Knob(controls,"主画面放大时",10,200,style.DuringZoom,"%",v=>style=style with {DuringZoom=v});
+            void Choices()
+            {
+                shapes.Children.Clear();
+                shapes.Children.Add(PortraitChoices(masked?style.Shape:null,choice=>{
+                    masked=choice.HasValue;
+                    if(choice is {} selected)style=style with{Shape=selected};
+                    Choices();Redraw();
+                },false));
+                controls.Children[0].Visibility=style.Shape==PortraitShape.Circle?Visibility.Collapsed:Visibility.Visible;
+            }
+            Choices();
+            viewport.PointerWheelChanged+=(_,e)=>{
+                scaleKnob.Value=Math.Clamp(scaleKnob.Value+e.GetCurrentPoint(viewport).Properties.MouseWheelDelta/12d,100,400);
                 e.Handled=true;
             };
             uint? pointer=null;
             double anchorX=0,anchorY=0,startX=0,startY=0;
-            viewport.PointerPressed+=(_,e)=>
-            {
+            viewport.PointerPressed+=(_,e)=>{
                 var pt=e.GetCurrentPoint(viewport);
-                if(pointer!=null || !pt.Properties.IsLeftButtonPressed || !viewport.CapturePointer(e.Pointer))return;
-                pointer=e.Pointer.PointerId; anchorX=pt.Position.X;anchorY=pt.Position.Y;startX=fx;startY=fy;
+                if(pointer!=null||!pt.Properties.IsLeftButtonPressed||!viewport.CapturePointer(e.Pointer))return;
+                pointer=e.Pointer.PointerId;anchorX=pt.Position.X;anchorY=pt.Position.Y;startX=fx;startY=fy;
                 e.Handled=true;
             };
-            viewport.PointerMoved+=(_,e)=>
-            {
+            viewport.PointerMoved+=(_,e)=>{
                 if(pointer!=e.Pointer.PointerId)return;
                 var pt=e.GetCurrentPoint(viewport);
                 if(!pt.Properties.IsLeftButtonPressed){viewport.ReleasePointerCapture(e.Pointer);pointer=null;return;}
-                if(zoom>1)
-                {
-                    fx=Math.Clamp(startX-(pt.Position.X-anchorX)/(width*(zoom-1)),0,1);
-                    fy=Math.Clamp(startY-(pt.Position.Y-anchorY)/(height*(zoom-1)),0,1);
-                    Move();
-                }
-                e.Handled=true;
+                if(rangeX>.01)fx=Math.Clamp(startX-(pt.Position.X-anchorX)/rangeX,0,1);
+                if(rangeY>.01)fy=Math.Clamp(startY-(pt.Position.Y-anchorY)/rangeY,0,1);
+                Redraw();e.Handled=true;
             };
             viewport.PointerReleased+=(_,e)=>{if(pointer==e.Pointer.PointerId){pointer=null;viewport.ReleasePointerCapture(e.Pointer);}};
             viewport.PointerCaptureLost+=(_,_)=>pointer=null;
+            viewport.PointerCanceled+=(_,_)=>pointer=null;
             viewport.DoubleTapped+=(_,_)=>Reset();
-            Move();
-            var dialog=new ContentDialog { Title="画中画取景",XamlRoot=_root.XamlRoot,Content=body,
-                PrimaryButtonText="应用",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary };
-            if(await dialog.ShowAsync()!=ContentDialogResult.Primary || !Ready || Edit!=initial) return;
-            VideoFraming? result=zoom<=1 ? null : new((int)Math.Round(zoom*100),(int)Math.Round(fx*100),(int)Math.Round(fy*100));
-            if (_session!.SetLayer(layer with { Framing=result })) Changed(_position);
+            Redraw();
+            var dialog=new ContentDialog{Title="画中画取景",XamlRoot=_root.XamlRoot,Content=body,
+                RequestedTheme=_night?ElementTheme.Dark:ElementTheme.Light,
+                PrimaryButtonText="应用",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary};
+            var shown=dialog.ShowAsync();
+#if BAICUT_DIAGNOSTICS
+            if(Program.Inspect is {} folder&&File.Exists(Path.Combine(folder,"dialog.bench")))
+            {
+                try
+                {
+                    await Task.Delay(330);await Inspection.SaveAsync(body,folder,"portrait-dialog",832);
+                    await ToggleScene();
+                    if(!compose)throw new InvalidOperationException("Cannot compose the portrait preview.");
+                    await Task.Delay(180);await Inspection.SaveAsync(body,folder,"portrait-layout",832);
+                }
+                finally{dialog.Hide();}
+            }
+#endif
+            if(await shown!=ContentDialogResult.Primary||!Ready||Edit!=initial)return;
+            int x=(int)Math.Round(fx*100),y=(int)Math.Round(fy*100);
+            VideoFraming? result=zoom==100&&(!masked||x==50&&y==50)?null:new(zoom,x,y);
+            if(_session!.SetLayer(layer with{Framing=result,Portrait=masked?style:null}))Changed(_position);
         }
-        catch(Exception ex){ Notify("无法调整取景。"+ex.Message); }
-        finally { _dialog=false; }
+        catch(Exception ex){if(Program.Inspect!=null)Program.Trace("Framing "+ex);Notify("无法调整取景。"+ex.Message);}
+        finally{_dialog=false;}
     }
 }

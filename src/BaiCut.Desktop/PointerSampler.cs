@@ -49,7 +49,7 @@ internal sealed class PointerSampler : IAsyncDisposable
             left = down; right = other;
             if (!Native.TryCapturePoint(source, crop, out double x, out double y, out var shape))
                 return new PointerSample(now, 0, 0, false);
-            return new PointerSample(now, x, y, true, pressed, shape);
+            return new PointerSample(now, x, y, true, pressed, shape, Dragging:!pressed&&(down||other));
         }
         return new PointerSampler(Read, shortcutSink){_signal=signal};
     }
