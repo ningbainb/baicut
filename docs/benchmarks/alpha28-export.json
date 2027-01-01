@@ -1,0 +1,139 @@
+{
+  "version": "0.1.0-alpha.28",
+  "environment": "Windows 11 x64, integrated AMD Radeon, 120 Hz. Synthetic fixtures only. No command line media tools were available to the timed export worker.",
+  "capture": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1797,
+        "samplesSubmitted": 1797,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.695,
+        "intervalP99Ms": 16.698,
+        "longestIntervalMs": 25.038
+      },
+      "displayHz": 120,
+      "sourcePresents": 1840,
+      "wallSeconds": 30.864,
+      "processCpuPercent": 0.83,
+      "peakWorkingSetMiB": 185
+    },
+    "decodedFrames": 1797,
+    "codec": "h264",
+    "targetFps": 60,
+    "bitrateMbps": 23.96,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.9,
+    "fileBytes": 89879335
+  },
+  "complexH264": {
+    "seconds": 32.4,
+    "fps": 30,
+    "width": 3840,
+    "height": 2160,
+    "cuts": 9,
+    "insets": 18,
+    "cues": 27,
+    "audioSeconds": 32.405333,
+    "alpha27": {
+      "ms": 19254,
+      "peakMiB": 950
+    },
+    "beforeReassign": {
+      "name": "layers-2160-sequence.mp4",
+      "ms": 19341,
+      "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+      "peakMiB": 918,
+      "frames": 972,
+      "externalTools": false,
+      "cutsRenderMs": [
+        411,
+        199,
+        202,
+        221,
+        211,
+        220,
+        204,
+        213,
+        212
+      ],
+      "timing": [
+        "Worker ms: pool=14974 scene=2718 (main=590 pip=1837 layers=111 submit=164) NV12=232 writer=179 mix=457.",
+        "Planar draws 1782.",
+        "Timestamp matched 810 inset frames."
+      ]
+    },
+    "afterReassign": {
+      "name": "layers-2160-sequence.mp4",
+      "ms": 19170,
+      "mode": "D3D11 合成 · AMD Radeon(TM) Graphics\n硬件编码",
+      "peakMiB": 885,
+      "frames": 972,
+      "externalTools": false,
+      "cutsRenderMs": [
+        307,
+        82,
+        57,
+        21,
+        57,
+        21,
+        21,
+        20,
+        21
+      ],
+      "timing": [
+        "Worker ms: pool=15298 scene=1929 (main=965 pip=641 layers=94 submit=213) NV12=520 writer=181 mix=458.",
+        "Reassigned 8 adjacent angle readers.",
+        "Planar draws 1782.",
+        "Timestamp matched 810 inset frames."
+      ]
+    },
+    "match": {
+      "method": "ffprobe packet PTS and data_hash (SHA-256) by stream, beforeReassign vs afterReassign",
+      "video": [
+        972,
+        972
+      ],
+      "audio": [
+        1519,
+        1519
+      ]
+    }
+  },
+  "fastCut": {
+    "comparison": "Re-run using eng/test-packet-export, same pictures and audio as alpha28-seek.json. Compare every compressed video sample against [4s,8s) + [0s,3s).",
+    "results": [
+      {
+        "codec": "h264",
+        "audio": "aac",
+        "ms": 179,
+        "peakMiB": 88,
+        "packets": 420,
+        "matched": 420
+      },
+      {
+        "codec": "hevc",
+        "audio": null,
+        "ms": 115,
+        "peakMiB": 75,
+        "packets": 420,
+        "matched": 420
+      }
+    ]
+  },
+  "nativeChecks": {
+    "sequential": 630,
+    "exactSeek": 72,
+    "restored": 18,
+    "prefixRejectionRefreshAndRestart": [
+      "hevc",
+      "h264"
+    ]
+  }
+}

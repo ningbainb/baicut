@@ -1,5 +1,9 @@
 # DogSC 迁移评估
 
+## Alpha 28 原片和多轨调度
+
+本轮核到 [DogSC 0.4.5 · 648c2d7](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)。对照原画读取、暂停帧代次、Metal 导出队列和源时间戳。Windows 的压缩包重封装、解码证明、DXGI 合成和共享显存调度独立实现。文件定位和回退边界见[架构记录](architecture.md#alpha-28-原画跳转与并发导出)。未将 macOS 的调用耗时当作 Windows 达标依据。
+
 ## 网站与项目介绍
 
 BaiCut 的首屏、剪辑台说明和首次试录引导参考 [DogSC 官网源码](https://github.com/laogou717/dogsc/blob/3345dd2bba9b51e1c031fc47da1c49cc09b695d1/index.html)。README 的开头、录制步骤、功能表和快捷键编排参考 [DogSC 0.4.4](https://github.com/laogou717/dogsc/blob/81b45fb3f5818812ffa73ea0c754b34aabda4469/README.md)。沿用部分文案，保留[原作者的 MIT 许可](../third_party/dogsc/LICENSE)。

@@ -1,5 +1,27 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 28 · 原画跳转与并发导出
+
+**上游依据**　对照 DogSC 提交 `648c2d7` 的 [原片读取](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/TimelinePreviewReader.swift#L134-L173)、[暂停帧](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Playback/EditorPlaybackPausedFrames.swift#L40-L80)、[合成队列](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/DirectExportPipeline.swift#L137-L151) 和 [录制时钟](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/ScreenCaptureOutput.swift#L302-L334)。沿用按时间戳核验、独立解码多轨、有限排队和显示前丢弃过期请求的思路。上游的三帧上限约束 Metal 提交。Windows 还要为编码器保留样本，两个数字不能直接互换。
+
+**首次原画跳转**　窗口选择帧始终从原片读取。仅对单个本地 MP4 视频轨、固定帧间隔、无重排、可确定 IDR 的样本表尝试快速定位。已有参考状态必须早于目标。两个 GOP 同步位置和每个样本长度一致后，还要逐字节比对压缩包，才能复用已建的参考状态。缺少缩略图时只补请求的帧。桌面编辑器在拖动过程中保留最新目标，旧请求退出时归还全部解码表面。
+
+**无缓存依赖**　样本大小只能提名候选点。内置解码器对部分单参考、逐行扫描、8 位 4:2:0 输入尝试验证刷新。H.264 Baseline 的 CAVLC 路径仅处理无去块滤波的单切片。保留四行宏块，核对运动矢量、插值范围及帧内邻块。HEVC 仅接受特定 CTU 尺寸和开启波前并行的单切片，核对前六行的可用区域、时域预测、滤波边界及剩余区域的每个预测单元。只有完整刷新被证明且帧序正确，才允许取走目标画面。尝试失败时清空解码状态，从 IDR 重来。部分重建图像不可交给预览、导出或索引。旧版可替换解码库缺少入口时会走普通路径。
+
+**内存归属**　同一读取器的解码线程在几何参数相同时复用 FFmpeg 的引用计数池，只有归还后的表才能分配给另一帧。H.264 暂停时同步清空像素和运动矢量池，保留可复用的线程与宏块工作区。HEVC 的每 CTU 参考表按指针大小分配。零运动跳过块只有在同一组像素可被证明仍在目标分配中时才省略拷贝。关闭阅读器后资源随最后一个持有者释放。
+
+**原画快剪**　直接复制整片和复用已导出的成片仍优先。其后由 `ExportPlan` 排除跨素材、字幕、画中画、运镜、调色和任何改变画面的剪辑。`Mp4SampleTable.PacketCuts` 合并画面连续的音量切点，确认输出帧率、时间网格和每个不连续起点。逐样本验证 IDR 标志与实际 NAL 类型，按剪后绝对时钟提交给 [Media Foundation 写入器](https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsinkwriter-setinputmediatype)。每次只读一个压缩包，遵循 [MP4 写入规范](https://learn.microsoft.com/en-us/windows/win32/medfound/mpeg-4-file-sink) 提供 Annex B。只重混时间线音轨，不复制原容器其他轨道。封装后重开临时文件核对音轨、时长、帧率与分辨率。拒绝条件或写入失败时删除本次临时输出，继续 GPU 路径。取消直接退出。
+
+**多轨播放**　各机位保留自己的解码队列，按同一播放时钟取帧。走平面采样且外接矩形不超过 1080p 像素总数、双缓冲新增面积折算不超过 12 MiB 时，在一张预乘透明表面按轨序绘制。任一机位更新时复用其余机位最近的已上传表面。只显示当前请求代次的有效轨道。普通速度下给 [DXGI 翻转队列](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present) 留一次刷新，暂停和显式定位立即提交。相距较远的图层或不支持的设备保持独立显示，整批使用同一时刻作为下一次调度起点。预览停在目标帧时另走 4K 静帧合成。
+
+**并发录制**　一次导出请求可能在硬解器内部触发多帧回读。共享显存、至少 12 个逻辑处理器、4K 主片且内存充足时，`ExportVideoPlane` 可在开片和跳转时选择内置串行解码。只接受时间表明确、无帧重排且色彩与像素比例受支持的本地 MP4 系列文件。预读帧仅在解码器内部流转，通过 PTS 检查的目标帧才进入 D3D11。遇到不兼容输入转到系统读取器。录制结束后在下一个自然跳转点恢复硬解，避免为切换路径重开连续片段。独显维持 DXVA 优先。两种路径都保留 GPU 合成和原定输出编码、码率、尺寸及音视频时间戳。
+
+**调度**　录制进程通过会话内的命名事件报告负载，事件不携带画面或输入信息。平稳时导出提交间隔逐步缩短。一次源迟到、密集迟到、队列积压和慢写入分别触发不同长度的保护，已扣过一次的间隔不会因迟到回调再次计入。录制和导出各自持有[单次高精度定时器](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw)，由新帧或取消信号提前唤醒。不改变系统计时器分辨率。60 fps HEVC 只在连续运动后短时补取，静止时恢复阻塞等待，不伪造源帧。
+
+**合成与内存**　适合的画中画直接采样 [NV12 的亮度和色度平面](https://learn.microsoft.com/en-us/windows/win32/api/dxgiformat/ne-dxgiformat-dxgi_format#constants)，在一个着色器中完成裁切、色彩转换和透明度处理。每条活动轨独占其拷贝，绝不借用待回收的解码表面。小尺寸缩放或显卡不支持时仍由视频处理器完成。同一个切点已退场的画中画读取器可交给路径、源画幅、时间基和输出尺寸一致的下一片段。旧纹理立刻失效，必须按新时间读取。空档不保留等候复用的解码器。4K 离线输出池从 11 降到 7 个 NV12 样本，录制队列容量保持不变。
+
+**定位长帧**　合成窗口在提交后读取 [DXGI 帧统计](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics)。不调用 DwmFlush 强制同步。统计不可用时保留空值。导出切点和录制源时钟按系统单调时钟对齐。测试记录空池探测次数、最长空池时间、锁、队列和 GC 证据，分别检查源帧、实际提交和成片 PTS。
+
 ## Alpha 27 · 采集、手机与时间线
 
 **长录**　把接收帧的窗口 PTS、回调时刻和应用队列区分开。`FrameGapLog` 只保存最长的 12 次源间隔，合成测例可保留 1,024 次。`PresentTrace` 仅在测试源进程采样 DXGI Present 的返回时间，便于比对提交和交付。Present 返回不等于实际扫描输出。调用依据见 [FreeThreaded 帧池](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframepool.createfreethreaded)。

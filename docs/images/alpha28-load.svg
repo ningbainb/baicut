@@ -1,0 +1,136 @@
+<svg width="1120" height="648" viewBox="0 0 1120 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="head details">
+<title id="head">4K HEVC 双路负载对照</title><desc id="details">一边录制十分钟的动态窗口，一边导出带画中画和双语字幕的视频。时间线的小竖线表示新版的导出切点，橙色标识超过五十毫秒的源帧间隔。</desc>
+<rect x="1" y="1" width="1118" height="646" rx="22" fill="white" stroke="#e1e2e4"/>
+<g font-family="Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#191a1d">
+<g transform="translate(33 23) scale(.049)"><path id="plate" fill="#fff" stroke="#000" stroke-opacity=".13" stroke-width="4" d="M512 28C726 28 835 28 915 109S996 298 996 512S996 835 915 915S726 996 512 996S189 996 109 915S28 726 28 512S28 189 109 109S298 28 512 28Z"/>
+  <g id="mark" fill="none" stroke="#000" stroke-width="86" stroke-linejoin="round" stroke-linecap="butt">
+    <path id="upper" d="M166 212H669Q707 212 727 245L794 352Q809 377 776 396L557 513.006"/>
+    <path id="fold" d="M561 510.869L280 661Q224 691 224 630V394Q224 333 280 363L561 513.131"/>
+    <path id="lower" d="M557 510.994L776 628Q809 647 794 672L727 779Q707 812 669 812H166"/>
+  </g></g>
+<text x="96" y="57" fill="#191a1d" font-size="29" font-weight="650" text-anchor="start">4K 录制与多轨导出</text>
+<text x="1080" y="52" fill="#565961" font-size="17" font-weight="600" text-anchor="end">BaiCut    /    Alpha 28 · 调度微调前</text>
+<text x="40" y="106" fill="#565961" font-size="17" font-weight="400" text-anchor="start">同一台 AMD 核显电脑    ·    4K60 HEVC 录制 10 分钟    ·    同时硬件导出 4K30 HEVC，含 108 处画中画和 162 条字幕</text>
+<rect x="40" y="137" width="336" height="148" fill="#f5f6f7" rx="14"/>
+<text x="61" y="173" fill="#565961" font-size="17" font-weight="500" text-anchor="start">导出耗时</text>
+<text x="61" y="225" fill="#191a1d" font-size="34" font-weight="650" text-anchor="start">433.8 秒</text>
+<text x="61" y="260" fill="#565961" font-size="16" font-weight="400" text-anchor="start">上版 590.4 秒</text>
+<text x="354" y="260" fill="#0d715e" font-size="17" font-weight="650" text-anchor="end">−26.5%</text>
+<rect x="392" y="137" width="336" height="148" fill="#f5f6f7" rx="14"/>
+<text x="413" y="173" fill="#565961" font-size="17" font-weight="500" text-anchor="start">导出峰值工作集</text>
+<text x="413" y="225" fill="#191a1d" font-size="34" font-weight="650" text-anchor="start">624 MiB</text>
+<text x="413" y="260" fill="#565961" font-size="16" font-weight="400" text-anchor="start">上版 866 MiB</text>
+<text x="706" y="260" fill="#0d715e" font-size="17" font-weight="650" text-anchor="end">−27.9%</text>
+<rect x="744" y="137" width="336" height="148" fill="#f5f6f7" rx="14"/>
+<text x="765" y="173" fill="#565961" font-size="17" font-weight="500" text-anchor="start">录制成片最长帧间隔</text>
+<text x="765" y="225" fill="#191a1d" font-size="34" font-weight="650" text-anchor="start">41.73 ms</text>
+<text x="765" y="260" fill="#565961" font-size="16" font-weight="400" text-anchor="start">上版 50.08 ms</text>
+<text x="1058" y="260" fill="#0d715e" font-size="17" font-weight="650" text-anchor="end">−16.7%</text>
+<text x="40" y="340" fill="#191a1d" font-size="22" font-weight="650" text-anchor="start">录制时间线</text>
+<rect x="540" y="328" width="22" height="10" fill="#92b9b1" rx="2"/>
+<text x="572" y="339" fill="#565961" font-size="15" font-weight="400" text-anchor="start">并发导出</text>
+<path d="M696 325L696 342" stroke="#0d715e" stroke-width="1.8"/>
+<text x="707" y="339" fill="#565961" font-size="15" font-weight="400" text-anchor="start">本版切点</text>
+<rect x="818" y="325" width="4" height="16" fill="#b35210" rx="0"/>
+<text x="833" y="339" fill="#565961" font-size="15" font-weight="400" text-anchor="start">源帧间隔超过 50 ms</text>
+<path d="M153 364L153 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="153" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">0</text>
+<path d="M237 364L237 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="237" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">1</text>
+<path d="M321 364L321 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="321" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">2</text>
+<path d="M405 364L405 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="405" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">3</text>
+<path d="M489 364L489 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="489" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">4</text>
+<path d="M573 364L573 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="573" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">5</text>
+<path d="M657 364L657 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="657" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">6</text>
+<path d="M741 364L741 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="741" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">7</text>
+<path d="M825 364L825 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="825" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">8</text>
+<path d="M909 364L909 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="909" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">9</text>
+<path d="M993 364L993 502" stroke="#e1e2e4" stroke-width="1"/>
+<text x="993" y="525" fill="#565961" font-size="14" font-weight="450" text-anchor="middle">10</text>
+<text x="1057" y="525" fill="#565961" font-size="14" font-weight="400" text-anchor="middle">分钟</text>
+<text x="40" y="403" fill="#191a1d" font-size="18" font-weight="610" text-anchor="start">Alpha 27</text>
+<rect x="153" y="384" width="840" height="26" fill="#e8eaec" rx="5"/>
+<rect x="178.6" y="384" width="814.4" height="26" fill="#c4ccd0" rx="5"/>
+<g><title>51.9362 s · 50.085 ms</title>
+<rect x="223.7" y="375" width="4" height="44" fill="#b35210" rx="2"/>
+</g>
+<g><title>336.9302 s · 50.08 ms</title>
+<rect x="622.7" y="375" width="4" height="44" fill="#b35210" rx="2"/>
+</g>
+<g><title>17.7933 s · 50.079 ms</title>
+<rect x="175.9" y="375" width="4" height="44" fill="#b35210" rx="2"/>
+</g>
+<g><title>359.6475 s · 50.069 ms</title>
+<rect x="654.5" y="375" width="4" height="44" fill="#b35210" rx="2"/>
+</g>
+<text x="1080" y="403" fill="#b35210" font-size="18" font-weight="650" text-anchor="end">4 次</text>
+<text x="40" y="475" fill="#191a1d" font-size="18" font-weight="610" text-anchor="start">Alpha 28</text>
+<rect x="153" y="456" width="840" height="26" fill="#e8eaec" rx="5"/>
+<rect x="178.7" y="456" width="606.2" height="26" fill="#a5d4c9" rx="5"/>
+<path d="M177.4 458L177.4 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M189.3 458L189.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M201 458L201 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M212.2 458L212.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M224.1 458L224.1 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M236 458L236 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M247.2 458L247.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M258.6 458L258.6 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M270 458L270 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M281 458L281 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M292.3 458L292.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M303.5 458L303.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M314.2 458L314.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M325.2 458L325.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M336.4 458L336.4 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M347.3 458L347.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M358.9 458L358.9 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M370.2 458L370.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M381.1 458L381.1 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M392.7 458L392.7 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M404 458L404 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M414.8 458L414.8 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M426.1 458L426.1 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M437.8 458L437.8 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M449 458L449 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M460.2 458L460.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M471.4 458L471.4 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M482.6 458L482.6 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M493.9 458L493.9 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M504.9 458L504.9 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M516 458L516 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M527.5 458L527.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M538.3 458L538.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M549.5 458L549.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M560.5 458L560.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M571.9 458L571.9 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M583.1 458L583.1 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M594.2 458L594.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M605.5 458L605.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M616.7 458L616.7 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M628 458L628 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M639.3 458L639.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M650.6 458L650.6 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M661.6 458L661.6 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M672.7 458L672.7 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M683.6 458L683.6 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M695.1 458L695.1 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M706 458L706 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M717.3 458L717.3 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M728.2 458L728.2 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M739.5 458L739.5 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M750.7 458L750.7 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M761.7 458L761.7 480" stroke="#0d715e" stroke-width="1.5"/>
+<path d="M772.9 458L772.9 480" stroke="#0d715e" stroke-width="1.5"/>
+<text x="1080" y="475" fill="#0d715e" font-size="18" font-weight="650" text-anchor="end">0 次</text>
+<path d="M40 556L1080 556" stroke="#e1e2e4" stroke-width="1"/>
+<text x="40" y="590" fill="#191a1d" font-size="17" font-weight="560" text-anchor="start">成片 35,812 帧  ·  P99 为 25.03 ms  ·  录制管线丢弃 0 帧  ·  导出 5,832 帧，时长 194.4 秒</text>
+<text x="40" y="619" fill="#565961" font-size="15" font-weight="400" text-anchor="start">每版单次实测。色带按采样时刻估计，竖线来自实际切点。工作集按进程统计，独立显存未计入。</text>
+</g></svg>

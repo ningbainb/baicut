@@ -123,6 +123,8 @@
 <details>
 <summary>4K 原画跳转有多快？查看实测条件与逐组数据</summary>
 
+**Alpha 28 本地预览**　[原画快剪导出](docs/guide.md#alpha-28-原画快剪导出) · [查看 4K 原画跳转、六路画中画和并行录制实测](docs/performance.md#alpha-28-原画跳转与并发导出)。同一视频按独立帧快剪或只改声音时，可直接保留原画视频包。超长 GOP 完全关闭参考索引后的首次跳转仍可能超过 100 毫秒。
+
 **Alpha 27 本地预览**　[手机联动与多轨快剪](docs/guide.md#alpha-27-手机联动与多轨快剪)。用[安卓 USB 或无线投屏](docs/guide.md#用安卓-usb-连接)录下手机画面，或[复制手机里的视频](docs/guide.md#直接剪手机里已有的视频)。[按两路原声对齐机位](docs/guide.md#把手机第二机位和主画面对齐)，[定位长帧](docs/guide.md#检查录制和定位长帧)。框选口播、画中画与字幕，整组粘贴。按 `I`、`O` 标出要分享的几秒，直接导出。[查看 30 分钟 HEVC 与 4K 多轨测量](docs/performance.md#alpha-27-长录与复杂多轨)。仅限本地构建，官网安装程序仍为 Alpha 19。
 
 <a href="docs/guide.md#alpha-27-手机联动与多轨快剪"><img src="docs/images/alpha27-timeline.png" width="100%" alt="剪辑台时间线的入点和出点、画中画和虚线吸附参考"></a>
