@@ -1096,7 +1096,7 @@ internal sealed partial class EditorWindow
                         pool.Add(bitmap);
                         _thumbs[asset.Id]=pool.ToArray();
                         StripChanged();
-                        if(_shelf==Inspector.Library)RefreshShelf();
+                        if(pool.Count>0)UpdateShelfCover(asset,pool[0]);
                     }
                     // A bounded index on a long file may not visit every
                     // sample. Keep its strip instead of decoding 4K twice.
@@ -1115,7 +1115,7 @@ internal sealed partial class EditorWindow
                     }
                     _thumbs[asset.Id]=pool.ToArray();
                     StripChanged();
-                    if (_shelf==Inspector.Library) RefreshShelf();
+                    if(pool.Count>0)UpdateShelfCover(asset,pool[0]);
                     Program.Trace($"Native strip {count} tiles");
                     return;
                 }
@@ -1133,7 +1133,7 @@ internal sealed partial class EditorWindow
                         if (_closed || generation != _thumbGeneration || !_assets.ContainsKey(asset.Id)) return;
                         _thumbs[asset.Id] = pool.ToArray();
                         StripChanged();
-                        if (_shelf == Inspector.Library) RefreshShelf();
+                        if(pool.Count>0)UpdateShelfCover(asset,pool[0]);
                     }
                 }
             }

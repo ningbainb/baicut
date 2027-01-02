@@ -29,6 +29,11 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LayerMotion? Animation {get;init;}
     public Guid? SharedSource { get; init; }
+    // Existing projects omit this flag. Their sound continues to move with the picture.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepTime { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanKeepTime => Kind is LayerType.Audio or LayerType.Narration;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public VideoFraming? Framing { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -37,6 +42,7 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     public bool AudioOnly => Kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound;
     internal void Validate()
     {
+        if (KeepTime && !CanKeepTime) throw new InvalidDataException("仅配乐和旁白支持固定时间。");
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
         if(Rotation!=null&&Kind!=LayerType.Video)throw new InvalidDataException("旋转需要视频图层。");
         if (MainStyle!=null && Kind!=LayerType.Video) throw new InvalidDataException("片段样式只能随视频保存。");
@@ -379,23 +385,39 @@ public sealed partial class EditSession
         return CommitDraft(target,result);
     }
 
-    // Insert extra time in output coordinates; split all intersecting tracks at the same boundary.
-    public bool InsertSource(long at, Guid source, long duration)
+    public bool InsertSource(long at, Guid source, long duration) =>
+        InsertRange(at,source,duration,0,duration,volume:0);
+
+    // The insertion cursor is on the programme clock. The selected range is on
+    // the source clock. Publish the split and all connected tracks in one edit.
+    public bool InsertRange(long at,Guid source,long duration,long start,long length,
+        PointerLook? pointer=null,double volume=1,IEnumerable<LayerClip>? tracks=null,IEnumerable<EditorMark>? marks=null)
     {
-        if (at < 0 || at > Current.Duration || source == Guid.Empty || duration <= 0 ||
-            (_lengths.TryGetValue(source, out long length) && duration != length)) return false;
-        var clips = Current.Clips.ToList();
-        int index = at == Current.Duration ? clips.Count : Current.Find(at);
-        if (index < clips.Count && at > Current.At(index))
+        if(at<0||at>Current.Duration||!ValidRange(source,duration,start,length)||
+           length>long.MaxValue-Current.Duration||!double.IsFinite(volume)||volume is <0 or >1)return false;
+        int index=at==Current.Duration?Current.Clips.Count:Current.Find(at);
+        bool split=index<Current.Clips.Count&&at>Current.At(index);
+        if(Current.Clips.Count+(split?2:1)>10000)return false;
+        var linked=tracks?.ToArray()??[];
+        if(linked.Any(t=>t.Start!=at||t.Length>length))return false;
+        var markers=Current.Markers.Merge(marks);
+        var clips=Current.Clips.ToList();
+        if(split)
         {
-            var original = clips[index];
-            long split = at - Current.At(index);
-            clips[index] = original with { Length = split };
-            clips.Insert(++index,original with { Id=Guid.NewGuid(), Start=original.Start+split, Length=original.Length-split });
+            var original=clips[index];
+            long left=at-Current.At(index);
+            clips[index]=original with {Length=left};
+            clips.Insert(++index,original with {Id=Guid.NewGuid(),Start=original.Start+left,Length=original.Length-left});
         }
-        _lengths[source] = duration;
-        clips.Insert(index,new EditClip(Guid.NewGuid(),source,0,duration,0));
-        return Rearrange(clips,index,(0,at),(-1,duration),(at,Current.Duration));
+        clips.Insert(index,new EditClip(Guid.NewGuid(),source,start,length,volume){Pointer=pointer});
+        bool added=_lengths.TryAdd(source,duration),committed=false;
+        try
+        {
+            if(!RippleTracks(clips,index,Current.Layers,linked,Current.Dialogue,(0,at),(-1,length),(at,Current.Duration)))return false;
+            Current=Current.WithMarkers(markers);
+            return committed=true;
+        }
+        finally { if(added&&!committed)_lengths.Remove(source); }
     }
 
     public bool Split(long pts)
@@ -598,11 +620,21 @@ public sealed partial class EditSession
     private bool RippleTracks(IReadOnlyList<EditClip> clips,int selected,IEnumerable<LayerClip> sourceLayers,
         IEnumerable<LayerClip> additions,CaptionTrack dialogue,params (long Begin,long End)[] spans)
     {
+        // A held bed belongs to programme time. A reorder must not splice it, and
+        // a shorter programme clips its tail without jumping to a new source offset.
+        long outputEnd=0;
+        foreach(var span in spans)outputEnd=checked(outputEnd+span.End-Math.Max(0,span.Begin));
         var track = dialogue.Slice(spans);
         var keys = Current.Keys.Slice(spans);
         var result = new List<LayerClip>();
         foreach (var layer in sourceLayers)
         {
+            if (layer.KeepTime)
+            {
+                if(layer.Start<outputEnd)result.Add(layer.Start+layer.Length<=outputEnd
+                    ?layer:layer with {Length=outputEnd-layer.Start});
+                continue;
+            }
             long position = 0;
             int initial = result.Count;
             foreach (var (begin, end) in spans)

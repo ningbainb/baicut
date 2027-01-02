@@ -1,5 +1,17 @@
 # DogSC 迁移评估
 
+## Alpha 41 剪辑交互
+
+对照 DogSC `upstream/main` 的 `648c2d7`。核对过本地检出的 `f57b469`，下列文件在两个提交间没有差异。保留上游许可。
+
+| Sources/DogSCApp/Editor 下的参考文件 | 可观察行为和 Windows 实现 |
+| --- | --- |
+| Library/EditorMediaCard.swift | 素材卡显示预览状态。MediaShelf 和 SourceMonitor 分开处理查看与放入时间线，保留独立播放位置。 |
+| Timeline/TimelineReorderProjection.swift | 根据拖动位置显示落点。TimelineDrag 和 ClipBrowser 同时支持原主轨和列表操作。 |
+| Shell/EditorWorkspaceLayout.swift | 预览区与侧栏共用既有窗口。Workspace 保留 Alpha 39 常用布局，压缩宽度时收起重复入口。 |
+
+本机索引、固定配乐的工程格式与单源多剪点硬件预览属于 Windows 的实现选择，见[架构说明](architecture.md#alpha-41-经典剪辑台)。
+
 ## Alpha 40 创作板与模型发现
 
 继续参考 DogSC 0.4.5，提交 `648c2d704bb6df415c0b659544695da46e3e5189`，保留 [MIT 声明](../third_party/dogsc/LICENSE)。

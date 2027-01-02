@@ -58,13 +58,13 @@ internal sealed partial class EditorWindow
             return refs[png]=id;
         }
         var result=RewritePictures(file,Intern);
-        return images.Count==0?result:result with{Schema=17,Pictures=images.ToArray()};
+        return images.Count==0?result:result with{Schema=Math.Max(17,result.Schema),Pictures=images.ToArray()};
     }
 
     private static ProjectFile LoadPictures(ProjectFile file)
     {
         if(file.Pictures is not {} images)return file;
-        if(file.Schema!=17||images.Length>MaxPictures)throw new InvalidDataException(Ui("工程图片表无效。"));
+        if(file.Schema is not (17 or 18)||images.Length>MaxPictures)throw new InvalidDataException(Ui("工程图片表无效。"));
         string Resolve(string id)
         {
             if(id.Length is >=2 and <=5&&id[0]=='@'&&int.TryParse(id.AsSpan(1),NumberStyles.None,CultureInfo.InvariantCulture,out int i)

@@ -167,10 +167,20 @@ internal sealed partial class EditorWindow
         {
             _insertion=Pin(_timeline,Tile(AccentBlue,1.5),0,60);
             _insertion.Width=3;_insertion.Height=69;_insertion.IsHitTestVisible=false;
+            var cap=Tile(AccentBlue,1);cap.Width=10;cap.Height=4;
+            cap.Margin=new(-4,0,-4,0);cap.VerticalAlignment=VerticalAlignment.Top;
+            _insertion.Child=cap;
             Canvas.SetZIndex(_insertion,7);
         }
         Canvas.SetLeft(_insertion,X(next.Time)-1);
-        DragReadout(next.Time,62,$"#{_slot+1}   {Stamp(next.Time,true)}");
+        if(_slot==_pickup)DragReadout(next.Time,62,Stamp(next.Time,true));
+        else
+        {
+            var name=Edit.Dialogue.At(Edit.At(_slot))?.Text??Edit.Clips[_slot].Caption?.Value;
+            if(string.IsNullOrWhiteSpace(name))name=UiF($"第 {_slot+1} 段");
+            if(name.Length>10)name=name[..(char.IsHighSurrogate(name[8])?8:9)]+"…";
+            DragReadout(next.Time,62,_slot>_pickup?UiF($"放在「{name}」后"):UiF($"放在「{name}」前"));
+        }
     }
 
     private void ReturnLift()

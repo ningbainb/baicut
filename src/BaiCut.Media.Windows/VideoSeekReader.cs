@@ -482,6 +482,11 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
 
     internal long MovieEnd=>_packets?.Table.DurationTicks??0;
 
+    // Only the immutable MP4 sample table is consulted here. No demux or
+    // decoder call on the UI thread.
+    internal bool NearKeyframe(long target)=>_packets is {} packets&&
+        packets.Table.Locate(target,out int key,out int end)&&end-key<=8;
+
     internal long Align(long target)
     {
         if(_packets==null || !_packets.Table.Locate(target,out _,out int frame))

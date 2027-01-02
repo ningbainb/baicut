@@ -21,7 +21,7 @@ internal sealed partial class EditorWindow
             Path.GetRelativePath(folder,_tracks[l.MediaId].Source) : "",l)).ToArray();
         var bin = _importedMedia.Where(_tracks.ContainsKey).Select(id =>
             new LibraryItem(id,Path.GetRelativePath(folder,_tracks[id].Source),_tracks[id].Kind)).ToArray();
-        int schema = assets.Any(a=>a.TitleCanvas!=null)||edit.Look.Aspect>4 || _projectSetup!=null || edit.Sounds.Adaptive || edit.Clips.Any(c=>c.Rotation!=null||c.Layout!=null||c.Textures!=null||c.Inset?.Portrait?.Moves!=null) ||
+        int schema = edit.Layers.Any(l=>l.KeepTime) ? 18 : assets.Any(a=>a.TitleCanvas!=null)||edit.Look.Aspect>4 || _projectSetup!=null || edit.Sounds.Adaptive || edit.Clips.Any(c=>c.Rotation!=null||c.Layout!=null||c.Textures!=null||c.Inset?.Portrait?.Moves!=null) ||
             edit.Layers.Any(l=>l.Rotation!=null||l.Card?.Art!=null||l.Portrait?.Moves!=null||l.MainStyle?.Layout!=null||l.MainStyle?.Textures!=null)||edit.Sounds.Typing!=TypingVoice.Off ||
             edit.Keys.EnglishTyping||edit.Keys.Edits?.Any(k=>k.Hidden||k.Muted||k.Activity==KeyboardActivity.Typing)==true ? 17 : edit.Clips.Any(c=>c.Inset?.Portrait is {Background:not PortraitBackground.Original}) ||
             edit.Layers.Any(l=>l.Portrait is {Background:not PortraitBackground.Original}) ? 16 :

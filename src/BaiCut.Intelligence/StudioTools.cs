@@ -217,7 +217,8 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                 int Pos(string key) => width == 100 ? 50 : (int)Math.Round(Math.Clamp((Num(key,.5)*100-width*.5)*100/(100-width),0,100));
                 var layer = new LayerClip(Guid.NewGuid(),asset.Kind,start,length,sourceStart,
                     asset.Kind == LayerType.Photo ? 0 : Math.Clamp(Num("volume",1),0,1),width,Pos("x"),Pos("y"),
-                    (int)Math.Round(100*Math.Clamp(Num("opacity",1),0,1))) { SharedSource = asset.MediaId };
+                    (int)Math.Round(100*Math.Clamp(Num("opacity",1),0,1))) { SharedSource = asset.MediaId,
+                        KeepTime=asset.Kind==LayerType.Audio&&start==0&&length==state.Duration };
                 draft.Update(revision,Activity(name),s=>s.SetLayer(layer));
                 break;
             }
@@ -369,7 +370,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         Math.Clamp(Int("left", 94), 0, 100),
                         Math.Clamp(Int("top", 92), 0, 100),
                         Math.Clamp(Int("opacity", 100), 0, 100))
-                    { SharedSource = asset.MediaId };
+                    { SharedSource = asset.MediaId, KeepTime=asset.Kind==LayerType.Audio&&start==0&&dur==state.Duration };
                     draft.Update(revision, "添加叠加图层", s => s.SetLayer(layer));
                     break;
                 }

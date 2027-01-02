@@ -10,6 +10,7 @@ namespace BaiCut.Desktop;
 internal enum BoardKind { Video, Photo, Audio, Recording, Generated }
 internal sealed record BoardMedia(string Key,string Title,BoardKind Kind,long Duration,DateTimeOffset Time,string Group="")
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Favorite {get;init;}
     [JsonIgnore] public string Path=>AppStorage.RestorePath(Key);
     internal static BoardMedia Take(RecordedClip clip,DateTimeOffset start)=>new(AppStorage.StorePath(clip.Path),
         System.IO.Path.GetFileNameWithoutExtension(clip.Path),BoardKind.Recording,EditSession.Ticks(clip.Duration),start);
@@ -26,7 +27,9 @@ internal sealed class BoardIndex
         string group=Group(project);
         int match=Media.FindIndex(m=>BoardStore.Same(m.Group,group)&&BoardStore.Same(m.Key,item.Key));
         if(match<0)Media.Add(item with{Group=group});
-        else if(item.Kind==BoardKind.Recording||Media[match].Duration==0)Media[match]=item with{Group=group};
+        else if(item.Kind==BoardKind.Recording||Media[match].Duration==0)
+            Media[match]=item with{Group=group,Favorite=item.Favorite||Media[match].Favorite,
+                Title=Media[match].Title==Path.GetFileNameWithoutExtension(item.Path)?item.Title:Media[match].Title};
     }
     public void Move(BoardMedia item,string destination)
     {

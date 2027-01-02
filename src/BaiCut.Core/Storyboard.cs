@@ -66,18 +66,8 @@ public sealed partial class EditSession
     public bool InsertShot(StoryShot? after,Guid source,long duration,long start,long length,
         PointerLook? pointer=null,double volume=1,IEnumerable<LayerClip>? tracks=null,IEnumerable<EditorMark>? marks=null)
     {
-        if(!ValidRange(source,duration,start,length)||Current.Clips.Count>=10000||
-            after is {} shot&&!StoryShot.Read(Current).Contains(shot))return false;
-        int index=after?.Next??Current.Clips.Count;
-        long at=after?.End??Current.Duration;
-        if(tracks!=null&&tracks.Any(t=>t.Start!=at||t.Length>length))return false;
-        var markers=Current.Markers.Merge(marks);
-        var clips=Current.Clips.ToList();
-        clips.Insert(index,new EditClip(Guid.NewGuid(),source,start,length,volume){Pointer=pointer});
-        _lengths[source]=duration;
-        if(!RippleTracks(clips,index,Current.Layers,tracks??[],Current.Dialogue,(0,at),(-1,length),(at,Current.Duration)))return false;
-        Current=Current.WithMarkers(markers);
-        return true;
+        if(after is {} shot&&!StoryShot.Read(Current).Contains(shot))return false;
+        return InsertRange(after?.End??Current.Duration,source,duration,start,length,pointer,volume,tracks,marks);
     }
 
     // Only the adopted source changes. Never stretch a short take or flatten

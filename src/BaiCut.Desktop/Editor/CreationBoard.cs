@@ -34,6 +34,7 @@ internal sealed partial class EditorWindow
     private async Task OpenBoard()
     {
         if(_board!=null||_openingBoard||_closed||_dialog||_loading||_take!=null||_exportCancel!=null||Working)return;
+        ReturnToEdit();
         _openingBoard=true;
         try
         {
@@ -43,8 +44,7 @@ internal sealed partial class EditorWindow
             {
                 if(Ready)
                 {
-                    if(_autoSave){if(!await SaveSnapshot(null,true)||_project==null)return;}
-                    else if(!await SaveProject())return;
+                    if(!await EnsureMediaProject())return;
                 }
                 else if(await CreateBlank()==null)return;
             }
@@ -52,13 +52,13 @@ internal sealed partial class EditorWindow
             string project=_project,key=AppStorage.StorePath(project);
             var (index,page)=await Task.Run(()=>(BoardStore.Library(),BoardStore.Load(key)));
             if(_closed||_project!=project||_loading||_dialog||Working)return;
-            CloseCatalog();HideGuide();HideHover();ParkPreview(true);
+            CloseCatalog();HideGuide();HideHover();StopShelfArchive();ParkPreview(true);
             _board=new(this,key,index,page);
             _board.Mount();
         }
         catch(Exception ex)
         {
-            _board?.Dispose();_board=null;ParkPreview(false);
+            _board?.Dispose();_board=null;ParkPreview(false);SyncShelfArchive();
             Notify(Ui("无法打开创作板。")+ex.Message);
         }
         finally{_openingBoard=false;}

@@ -84,15 +84,15 @@ internal sealed partial class EditorWindow
         tools.Children.Add(Divider());
         var ai=Rail(5);
         ai.Children.Add(Mark("sparkle",16,AccentBlue));
-        var aiText=Copy(Ui("AI 剪辑"),InterfaceStyle.Control,Text,600);
+        var aiText=Copy(Ui("剪辑助手"),InterfaceStyle.Control,Text,600);
         ai.Children.Add(aiText);
-        var assistant=ActionKey(ai,Ui("AI 剪辑  Ctrl+K"),()=>SwitchTab(Inspector.Assistant),77,28);
+        var assistant=ActionKey(ai,Ui("剪辑助手  Ctrl+K"),()=>SwitchTab(Inspector.Assistant),77,28);
         tools.Children.Add(assistant);
         top.SizeChanged+=(_,args)=>
         {
             bool compact=args.NewSize.Width<920;
             aiText.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-            assistant.Width=compact?28:77;
+            assistant.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
             tools.Spacing=compact?1:2;
         };
         var right = Put(top, Rail(3), 2); right.Children.Add(_stripMode);
@@ -220,7 +220,8 @@ internal sealed partial class EditorWindow
             Put(pair,Copy(title,10.5,Text,550),1);
             _title.Content=pair;
             Grid.SetColumnSpan(_title,toggle==null?2:1);
-            Hint(_title,title);
+            if(y==2)Put(pair,Mark("right",10,Sub),1).HorizontalAlignment=HorizontalAlignment.Right;
+            Hint(_title,y==2?Ui("片段列表    Ctrl+Shift+F"):title);
             _lock.Visibility=toggle!=null?Visibility.Visible:Visibility.Collapsed;
             if(toggle!=null)
             {
@@ -272,7 +273,7 @@ internal sealed partial class EditorWindow
             if(used==_headers.Count)_headers.Add(new TrackHeader(_laneLabels));
             _headers[used++].Bind(y,icon,title,click,locked,toggle,shown,visibility);
         }
-        Add(2, "layers", Ui("轨道"), () => Menu(_visibilityKey, PanelMenu()), false, null, true, null);
+        Add(2, "layers", Ui("片段"), ToggleClipIndex, false, null, true, null);
         if (ShowMotionLane)
             Add(33, "sparkle", Ui("动效"), () => SwitchTab(Inspector.Motion), false, null, _motionPlane.Visibility == Visibility.Visible, () =>
             {

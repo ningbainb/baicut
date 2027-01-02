@@ -16,7 +16,7 @@ internal sealed partial class EditorWindow
             Inspector.Titles => Ui("标题"),
             Inspector.Motion => Ui("动效"),
             Inspector.Effects => Ui("运镜与效果"),
-            Inspector.Assistant => Ui("AI 剪辑"),
+            Inspector.Assistant => Ui("剪辑助手"),
             Inspector.Clip => Ui("主画面"),
             Inspector.Marks => Ui("标记"),
             Inspector.Audio => Ui("声音"),

@@ -49,7 +49,7 @@ internal sealed partial class EditorWindow : Window
     private Inspector _tab = Inspector.Canvas;
     private Button _undoKey = null!, _redoKey = null!, _exportKey = null!, _saveKey = null!;
     private FrameworkElement _welcome = null!;
-    private enum Inspector { Library, Canvas, Clip, Captions, Audio, Marks, Layers, Effects, Titles, Assistant, Design, Soundtrack, Pointer, Opening, Motion, Mask }
+    private enum Inspector { Library, Canvas, Clip, Captions, Audio, Marks, Layers, Effects, Titles, Assistant, Design, Soundtrack, Pointer, Opening, Motion, Mask, ClipList }
     private bool Dirty => _session != null && (_metadataChange || _savedState != _session.Current);
     private EditSnapshot Edit => _session!.Current;
     private bool Ready => !_closed && _session != null && !_loading;
@@ -99,9 +99,23 @@ internal sealed partial class EditorWindow : Window
         _clock.Tick += (_, _) => PlaybackTick();
         // Own Space before a focused shelf button consumes it as a click.
         // Leave text input, open dialogs and the project library to WinUI.
+        _root.AddHandler(UIElement.PointerPressedEvent,new PointerEventHandler(DismissSource),true);
         _root.PreviewKeyDown+=(_,e)=>
         {
             if(_board!=null){if(e.Key==WinKey.Space)_board.Key(e);return;}
+            if(_sourceMonitor is {} source&&!_dialog&&_root.XamlRoot!=null&&
+               FocusManager.GetFocusedElement(_root.XamlRoot) is not (TextBox or RichEditBox or PasswordBox))
+            {
+                if(!KeyIsDown(WinKey.Control)&&!KeyIsDown(WinKey.Menu)&&source.Key(e.Key,e.KeyStatus.WasKeyDown))
+                {e.Handled=true;return;}
+                if(e.Key is not (WinKey.Tab or WinKey.Enter or WinKey.Control or WinKey.Shift or WinKey.Menu))ReturnToEdit();
+            }
+            if(_clipBrowser!=null&&!_dialog&&_guideOverlay==null&&_catalogWindow==null&&
+                (e.Key==WinKey.Escape||e.Key==WinKey.F&&KeyIsDown(WinKey.Control)&&KeyIsDown(WinKey.Shift)))
+            {
+                if(e.Key==WinKey.Escape&&_clipBrowser.ClearSearch()){e.Handled=true;return;}
+                e.Handled=true;if(!e.KeyStatus.WasKeyDown)ToggleClipIndex();return;
+            }
             if(e.Key!=WinKey.Space||_closed||_loading||_dialog||_guideOverlay!=null||_catalogWindow!=null||
                _take!=null||!Ready||_root.XamlRoot==null||KeyIsDown(WinKey.Control)||KeyIsDown(WinKey.Menu))return;
             if(e.OriginalSource is TextBox or RichEditBox or PasswordBox ||
@@ -113,6 +127,16 @@ internal sealed partial class EditorWindow : Window
         _root.AllowDrop = true;
         _root.DragOver += (_, e) =>
         {
+            if(_dragSource!=null)
+            {
+                e.Handled=true;
+                if(SourceDrop(e) is {} where)
+                {
+                    e.AcceptedOperation=DataPackageOperation.Copy;
+                    e.DragUIOverride.Caption=Ui("插入")+"  "+Stamp(where,true);
+                }
+                return;
+            }
             if(_board!=null)
             {
                 if(_board.Accepts(e)) {e.AcceptedOperation=DataPackageOperation.Copy;e.DragUIOverride.Caption=Ui("放到创作板");}
@@ -145,6 +169,12 @@ internal sealed partial class EditorWindow : Window
         };
         _root.Drop += async (_, e) =>
         {
+            if(_dragSource is {} source)
+            {
+                e.Handled=true;var at=SourceDrop(e);_dragSource=null;
+                if(at!=null)await PlaceSource(source,at);
+                return;
+            }
             if(_board is {} board){e.Handled=true;await board.Drop(e);return;}
             if (_guideOverlay != null) { e.Handled = true; return; }
             if(_dragArt is {} book&&Ready&&_catalogWindow==null)
@@ -210,7 +240,11 @@ internal sealed partial class EditorWindow : Window
         _root.SizeChanged += (_, _) => { FitWorkspace(); FitStage(); };
         _stage.SizeChanged += (_, _) => FitStage();
         AppWindow.Changed += (_,_) =>
-            ParkPreview(_board?.Parked==true||_catalogWindow!=null || AppWindow.Presenter is OverlappedPresenter { State:OverlappedPresenterState.Minimized });
+        {
+            bool minimized=AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Minimized};
+            if(minimized)_sourceMonitor?.Suspend();
+            ParkPreview(minimized||_sourceMonitor!=null||_board?.Parked==true||_catalogWindow!=null);
+        };
         AppWindow.Closing += (sender, e) =>
         {
             if (_allowClose || Program.EditorCheck != null) return;
@@ -243,6 +277,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            ReturnToEdit(false);StopShelfArchive();
             _board?.Dispose();_board=null;
             StopTimelineWork();
             _=DisconnectWorkspace(false);_videoJobs.Dispose();
@@ -482,6 +517,8 @@ internal sealed partial class EditorWindow : Window
                     (Ui("打开 / 追加视频"), "Ctrl+O / Ctrl+I", null),
                     (Ui("新建项目 / 项目库"), "Ctrl+N / Ctrl+Shift+O", null),
                     (Ui("查找素材"), "Ctrl+F", null),
+                    (Ui("片段列表"), "Ctrl+Shift+F", null),
+                    (Ui("列表内前移或后移"), "Ctrl+↑ / Ctrl+↓", null),
                     (Ui("显示或隐藏素材面板"), "Ctrl+Alt+L", null),
                     (Ui("导入 Mac 工程"), "Ctrl+Alt+I", null),
                     (Ui("剪辑设置"), "Ctrl+,", null),
@@ -661,7 +698,8 @@ internal sealed partial class EditorWindow : Window
 
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
-        if(_closed||_root.XamlRoot==null||e.Handled&&e.Key==WinKey.Space)return;
+        if(_closed||_root.XamlRoot==null||e.Handled&&(_sourceMonitor!=null||e.Key==WinKey.Space||e.Key==WinKey.Escape||
+            e.Key==WinKey.F&&KeyIsDown(WinKey.Shift)||_clipBrowser!=null&&e.Key is WinKey.Enter or WinKey.Up or WinKey.Down))return;
         if(_board!=null){_board.Key(e);return;}
         if (HandleGuideKey(e)) return;
         if(e.Key==WinKey.B&&KeyIsDown(WinKey.Control)&&KeyIsDown(WinKey.Shift))
@@ -718,6 +756,7 @@ internal sealed partial class EditorWindow : Window
                     break;
                 case WinKey.N: if(_take==null)_ = CreateBlank(); break;
                 case WinKey.F:
+                    if(KeyIsDown(WinKey.Shift)){ToggleClipIndex();break;}
                     if(_focusMode)FocusPreview();
                     _showShelfSearch=true;
                     SwitchTab(Inspector.Library);

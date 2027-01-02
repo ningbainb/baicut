@@ -135,6 +135,11 @@ public sealed partial class PausedVideo : IDisposable
 
     partial void InspectBackBuffer();
 
+    // Decode one likely search result into the existing texture. Never
+    // composite, present, or change the visible paused image speculatively.
+    public bool Prefetch(PreviewRun run,long tick,Func<bool> cancelled)
+        =>RenderMain(run,tick,null,cancelled,false,preload:true);
+
     public bool TryRender(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare=false)
     {
         if(scene==null)return RenderMain(run,tick,null,cancelled,prepare);
@@ -150,7 +155,7 @@ public sealed partial class PausedVideo : IDisposable
         }
     }
 
-    private bool RenderMain(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare)
+    private bool RenderMain(PreviewRun run,long tick,PreviewScene? scene,Func<bool> cancelled,bool prepare,bool preload=false)
     {
         long delta=tick-run.From,sourceTime=run.SourceStart+delta,timestamp=run.EffectTime+delta;
         var source=run.Source;
@@ -208,8 +213,8 @@ public sealed partial class PausedVideo : IDisposable
                 Surface,sequential:prepare);
         }
         long start=System.Diagnostics.Stopwatch.GetTimestamp();
-        DecodedStamp=DecodedEnd=-1;
         bool ok=target==_decodedTime;
+        if(!ok)DecodedStamp=DecodedEnd=-1;
         Indexed=ok && _decodedFromIndex;
         if(!ok)
         {
@@ -285,6 +290,7 @@ public sealed partial class PausedVideo : IDisposable
         // Still prime the converters on each angle before the first click.
         _decodedTime=prepare && !Indexed ? -1 : target;
         _decodedFromIndex=Indexed;
+        if(preload)return true;
         if(scene!=null)
         {
             bool direct=run.Frame==null || run.Frame==new FrameRect(0,0,_size.Width,_size.Height);

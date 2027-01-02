@@ -162,7 +162,8 @@ internal sealed partial class EditorWindow
         long length = Math.Min(Edit.Duration - start, asset.Duration - offset);
         if (length < 1) throw new InvalidOperationException(Ui("图层没有有效时长。"));
         var id = Guid.NewGuid();
-        var item = new LayerClip(id, kind, start, length, offset, muted ? 0 : kind == LayerType.Audio ? .38 : 1);
+        var item = new LayerClip(id, kind, start, length, offset, muted ? 0 : kind == LayerType.Audio ? .38 : 1)
+            {KeepTime=kind==LayerType.Audio&&start==0&&length==Edit.Duration};
         if(portrait)item=item with {Scale=29,Left=96,Top=47,Portrait=new()};
         _tracks.Add(id, asset);
         _session.SetLayer(item);
@@ -271,6 +272,7 @@ internal sealed partial class EditorWindow
             panel.Children.Add(Copy(Ui("不透明度"), 12, Text, 600));
             Adjust(panel, 0, 100, item.Opacity, "%", v => Commit(item with { Opacity = v }));
         }
+        if(item.CanKeepTime)AudioTiming(panel,item);
         if (track.HasAudio)
         {
             panel.Children.Add(Copy(Ui("图层音量"), 12, Text, 600));
@@ -309,6 +311,18 @@ internal sealed partial class EditorWindow
         finally { _dialog = false; }
     }
 
+    private void AudioTiming(StackPanel panel,LayerClip item)
+    {
+        var owner=_session;
+        var choice=SelectBox(Ui("移动画面时"),[Ui("随片段移动"),Ui("保持时间位置")],item.KeepTime?1:0);
+        ToolTipService.SetToolTip(choice,Ui("全片配乐可保持连续，旁白和音效可跟随镜头。"));
+        choice.SelectionChanged+=(_,_)=>{
+            if(owner==null||_session!=owner||choice.SelectedIndex<0||!Edit.Layers.Contains(item))return;
+            if(owner.SetLayer(item with{KeepTime=choice.SelectedIndex==1}))Changed(_position);
+        };
+        panel.Children.Add(choice);
+    }
+
     private void AudioLayers(StackPanel panel, VideoAsset source)
     {
         var session = _session!;
@@ -330,6 +344,7 @@ internal sealed partial class EditorWindow
             Put(header, Copy(name, 12.5, Text, 580));
             Put(header, Tool("\uE70F", Ui("编辑音轨"), () => { _chosenLayer = layer.Id; SwitchTab(Inspector.Layers); }, 12, 25), 1);
             panel.Children.Add(header);
+            if(layer.CanKeepTime)AudioTiming(panel,layer);
             Adjust(panel, 0, 100, (int)Math.Round(layer.Volume * 100), "%", v =>
             {
                 if (Ready && _session == session && Edit.Layers.Contains(layer) && session.SetLayer(layer with { Volume = v / 100d }))

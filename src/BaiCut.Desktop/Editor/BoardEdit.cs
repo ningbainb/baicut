@@ -34,8 +34,8 @@ internal sealed partial class EditorWindow
             }
         }
 
-        private async Task<(List<LayerClip> Layers,Dictionary<Guid,StudioTrack> Files,double Volume)> PartTracks(
-            BoardPart part,VideoAsset source,StoryShot? shot,long at,long length,bool keep)
+        internal static async Task<(List<LayerClip> Layers,Dictionary<Guid,StudioTrack> Files,double Volume)> PartTracks(
+            EditorWindow e,BoardPart part,VideoAsset source,StoryShot? shot,long at,long length,bool keep)
         {
             var layers=new List<LayerClip>();
             var files=new Dictionary<Guid,StudioTrack>();
@@ -124,7 +124,7 @@ internal sealed partial class EditorWindow
                 if(part.In+length>source.Duration||length<1)throw new IOException(Ui("原片长度已变化，请重新选段。"));
                 var marks=e._assets.ContainsKey(source.Id)?null:e.ReadMarkers(source);
                 var pointer=part.Pointer?source.Pointer?.Default:null;
-                var (layers,files,volume)=await PartTracks(part,source,shot,at,length,keep);
+                var (layers,files,volume)=await PartTracks(e,part,source,shot,at,length,keep);
                 if(!Alive||before!=e._session?.Current)return false;
                 if(e._session==null)
                 {

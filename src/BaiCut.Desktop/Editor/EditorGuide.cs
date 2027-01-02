@@ -211,13 +211,13 @@ internal sealed partial class EditorWindow
         string Shortcut(string action) => KeyLabel(KeyFor(action));
         return target switch
         {
-            "editor.library" => (Ui("把素材放进时间线"), Ui("从左侧「素材」导入视频，也可将文件拖到时间线。再点一次当前栏目可收起面板。"), "media"),
+            "editor.library" => (Ui("把素材放进时间线"), Ui("点缩略图预览，点加号接到末尾，拖到时间线插入。按 Esc 返回成片。"), "media"),
             "editor.canvasbar" => (Ui("在监视器里调整构图"), Ui("在预览里拖动画中画或贴图。下方可改画布比例。「流畅」适合剪辑，「原画」方便检查细节。"), "crop"),
             "editor.inspector" => (Ui("看清正在调整的范围"), Ui("右侧检查器可调画布和效果。先看作用范围，再为全片、当前片段或选区调整外观。画布比例应用到全片。"), "sideRight"),
-            "editor.timeline" => (Ui("安排片段的顺序"), Ui("拖动片段重新排序，拖两端修剪。点时间尺定位播放头，空格播放或暂停。"), "play"),
+            "editor.timeline" => (Ui("安排片段的顺序"), Ui("拖片段上方换序，拖两端修剪。点左上角「片段」查找字幕、标记或片段名称。"), "play"),
             "editor.cuts" => (Ui("留下需要的部分"), UiF($"{Shortcut("split")} 在播放头切开，{Shortcut("delete")} 删除选中内容。{Shortcut("cutLeft")} 裁去左侧，{Shortcut("cutRight")} 裁去右侧。按 Ctrl+Z 撤销。"), "split"),
             "editor.export.preferences" => (Ui("提前准备导出"),
-                Ui("在「导出偏好」设置默认格式、分辨率上限和帧率。窄窗口可点项目名称旁的下拉菜单。"), "sliders"),
+                Ui("在「导出」选择格式、分辨率和帧率。点项目名称旁的菜单可设置导出偏好与缓存。"), "sliders"),
             "editor.export" => (Ui("保存成片"), Ui("Ctrl+S 保存可继续修改的工程。按 Ctrl+E 选择文件名和位置，导出可单独分享的视频或音频。"), "export"),
             "editor.assistant" => (Ui("字幕与 AI 剪辑"), Ui("按 Ctrl+J 打开字幕，点「自动识别字幕」。按 Ctrl+K 打开助手，试试「删掉长停顿」。使用外部模型前请核对发送范围。"), "sparkle"),
             _ => (Ui("使用帮助"), Ui("用左右键翻页，Esc 退出。点小演示可重播，演示不会改动工程。"), "media")
@@ -231,7 +231,7 @@ internal sealed partial class EditorWindow
         "editor.inspector" => _inspector.Visibility == Visibility.Visible ? _inspector : _showInspector,
         "editor.timeline" => _scroll,
         "editor.cuts" => _splitButton,
-        "editor.export.preferences" => _prefsButton.Visibility == Visibility.Visible ? _prefsButton : _fileButton,
+        "editor.export.preferences" => _fileButton,
         "editor.export" => _exportKey,
         _ => _nav[Inspector.Assistant]
     };

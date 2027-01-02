@@ -18,8 +18,7 @@ internal sealed partial class EditorWindow
     private readonly TextBlock _binTitle = Copy("", InterfaceStyle.Heading, Text, 650);
     private readonly Grid _railBox = Matrix(rows: [-1, 0]);
     private readonly Grid _header = Matrix([0, -1, 0]);
-    private readonly List<FrameworkElement> _compactHide = [];
-    private Button _presetButton = null!, _prefsButton = null!, _appearanceButton = null!, _showInspector = null!;
+    private Button _presetButton = null!, _appearanceButton = null!, _showInspector = null!;
     private readonly StackPanel _pageList = Rail(8,true);
     private readonly Grid _pageIndicator = new()
     {
@@ -31,7 +30,7 @@ internal sealed partial class EditorWindow
     private bool _compactRail,_showRailTitles=true;
     private static (Inspector Page, string Label, string Symbol)[] Pages => UiOptions<(Inspector Page, string Label, string Symbol)[]>(static () => [
         (Inspector.Library,Ui("素材"),"media"),(Inspector.Titles,Ui("标题"),"titles"),
-        (Inspector.Captions,Ui("字幕"),"captions"),(Inspector.Soundtrack,Ui("配乐"),"sound"),(Inspector.Assistant,Ui("助手"),"sparkle")
+        (Inspector.Captions,Ui("字幕"),"captions"),(Inspector.Soundtrack,Ui("配乐"),"sound"),(Inspector.Assistant,Ui("剪辑助手"),"sparkle")
     ]);
 
     [DllImport("user32.dll", EntryPoint = "ReleaseCapture")] private static extern bool ReleaseDrag();
@@ -93,7 +92,6 @@ internal sealed partial class EditorWindow
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
         _status.Margin = new Thickness(7, 0, 0, 0);
         drag.Children.Add(_status);
-        drag.Children.Add(BoardSwitch(false,()=>_=OpenBoard(),()=>{}));
         drag.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(drag).Properties.IsLeftButtonPressed) return;
@@ -110,15 +108,10 @@ internal sealed partial class EditorWindow
         right.Children.Add(_presetButton); _needsMedia.Add(_presetButton);
         _appearanceButton = Glyph("\uE706", Ui("切换浅色或深色"), ToggleAppearance, 16, 28, BodyInk);
         right.Children.Add(_appearanceButton);
-        var reset = Glyph("trash", Ui("关闭当前工程并回到素材页，不删除文件"), () => _ = CloseEdit(), 15, 27, Sub);
-        right.Children.Add(reset); _needsMedia.Add(reset); _compactHide.Add(reset);
         right.Children.Add(Glyph("sliders", Ui("剪辑设置"), () => _ = EditorPreferences(), 16, 28, BodyInk));
         _showInspector = Glyph("sideRight", Ui("展开检查器"), () => { _hideRight = false; if (_root.ActualWidth < WorkspaceLayout.MinimumBoth) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
         _showInspector.Visibility = Visibility.Collapsed; right.Children.Add(_showInspector);
         right.Children.Add(Line(true));
-        _prefsButton = Labeled("\uE945", Ui("导出偏好"), Ui("选择导出格式与质量"), () => _ = ExportPreferences(), 84, 30, BodyInk, null, 14);
-        _compactHide.Add(_prefsButton);
-        right.Children.Add(_prefsButton);
         _exportKey = Labeled("export", Ui("导出"), Ui("导出 MP4 或音频  Ctrl+E"), () => _ = ExportDialog(), 66, 30, White, Blue, 16, 12);
         right.Children.Add(_exportKey);
     }
@@ -126,9 +119,9 @@ internal sealed partial class EditorWindow
     private long _lastDrag;
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
-        yield return (Ui("创作板     Ctrl+Shift+B"),()=>_=OpenBoard());
         yield return (Ui("新建项目     Ctrl+N"),()=>_=CreateBlank());
         yield return (Ui("项目库     Ctrl+Shift+O"), () => OpenCatalog());
+        yield return (Ui("创作板     Ctrl+Shift+B"),()=>_=OpenBoard());
         yield return (_workspaceBridge==null?Ui("连接外部助手 · MCP"):Ui("查看方案并断开 MCP"),()=>_=OpenEndpoint());
         yield return (Ui("打开视频或工程     Ctrl+O"), () => _ = ChooseFiles(false));
         yield return (Ui("导入 Mac 工程文件夹…"), () => _ = PickDogProject());
@@ -146,7 +139,8 @@ internal sealed partial class EditorWindow
             yield return (Ui("导出选中范围     Alt+X"), () => _ = ExportDialog(true));
             yield return (Ui("打开所在目录"), () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });
         }
-        if (_prefsButton.Visibility != Visibility.Visible) yield return (Ui("导出偏好…"), () => _ = ExportPreferences());
+        yield return (Ui("导出偏好…"), () => _ = ExportPreferences());
+        if(Ready)yield return (Ui("关闭工程"),()=>_=CloseEdit());
         yield return (LanguageLabel+"     ·     Language",SwitchLanguage);
         yield return (Ui("使用帮助     F1"), ShowEditorHelp);
         yield return (Ui("键盘快捷键     Ctrl+/"), () => _ = Help());
@@ -228,19 +222,20 @@ internal sealed partial class EditorWindow
         var head = Put(_bin, Matrix([-1, 0]));
         head.Padding = new Thickness(12, 0, 9, 0); head.BorderThickness = new Thickness(0, 0, 0, 1); head.BorderBrush = ColorOf(Faint);
         BuildShelfHeader(head);
-        Put(head, Glyph("sidebar", Ui("收起侧栏"), () => { _shelf = null; DrawInspector(); }, 15, 24), 1);
+        Put(head, Glyph("sidebar", Ui("收起侧栏"), () => { if(_shelf==Inspector.ClipList)ToggleClipIndex();else {_shelf = null; DrawInspector();} }, 15, 24), 1);
         Put(_bin, _binBody, 0, 1);
     }
 
     private IEnumerable<(string Label, Action Run)> PanelMenu()
     {
         yield return (Ui("画布与场景"), () => { _shelf = null; SwitchTab(Inspector.Canvas); });
-        yield return (Ui("片段"), () => SwitchTab(Inspector.Clip));
+        yield return (Ui("片段列表    Ctrl+Shift+F"), ToggleClipIndex);
+        yield return (Ui("片段属性"), () => SwitchTab(Inspector.Clip));
         yield return (Ui("画中画与配音"), () => SwitchTab(Inspector.Layers));
         yield return (Ui("画面与时间"), () => SwitchTab(Inspector.Effects));
         yield return (Ui("声音"), () => SwitchTab(Inspector.Audio));
         yield return (Ui("标记"), () => SwitchTab(Inspector.Marks));
-        yield return (Ui("助手     Ctrl+K"), () => SwitchTab(Inspector.Assistant));
+        yield return (Ui("剪辑助手     Ctrl+K"), () => SwitchTab(Inspector.Assistant));
     }
 
     private Inspector? _activePage;
@@ -332,7 +327,10 @@ internal sealed partial class EditorWindow
         _saveKey.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
         _imports.Visibility = _shelf == Inspector.Library ? Visibility.Visible : Visibility.Collapsed;
         FitWorkspace();
-        RefreshShelf();
+        SyncShelfArchive();
+        if(_shelf!=Inspector.Library||previousPage!=_shelf||_browseCards||_mediaScrollHost==null||
+           _mediaSnapshot!=_session?.Current||_mediaSearchShown!=_showShelfSearch)
+            RefreshShelf();
         if(previousPage!=_shelf && _shelf!=null && _bin.Visibility==Visibility.Visible)
             InterfaceMotion.Page(_binBody,_indicatorIndex-previous);
     }
@@ -340,7 +338,7 @@ internal sealed partial class EditorWindow
     private void SwitchTab(Inspector tab,bool fromRail=false)
     {
         var previous=_tab;
-        _hideRight = false;
+        if(tab is not (Inspector.Library or Inspector.Assistant))_hideRight = false;
         if (_root.ActualWidth < WorkspaceLayout.MinimumBoth && !Pages.Any(v => v.Page == tab)) _shelf = null;
         _framingClip = null;
         if (tab is Inspector.Captions or Inspector.Library or Inspector.Assistant or Inspector.Soundtrack or Inspector.Titles) _shelf = tab;
@@ -376,6 +374,7 @@ internal sealed partial class EditorWindow
         bool hasBin = _shelf != null && !_focusMode;
         double? requested = _libraryWidth ?? (_shelf switch
         {
+            Inspector.ClipList => Math.Clamp(w * .245,245,330),
             Inspector.Assistant => Math.Clamp(w * .247,276,372),
             Inspector.Captions => Math.Clamp(w * .188,220,316),
             _ => (double?)null
@@ -384,9 +383,8 @@ internal sealed partial class EditorWindow
         _root.RowDefinitions[0].Height = new GridLength(WorkspaceLayout.TitleHeight(w));
         _stage.Margin = new Thickness(17, Math.Clamp(h * .034,15,28), 17, 12);
         bool right = layout.Inspector > 0;
-        _title.MaxWidth = Math.Clamp(w - 770, 86, 217);
-        _status.Visibility = w >= 1190 && Dirty ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var item in _compactHide) item.Visibility = w < 970 ? Visibility.Collapsed : Visibility.Visible;
+        _title.MaxWidth = Math.Clamp(w - 680, 123, 235);
+        _status.Visibility = w >= 1090 && Dirty ? Visibility.Visible : Visibility.Collapsed;
         _railBox.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         _bin.Visibility = hasBin ? Visibility.Visible : Visibility.Collapsed;
         _inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;

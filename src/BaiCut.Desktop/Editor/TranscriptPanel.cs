@@ -168,6 +168,8 @@ internal sealed partial class EditorWindow
 
     private void RefreshShelf()
     {
+        if(_shelf!=Inspector.ClipList||!Ready)_clipBrowser=null;
+        if(_shelf==Inspector.ClipList&&!Ready)_shelf=null;
         if (_shelf is Inspector.Titles or Inspector.Soundtrack && Ready &&
             _indexedSide==_shelf && ReferenceEquals(_shelfEdit,Edit) && _refreshShelfRows!=null)
         {
@@ -176,6 +178,12 @@ internal sealed partial class EditorWindow
         }
         _shelfEdit=null; _refreshShelfRows=null; _indexedSide=null;
         if (_shelf is not { } shelf) { _binBody.Children.Clear(); return; }
+        if(shelf==Inspector.ClipList)
+        {
+            _binTitle.Text=Ui("片段列表");
+            (_clipBrowser??=new ClipBrowser(this)).Sync();
+            return;
+        }
         _binTitle.Text = Pages.First(t => t.Page == shelf).Label;
         if (shelf == Inspector.Library) { _binBody.Children.Clear(); MediaShelf(); return; }
         if (shelf == Inspector.Captions)

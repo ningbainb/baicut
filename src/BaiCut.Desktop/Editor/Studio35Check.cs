@@ -30,7 +30,7 @@ internal sealed partial class EditorWindow
         string home=Path.GetDirectoryName(file)!;
         var input=await ReadManifest(file);
         var path=Path.Combine(home,"invalid.baicut.json");
-        foreach(var bad in new[]{input with{Schema=18},input with{Assets=[input.Assets[0] with{Path="absent.mp4"}]}})
+        foreach(var bad in new[]{input with{Schema=19},input with{Assets=[input.Assets[0] with{Path="absent.mp4"}]}})
         {
             await File.WriteAllBytesAsync(path,EncodeProject(bad));
             try{await LoadProject(path);throw new InvalidOperationException("Bad project accepted");}

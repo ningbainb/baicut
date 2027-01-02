@@ -82,7 +82,7 @@ internal sealed partial class EditorWindow
 
     private void BuildStage()
     {
-        var region = Put(_body, Matrix(rows: [-1, 10, 39, 36]), 2);
+        var region = _programme = Put(_body, Matrix(rows: [-1, 10, 39, 36]), 2);
         region.Background = ColorOf(Desk);
         Put(region, _stage);
         _stage.Margin = new Thickness(17, 15, 17, 10);
@@ -432,14 +432,23 @@ internal sealed partial class EditorWindow
             }
             GpuPlayback? gpu=null;
             PreviewSound? sound=null;
-            if(directVideo && _quality==2160 && !_compareOriginal && (long)first.Width*first.Height>2560*1440 &&
+            // A trimmed or rearranged recording still needs just one video decoder.
+            // The composition remains the compatibility path for mixed sources/effects.
+            bool sameFile=!directVideo&&!_directUnavailable&&!_bakedCanvas&&_quality==2160&&
+                size.Width==first.Width&&size.Height==first.Height&&runs.Count>0&&
+                runs.Count==sequence.Clips.Count&&sequence.OverlayLayers.Count==0&&
+                Path.GetExtension(first.Path).Equals(".mp4",StringComparison.OrdinalIgnoreCase)&&
+                runs.All(r=>r.Source==first)&&sequence.Clips.All(c=>c.VideoEffectDefinitions.Count<=1);
+            if((directVideo||sameFile) && _quality==2160 && !_compareOriginal && (long)first.Width*first.Height>2560*1440 &&
                 !_systemPlayback.Contains(first.Id) && sequence.Clips[0].VideoEffectDefinitions.Count<=1)
             {
                 var controls=sequence.Clips[0].VideoEffectDefinitions.FirstOrDefault()?.Properties;
                 try
                 {
                     sound=await PreviewSound.Create(state,sources,extra,_thumbCancel.Token);
-                    gpu=await Task.Run(()=>GpuPlayback.Open(first,controls,sound!=null));
+                    if(_closed||generation!=_revision){sound?.Dispose();return;}
+                    var plan=sameFile?runs.ToArray():null;
+                    gpu=await Task.Run(()=>GpuPlayback.Open(first,controls,sound!=null,plan,state.Duration));
                     _directPreview=true;
                 }
                 catch(Exception ex)
@@ -456,7 +465,8 @@ internal sealed partial class EditorWindow
                 if(_closed||generation!=_revision)return;
             }
             var player=_player=new PreviewTransport(gpu,sound){IsLoopingEnabled=_loop && WorkRange==null};
-            if(gpu!=null)Program.Trace(sound==null?"Direct D3D11 decoder":"Direct D3D11 decoder + PCM");
+            if(gpu!=null)Program.Trace((sound==null?"Direct D3D11 decoder":"Direct D3D11 decoder + PCM")+
+                (gpu.Edited?$" · {runs.Count} mapped runs":""));
             else if (_directPreview)
             {
                 var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
@@ -561,7 +571,7 @@ internal sealed partial class EditorWindow
             player.Open(_picture,_media);
             if (!play && !_directPreview)
             {
-                if (_bakedCanvas && _seekPresenter!=null && (portraits || _proxies.Count!=0 || (long)size.Width*size.Height>2560*1440))
+                if (_seekPresenter!=null && (_bakedCanvas&&(portraits||_proxies.Count!=0) || (long)size.Width*size.Height>2560*1440))
                 {
                     // Use the same surface for the first paused frame. Avoid creating
                     // another full composition and decoder just for a still.
@@ -572,7 +582,10 @@ internal sealed partial class EditorWindow
                         await Task.Delay(250);
                         if(!visible && !_closed && generation==_revision && serial==_seekSerial &&
                             !_clock.IsRunning && !_hoverPending && !_opening)
-                            await StackPoster(state,sources,extra,size,generation,serial);
+                        {
+                            if(_bakedCanvas)await StackPoster(state,sources,extra,size,generation,serial);
+                            else await PosterAsync(sequence,size,generation,serial);
+                        }
                     }
                     if(_seekPresenter.Expect(Math.Min(_position,state.Duration-1),()=>
                     {
@@ -580,7 +593,8 @@ internal sealed partial class EditorWindow
                         _posterRevision++;
                         _picture.Opacity=1; _layerPoster.Visibility=Visibility.Collapsed;_layerPoster.Child=null;
                     },opening:true))_=Fallback();
-                    else _=StackPoster(state,sources,extra,size,generation,serial);
+                    else if(_bakedCanvas)_=StackPoster(state,sources,extra,size,generation,serial);
+                    else _=PosterAsync(sequence,size,generation,serial);
                 }
                 else if (_bakedCanvas) _ = StackPoster(state, sources, extra, size, generation, _seekSerial);
                 else _ = PosterAsync(sequence, size, generation, _seekSerial);
@@ -884,6 +898,13 @@ internal sealed partial class EditorWindow
         _seeking = false;
         _sentAt = Environment.TickCount64;
         if (_clock.IsRunning) { SetMediaPosition(); return; }
+        if(_player?.Direct is {Edited:true} gpu&&_scrubPointer==null&&!ScrubbingMap&&gpu.CanSeekDirect(_position))
+        {
+            // Short preroll stays on the warm GPU. Longer dependency chains
+            // use the same fast indexed surface as interactive scrubbing.
+            _seekPresenter?.Clear();
+            SetMediaPosition();return;
+        }
         if (_seekPresenter!=null && _session!=null)
         {
             if (((_scrubPointer!=null && TracksPlayhead(_edge)) || ScrubbingMap) && _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),scrub:true)) return;
@@ -959,6 +980,7 @@ internal sealed partial class EditorWindow
     private void PositionUI()
     {
         _board?.Position();
+        _clipBrowser?.Highlight();
         long duration = _session?.Current.Duration ?? 0;
         string current = Stamp(_position, true);
         if (_now.Text != current) _now.Text = current;

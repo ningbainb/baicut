@@ -6,7 +6,7 @@ using Windows.Foundation.Collections;
 
 namespace BaiCut.Media.Windows;
 
-// Single-run UHD. Audio, when present, is a separate PCM stream. Keep decoding, colour conversion, optics and
+// Single-source UHD. Audio, when present, is a separate PCM stream. Keep decoding, colour conversion, optics and
 // presentation on the same device. The UI never waits for a packet or fence.
 public sealed class GpuPlayback : IDisposable
 {
@@ -16,33 +16,53 @@ public sealed class GpuPlayback : IDisposable
     private readonly AutoResetEvent _wake=new(false);
     private readonly CancellationTokenSource _stop=new();
     private readonly long _period;
+    private readonly PlaybackRuns? _map;
+    private readonly PreviewRun[]? _runs;
+    private int _activeRun=-1;
+    private long ProgrammeEnd=>_map?.End??_reader.MovieEnd;
+    public bool Edited=>_map!=null;
+    public bool CanSeekDirect(long programme)=>_map!=null&&
+        _reader.NearKeyframe(_map.At(Math.Clamp(EditSession.Time(programme).Ticks,0,_map.End-1)).Source);
+#if BAICUT_DIAGNOSTICS
+    public long LastPresent=>Volatile.Read(ref _lastPresent);
+    private long _lastPresent;
+    public long LastFrame=>Volatile.Read(ref _lastFrame);
+    private long _lastFrame=-1;
+#endif
     private long _start,_origin,_end;
     private double _rate=1;
     private int _generation;
     private bool _playing,_loop,_closed;
     private bool _seeking;
     public Guid AssetId=>_reader.Source.Id;
-    public TimeSpan Duration=>TimeSpan.FromTicks(_reader.MovieEnd);
+    public TimeSpan Duration=>TimeSpan.FromTicks(ProgrammeEnd);
     public nint Chain=>_surface.SwapChain;
     public event Action? Ended,SeekCompleted;
     public event Action<string>? Failed;
 
-    public static GpuPlayback Open(VideoAsset source,IPropertySet? controls,bool pairedAudio=false)
+    public static GpuPlayback Open(VideoAsset source,IPropertySet? controls,bool pairedAudio=false,PreviewRun[]? runs=null,long duration=0)
     {
         if((source.HasAudio&&!pairedAudio) || source.Width*(long)source.Height<=2560*1440 || source.Fps is <1 or >120 ||
             !VideoSeekReader.Available || !LocalFrames.CanRead(source))
             throw new NotSupportedException("Use the system player.");
-        return new(source,controls);
+        if(runs!=null&&runs.Any(r=>r.Source!=source||r.Frame!=null||r.Layout!=null))
+            throw new NotSupportedException("Use the compositor for multi-source or decorated cuts.");
+        return new(source,controls,runs,duration);
     }
 
-    private GpuPlayback(VideoAsset asset,IPropertySet? controls)
+    private GpuPlayback(VideoAsset asset,IPropertySet? controls,PreviewRun[]? runs,long duration)
     {
+        if(runs!=null)
+        {
+            _runs=runs;
+            _map=new PlaybackRuns(duration,runs.Select(r=>(r.From,r.SourceStart)).ToArray());
+        }
         _surface=new(new CaptureSize(asset.Width,asset.Height));
         try
         {
             _reader=_surface.OpenMovie(asset,controls);
-            _end=_surface.DrawMovie(0,_stop.Token);
-            _period=_end;
+            _end=Draw(0,null);
+            _period=_map==null?_end:(long)Math.Round(TimeSpan.TicksPerSecond/asset.Fps);
             _surface.ShowMovie();
             new Thread(Decode){IsBackground=true,Name="BaiCut UHD"}.Start();
         }
@@ -71,7 +91,7 @@ public sealed class GpuPlayback : IDisposable
         }
     }
 
-    private long Now()=>_origin==0?_start:Math.Min(_reader.MovieEnd,
+    private long Now()=>_origin==0?_start:Math.Min(ProgrammeEnd,
         _start+(long)(Stopwatch.GetElapsedTime(_origin).Ticks*_rate));
 
     public TimeSpan Position
@@ -82,7 +102,8 @@ public sealed class GpuPlayback : IDisposable
             lock(_gate)
             {
                 if(_closed)return;
-                _start=Math.Clamp(value.Ticks,0,_reader.MovieEnd-1);
+                if(_generation==0&&!_playing&&value.Ticks==0&&_start==0)return;
+                _start=Math.Clamp(value.Ticks,0,ProgrammeEnd-1);
                 _origin=0;
                 _generation++;
                 _seeking=true;
@@ -100,7 +121,7 @@ public sealed class GpuPlayback : IDisposable
             if(!_playing||_closed||_seeking||_origin==0)return;
             long delta=sound.Ticks-Now();
             if(Math.Abs(delta)<90000)return;
-            long at=Math.Clamp(sound.Ticks,0,_reader.MovieEnd-1);
+            long at=Math.Clamp(sound.Ticks,0,ProgrammeEnd-1);
             if(delta< -500000 || delta>1500000)
             {
                 _start=at;_origin=0;_seeking=true;_generation++;
@@ -134,6 +155,31 @@ public sealed class GpuPlayback : IDisposable
         }
     }
 
+    // An edit boundary can cut through a frame. Align on the source clock,
+    // then clip its presentation interval at the next programme boundary.
+    private long Align(long tick)=>_map==null?_reader.Align(tick):tick;
+
+    private long Draw(long tick,Func<bool>? stale)
+    {
+        if(_map==null)return _surface.DrawMovie(tick,_stop.Token,stale);
+        var point=_map.At(tick);
+        var run=_runs![point.Run];
+        if(_activeRun!=point.Run)
+        {
+            _surface.MovieEffects(run);
+            _activeRun=point.Run;
+        }
+        if(point.Source>_reader.MovieEnd+112)throw new InvalidDataException("Cut past end of video.");
+        long sample=_reader.Align(Math.Min(point.Source,_reader.MovieEnd-1));
+        long fx=EditSession.Time(run.EffectTime).Ticks+tick-EditSession.Time(run.From).Ticks;
+        long end=_surface.DrawMovie(sample,_stop.Token,stale,fx);
+        if(end<0)return -1;
+        if(end>=_reader.MovieEnd&&point.Limit-point.Until(end)<=112)return point.Limit;
+        long next=point.Until(end);
+        if(next<=tick)throw new InvalidDataException("Non-advancing frame.");
+        return next;
+    }
+
     private void Decode()
     {
         using var timer=new PresentationTimer(_wake);
@@ -152,40 +198,44 @@ public sealed class GpuPlayback : IDisposable
                     if(_closed)return;
                     if(generation!=_generation){drawn=-1;generation=_generation;}
                     seek=_seeking;
-                    next=seek?_reader.Align(_start):drawn>=0?drawn:_end;
+                    next=seek?Align(_start):drawn>=0?drawn:_end;
                     long now=Now();
                     // Avoid an ever-growing delay at high playback rates
                     // or after the window was occluded. Consume inter-frame
                     // dependencies, skipping only obsolete presentations.
-                    if(drawn<0 && !seek && _playing && next<_reader.MovieEnd && now-next>_period*(_rate>1?1:3))
-                        next=_reader.Align(Math.Min(now,_reader.MovieEnd-1));
+                    if(drawn<0 && !seek && _playing && next<ProgrammeEnd && now-next>_period*(_rate>1?1:3))
+                        next=Align(Math.Min(now,ProgrammeEnd-1));
                     delay=seek?0:!_playing?double.PositiveInfinity:(next-now)/(_rate*TimeSpan.TicksPerMillisecond);
                 }
                 if(double.IsPositiveInfinity(delay)){_wake.WaitOne();continue;}
                 // Prepare one actual original frame in the flip chain. A
                 // changed playhead invalidates both the preroll and back buffer.
-                if(next<_reader.MovieEnd && next!=drawn)
+                if(next<ProgrammeEnd && next!=drawn)
                 {
-                    until=_surface.DrawMovie(next,_stop.Token,stale);
+                    until=Draw(next,stale);
                     if(until<0)continue;
                     drawn=next;
                     continue;
                 }
                 if(delay>0){timer.Signaled(delay);continue;}
-                if(next>=_reader.MovieEnd)
+                if(next>=ProgrammeEnd)
                 {
                     lock(_gate)
                     {
                         if(generation!=_generation||!_playing)continue;
                         _origin=0;
                         if(_loop){_start=0;_generation++;_seeking=true;continue;}
-                        _playing=false;_start=_reader.MovieEnd;
+                        _playing=false;_start=ProgrammeEnd;
                     }
                     Ended?.Invoke();
                     continue;
                 }
                 lock(_gate)if(_closed||generation!=_generation||(!seek&&!_playing))continue;
                 _surface.ShowMovie();
+#if BAICUT_DIAGNOSTICS
+                Volatile.Write(ref _lastPresent,Stopwatch.GetTimestamp());
+                Volatile.Write(ref _lastFrame,_reader.Stamp);
+#endif
                 lock(_gate)
                 {
                     if(_closed||generation!=_generation)continue;
@@ -233,7 +283,14 @@ public sealed partial class PausedVideo
         return _avc=new(source,plane:true,playback:_gpu);
     }
 
-    internal long DrawMovie(long stamp,CancellationToken stop,Func<bool>? stale=null)
+    internal void MovieEffects(PreviewRun run)
+    {
+        UseSource(run.Source,run.Controls);
+        if(_effect!=null&&_picture==null)
+            _picture=Texture((uint)_size.Width,(uint)_size.Height,Format.B8G8R8A8_UNorm,BindFlags.RenderTarget|BindFlags.ShaderResource);
+    }
+
+    internal long DrawMovie(long stamp,CancellationToken stop,Func<bool>? stale=null,long? effectTime=null)
     {
         using var decoded=_avc!.ReadTexture(stamp,stop,out uint slice,stale);
         if(decoded==null)return -1;
@@ -246,7 +303,7 @@ public sealed partial class PausedVideo
                 _size,new FrameRect(0,0,_size.Width,_size.Height),Space(true,false));
         }
         _color.Convert(decoded,_effect==null?_back:_picture,sourceSlice:slice);
-        _effect?.DrawPlayback(_picture,_back,TimeSpan.FromTicks(stamp));
+        _effect?.DrawPlayback(_picture,_back,TimeSpan.FromTicks(effectTime??stamp));
         _context.Flush();
         return _avc.End;
     }

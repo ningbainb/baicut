@@ -262,7 +262,7 @@ internal sealed partial class EditorWindow
             catch(Exception ex){e.Notify(ex.Message);}
         }
 
-        private static async Task<BoardMedia> Inspect(string path,bool generated=false)
+        internal static async Task<BoardMedia> Inspect(string path,bool generated=false)
         {
             if(!BoardStore.Local(path)||!File.Exists(path))throw new IOException(Ui("请选择已保存在本机的素材。"));
             var ext=Path.GetExtension(path).ToLowerInvariant();

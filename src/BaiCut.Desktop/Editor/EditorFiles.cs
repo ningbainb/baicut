@@ -79,6 +79,7 @@ internal sealed partial class EditorWindow
     private async Task ImportMany(string[] files, bool append = true, bool appendProject = false)
     {
         if (_loading || _closed || _dialog || files.Length == 0) return;
+        ReturnToEdit();
         bool project = files.Length == 1 && files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         bool firstMedia=!project&&EmptyProject;
         if (!project && files.Any(file => !Photos.Contains(Path.GetExtension(file),StringComparer.OrdinalIgnoreCase)&&!Formats.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)))
@@ -141,7 +142,7 @@ internal sealed partial class EditorWindow
                     _folder = Path.GetDirectoryName(incoming[0].Path)!;
                     _metadataChange = false;
                     ResetScale();
-                    _tab = Inspector.Canvas; _shelf = null;
+                    _tab = Inspector.Canvas; _shelf = Inspector.Library;
                 }
                 foreach (var source in incoming)
                 {
@@ -335,6 +336,7 @@ internal sealed partial class EditorWindow
                 }
                 else File.Move(tmp,path,!first);
                 _project=path;
+                if(!same)SyncShelfArchive();
                 _schema=file.Schema;
                 _lastWrite=File.GetLastWriteTimeUtc(path);
                 _savedState=snapshot;
@@ -398,7 +400,7 @@ internal sealed partial class EditorWindow
             OpenBlank(p,info);return;
         }
         p?.Setup?.Validate();
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
             throw new InvalidDataException(Ui("工程版本不兼容或内容无效。"));
         if(append)
         {
@@ -434,6 +436,7 @@ internal sealed partial class EditorWindow
         {
             if (item.Layer.Card != null) continue;
             string local = Path.GetFullPath(item.Path, info.DirectoryName!);
+            if(p.Schema<18&&item.Layer.KeepTime)throw new InvalidDataException(Ui("音轨时间设置与工程版本不一致。"));
             var allowed = item.Layer.Kind==LayerType.Audio ? Sounds.Concat(Formats) : item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
             if (local.StartsWith(@"\\", StringComparison.Ordinal) || !allowed.Contains(Path.GetExtension(local), StringComparer.OrdinalIgnoreCase) || !File.Exists(local))
                 throw new InvalidDataException(Ui("请还原叠加素材 ") + Path.GetFileName(local));
@@ -493,8 +496,8 @@ internal sealed partial class EditorWindow
         _lastWrite = info.LastWriteTimeUtc;
         _position = Math.Clamp(p.Position, 0, session.Current.Duration);
         _name = p.Name;
-        _shelf = session.Current.Dialogue.Cues.Count > 0 ? Inspector.Captions : null;
-        _tab = _shelf ?? (session.Selection.Pointer != null ? Inspector.Pointer : Inspector.Canvas);
+        _shelf = Inspector.Library;
+        _tab = session.Selection.Pointer != null ? Inspector.Pointer : Inspector.Canvas;
         _cueId = session.Current.Dialogue.At(_position)?.Id ?? session.Current.Dialogue.Cues.FirstOrDefault()?.Id;
         _folder = info.DirectoryName!;
         ResetScale();
@@ -605,8 +608,9 @@ internal sealed partial class EditorWindow
                 var range = Range();
                 var size = EditorMedia.Size(range, _assets, limits[resolution.SelectedIndex]);
                 row.Visibility = codec.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
-                spec.Text = codec.SelectedIndex == 2 ? UiF($"{Stamp(range.Duration, true)}  ·  AAC 音频") :
-                    $"{size.Width} × {size.Height}    ·    {Stamp(range.Duration, true)}    ·    {codec.SelectedItem}";
+                bool partial=exact?.IsChecked==true||from.SelectedIndex!=0||to.SelectedIndex!=Edit.Clips.Count-1;
+                var scope=partial?Ui("仅导出选段"):Ui("导出全片");
+                spec.Text = $"{scope}   {Stamp(range.Duration,true)}  ·  " + (codec.SelectedIndex==2?Ui("AAC 音频"):$"{size.Width} × {size.Height}  ·  {codec.SelectedItem}");
             }
             if(exact!=null)exact.Click+=(_,_)=>{ranges.Visibility=exact.IsChecked==true?Visibility.Collapsed:Visibility.Visible;Describe();};
             Describe();
@@ -614,6 +618,7 @@ internal sealed partial class EditorWindow
             codec.SelectionChanged += (_, _) => Describe();
             from.SelectionChanged += (_, _) => { if (from.SelectedIndex > to.SelectedIndex) to.SelectedIndex = from.SelectedIndex; Describe(); };
             to.SelectionChanged += (_, _) => { if (to.SelectedIndex < from.SelectedIndex) from.SelectedIndex = to.SelectedIndex; Describe(); };
+            spec.TextWrapping=TextWrapping.Wrap;
             panel.Children.Add(spec);
             var acceleration=new CheckBox{Content=Ui("自动加速 · 原画直出与高性能显卡优先"),IsChecked=true};
             panel.Children.Add(acceleration);
@@ -662,6 +667,13 @@ internal sealed partial class EditorWindow
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await ShowSheet(dialog) != ContentDialogResult.Primary) return;
+            _exportKind=codec.SelectedIndex;
+            if(_exportKind!=2)
+            {
+                _exportSize=resolution.SelectedIndex;
+                if(OutputRate!=(fps.SelectedIndex==1?60:30))_exportRate=fps.SelectedIndex+1;
+            }
+            SavePreferences();
             StopRender();
             if (_autoSave && Dirty) await AutoSaveNow();
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };

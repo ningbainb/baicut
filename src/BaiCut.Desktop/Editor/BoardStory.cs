@@ -37,7 +37,7 @@ internal sealed partial class EditorWindow
             wrap.Padding=new(12,0,12,_expanded?9:0);
             var header=Put(wrap,Matrix([0,-1,0]));
             var left=Put(header,Rail(5));var side=Put(header,Rail(7),2);
-            left.Children.Add(Labeled(_expanded?"down":"up",Ui("故事板"),Ui("展开或收起故事板"),()=>Expand(!_expanded),94,32,Text,null,15,14));
+            left.Children.Add(Labeled(_expanded?"down":"up",Ui("片段顺序"),Ui("展开或收起片段顺序"),()=>Expand(!_expanded),94,32,Text,null,15,14));
             left.Children.Add(Line(true));
             Button version=null!;
             version=Choice(Version,Ui("选择或复制版本"),()=>e.Menu(version,Versions()),94,27,Raised);
@@ -49,7 +49,7 @@ internal sealed partial class EditorWindow
             _shotScroll=band;
             if(_shots.Length==0)
             {
-                band.Content=Copy(Ui("选择卡片，把选段加入故事板"),12,Sub);
+                band.Content=Copy(Ui("选好一段，点「加入成片」"),12,Sub);
                 side.Children.Add(Glyph("plus",Ui("导入素材"),()=>_=PickFiles()));
                 return;
             }
@@ -60,7 +60,7 @@ internal sealed partial class EditorWindow
             }
             else
             {
-                side.Children.Add(Labeled("play",Stamp(e.Edit.Duration),Ui("从头播放故事板"),()=>
+                side.Children.Add(Labeled("play",Stamp(e.Edit.Duration),Ui("从头播放成片"),()=>
                 {Expand(true);e.Seek(0);e.TogglePlay();},80,32));
                 side.Children.Add(Word(Ui("进入精剪"),Ui("进入精剪"),()=>_=Leave(),92,height:32,fill:Well));
             }
@@ -310,7 +310,7 @@ internal sealed partial class EditorWindow
             Put(_side,new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
             var head=Matrix([-1,30]);body.Children.Add(head);
             Put(head,Copy(UiF($"镜头 {_target+1:00}"),17,Text,670));
-            Put(head,Glyph("\uE711",Ui("收起故事板"),()=>Expand(false),14),1);
+            Put(head,Glyph("\uE711",Ui("收起片段顺序"),()=>Expand(false),14),1);
             body.Children.Add(Copy(Ui("备选画面"),13,Text,630));
             void Row(BoardPart? part)
             {
@@ -344,17 +344,17 @@ internal sealed partial class EditorWindow
                 return;
             }
             bool enough=_audition.Out-_audition.In>=shot.Length;
-            body.Children.Add(Copy(Ui("带哪一版进入精剪？"),13.5,Text,645));
+            body.Children.Add(Copy(Ui("替换当前画面？"),13.5,Text,645));
             var keep=new CheckBox{Content=Ui("保留原声和字幕"),IsChecked=_keep,FontSize=13};
             keep.Click+=(_,_)=>{_keep=keep.IsChecked==true;Audition(_audition);};
             body.Children.Add(keep);
             body.Children.Add(Copy(enough?Ui("仅影响当前版本")+"  ·  "+Stamp(shot.Length,true):Ui("备选过短，请重新选段"),11.5,enough?Sub:0xB5353C));
-            var confirm=Word(Ui("采用备选并精剪"),Ui("使用所选画面，保持原时长"),async ()=>
+            var confirm=Word(Ui("用这段替换"),Ui("使用所选画面，保持原时长"),async ()=>
             {
-                if(_audition!=null&&await ApplyPart(_audition,true,_keep))await Leave();
+                if(_audition!=null)await ApplyPart(_audition,true,_keep);
             },0,primary:true,height:35);
             Enable(confirm,enough);body.Children.Add(confirm);
-            body.Children.Add(Word(Ui("保留原片并精剪"),Ui("不替换当前镜头"),()=>{Audition(null);_=Leave();},0,height:34,fill:Well));
+            body.Children.Add(Word(Ui("取消"),Ui("不替换当前镜头"),()=>Audition(null),0,height:34,fill:Well));
         }
 
         private async Task<bool> ResolveAudition(bool export)

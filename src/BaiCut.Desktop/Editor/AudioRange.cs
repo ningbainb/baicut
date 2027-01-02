@@ -161,7 +161,7 @@ internal sealed partial class EditorWindow
             var result=await dialog.ShowAsync();
             stop.Cancel();Pause();
             if(result!=ContentDialogResult.Primary || !Ready || _session!=session || b-a>Edit.Duration-start)return;
-            var layer=new LayerClip(Guid.NewGuid(),entry.Value.Kind,start,b-a,a,.75){SharedSource=entry.Key};
+            var layer=new LayerClip(Guid.NewGuid(),entry.Value.Kind,start,b-a,a,.75){SharedSource=entry.Key,KeepTime=entry.Value.Kind==LayerType.Audio&&start==0&&b-a==Edit.Duration};
             if(_session!.SetLayer(layer)){_chosenLayer=layer.Id;_tab=Inspector.Layers;Changed(start);}
         }
         catch(Exception ex){Notify(Ui("无法添加音频。")+ex.Message);}

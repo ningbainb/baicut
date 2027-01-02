@@ -87,7 +87,7 @@ internal sealed partial class EditorWindow
                     var range=audition?part:part with{In=0,Out=asset.Duration};
                     long amount=Math.Min(asset.Duration-range.In,range.Out-range.In);
                     if(amount<=0)throw new InvalidDataException(Ui("原片长度已变化。"));
-                    var (layers,files,volume)=await PartTracks(range,asset,Target,0,amount,audition&&_keep);
+                    var (layers,files,volume)=await PartTracks(e,range,asset,Target,0,amount,audition&&_keep);
                     if(serial!=_serial||!Alive)return;
                     var cut=new EditClip(Guid.NewGuid(),asset.Id,range.In,amount,volume){Pointer=part.Pointer?asset.Pointer?.Default:null};
                     if(audition&&Target is {} shot)
@@ -394,11 +394,11 @@ internal sealed partial class EditorWindow
                 _choices.Children.Add(Labeled("sound",Ui("为镜头配音"),Ui("从此镜头开始叠加声音"),()=>_=ApplyPart(part),132,31,White,Blue));
             else if(Target!=null)
             {
-                _choices.Children.Add(Labeled("bookmark",UiF($"存为 {_target+1:00} 备选"),Ui("只试放，不改时间线"),()=>AddAlternative(part),135,32,White,Blue));
+                _choices.Children.Add(Labeled("plus",Ui("加到末尾"),Ui("追加到末尾"),()=>_=ApplyPart(part,append:true),108,32,White,Blue));
                 _choices.Children.Add(Labeled("plus",UiF($"插在 {_target+1:00} 后"),Ui("插入选段，后续镜头一起后移"),()=>_=ApplyPart(part),116,32));
-                _choices.Children.Add(Glyph("right",Ui("追加到末尾"),()=>_=ApplyPart(part,append:true),16,29));
+                _choices.Children.Add(Labeled("bookmark",UiF($"存为 {_target+1:00} 备选"),Ui("只试放，不改时间线"),()=>AddAlternative(part),129,32));
             }
-            else _choices.Children.Add(Labeled("plus",Ui("加入故事板"),Ui("将选段作为第一个镜头"),()=>_=ApplyPart(part),124,32,White,Blue));
+            else _choices.Children.Add(Labeled("plus",Ui("加入成片"),Ui("将选段作为第一个镜头"),()=>_=ApplyPart(part),124,32,White,Blue));
             _choices.Children.Add(Line(true));
             _choices.Children.Add(Labeled("sparkle",Ui("补镜"),Ui("选择即梦、视频 API 或本机助手"),()=>_=Sources(),82,32));
         }

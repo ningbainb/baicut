@@ -15,7 +15,7 @@ internal sealed class SeekPresenter : IDisposable
 {
     [ComImport, Guid("63aad0b8-7c24-40ff-85a8-640d944cc325"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IPanel { void SetSwapChain(nint chain); }
-    private enum Mode { Prepare, Exact, Scrub, Hover, Opening, Freeze }
+    private enum Mode { Prepare, Exact, Scrub, Hover, Opening, Freeze, Prefetch }
     private sealed record Request(PreviewRun Run,long Tick,long Since,Action? Ready,Mode Mode,double Width,double Height)
     {
         // Only touched on the dispatcher thread.
@@ -47,6 +47,8 @@ internal sealed class SeekPresenter : IDisposable
     private PausedVideo? _video;
 #if BAICUT_DIAGNOSTICS
     public int Offered, Presented;
+    internal long PresentedAt {get;private set;}
+    internal long PresentedSource {get;private set;}
     public bool MeasureGpu;
     public readonly System.Collections.Concurrent.ConcurrentQueue<object> Decisions=new();
     public readonly System.Collections.Concurrent.ConcurrentQueue<double> Drained = new(), VisibleUI = new();
@@ -89,12 +91,15 @@ internal sealed class SeekPresenter : IDisposable
             _original.Request(run.Source,EditSession.Time(source).Ticks,viewport:true);
     }
 
-    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false,bool freeze=false)
+    public bool Expect(long tick,Action? sync=null,bool prepare=false,bool hover=false,bool scrub=false,bool opening=false,bool freeze=false,bool prefetch=false)
     {
         if (_failed || _closed || (prepare && (_video!=null && !_trimmed || _wanted!=null))) return false;
         var run=RunAt(tick);
         if(!PausedVideo.Supports(run.Source) || _unsupported.Contains(run.Source.Id) || _scene?.Supported(tick)==false) return false;
-        Mode mode=freeze ? Mode.Freeze : opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
+        if(prefetch&&(_scene!=null||_original==null||_original.Parked||_original.PlaybackBusy||
+            _wanted is {Delivered:false,Mode:not Mode.Prefetch}||_wanted is {Mode:Mode.Prefetch} prior&&prior.Tick==tick||
+            !OriginalFrames.RoomForWorkspace()))return false;
+        Mode mode=prefetch ? Mode.Prefetch : freeze ? Mode.Freeze : opening ? Mode.Opening : prepare ? Mode.Prepare : hover ? Mode.Hover : scrub ? Mode.Scrub : Mode.Exact;
         // A single drag can generate hover, press and release for the
         // very same frame. Preserve the request and its GPU work throughout.
         if(mode is Mode.Scrub or Mode.Exact && _wanted is {Mode:Mode.Scrub or Mode.Hover} active &&
@@ -193,6 +198,7 @@ internal sealed class SeekPresenter : IDisposable
         var target=_wanted;
         if(_closed || _failed || target==null) return true;
         if(ReferenceEquals(request,target)) return false;
+        if(request.Mode==Mode.Prefetch&&target.Tick==request.Tick&&target.Mode==Mode.Exact)return false;
         if(request.Mode!=target.Mode || request.Mode is not (Mode.Scrub or Mode.Hover))return true;
         // Abandon expensive distant walks when the pointer has left the
         // area, while allowing small movements to display a recent frame.
@@ -251,6 +257,12 @@ internal sealed class SeekPresenter : IDisposable
                 bool readyBefore=_video.UsingAvc;
                 if(request.Mode==Mode.Exact) Interlocked.Increment(ref Offered);
 #endif
+                if(request.Mode==Mode.Prefetch)
+                {
+                    _video.Prefetch(request.Run,request.Tick,()=>Obsolete(request));
+                    _queue.TryEnqueue(()=>request.Delivered=true);
+                    continue;
+                }
                 if(request.Mode==Mode.Opening)_original?.WaitForCover(request.Run.Source,
                     request.Run.SourceStart+request.Tick-request.Run.From,()=>Obsolete(request));
                 if(Obsolete(request))continue;
@@ -280,6 +292,10 @@ internal sealed class SeekPresenter : IDisposable
                     Drained.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds);
                 }
 #endif
+            }
+            catch(Exception) when(request.Mode==Mode.Prefetch)
+            {
+                _queue.TryEnqueue(()=>{if(ReferenceEquals(_wanted,request))_wanted=null;});
             }
             catch(NotSupportedException)
             {
@@ -319,7 +335,7 @@ internal sealed class SeekPresenter : IDisposable
             Displayed=true;
             if(!Indexed && (request.Mode==Mode.Exact || request.Promoted) && _original!=null)_=PrepareNearby(request);
 #if BAICUT_DIAGNOSTICS
-            if(request.Mode==Mode.Exact) { Presented++; VisibleUI.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds); }
+            if(request.Mode==Mode.Exact) { PresentedAt=Stopwatch.GetTimestamp();PresentedSource=_video.DecodedStamp;Presented++; VisibleUI.Enqueue(Stopwatch.GetElapsedTime(request.Since).TotalMilliseconds); }
 #endif
             request.Ready?.Invoke();
             request.Settled?.Invoke();
