@@ -207,7 +207,7 @@ try {
         if(!$app){[Threading.Thread]::Sleep(80)}
     }
     if(!$app){throw 'Editor launcher did not start BaiCut.exe --editor.'}
-    $null=Wait-BarControl 'AI 剪辑*' 15000
+    $null=Wait-BarControl '剪辑助手*' 15000
     Invoke-BarControl '使用帮助  F1'
     $null=Wait-BarControl '重播开场动画'
     Invoke-BarControl '字幕与 AI 剪辑演示'

@@ -113,7 +113,7 @@ try {
     # Verify installed BaiCut.Editor.exe launches and exits cleanly
     $app = $null
     $app = Start-BaiCutEntry $edExe $runtime
-    $null = Wait-BarControl 'AI 剪辑*' 15000
+    $null = Wait-BarControl '剪辑助手*' 15000
     $null = $app.CloseMainWindow()
     if (!$app.WaitForExit(6000) -or $app.ExitCode) { throw 'Installed editor did not exit cleanly.' }
     $app = $null
