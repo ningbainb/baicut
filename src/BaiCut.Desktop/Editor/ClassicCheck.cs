@@ -69,8 +69,8 @@ internal sealed partial class EditorWindow
             var cuts=Enumerable.Range(0,4).Select(i=>src with{Id=Guid.NewGuid(),Start=ends[i],Length=ends[i+1]-ends[i]});
             var cues=Enumerable.Range(0,4).Select(i=>new CaptionCue(Guid.NewGuid(),ends[i]+2000,ends[i+1]-4000,titles[i],i==1?"Through the valley":""));
             _session=new EditSession(new Dictionary<Guid,long>{{src.SourceId,src.Length}},cuts,new(1,6,0),dialogue:new(cues));
-            _session.Select(1);_name="白剪辑 · 飞行日志";
-            Changed(196000);
+            _session.Select(0);_name="白剪辑 · 飞行日志";
+            Changed(52000);
             await ReadyToEdit("composition");
             await Persist(project);
             var key=AppStorage.StorePath(project);
@@ -92,6 +92,7 @@ internal sealed partial class EditorWindow
             raw.Toggle();await wait(()=>raw.Clock>15000,"source advancing");
             raw.Toggle();raw.To(S);raw.MarkBoundary(true);raw.To(3*S);raw.MarkBoundary(false);
             Require(raw.Selection.Out-raw.Selection.In==2*S&&point==_position&&before==Edit,"source mutated programme");
+            raw.To(S);
             await raw.Still(_assets[src.SourceId],()=>Capture("02-source",false));
             ReturnToEdit();
             Require(before==Edit&&_sourceMonitor==null&&_position==point&&!_parked,"source return");
@@ -99,6 +100,7 @@ internal sealed partial class EditorWindow
             await ReadyToEdit("range committed");
             Require(Edit.Duration==8*S&&Edit.Clips.Count==6&&_session.Selection.Start==S,"splice clock");
             History(false);
+            Require(_toastBox.Visibility==Microsoft.UI.Xaml.Visibility.Collapsed,"stale insertion message after undo");
             await ReadyToEdit("range undone");
             Require(Edit==before,"atomic undo");
             ProjectItems(Usage()).First(x=>x.Movie?.Key==take.Key).Select();

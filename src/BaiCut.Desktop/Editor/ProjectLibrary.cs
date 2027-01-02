@@ -76,14 +76,7 @@ internal sealed partial class EditorWindow
         heading.Children.Add(Copy(Ui("项目库"),16,Text,650));
         heading.Children.Add(Word(Ui("创作板"),Ui("进入当前创作板或新建项目"),()=>_=OpenBoard(),64,height:30,fill:Raised));
         var handle=Put(bar,new Grid {Background=ColorOf(Chrome,0)},2);
-        handle.PointerPressed+=(_,e)=>
-        {
-            if(!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed)return;
-            e.Handled=true;
-            long now=Environment.TickCount64;
-            if(now-_lastDrag<320){_lastDrag=0;ToggleMax();return;}
-            _lastDrag=now;ReleaseDrag();SystemMove(_hwnd,0x0112,0xF012,0);
-        };
+        BindCaption(handle);
         Put(bar,Word(Ready ? Ui("返回剪辑") : Ui("进入剪辑台"),Ui("关闭项目库   Esc"),CloseCatalog,102,"\uE72B",height:31),3);
         var search=_catalogSearch=Put(bar,new TextBox
         {

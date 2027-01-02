@@ -141,22 +141,16 @@ internal sealed partial class EditorWindow
             var bar=Put(Root,Matrix([-1,0,-1]));
             bar.Background=ColorOf(Chrome);bar.BorderBrush=ColorOf(Faint);bar.BorderThickness=new(0,0,0,1);
             bar.Padding=new(11,0,13,0);
-            var left=Put(bar,Rail(5));
+            var left=Put(bar,Rail(5));left.HorizontalAlignment=HorizontalAlignment.Left;
             left.Children.Add(e.WindowLamps());left.Children.Add(BaiCutBrand.Logo(19));
             left.Children.Add(Copy("BaiCut",13,Text,650));
             left.Children.Add(Line(true));
             Button project=null!;
             project=Choice(e._name,Ui("项目与录制"),()=>e.Menu(project,Projects()),136,29,Chrome);
             left.Children.Add(project);
-            var drag=Put(bar,new Grid{Background=ColorOf(Chrome,0)});
-            Grid.SetColumnSpan(drag,3);Canvas.SetZIndex(drag,-1);
-            drag.PointerPressed+=(_,a)=>
-            {
-                if(!a.GetCurrentPoint(drag).Properties.IsLeftButtonPressed)return;
-                a.Handled=true;ReleaseDrag();SystemMove(e._hwnd,0x0112,0xF012,0);
-            };
-            Put(bar,BoardSwitch(true,()=>Expand(false),()=>_=Leave()),1);
+            var tabs=Put(bar,BoardSwitch(true,()=>Expand(false),()=>_=Leave()),1);
             var right=Put(bar,Rail(5),2);right.HorizontalAlignment=HorizontalAlignment.Right;
+            e.BindCaption(bar,left,tabs,right);
             _status.MaxWidth=88;right.Children.Add(_status);
             right.Children.Add(_undo=Glyph("undo",Ui("撤销   Ctrl+Z"),()=>History(false)));
             right.Children.Add(_redo=Glyph("redo",Ui("重做   Ctrl+Y"),()=>History(true)));

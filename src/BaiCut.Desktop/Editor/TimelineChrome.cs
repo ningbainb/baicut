@@ -84,7 +84,7 @@ internal sealed partial class EditorWindow
         tools.Children.Add(Divider());
         var ai=Rail(5);
         ai.Children.Add(Mark("sparkle",16,AccentBlue));
-        var aiText=Copy(Ui("剪辑助手"),InterfaceStyle.Control,Text,600);
+        var aiText=Copy(AssistantCaption,InterfaceStyle.Control,Text,600);
         ai.Children.Add(aiText);
         var assistant=ActionKey(ai,Ui("剪辑助手  Ctrl+K"),()=>SwitchTab(Inspector.Assistant),77,28);
         tools.Children.Add(assistant);

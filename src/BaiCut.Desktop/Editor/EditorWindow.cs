@@ -44,7 +44,7 @@ internal sealed partial class EditorWindow : Window
     private string? _project;
     private bool _closed, _loading, _dialog, _allowClose;
     private DispatcherQueueTimer? _noticeTimer;
-    private bool _leavingNotice;
+    private bool _leavingNotice,_insertNotice;
     private long _position;
     private Inspector _tab = Inspector.Canvas;
     private Button _undoKey = null!, _redoKey = null!, _exportKey = null!, _saveKey = null!;
@@ -277,6 +277,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            ReleaseCaption();
             ReturnToEdit(false);StopShelfArchive();
             _board?.Dispose();_board=null;
             StopTimelineWork();
@@ -399,6 +400,7 @@ internal sealed partial class EditorWindow : Window
     {
         if (_closed || string.IsNullOrEmpty(text)) return;
         if (_studioOnly) { _studioNotice=text; return; }
+        _insertNotice=false;
         if(_noticeTimer==null)
         {
             _noticeTimer=DispatcherQueue.CreateTimer();

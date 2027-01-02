@@ -302,6 +302,7 @@ internal sealed partial class EditorWindow
             Changed(at);FollowCursor(true);
             if(added)StartThumbnails(source);
             Notify(session!=null?UiF($"已加入 {Stamp(length,true)} · Ctrl+Z 撤销"):Ui("已加入第一段画面"));
+            _insertNotice=true;
             return true;
         }
         catch(Exception ex)

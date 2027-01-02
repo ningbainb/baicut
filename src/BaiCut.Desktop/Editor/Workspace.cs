@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using BaiCut.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -33,8 +32,7 @@ internal sealed partial class EditorWindow
         (Inspector.Captions,Ui("字幕"),"captions"),(Inspector.Soundtrack,Ui("配乐"),"sound"),(Inspector.Assistant,Ui("剪辑助手"),"sparkle")
     ]);
 
-    [DllImport("user32.dll", EntryPoint = "ReleaseCapture")] private static extern bool ReleaseDrag();
-    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SystemMove(nint hwnd, uint msg, nint action, nint data);
+    private static string AssistantCaption=>UiText.English?Ui("AI 剪辑"):Ui("剪辑助手");
 
     private void ToggleMax()
     {
@@ -92,16 +90,7 @@ internal sealed partial class EditorWindow
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
         _status.Margin = new Thickness(7, 0, 0, 0);
         drag.Children.Add(_status);
-        drag.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(drag).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
-            var now = Environment.TickCount64;
-            if (now - _lastDrag < 320) { _lastDrag = 0; ToggleMax(); return; }
-            _lastDrag = now;
-            ReleaseDrag();
-            SystemMove(_hwnd, 0x0112, 0xF012, 0);
-        };
+        BindCaption(drag);
 
         var right = Put(_header, Rail(3), 2); right.Margin = new Thickness(0, 0, 10, 0);
         _presetButton = Labeled("layers", Ui("场景预设"), Ui("选择场景预设"), () => ChooseScene(_presetButton), 93, 29, Text, null, 17);
@@ -116,7 +105,6 @@ internal sealed partial class EditorWindow
         right.Children.Add(_exportKey);
     }
 
-    private long _lastDrag;
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
         yield return (Ui("新建项目     Ctrl+N"),()=>_=CreateBlank());
@@ -283,7 +271,7 @@ internal sealed partial class EditorWindow
                 TextBlock? caption=null;
                 if(_showRailTitles)
                 {
-                    caption=Copy(label,10.5,tone);
+                    caption=Copy(page==Inspector.Assistant?AssistantCaption:label,10.5,tone);
                     caption.LineHeight=13;
                     caption.HorizontalAlignment=HorizontalAlignment.Center;
                     content.Children.Add(caption);

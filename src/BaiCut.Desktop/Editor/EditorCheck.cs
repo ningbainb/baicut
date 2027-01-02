@@ -21,6 +21,10 @@ internal sealed partial class EditorWindow
                 throw new TimeoutException(name+" timeout");
             }
             Program.Trace($"Editor ready, motion {InterfaceMotion.Allowed}");
+            if(File.Exists(Path.Combine(folder,"window.bench")))
+            {
+                await CheckWindow(folder,WaitUntil);return;
+            }
             if(File.Exists(Path.Combine(folder,"classic.bench")))
             {
                 await CheckClassic(folder,WaitUntil);return;

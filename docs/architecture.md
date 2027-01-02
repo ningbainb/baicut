@@ -1,5 +1,11 @@
 # BaiCut Windows 架构决策 0001
 
+## Alpha 42 窗口输入
+
+剪辑台、项目库与创作板统一用 Windows App SDK 的 [InputNonClientPointerSource.SetRegionRects](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.input.inputnonclientpointersource.setregionrects) 设置标题拖动区。按 XamlRoot 的缩放率将空白处向内取整到物理像素，避开操作按钮、切换栏和搜索框。在布局或 DPI 改变时合并更新，关闭上层界面后恢复原来的区域。
+
+此前在 PointerPressed 中同步触发移动命令，鼠标抬起时机和 XAML 事件处理会相互影响。现在由系统管理移动和释放，不需要在编辑器空闲时采样鼠标。使用 `eng/check-classic.ps1 -WindowOnly` 在独立窗口测命中和空格播放。更换 WinUI 版本后需检查标题区域、不同 DPI 和输入焦点。
+
 ## Alpha 41 经典剪辑台
 
 - **工作区**仍只有一个 EditSession。项目素材、片段索引和创作板都读同一时间线。打开片段索引时借用原侧栏，退出恢复筛选和滚动位置。原片预览使用独立时钟，退出时释放播放器，原剪点和选择不变。确认插入后才用 InsertRange 一次提交画面、关联轨道和标记。

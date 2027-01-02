@@ -79,6 +79,12 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _loadedEdit;
     private void Changed(long position)
     {
+        if(_insertNotice)
+        {
+            _noticeTimer?.Stop();
+            _insertNotice=_leavingNotice=false;
+            _toastBox.Visibility=Visibility.Collapsed;
+        }
         ReturnToEdit(false);
         if(_groupState!=null && _groupState!=Edit)ClearGroup();
         if(_loadedEdit is {} active && ReferenceEquals(active.Clips,Edit.Clips))
