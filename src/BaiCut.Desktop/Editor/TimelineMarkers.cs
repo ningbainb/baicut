@@ -66,7 +66,7 @@ internal sealed partial class EditorWindow
             }
             MarkerChanged();
         }
-        else Notify("标记未改变。请检查起点是否已有标记。");
+        else Notify(Ui("标记未改变。请检查起点是否已有标记。"));
     }
 
     private async Task NameMarker(TimeSpan90 bounds,EditorMark? mark=null)
@@ -78,29 +78,29 @@ internal sealed partial class EditorWindow
         PausePlayback();
         try
         {
-            var field=new TextBox{PlaceholderText="例如  ·  补录开场",Text=mark?.Name??"",MaxLength=120,MinWidth=310};
+            var field=new TextBox{PlaceholderText=Ui("例如  ·  补录开场"),Text=mark?.Name??"",MaxLength=120,MinWidth=310};
             var panel=Rail(10,true);
             panel.Children.Add(Copy(Stamp(bounds.Start,true)+(bounds.Length>0?"  –  "+Stamp(bounds.End,true):""),12,Sub));
             panel.Children.Add(field);
-            var box=new ContentDialog{XamlRoot=_root.XamlRoot,Title=bounds.Length>0?"范围标记":"时间标记",Content=panel,
-                PrimaryButtonText="保存",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary};
+            var box=new ContentDialog{XamlRoot=_root.XamlRoot,Title=bounds.Length>0?Ui("范围标记"):Ui("时间标记"),Content=panel,
+                PrimaryButtonText=Ui("保存"),CloseButtonText=Ui("取消"),DefaultButton=ContentDialogButton.Primary};
             box.Opened+=(_,_)=>{field.Focus(FocusState.Programmatic);field.SelectAll();};
             if(await box.ShowAsync()==ContentDialogResult.Primary && Ready && ReferenceEquals(Edit,state))
                 SaveMarker(mark,bounds,field.Text);
         }
-        catch(Exception ex){Notify("未能编辑标记。"+ex.Message);}
+        catch(Exception ex){Notify(Ui("未能编辑标记。")+ex.Message);}
         finally{_dialog=false;}
     }
 
     private void MarkerList(StackPanel column)
     {
-        column.Children.Add(Word("添加时间标记","在播放头处添加标记",AddPoint,0,"\uE7C3",false,35,Paper));
-        column.Children.Add(Word("检查长帧…","检查播放头所在的连续主视频，定位较长的帧间隔",()=>_=InspectLongFrames(),0,"\uE9D9",height:32,fill:Paper));
+        column.Children.Add(Word(Ui("添加时间标记"),Ui("在播放头处添加标记"),AddPoint,0,"\uE7C3",false,35,Paper));
+        column.Children.Add(Word(Ui("检查长帧…"),Ui("检查播放头所在的连续主视频，定位较长的帧间隔"),()=>_=InspectLongFrames(),0,"\uE9D9",height:32,fill:Paper));
         if(WorkRange is {} work)
-            column.Children.Add(Word("保存为范围标记","保存入点、出点和名称",()=>_=NameMarker(work),0,"\uE8D4",height:32,fill:Tint));
-        column.Children.Add(Tip("按住 Alt 点击标记展开范围。拖动两端调整，双击改名。点范围可循环或导出。"));
+            column.Children.Add(Word(Ui("保存为范围标记"),Ui("保存入点、出点和名称"),()=>_=NameMarker(work),0,"\uE8D4",height:32,fill:Tint));
+        column.Children.Add(Tip(Ui("按住 Alt 点击标记展开范围。拖动两端调整，双击改名。点范围可循环或导出。")));
         if(_marks.Count==0)return;
-        var search=new TextBox{PlaceholderText="搜索标记",Height=32};
+        var search=new TextBox{PlaceholderText=Ui("搜索标记"),Height=32};
         var list=Rail(6,true);
         column.Children.Add(search);column.Children.Add(list);
         void Page(int offset)
@@ -114,20 +114,20 @@ internal sealed partial class EditorWindow
             foreach(var hit in hits)
             {
                 if(++n>page)break;
-                var name=hit.Mark.Name??$"标记 {offset+n}";
+                var name=hit.Mark.Name??UiF($"标记 {offset+n}");
                 var stamp=Stamp(hit.Stamp,true)+(hit.End>hit.Stamp?" – "+Stamp(hit.End,true):"");
                 var item=Matrix([-1,29,29]);
                 Put(item,Word(name,name+"  "+stamp,()=>SelectMark(hit),0,height:29),0);
-                Put(item,Tool("\uE70F","重命名",()=>_=NameMarker(new(hit.Stamp,hit.End),hit.Mark),12,26),1);
-                Put(item,Tool("\uE711","移除标记",()=>DeleteMark(hit.Mark),12,26),2);
+                Put(item,Tool("\uE70F",Ui("重命名"),()=>_=NameMarker(new(hit.Stamp,hit.End),hit.Mark),12,26),1);
+                Put(item,Tool("\uE711",Ui("移除标记"),()=>DeleteMark(hit.Mark),12,26),2);
                 list.Children.Add(item);
                 var clock=Copy(stamp,11,Sub);clock.Margin=new Thickness(9,-5,0,3);
                 list.Children.Add(clock);
             }
-            if(n==0)list.Children.Add(Copy("没有匹配的标记。",11.5,Sub));
+            if(n==0)list.Children.Add(Copy(Ui("没有匹配的标记。"),11.5,Sub));
             var nav=Rail(4);
-            if(offset>0)nav.Children.Add(Word("上一页","上一页",()=>Page(offset-page),70));
-            if(n>page)nav.Children.Add(Word("下一页","下一页",()=>Page(offset+page),70));
+            if(offset>0)nav.Children.Add(Word(Ui("上一页"),Ui("上一页"),()=>Page(offset-page),70));
+            if(n>page)nav.Children.Add(Word(Ui("下一页"),Ui("下一页"),()=>Page(offset+page),70));
             if(nav.Children.Count>0)list.Children.Add(nav);
         }
         search.TextChanged+=(_,_)=>Page(0);
@@ -160,7 +160,7 @@ internal sealed partial class EditorWindow
             box.BorderBrush=ColorOf(0xD4801D);box.BorderThickness=new Thickness(2,0,2,0);
             if(width>36)
             {
-                var text=Copy(title??"范围",10.5,0x82450C,600);
+                var text=Copy(title??Ui("范围"),10.5,0x82450C,600);
                 text.TextTrimming=TextTrimming.CharacterEllipsis;
                 text.TextWrapping=TextWrapping.NoWrap;
                 text.Margin=new Thickness(5,0,5,0);

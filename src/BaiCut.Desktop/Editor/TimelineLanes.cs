@@ -94,7 +94,7 @@ internal sealed partial class EditorWindow
                 var face = Tile(_tab == Inspector.Effects ? Tint : 0xE9EBF8u,5);
                 face.Width=Math.Max(1,(b-a)*width/clip.Length-1);
                 face.Height=24; face.IsHitTestVisible=false;
-                if (face.Width>30) face.Child=Copy(face.Width>116 ? $"    屏幕 3D   {shot.Yaw}°   ·   {shot.Scale}%" : "  3D",11,Blue,600);
+                if (face.Width>30) face.Child=Copy(face.Width>116 ? UiF($"    屏幕 3D   {shot.Yaw}°   ·   {shot.Scale}%") : "  3D",11,Blue,600);
                 _spatialBars[(clip.Id,shot.Start)] = Pin(_timeline,face,x,131);
             }
             if(clip.Pointer?.Moves==null)return;
@@ -117,7 +117,7 @@ internal sealed partial class EditorWindow
                 var box = Tile(_tab == Inspector.Pointer ? Tint : Well, 5); box.Width = w; box.Height = 24; box.IsHitTestVisible = false;
                 var content = Matrix([Math.Min(w, 52), -1]); box.Child = content;
                 uint tint = shot.Disabled ? Sub : Blue;
-                if (w > 43) Put(content, Copy(shot.Disabled ? "  关闭" : $"  {shot.Percent / 100d:0.##}×", 10.6, tint, 620));
+                if (w > 43) Put(content, Copy(shot.Disabled ? Ui("  关闭") : $"  {shot.Percent / 100d:0.##}×", 10.6, tint, 620));
                 if (w > 85 && !shot.Disabled)
                 {
                     var stroke = Put(content, new Polyline
@@ -151,7 +151,7 @@ internal sealed partial class EditorWindow
             double x = left + width * item.Begin / frames;
             double w = Math.Max(2, width * (item.End - item.Begin) / frames);
             var bar = Tile(Well, 5); bar.Height = 19; bar.Width = w;
-            if (w >= 49) bar.Child = Copy("  · 点击", 10, Sub);
+            if (w >= 49) bar.Child = Copy(Ui("  · 点击"), 10, Sub);
             Pin(_timeline, bar, x, 132);
         }
     }
@@ -171,8 +171,8 @@ internal sealed partial class EditorWindow
     private int LastRow => Math.Min(_overlayRows.Count,(int)((_scroll.VerticalOffset+_scroll.ActualHeight-LaneTop)/LaneStep)+6);
     private static string LaneName(LayerType kind) => kind switch
     {
-        LayerType.Audio=>"配乐", LayerType.Mic=>"话筒", LayerType.Narration=>"旁白",
-        LayerType.SystemSound=>"系统", LayerType.Photo=>"贴图", LayerType.Motion=>"动效", _=>"叠加"
+        LayerType.Audio=>Ui("配乐"), LayerType.Mic=>Ui("话筒"), LayerType.Narration=>Ui("旁白"),
+        LayerType.SystemSound=>Ui("系统"), LayerType.Photo=>Ui("贴图"), LayerType.Motion=>Ui("动效"), _=>Ui("叠加")
     };
 
     private void ArrangeLanes()
@@ -286,11 +286,11 @@ internal sealed partial class EditorWindow
         var asset = _assets[clip.SourceId];
         var band = Pin(_timeline, Tile(asset.HasAudio ? 0xD9EFE9u : Well, 5), left, 132);
         band.Width = width; band.Height = 24;
-        if (!asset.HasAudio) { if (width > 55) band.Child = Copy("  无音轨", 10.5, Sub); return; }
+        if (!asset.HasAudio) { if (width > 55) band.Child = Copy(Ui("  无音轨"), 10.5, Sub); return; }
         if (!_peaks.TryGetValue(asset.Id, out var peaks))
         {
             if (_buildingPeak.Add(asset.Id)) _ = ReadWaveform(asset);
-            if (width > 66) band.Child = Copy("  分析波形…", 10, Sub);
+            if (width > 66) band.Child = Copy(Ui("  分析波形…"), 10, Sub);
             return;
         }
         if (peaks.Length == 0) return;

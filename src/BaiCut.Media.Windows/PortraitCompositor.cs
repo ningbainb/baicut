@@ -19,6 +19,7 @@ internal sealed class PortraitCompositor : IVideoCompositor
     private ID3D11DeviceContext? _context;
     private ID3D11Texture2D? _sample,_target;
     private OverlayBatch? _draw;
+    private TitleBatch? _titles;
     private PortraitInput? _input;
     public bool TimeIndependent=>false;
     public void SetProperties(IPropertySet properties) =>
@@ -28,6 +29,7 @@ internal sealed class PortraitCompositor : IVideoCompositor
     public void Close(MediaEffectClosedReason reason)=>Release();
     private void Release()
     {
+        _titles?.Dispose();_titles=null;
         _draw?.Dispose();_draw=null;
         _sample?.Dispose();_sample=null;
         _target?.Dispose();_target=null;
@@ -78,8 +80,18 @@ internal sealed class PortraitCompositor : IVideoCompositor
         }
         long tick=EditSession.Ticks(time);
         var size=output.Description;
+        if(info.Layer.Card?.Art!=null)
+        {
+            var surface=Bind(output,BindFlags.RenderTarget,ref _target);
+            _context!.CopyResource(surface,background);
+            _draw.Begin(surface);
+            (_titles??=new()).Paint(_gpu!,_context,_draw,info.Layer,tick,new((int)size.Width,(int)size.Height));
+            _draw.Submit(_context);
+            if(surface!=output)_context.CopyResource(output,surface);
+            return;
+        }
         var pose=info.Layer.Portrait!.Layout(info.Layer,(int)size.Width,(int)size.Height,
-            info.Width,info.Height,info.Clock?.ZoomAt(tick)??1);
+            info.Width,info.Height,info.Clock?.ZoomAt(tick)??1,tick);
         var target=Bind(output,BindFlags.RenderTarget,ref _target);
         _context!.CopyResource(target,background);
         var sample=Bind(image,BindFlags.ShaderResource,ref _sample);
@@ -87,7 +99,7 @@ internal sealed class PortraitCompositor : IVideoCompositor
         using var view=_gpu!.CreateShaderResourceView(sample);
         _draw.Begin(target);
         _draw.Portrait(view,pose,info.Layer.Opacity*.01,mode:info.Layer.Portrait.Background,
-            matte:_draw.Matte(_context,view,null,info.Layer));
+            matte:_draw.Matte(_context,view,null,info.Layer),rotation:info.Layer.Rotation?.SampleMatrix(info.Width,info.Height)??default);
         _draw.Submit(_context);
         if(target!=output)_context.CopyResource(output,target);
     }

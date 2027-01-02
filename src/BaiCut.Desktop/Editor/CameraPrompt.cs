@@ -74,9 +74,9 @@ internal sealed partial class EditorWindow
             stack.Children.Add(bar);
             Button ButtonAt(int col,string icon,string label,Action click)=>
                 Put(bar,ActionKey(Symbol(icon,12,White),label,click,24,24,0x292A2C),col);
-            _up=ButtonAt(0,"\uE70E","上一行",()=>Step(-1));
-            _down=ButtonAt(1,"\uE70D","下一行",()=>Step(1));
-            ButtonAt(3,"\uE70F","编辑稿件",Edit);
+            _up=ButtonAt(0,"\uE70E",Ui("上一行"),()=>Step(-1));
+            _down=ButtonAt(1,"\uE70D",Ui("下一行"),()=>Step(1));
+            ButtonAt(3,"\uE70F",Ui("编辑稿件"),Edit);
             var grip=Put(bar,new Grid{Background=ColorOf(0,0)},2);
             grip.Children.Add(new Border{Background=ColorOf(White,95),Width=26,Height=3,CornerRadius=new(2),Margin=new(0,0,26,0)});
             AttachDrag(grip);
@@ -116,11 +116,11 @@ internal sealed partial class EditorWindow
             _edit.Visibility=Visibility.Collapsed;
             _edit.Background=ColorOf(Paper);_edit.CornerRadius=new(12);
             _edit.Padding=new(12,4,12,7);
-            Put(_edit,Copy("编辑稿件",16,Text,630));
+            Put(_edit,Copy(Ui("编辑稿件"),16,Text,630));
             _editor=Put(_edit,new TextBox{AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxLength=PrompterDraft.TextLimit,
-                FontSize=17,PlaceholderText="写下或粘贴要讲的内容…",IsSpellCheckEnabled=false,
+                FontSize=17,PlaceholderText=Ui("写下或粘贴要讲的内容…"),IsSpellCheckEnabled=false,
                 IsTextPredictionEnabled=false,VerticalContentAlignment=VerticalAlignment.Top},0,1);
-            AutomationProperties.SetName(_editor,"编辑口播稿");
+            AutomationProperties.SetName(_editor,Ui("编辑口播稿"));
             _editor.PreviewKeyDown+=(_,e)=>
             {
                 if(e.Key==Windows.System.VirtualKey.Enter && Microsoft.UI.Input.InputKeyboardSource
@@ -128,9 +128,9 @@ internal sealed partial class EditorWindow
                 {e.Handled=true;FinishEdit(false);}
             };
             var settings=Put(_edit,Matrix([29,62,32,32,32,-1]),0,2);
-            var menu=Put(settings,Tool("\uE713","提词设置",()=>{},14,27));
+            var menu=Put(settings,Tool("\uE713",Ui("提词设置"),()=>{},14,27));
             var options=new MenuFlyout();
-            var warn=new ToggleMenuFlyoutItem{Text="偏离稿件时提示",IsChecked=doc.WarnOffScript};
+            var warn=new ToggleMenuFlyoutItem{Text=Ui("偏离稿件时提示"),IsChecked=doc.WarnOffScript};
             warn.Click+=(_,_)=>_store.Change(_store.Draft with {WarnOffScript=warn.IsChecked});
             options.Items.Add(warn);
             void Choices<T>(string title,IEnumerable<T> values,T current,Func<T,string> label,Action<T> change)
@@ -148,23 +148,23 @@ internal sealed partial class EditorWindow
                 }
                 options.Items.Add(group);
             }
-            Choices("提词字号",Enumerable.Range(8,13).Select(i=>2*i),doc.Font,v=>v.ToString(),v=>
+            Choices(Ui("提词字号"),Enumerable.Range(8,13).Select(i=>2*i),doc.Font,v=>v.ToString(),v=>
             {
                 _store.Change(_store.Draft with {Font=v});
                 SetRows(_store.Draft.Lines);
             });
-            Choices("定速滚动速度",PrompterDraft.Rates,doc.Speed,v=>$"{v:0.##}×",
+            Choices(Ui("定速滚动速度"),PrompterDraft.Rates,doc.Speed,v=>$"{v:0.##}×",
                 v=>_store.Change(_store.Draft with {Speed=v}));
             menu.Flyout=options;
-            Put(settings,Copy("显示行数",12,Text,550),1);
+            Put(settings,Copy(Ui("显示行数"),12,Text,550),1);
             for(int i=0;i<3;i++)
             {
                 int n=i+1;
-                _rows[i]=Put(settings,Word(n.ToString(),"显示 "+n+" 行",()=>SetRows(n),30,height:25),2+i);
+                _rows[i]=Put(settings,Word(n.ToString(),Ui("显示 ")+n+Ui(" 行"),()=>SetRows(n),30,height:25),2+i);
             }
             var actions=Put(_edit,Matrix([-1,105,8,72]),0,3);
-            _read=Put(actions,Word("从光标处读","从光标处读",()=>FinishEdit(true),0,fill:Well),1);
-            Put(actions,Word("完成","完成编辑，保留当前位置",()=>FinishEdit(false),0,primary:true),3);
+            _read=Put(actions,Word(Ui("从光标处读"),Ui("从光标处读"),()=>FinishEdit(true),0,fill:Well),1);
+            Put(actions,Word(Ui("完成"),Ui("完成编辑，保留当前位置"),()=>FinishEdit(false),0,primary:true),3);
             _editor.TextChanged+=(_,_)=>{
                 if(!Editing || _ended)return;
                 _store.Change(_store.Draft with {Text=_editor.Text});
@@ -172,9 +172,9 @@ internal sealed partial class EditorWindow
             };
 
             _footer=Matrix([-1,6,-1,6,-1]);
-            _pause=Put(_footer,Word("定速滚动","定速滚动",Toggle,0,fill:Paper));
-            Put(_footer,Word("从头读","回到开头",Restart,0,fill:Paper),2);
-            _toggle=Put(_footer,Word("隐藏讲稿","隐藏讲稿",()=>SetVisible(!Showing),0,fill:Paper),4);
+            _pause=Put(_footer,Word(Ui("定速滚动"),Ui("定速滚动"),Toggle,0,fill:Paper));
+            Put(_footer,Word(Ui("从头读"),Ui("回到开头"),Restart,0,fill:Paper),2);
+            _toggle=Put(_footer,Word(Ui("隐藏讲稿"),Ui("隐藏讲稿"),()=>SetVisible(!Showing),0,fill:Paper),4);
             if(!setup)controls.Children.Add(_footer);
             _clock.Changed+=Update;
             SetRows(doc.Lines);
@@ -260,10 +260,10 @@ internal sealed partial class EditorWindow
                 AutomationProperties.SetName(button,text);
                 ToolTipService.SetToolTip(button,text);
             }
-            Caption(_toggle,Showing?"隐藏讲稿":"显示讲稿");
-            Caption(_pause,playing?"暂停提词":_voice?"继续跟行":_timed?"继续提词":"定速滚动");
-            _status.Text=_notice??(_store.Draft.WarnOffScript && _script.OffScript?"未对上稿，可从附近一句接着读":
-                _recordingPaused?"已暂停":_voice && _paused?"语音跟行已暂停":"");
+            Caption(_toggle,Showing?Ui("隐藏讲稿"):Ui("显示讲稿"));
+            Caption(_pause,playing?Ui("暂停提词"):_voice?Ui("继续跟行"):_timed?Ui("继续提词"):Ui("定速滚动"));
+            _status.Text=_notice??(_store.Draft.WarnOffScript && _script.OffScript?Ui("未对上稿，可从附近一句接着读"):
+                _recordingPaused?Ui("已暂停"):_voice && _paused?Ui("语音跟行已暂停"):"");
             _status.Visibility=_status.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
             _up.IsEnabled=Current>0;
             _down.IsEnabled=Current+1<_script.Count;
@@ -411,7 +411,7 @@ internal sealed partial class EditorWindow
         {
             if(_ended)return;
             _voice=false;
-            _notice="语音跟行不可用，可手动翻行";
+            _notice=Ui("语音跟行不可用，可手动翻行");
             Update();
         }
 

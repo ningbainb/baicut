@@ -57,11 +57,11 @@ internal sealed partial class RecorderWindow : Window
 
     internal RecorderWindow()
     {
-        Title = BaiCut.Media.Windows.AppStorage.Portable ? "BaiCut 便携版" : "BaiCut";
+        Title = BaiCut.Media.Windows.AppStorage.Portable ? Ui("BaiCut 便携版") : "BaiCut";
         BaiCutBrand.Apply(this);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         _script=new(DispatcherQueue);
-        _script.SaveFailed+=()=>{if(!_closing)Toast("讲稿暂未保存，请检查本机数据目录");};
+        _script.SaveFailed+=()=>{if(!_closing)Toast(Ui("讲稿暂未保存，请检查本机数据目录"));};
         var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = false;
         presenter.IsMaximizable = false;
@@ -98,6 +98,7 @@ internal sealed partial class RecorderWindow : Window
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) EndDrag();
+            else if(!_closing&&!_folderOpen&&Phase==RecorderPhase.Idle&&_sheet==Sheet.None&&UiText.Reload())Render(false);
             if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen && !UsbBusy && !_awaitingCast &&
                 !(_phone && _sheet==Sheet.Sources && _mirror!=null) &&
                 Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
@@ -140,7 +141,7 @@ internal sealed partial class RecorderWindow : Window
         ShapeWindow(_to);
         FirstLaunchIntroduction.Offer(this, _brandAnchor, Dark);
         _ = AppUpdates.OnIdle(() => AppWindow.IsVisible && UpdateBlock() == null && _sheet == Sheet.None,
-            () => Toast("发现新版本，打开录制设置查看"), () => _closing);
+            () => Toast(Ui("发现新版本，打开录制设置查看")), () => _closing);
         if (Program.Inspect != null && !Program.SurfaceCheck)
         {
             _canExclude = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
@@ -485,7 +486,7 @@ internal sealed partial class RecorderWindow : Window
     private string? UpdateBlock() =>
         _closing || _session != null || _recovering != null || _folderOpen ||
         Phase is not (RecorderPhase.Idle or RecorderPhase.Review)
-            ? "录制、保存或恢复正在进行。请等任务结束后再安装。" : null;
+            ? Ui("录制、保存或恢复正在进行。请等任务结束后再安装。") : null;
 
     private bool _quitting;
     private async void Quit()

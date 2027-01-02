@@ -20,7 +20,7 @@ internal sealed partial class RecorderWindow
         label.HorizontalAlignment = HorizontalAlignment.Left;
         slot.Children.Add(label);
         Place(card, slot, 20, 13);
-        Place(card, Key(Icon("close", Secondary, 14), 24, 24, "关闭", close, Well, Wash, 12),
+        Place(card, Key(Icon("close", Secondary, 14), 24, 24, Ui("关闭"), close, Well, Wash, 12),
             card.Width - 44, 16);
     }
 
@@ -43,7 +43,7 @@ internal sealed partial class RecorderWindow
 
     private void Segment(Canvas card, int top, string caption, int left, string[] labels, int selected, Action<int> change)
     {
-        Place(card, TextSlot(caption, left - 20, 34), 20, top);
+        if(caption.Length>0)Place(card, TextSlot(caption, left - 20, 34), 20, top);
         int width = (int)card.Width - left - 20;
         Place(card, Box(width, 33, 10, Well), left, top);
         double stride = (width - 5d) / labels.Length;
@@ -84,7 +84,7 @@ internal sealed partial class RecorderWindow
         Place(face, thumb, on ? 15 : 2, 2);
         if (_slidingToggle is { } slide && slide.Title == title && slide.From != on)
             RecorderMotion.Slide(thumb, on ? -13 : 13);
-        return Key(face, 38, 30, title + (on ? " 已开启" : " 已关闭"), () =>
+        return Key(face, 38, 30, title + (on ? Ui(" 已开启") : Ui(" 已关闭")), () =>
         {
             _slidingToggle = (title, on);
             change();
@@ -93,10 +93,10 @@ internal sealed partial class RecorderWindow
 
     private string PointerLabel => _settings.EditablePointer ? _settings.Tracking switch
     {
-        LensMode.Clicks => "点击后跟随",
-        LensMode.Continuous => "始终跟随",
-        _ => "可编辑光标"
-    } : _settings.Cursor ? "系统光标" : "隐藏光标";
+        LensMode.Clicks => Ui("点击后跟随"),
+        LensMode.Continuous => Ui("始终跟随"),
+        _ => Ui("可编辑光标")
+    } : _settings.Cursor ? Ui("系统光标") : Ui("隐藏光标");
     private void TogglePointerSheet()
     {
         if (Phase == RecorderPhase.Picking) _flow.Cancel();
@@ -106,8 +106,8 @@ internal sealed partial class RecorderWindow
     }
     private Canvas PointerCard()
     {
-        var card = Row(309, 352);
-        TitleRow(card, "鼠标跟随", Dismiss);
+        var card = Row(309, 390);
+        TitleRow(card, Ui("鼠标跟随"), Dismiss);
         void Option(int top, string title, string hint, LensMode? lens, bool system = false)
         {
             bool selected = title == PointerLabel;
@@ -126,20 +126,26 @@ internal sealed partial class RecorderWindow
                 Render();
             }, selected ? Wash : Empty, Well, 10, false), 16, top);
         }
-        Option(51, "点击后跟随", "点击时放大，跟随移动，停下后缩回", LensMode.Clicks);
-        Option(98, "始终跟随", "无需点击，镜头随鼠标平滑移动", LensMode.Continuous);
-        Option(145, "可编辑光标", "只显示独立光标，可在剪辑台开启跟随", LensMode.CursorOnly);
-        Option(192, "系统光标", "指针直接录进画面", null, true);
-        Option(239, "隐藏光标", "不录制鼠标或点击", null);
+        Option(51, Ui("点击后跟随"), Ui("点击时放大，跟随移动，停下后缩回"), LensMode.Clicks);
+        Option(98, Ui("始终跟随"), Ui("无需点击，镜头随鼠标平滑移动"), LensMode.Continuous);
+        Option(145, Ui("可编辑光标"), Ui("只显示独立光标，可在剪辑台开启跟随"), LensMode.CursorOnly);
+        Option(192, Ui("系统光标"), Ui("指针直接录进画面"), null, true);
+        Option(239, Ui("隐藏光标"), Ui("不录制鼠标或点击"), null);
         Divider(card, 291);
-        Place(card, TextSlot("键盘提示（仅记录组合键）", 215, 30, 12.2), 20, 298);
-        Place(card, Toggle("键盘提示（仅记录组合键）", _settings.KeyboardHints, () =>
+        Place(card, TextSlot(Ui("键盘提示（仅记录组合键）"), 215, 30, 12.2), 20, 298);
+        Place(card, Toggle(Ui("键盘提示（仅记录组合键）"), _settings.KeyboardHints, () =>
         {
             _settings.KeyboardHints = !_settings.KeyboardHints;
             _settings.Save();
             Render(false);
         }), 252, 297);
-        Place(card, TextSlot("不记录任何输入文本或密码，仅记录 Ctrl 快捷键。", 279, 20, 10.8, Secondary, 460), 17, 326);
+        Place(card, TextSlot(Ui("输入状态与打字节奏"),215,30,12.2),20,332);
+        Place(card, Toggle(Ui("输入状态与打字节奏"),_settings.TypingHints,()=>
+        {
+            _settings.TypingHints=!_settings.TypingHints;
+            _settings.Save();Render(false);
+        }),252,331);
+        Place(card,TextSlot(Ui("依据兼容编辑框的插入光标估算，不读取文字。"),279,20,10.8,Secondary,460),17,361);
         return card;
     }
 
@@ -151,27 +157,35 @@ internal sealed partial class RecorderWindow
         string folder=_settings.Folder;
         Render(false);
         string? path=null;
-        string note="没有找到可读取的中断录制。原文件已保留。";
+        string note=Ui("没有找到可读取的中断录制。原文件已保留。");
         try {path=await Task.Run(()=>BaiCut.Media.Windows.RecordingRecovery.LatestAsync(folder,stop.Token));}
         catch(OperationCanceledException){return;}
-        catch(Exception){note="未能创建恢复副本，请检查保存位置和可用空间。";}
+        catch(Exception){note=Ui("未能创建恢复副本，请检查保存位置和可用空间。");}
         finally {_recovering=null;}
         if(_closing || Phase!=RecorderPhase.Idle || _sheet!=Sheet.Settings)return;
         Dismiss();
-        if(path!=null){Toast("已找回录制副本，原件保留");Reveal(path);}
+        if(path!=null){Toast(Ui("已找回录制副本，原件保留"));Reveal(path);}
         else ShowError(note);
     }
 
-    private CaptureEncoding EncodingChoice=>CaptureEncoding.Plan(_settings.Codec,(!_phone && _settings.Screen) || _studioMode!=0,_settings.CompactWindow);
+    private CaptureCodec CurrentCodec=>_settings.Codec;
+    private CaptureEncoding EncodingChoice=>CaptureEncoding.Plan(CurrentCodec,(!_phone && _settings.Screen) || _studioMode!=0,_settings.CompactWindow);
+
+    private void SwitchLanguage()
+    {
+        bool saved=UiText.Switch();
+        Render(false);
+        if(!saved)Toast(Ui("当前设置生效，但无法写入本机。"));
+    }
 
     private Canvas SettingsCard()
     {
         var card=Row(312,_phone?349:_studioMode==0?492:327);
-        TitleRow(card, "录制设置", Dismiss);
-        Place(card, Key(Label(AppUpdates.Available ? "新版本" : "更新", 12, TextInk, 590), 59, 26, "检查 BaiCut 更新",
+        TitleRow(card, Ui("录制设置"), Dismiss);
+        Place(card, Key(Label(AppUpdates.Available ? Ui("新版本") : Ui("更新"), 12, TextInk, 590), 59, 26, Ui("检查 BaiCut 更新"),
             () => { Dismiss(); UpdateWindow.Open(this, Dark, UpdateBlock); }, Well), 96, 15);
-        Place(card, Key(Label("反馈", 12, TextInk, 580), 46, 26, "问题反馈", OpenRecorderFeedback, Well), 159, 15);
-        Place(card, Key(Label("帮助", 12, Accent, 580), 48, 26, "使用帮助  F1", OpenRecorderHelp, Wash), 210, 15);
+        Place(card, Key(Label(Ui("反馈"), 12, TextInk, 580), 46, 26, Ui("问题反馈"), OpenRecorderFeedback, Well), 159, 15);
+        Place(card, Key(Label(Ui("帮助"), 12, Accent, 580), 48, 26, Ui("使用帮助  F1"), OpenRecorderHelp, Wash), 210, 15);
         void Setting(int y,string icon,string name,string detail,bool active,Action open)
         {
             var row=Row(288,40);
@@ -181,8 +195,8 @@ internal sealed partial class RecorderWindow
             Place(row,Icon("arrow",Muted,13),264,13);
             Place(card,Key(row,288,40,name,open),12,y);
         }
-        Setting(50,"folder","文件与画质","MP4 · "+EncodingChoice.Label,false,()=>{_sheet=Sheet.Files;Render(false);});
-        if(_phone)Setting(90,"phone","手机联动","连接与取景",true,Pick);
+        Setting(50,"folder",Ui("文件与画质"),EncodingChoice.Extension[1..].ToUpperInvariant()+" · "+EncodingChoice.Label,false,()=>{_sheet=Sheet.Files;Render(false);});
+        if(_phone)Setting(90,"phone",Ui("手机联动"),Ui("连接与取景"),true,Pick);
         else if(_studioMode==1)
         {
             bool enabled=_script.Draft.StudioOpen;
@@ -194,76 +208,77 @@ internal sealed partial class RecorderWindow
             }
             var camera=Row(238,40);
             Place(camera,Icon("script",enabled?Accent:Secondary,17),8,11);
-            Place(camera,TextSlot("提词器",168,40),34,0);
-            Place(card,Key(camera,238,40,"提词器",ChangeCameraPrompt),12,90);
-            Place(card,Toggle("口播提词器",enabled,ChangeCameraPrompt),256,95);
+            Place(camera,TextSlot(Ui("提词器"),168,40),34,0);
+            Place(card,Key(camera,238,40,Ui("提词器"),ChangeCameraPrompt),12,90);
+            Place(card,Toggle(Ui("口播提词器"),enabled,ChangeCameraPrompt),256,95);
         }
-        else Setting(90,"script","提词器",PromptOpen?"已开启":"已关闭",PromptOpen,TogglePrompt);
+        else Setting(90,"script",Ui("提词器"),PromptOpen?Ui("已开启"):Ui("已关闭"),PromptOpen,TogglePrompt);
         Divider(card,137);
         if (_phone)
         {
-            Segment(card,151,"倒计时",110,["关闭","3 秒","5 秒"],Array.IndexOf(new[]{0,3,5},_settings.Countdown),
+            Segment(card,151,Ui("倒计时"),110,[Ui("关"),Ui("3 秒"),Ui("5 秒")],Array.IndexOf(new[]{0,3,5},_settings.Countdown),
                 n=>_settings.Countdown=new[]{0,3,5}[n]);
-            Segment(card,195,"帧率",110,["30 fps","60 fps"],_settings.Fps==30?0:1,n=>_settings.Fps=n==0?30:60);
+            Segment(card,195,Ui("帧率"),110,["30 fps","60 fps"],_settings.Fps==30?0:1,n=>_settings.Fps=n==0?30:60);
         }
         else if(_studioMode!=0)
         {
-            Setting(144,"camera",_studioMode==1?"口播设置":"设备设置","选择输入",false,Pick);
-            Place(card,TextSlot("确认设备与声音后，点击开始录制。",282,24,12,Secondary,450),20,187);
+            Setting(144,"camera",_studioMode==1?Ui("口播设置"):Ui("设备设置"),Ui("选择输入"),false,Pick);
+            Place(card,TextSlot(Ui("确认设备与声音后，点击开始录制。"),282,24,12,Secondary,450),20,187);
         }
         else
         {
-            Segment(card, 151, "倒计时", 110, ["关闭", "3 秒", "5 秒"], Array.IndexOf(new[] { 0, 3, 5 }, _settings.Countdown),
+            Segment(card, 151, Ui("倒计时"), 110, [Ui("关"), Ui("3 秒"), Ui("5 秒")], Array.IndexOf(new[] { 0, 3, 5 }, _settings.Countdown),
                 n => _settings.Countdown = new[] { 0, 3, 5 }[n]);
-            Segment(card, 195, "帧率", 110, ["30 fps", "60 fps"], _settings.Fps == 30 ? 0 : 1,
+            Segment(card, 195, Ui("帧率"), 110, ["30 fps", "60 fps"], _settings.Fps == 30 ? 0 : 1,
                 n => _settings.Fps = n == 0 ? 30 : 60);
             var mouse = Row(285, 36);
             Place(mouse, Icon("cursor", _settings.EditablePointer ? Accent : Secondary, 16), 6, 10);
-            Place(mouse, TextSlot("鼠标跟随", 90, 36, 13), 31, 0);
+            Place(mouse, TextSlot(Ui("鼠标跟随"), 90, 36, 13), 31, 0);
             Place(mouse, TextSlot(PointerLabel, 120, 36, 12.5, Secondary, 550, HorizontalAlignment.Right), 136, 0);
             Place(mouse, Icon("arrow", Muted, 13), 264, 11);
-            Place(card, Key(mouse, 285, 36, "鼠标跟随与光标设置", TogglePointerSheet), 13, 243);
+            Place(card, Key(mouse, 285, 36, Ui("鼠标跟随与光标设置"), TogglePointerSheet), 13, 243);
             bool desktop=_settings.Screen && _studioMode==0;
             if(desktop)
             {
-                VisibilityRow(card,279,"隐藏桌面文件",DesktopParts.Files);
-                VisibilityRow(card,315,"隐藏任务栏",DesktopParts.Taskbar);
+                VisibilityRow(card,279,Ui("隐藏桌面文件"),DesktopParts.Files);
+                VisibilityRow(card,315,Ui("隐藏任务栏"),DesktopParts.Taskbar);
             }
             else
             {
-                Place(card, TextSlot("显示鼠标与点击", 228, 34, 12.5), 20, 281);
-                Place(card, Toggle("显示鼠标与点击", _settings.Cursor, () =>
+                Place(card, TextSlot(Ui("显示鼠标与点击"), 228, 34, 12.5), 20, 281);
+                Place(card, Toggle(Ui("显示鼠标与点击"), _settings.Cursor, () =>
                 {
                     _settings.Cursor = !_settings.Cursor;
                     if (_settings.Cursor) _settings.Tracking ??= LensMode.Clicks;
                     _settings.Save(); Render(false);
                 }), 256, 283);
-                Place(card, TextSlot($"MP4 · {EncodingChoice.Label}    录制中按 {DefaultStopKey} 停止", 277, 24, 11.5, Secondary, 450), 20, 357);
+                Place(card, TextSlot(UiF($"{EncodingChoice.Extension[1..].ToUpperInvariant()} · {EncodingChoice.Label}    录制中按 {DefaultStopKey} 停止"), 277, 24, 11.5, Secondary, 450), 20, 357);
             }
-            Place(card, TextSlot("录完直接进入剪辑台", 228, 34, 12.5), 20, desktop?351:319);
-            Place(card, Toggle("录完直接进入剪辑台", _settings.OpenAfterTake, () =>
+            Place(card, TextSlot(Ui("录完直接进入剪辑台"), 228, 34, 12.5), 20, desktop?351:319);
+            Place(card, Toggle(Ui("录完直接进入剪辑台"), _settings.OpenAfterTake, () =>
             {
                 _settings.OpenAfterTake = !_settings.OpenAfterTake; _settings.Save(); Render(false);
             }), 256, desktop?353:321);
         }
         int footer=_phone?247:_studioMode==0?390:225;
         Divider(card, footer);
-        Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? "切换到浅色" : "切换到深色",
+        Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? Ui("切换到浅色") : Ui("切换到深色"),
             () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, footer+13);
-        Place(card, Key(Icon("folder", Secondary, 17), 34, 34, "打开保存目录", OpenFolder), 53, footer+13);
-        Place(card, Key(Label("剪辑台", 12.5, Accent, 600), 72, 34, "打开剪辑台", () => OpenEditor(null), Wash, Well, 10), 94, footer+13);
-        var exit = Row(96, 30);
+        Place(card, Key(Icon("folder", Secondary, 17), 34, 34, Ui("打开保存目录"), OpenFolder), 53, footer+13);
+        Place(card, Key(Label(Ui("剪辑台"), 12.5, Accent, 600), 64, 34, Ui("打开剪辑台"), () => OpenEditor(null), Wash, Well, 10), 94, footer+13);
+        Place(card,Key(Label(English?"中":"EN",12.5,TextInk,610),35,34,"English / 简体中文",SwitchLanguage,Well,Wash,10),164,footer+13);
+        var exit = Row(86, 30);
         Place(exit, Icon("power", TextInk, 16), 4, 7);
-        Place(exit, TextSlot("退出 BaiCut", 72, 30, 12.5, TextInk, 600), 26, 0);
-        Place(card, Key(exit, 114, 34, "退出 BaiCut", Quit, Soft, Well, 10, false), 178, footer+13);
+        Place(exit, TextSlot(Ui("退出 BaiCut"), 66, 30, 11.5, TextInk, 600), 23, 0);
+        Place(card, Key(exit, 94, 34, Ui("退出 BaiCut"), Quit, Soft, Well, 10, false), 205, footer+13);
         int recoverWidth=_metrics==null?272:167;
         var recover=Row(recoverWidth,32);
         Place(recover,Icon("folder",Accent,15),10,8);
-        var recovery=_recovering==null?(_metrics==null?"找回最近一次中断录制":"找回中断的录制"):"正在查找录制…";
+        var recovery=_recovering==null?(_metrics==null?Ui("找回最近一次中断录制"):Ui("找回中断的录制")):Ui("正在查找录制…");
         Place(recover,TextSlot(recovery,recoverWidth-40,32,12.5,Accent,560),36,0);
-        Place(card,Key(recover,recoverWidth,32,"在保存位置查找未完成的录制，复制为新文件",FindTake,Wash,Well,9,false),20,footer+56);
+        Place(card,Key(recover,recoverWidth,32,Ui("在保存位置查找未完成的录制，复制为新文件"),FindTake,Wash,Well,9,false),20,footer+56);
         if(_metrics!=null)
-            Place(card,Key(Label("录制报告",12.5,Accent,570),96,32,"上次录制报告",ShowReport,Wash,Well,9,false),196,footer+56);
+            Place(card,Key(Label(Ui("录制报告"),12.5,Accent,570),96,32,Ui("上次录制报告"),ShowReport,Wash,Well,9,false),196,footer+56);
         return card;
     }
 
@@ -272,40 +287,46 @@ internal sealed partial class RecorderWindow
         bool compactOption=_studioMode==0 && (_phone || !_settings.Screen) && _settings.Codec==CaptureCodec.Hevc;
         int extra=compactOption?46:0;
         var card=Row(312,338+extra+(_studioMode==0?42:0));
-        TitleRow(card,"文件与画质",Dismiss);
-        Place(card,Key(Label("‹  返回",12.5,Accent,600),62,27,"返回录制设置",()=>{_sheet=Sheet.Settings; Render(false);},Wash),182,15);
+        TitleRow(card,Ui("文件与画质"),Dismiss);
+        Place(card,Key(Label(Ui("‹  返回"),12.5,Accent,600),62,27,Ui("返回录制设置"),()=>{_sheet=Sheet.Settings; Render(false);},Wash),182,15);
         var path = Row(288, 41);
         Place(path, Icon("folder", Secondary, 16), 8, 12);
-        Place(path, TextSlot("保存位置", 70, 40), 32, 0);
+        Place(path, TextSlot(Ui("保存位置"), 70, 40), 32, 0);
         Place(path, TextSlot(Path.GetFileName(Path.TrimEndingDirectorySeparator(_settings.Folder)), 144, 40, 12.5,
             Secondary, 550, HorizontalAlignment.Right), 112, 0);
         Place(path, Icon("arrow", Muted, 13), 264, 13);
         Place(card, Key(path, 288, 41, _settings.Folder, () => _ = ChooseFolderAsync()), 12, 51);
         var title=new TextBox
         {
-            PlaceholderText="自动命名",Text=_takeTitle,FontSize=13,Width=272,Height=34,MaxLength=80,
+            PlaceholderText=Ui("自动命名"),Text=_takeTitle,FontSize=13,Width=272,Height=34,MaxLength=80,
             Background=Soft,Foreground=TextInk,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(0),
             IsSpellCheckEnabled=false,IsTextPredictionEnabled=false,Padding=new Thickness(11,5,11,5)
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(title,"文件名");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(title,Ui("文件名"));
         title.TextChanged+=(_,_)=>_takeTitle=title.Text;
         Place(card,title,20,98);
         Divider(card,147);
         if(_studioMode>0)
-            Segment(card,161,"采集分辨率",110,["720p","1080p"],StudioHd?1:0,
+            Segment(card,161,Ui("采集分辨率"),110,["720p","1080p"],StudioHd?1:0,
                 n=>{if(_studioMode==2)_deviceHd=n==1;else _cameraHd=n==1;});
         else
         {
             int[] resolutions = [720, 1080, 1440, 0];
-            Segment(card, 161, "分辨率", 78, ["720p", "1080p", "1440p", "原始"], Array.IndexOf(resolutions, _settings.Resolution),
+            Segment(card, 161, Ui("分辨率"), 78, ["720p", "1080p", "1440p", Ui("原始")], Array.IndexOf(resolutions, _settings.Resolution),
                 n => _settings.Resolution = resolutions[n]);
         }
-        Segment(card,204,"编码格式",110,["H.264","HEVC"],_settings.Codec==CaptureCodec.Hevc?1:0,
-            n=>_settings.Codec=n==1?CaptureCodec.Hevc:CaptureCodec.H264);
+        bool professional=BaiCut.Media.Windows.ProductionCapture.Available||CurrentCodec==CaptureCodec.ProRes422;
+        Segment(card,204,Ui("编码格式"),professional?77:110,professional?["H.264","HEVC","ProRes"]:["H.264","HEVC"],
+            professional?(int)CurrentCodec:CurrentCodec==CaptureCodec.Hevc?1:0,n=>
+            {
+                if(n==2&&!BaiCut.Media.Windows.ProductionCapture.Available)
+                {Toast(Ui("请安装完整的 ProRes 组件。"));return;}
+                _settings.Codec=(CaptureCodec)n;
+            });
         if(compactOption)
         {
-            Place(card,TextSlot("窗口录制节省空间",203,34,13),20,246);
-            Place(card,Toggle("窗口录制节省空间",_settings.CompactWindow,()=>
+            Place(card,TextSlot(Ui("窗口录制节省空间"),203,34,13),20,246);
+            Place(card,Toggle(Ui("窗口录制节省空间"),_settings.CompactWindow,()=>
             {
                 _settings.CompactWindow=!_settings.CompactWindow;
                 _settings.Save();Render(false);
@@ -313,18 +334,18 @@ internal sealed partial class RecorderWindow
         }
         if(_studioMode==0)
         {
-            Segment(card,247+extra,"录制显卡",110,["高性能优先","系统默认"],_settings.UseSystemGpu?1:0,n=>_settings.UseSystemGpu=n==1);
+            Segment(card,247+extra,Ui("录制显卡"),110,[Ui("高性能优先"),Ui("系统默认")],_settings.UseSystemGpu?1:0,n=>_settings.UseSystemGpu=n==1);
             extra+=42;
         }
-        string tip=EncodingChoice.Compact?"保持分辨率和帧率，细节可能略有损失。":
-            _settings.Codec==CaptureCodec.Hevc?"MP4 · 需要设备支持 HEVC 编解码。":"MP4 · H.264    重名时自动编号";
+        string tip=CurrentCodec==CaptureCodec.ProRes422?Ui("MOV · 422，文件较大，建议 SSD 和 30 fps。"):EncodingChoice.Compact?Ui("保持分辨率和帧率，细节可能略有损失。"):
+            _settings.Codec==CaptureCodec.Hevc?Ui("MP4 · 需要设备支持 HEVC 编解码。"):Ui("MP4 · H.264    重名时自动编号");
         Place(card,TextSlot(tip,274,26,12,Secondary),20,247+extra);
         Divider(card,280+extra);
         var archive=Row(288,36);
         Place(archive,Icon("bin",Secondary,16),8,10);
-        Place(archive,TextSlot("BaiCut 回收站",169,36),32,0);
+        Place(archive,TextSlot(Ui("BaiCut 回收站"),169,36),32,0);
         Place(archive,Icon("arrow",Muted,13),264,11);
-        Place(card,Key(archive,288,36,"打开 BaiCut 回收站",OpenBin),12,288+extra);
+        Place(card,Key(archive,288,36,Ui("打开 BaiCut 回收站"),OpenBin),12,288+extra);
         return card;
     }
 
@@ -341,11 +362,11 @@ internal sealed partial class RecorderWindow
             if (picked != null && !string.IsNullOrEmpty(picked.Path))
             {
                 _settings.Folder = picked.Path;
-                if (!_settings.Save()) { ShowError("本次保存位置已更新，设置未能写入磁盘。"); return; }
+                if (!_settings.Save()) { ShowError(Ui("本次保存位置已更新，设置未能写入磁盘。")); return; }
             }
             Render(false);
         }
-        catch (Exception ex) { ShowError($"无法选择文件夹。{ex.Message}"); }
+        catch (Exception ex) { ShowError(UiF($"无法选择文件夹。{ex.Message}")); }
         finally { _folderOpen = false; }
     }
 
@@ -353,12 +374,12 @@ internal sealed partial class RecorderWindow
     {
         int height = Math.Min(5, Math.Max(1, _choices.Count)) * 53;
         var card = Row(358, 143 + height);
-        TitleRow(card, _settings.Region ? "选择显示器，再拖动框选" : _settings.Screen ? "选择要录制的屏幕" : "选择要录制的窗口", Dismiss);
+        TitleRow(card, _settings.Region ? Ui("选择显示器，再拖动框选") : _settings.Screen ? Ui("选择要录制的屏幕") : Ui("选择要录制的窗口"), Dismiss);
         if(!_settings.Screen)
-            Place(card,Key(Label("手机投屏",12,Accent,610),78,26,"手机投屏",PhoneEntrance,Wash,Well,8,false),222,16);
+            Place(card,Key(Label(Ui("手机投屏"),12,Accent,610),78,26,Ui("手机投屏"),PhoneEntrance,Wash,Well,8,false),222,16);
         var items = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1 };
         if (_choices.Count == 0)
-            items.Children.Add(TextSlot(_settings.Screen ? "未检测到显示器" : "请先打开或还原一个窗口",
+            items.Children.Add(TextSlot(_settings.Screen ? Ui("未检测到显示器") : Ui("请先打开或还原一个窗口"),
                 328, 52, 13, Secondary, 500, HorizontalAlignment.Center));
         foreach (var item in _choices)
         {
@@ -368,7 +389,7 @@ internal sealed partial class RecorderWindow
             Place(face, TextSlot(item.Name, 242, 23, 13.5, TextInk, 600), 51, 5);
             Place(face, TextSlot(item.Subtitle, 240, 17, 11.5, Secondary, 450), 51, 28);
             Place(face, Icon("arrow", Muted, 14), 299, 19);
-            items.Children.Add(Key(face, 326, 52, item.Name + (_settings.Region ? " · 框选区域" : " · 点击录制"), () => Choose(item)));
+            items.Children.Add(Key(face, 326, 52, item.Name + (_settings.Region ? Ui(" · 框选区域") : Ui(" · 点击录制")), () => Choose(item)));
         }
         var scroller = new ScrollViewer
         {
@@ -381,17 +402,17 @@ internal sealed partial class RecorderWindow
         };
         Place(card, scroller, 10, 53);
         Divider(card, 59 + height);
-        string start = _settings.Region ? "框选后确认" : _settings.Countdown > 0 ? $"点击后 {_settings.Countdown} 秒开录" : "点击即录";
-        string audio = _microphone && SystemOn ? "双声轨" :
-            _microphone?"麦克风":SystemOn?_settings.OnlyAppAudio?"所选应用":"全部系统声":"无声音";
-        Place(card, TextSlot($"{start}  ·  {audio}" + (_camera ? "  ·  摄像头" : ""), 257, 34, 11.5, Secondary, 500), 19, 67 + height);
+        string start = _settings.Region ? Ui("框选后确认") : _settings.Countdown > 0 ? UiF($"点击后 {_settings.Countdown} 秒开录") : Ui("点击即录");
+        string audio = _microphone && SystemOn ? Ui("双声轨") :
+            _microphone?Ui("麦克风"):SystemOn?_settings.OnlyAppAudio?Ui("所选应用"):Ui("全部系统声"):Ui("无声音");
+        Place(card, TextSlot($"{start}  ·  {audio}" + (_camera ? Ui("  ·  摄像头") : ""), 257, 34, 11.5, Secondary, 500), 19, 67 + height);
         var link = Row(319, 30);
         Place(link, Icon("cursor", _settings.EditablePointer ? Accent : Secondary, 14), 0, 7);
-        var label = _settings.EditablePointer ? $"{PointerLabel}  ·  另存画面内的鼠标移动和点击" : PointerLabel;
+        var label = _settings.EditablePointer ? UiF($"{PointerLabel}  ·  另存画面内的鼠标移动和点击") : PointerLabel;
         Place(link, TextSlot(label, 279, 30, 11.5, _settings.EditablePointer ? Accent : Secondary, 550), 20, 0);
         Place(link, Icon("arrow", Muted, 12), 302, 9);
-        Place(card, Key(link, 319, 30, "鼠标跟随 · " + PointerLabel, TogglePointerSheet), 19, 101 + height);
-        Place(card, Key(Label("刷新", 12.5, Accent, 600), 54, 30, "刷新列表", ReloadSources, Wash, Well, 9, false),
+        Place(card, Key(link, 319, 30, Ui("鼠标跟随 · ") + PointerLabel, TogglePointerSheet), 19, 101 + height);
+        Place(card, Key(Label(Ui("刷新"), 12.5, Accent, 600), 54, 30, Ui("刷新列表"), ReloadSources, Wash, Well, 9, false),
             285, 69 + height);
         return card;
     }
@@ -403,53 +424,53 @@ internal sealed partial class RecorderWindow
         if(_frameInfo==null || _gapInfo==null || Environment.TickCount64<_nextInfo)return;
         _nextInfo=Environment.TickCount64+750;
         var take=_session;
-        _frameInfo.Text=$"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧";
-        _gapInfo.Text=$"最长源帧间隔 {take?.LongestSourceGapMs??0:0.0} ms  ·  包含静止时段";
+        _frameInfo.Text=UiF($"已写入 {take?.Written??0:N0} 帧  ·  丢弃 {take?.Dropped??0:N0} 帧");
+        _gapInfo.Text=UiF($"最长源帧间隔 {take?.LongestSourceGapMs??0:0.0} ms  ·  包含静止时段");
     }
 
     private Canvas DetailsCard()
     {
         var card = Row(312, _qualityWarning?337:299);
-        TitleRow(card, "录制信息", Dismiss);
+        TitleRow(card, Ui("录制信息"), Dismiss);
         Place(card, TextSlot(_sourceName ?? "BaiCut", 274, 30, 13, TextInk, 600), 20, 51);
-        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  {EncodingChoice.Label}" + (_camera ? "  +  摄像头" : ""), 272, 24, 12, Secondary), 20, 80);
+        Place(card, TextSlot($"{ResolutionLabel()}  ·  {_settings.Fps} fps  ·  {EncodingChoice.Label}" + (_camera ? Ui("  +  摄像头") : ""), 272, 24, 12, Secondary), 20, 80);
         Divider(card, 115);
         var take=_session;
         _frameInfo=Place(card,Label("",12,_qualityWarning?Danger:Secondary,550,276),20,208);
         _gapInfo=Place(card,Label("",11.5,Secondary,480,276),20,231);
         _nextInfo=0;
         RefreshCaptureInfo();
-        Place(card,TextSlot(take?.GraphicsAdapter??"正在连接显卡…",276,24,11,Secondary,500),20,252);
+        Place(card,TextSlot(take?.GraphicsAdapter??Ui("正在连接显卡…"),276,24,11,Secondary,500),20,252);
         if(_qualityWarning)
         {
             var stat=_health.Current;
-            Place(card,TextSlot($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质",278,26,12,Danger,520),20,287);
+            Place(card,TextSlot(UiF($"最近 {stat.Interval/1000d:0.0} 秒丢弃 {stat.Dropped} 帧，建议降低画质"),278,26,12,Danger,520),20,287);
         }
-        Place(card, TextSlot("暂停 / 继续", 110, 32), 20, 126);
-        Place(card, TextSlot(_pauseHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
+        Place(card, TextSlot(Ui("暂停 / 继续"), 110, 32), 20, 126);
+        Place(card, TextSlot(_pauseHotKey ?? Ui("用录制条操作"), 152, 32, 12.5, Secondary, 600,
             HorizontalAlignment.Right), 140, 126);
-        Place(card, TextSlot("停止并保存", 110, 32), 20, 160);
-        Place(card, TextSlot(_stopHotKey ?? "用录制条操作", 152, 32, 12.5, Secondary, 600,
+        Place(card, TextSlot(Ui("停止并保存"), 110, 32), 20, 160);
+        Place(card, TextSlot(_stopHotKey ?? Ui("用录制条操作"), 152, 32, 12.5, Secondary, 600,
             HorizontalAlignment.Right), 140, 160);
         return card;
     }
 
-    private string ResolutionLabel() => _settings.Resolution == 0 ? "原始尺寸" : $"{_settings.Resolution}p 上限";
+    private string ResolutionLabel() => _settings.Resolution == 0 ? Ui("原始尺寸") : UiF($"{_settings.Resolution}p 上限");
 
     private Canvas ErrorCard()
     {
         var card = Row(328, 164);
-        TitleRow(card, "录制提示", Dismiss);
-        var label = Label(_message ?? "请重新选择录制目标。", 13, Secondary, 450, 288);
+        TitleRow(card, Ui("录制提示"), Dismiss);
+        var label = Label(_message ?? Ui("请重新选择录制目标。"), 13, Secondary, 450, 288);
         label.TextWrapping = TextWrapping.Wrap;
         label.TextLineBounds = TextLineBounds.Full;
         label.MaxLines = 3;
         Place(card, label, 20, 54);
-        Place(card, Key(Label("反馈问题", 12, Accent, 580), 88, 33, "反馈此次录制问题", () =>
+        Place(card, Key(Label(Ui("反馈问题"), 12, Accent, 580), 88, 33, Ui("反馈此次录制问题"), () =>
         {
             Dismiss();UpdateWindow.Feedback(this,Dark,UpdateBlock,new("record",new(){["stage"]="record"}));
         },Wash,Well,10),20,115);
-        Place(card, Key(Label("知道了", 13, Inverse, 600), 78, 33, "知道了", Dismiss, Accent, Accent, 10, false), 231, 115);
+        Place(card, Key(Label(Ui("知道了"), 13, Inverse, 600), 78, 33, Ui("知道了"), Dismiss, Accent, Accent, 10, false), 231, 115);
         return card;
     }
 
@@ -467,8 +488,8 @@ internal sealed partial class RecorderWindow
         bool warning = !string.IsNullOrEmpty(clip.Warning);
         int dy = warning ? 28 : 0;
         var card = Row(358, 350 + dy);
-        TitleRow(card, "录制已保存", Reset);
-        if(_metrics!=null)Place(card,Key(Label("录制报告",12,Accent,580),80,26,"查看录制报告",ShowReport,Wash),222,15);
+        TitleRow(card, Ui("录制已保存"), Reset);
+        if(_metrics!=null)Place(card,Key(Label(Ui("录制报告"),12,Accent,580),80,26,Ui("查看录制报告"),ShowReport,Wash),222,15);
         var preview = new Grid { Width = 318, Height = 179, CornerRadius = new CornerRadius(10), Background = Ink(0x151B26) };
         var picture = new Image { Stretch = Stretch.Uniform };
         preview.Children.Add(picture);
@@ -484,19 +505,19 @@ internal sealed partial class RecorderWindow
         duration.Child = Center(Label($"{(int)clip.Duration.TotalMinutes:00}:{clip.Duration.Seconds:00}", 11.5, Ink(0xFFFFFF), 600), 53, 22);
         preview.Children.Add(duration);
         bool pointer = File.Exists(Path.ChangeExtension(clip.Path, ".cursor.json"));
-        Place(card, Key(preview, 318, 179, pointer ? "打开鼠标跟随预览" : "播放录制", () => { if (pointer) OpenEditor(clip.Path); else OpenClip(clip.Path); }, Empty, Empty), 20, 54);
+        Place(card, Key(preview, 318, 179, pointer ? Ui("打开鼠标跟随预览") : Ui("播放录制"), () => { if (pointer) OpenEditor(clip.Path); else OpenClip(clip.Path); }, Empty, Empty), 20, 54);
         _ = LoadThumbnail(clip, picture);
         Place(card, TextSlot(Path.GetFileName(clip.Path), 315, 25, 13.5, TextInk, 650), 21, 242);
-        string hint = $"{clip.Size.Width} × {clip.Size.Height}  ·  {clip.Duration.TotalSeconds:0.0} 秒  ·  {(clip.Audio ? "有声音" : "无声音")}";
-        if (pointer) hint += "  ·  独立光标";
+        string hint = UiF($"{clip.Size.Width} × {clip.Size.Height}  ·  {clip.Duration.TotalSeconds:0.0} 秒  ·  {(clip.Audio ? Ui("有声音") : Ui("无声音"))}");
+        if (pointer) hint += Ui("  ·  独立光标");
         Place(card, TextSlot(hint, 314, 19, 11.5, Secondary), 21, 268);
         if (warning) Place(card, TextSlot(clip.Warning!, 318, 26, 12, Danger, 550), 21, 289);
-        Place(card, Key(Icon("folder", TextInk, 17), 39, 36, "在文件夹中显示", () => Reveal(clip.Path), Soft, Well), 20, 298 + dy);
+        Place(card, Key(Icon("folder", TextInk, 17), 39, 36, Ui("在文件夹中显示"), () => Reveal(clip.Path), Soft, Well), 20, 298 + dy);
         Place(card, Key(new FontIcon { Glyph = "\uE8C8", FontSize = 15, Foreground = TextInk },
-            39, 36, "复制视频到剪贴板", () => _ = CopyClipAsync(clip.Path), Soft, Well), 65, 298 + dy);
-        Place(card, Key(Label("再录一段", 13, TextInk, 550), 88, 36, "返回录制条", Reset, Soft, Well, 10, false),
+            39, 36, Ui("复制视频到剪贴板"), () => _ = CopyClipAsync(clip.Path), Soft, Well), 65, 298 + dy);
+        Place(card, Key(Label(Ui("再录一段"), 13, TextInk, 550), 88, 36, Ui("返回录制条"), Reset, Soft, Well, 10, false),
             110, 298 + dy);
-        Place(card, Key(Label("开始剪辑", 13, Inverse, 600), 134, 36, "开始剪辑", () => OpenEditor(clip.Path),
+        Place(card, Key(Label(Ui("开始剪辑"), 13, Inverse, 600), 134, 36, Ui("开始剪辑"), () => OpenEditor(clip.Path),
             Accent, Accent, 10, false), 204, 298 + dy);
         return card;
     }
@@ -539,12 +560,12 @@ internal sealed partial class RecorderWindow
             {
                 args.ArgumentList.Add(studio==1?"--camera-studio":"--camera-device");
                 args.Environment[StudioRequest.Variable]=new StudioRequest(phoneCamera==null && _microphone,studio==1 && (_studioMode==1?_studioMirror:_inputMirror),
-                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),phoneCamera==null?_audioEndpoint:null,phoneCamera??_videoEndpoint,phoneCamera!=null || StudioHd,_settings.Codec,phoneCamera!=null).Encode();
+                    studio==1 && _studioBeauty,TakeTitle.Clean(_takeTitle),phoneCamera==null?_audioEndpoint:null,phoneCamera??_videoEndpoint,phoneCamera!=null || StudioHd,CurrentCodec,phoneCamera!=null).Encode();
             }
             else if (path != null) args.ArgumentList.Add(path);
             _prompt?.Suspend();
             _script.Flush();
-            using var editor = Process.Start(args) ?? throw new InvalidOperationException("启动进程失败。");
+            using var editor = Process.Start(args) ?? throw new InvalidOperationException(Ui("启动进程失败。"));
             if (studio>0)
             {
                 // Keep the busy indicator visible during a cold start without blocking WinUI.
@@ -578,8 +599,8 @@ internal sealed partial class RecorderWindow
             if (_closing) return;
             AppWindow.Show();
             SyncPrompt();
-            string target=studio switch {1=>"口播设置",2=>"设备设置",_=>"剪辑台"};
-            ShowError("无法打开"+target+"。" + ex.Message);
+            string target=studio switch {1=>Ui("口播设置"),2=>Ui("设备设置"),_=>Ui("剪辑台")};
+            ShowError(Ui("无法打开")+target+"。" + ex.Message);
         }
         finally
         {
@@ -598,19 +619,19 @@ internal sealed partial class RecorderWindow
             Directory.CreateDirectory(_settings.Folder);
             Process.Start(new ProcessStartInfo(_settings.Folder) { UseShellExecute = true });
         }
-        catch (Exception ex) { ShowError($"无法打开保存目录。{ex.Message}"); }
+        catch (Exception ex) { ShowError(UiF($"无法打开保存目录。{ex.Message}")); }
     }
 
     private void OpenClip(string path)
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
-        catch (Exception ex) { ShowError($"无法打开成片。{ex.Message}"); }
+        catch (Exception ex) { ShowError(UiF($"无法打开成片。{ex.Message}")); }
     }
 
     private void Reveal(string path)
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", path }, UseShellExecute = false }); }
-        catch (Exception ex) { ShowError($"无法定位文件。{ex.Message}"); }
+        catch (Exception ex) { ShowError(UiF($"无法定位文件。{ex.Message}")); }
     }
 
     private async Task CopyClipAsync(string path)
@@ -621,8 +642,8 @@ internal sealed partial class RecorderWindow
             data.SetStorageItems(new[] { await StorageFile.GetFileFromPathAsync(path) });
             Clipboard.SetContent(data);
             Clipboard.Flush();
-            Toast("视频文件已复制");
+            Toast(Ui("视频文件已复制"));
         }
-        catch (Exception) { ShowError("无法复制成片，请在文件夹中打开。"); }
+        catch (Exception) { ShowError(Ui("无法复制成片，请在文件夹中打开。")); }
     }
 }

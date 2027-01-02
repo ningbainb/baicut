@@ -25,7 +25,7 @@ public static class TakeArchive
         for(int i=0;i<10000;i++)
         {
             string leaf=i==0?name:$"{name} ({i})";
-            string path=Path.Combine(Path.GetDirectoryName(recorded)!,leaf+".mp4");
+            string path=Path.Combine(Path.GetDirectoryName(recorded)!,leaf+Path.GetExtension(recorded));
             if(Occupied(path))continue;
             try {File.Move(recorded,path,false);return path;}
             catch(IOException) when(File.Exists(path)){ }
@@ -42,8 +42,8 @@ public static class TakeArchive
 
     // Avoid attaching a leftover pointer, audio or camera file to a new take
     // after a user moved an older MP4 out of the output folder.
-    private static readonly string[] Companions=[".mic.m4a",".system.m4a",".camera.mp4",".camera.json",
+    private static readonly string[] Companions=[".mic.m4a",".system.m4a",".camera.mp4",".camera.mov",".camera.json",
         ".cursor.json",".focus.json",".keys.json",".markers.txt",".baicut.json"];
-    internal static bool Occupied(string video)=>File.Exists(video) || Directory.Exists(video) ||
+    internal static bool Occupied(string video)=>File.Exists(Path.ChangeExtension(video,".mov"))||File.Exists(Path.ChangeExtension(video,".mp4"))||File.Exists(video) || Directory.Exists(video) ||
         Companions.Any(extension=>File.Exists(Path.ChangeExtension(video,extension)));
 }

@@ -74,11 +74,11 @@ internal sealed partial class EditorWindow
         var shots = clip.Spatial ?? [];
         var shot = SpatialShot.Active(shots,tick);
         var header = Matrix([-1,0]);
-        Put(header,Word("屏幕 3D", "展开或收起 3D 参数", () =>
+        Put(header,Word(Ui("屏幕 3D"), Ui("展开或收起 3D 参数"), () =>
         {
             _editSpatial = !_editSpatial; DrawInspector();
         },0,"\uE809",fill:_editSpatial ? Tint:Paper));
-        Put(header,Word(shot==null ? "+ 添加" : "移除",shot==null ? "从播放头添加 3D 运镜" : "移除当前 3D 运镜",() =>
+        Put(header,Word(shot==null ? Ui("+ 添加") : Ui("移除"),shot==null ? Ui("从播放头添加 3D 运镜") : Ui("移除当前 3D 运镜"),() =>
         {
             if (!Ready || _session!.Selection != clip) return;
             if (shot != null)
@@ -89,7 +89,7 @@ internal sealed partial class EditorWindow
             }
             long end = Math.Min(clip.Start+clip.Length,tick+270000);
             foreach (var other in shots) if (other.Start>tick) end=Math.Min(end,other.Start);
-            if (end-tick < 3000) { Notify("请把播放头移到至少剩余一帧的空白处。"); return; }
+            if (end-tick < 3000) { Notify(Ui("请把播放头移到至少剩余一帧的空白处。")); return; }
             _editSpatial=true;
             var add = new SpatialShot(tick,end);
             if (_session.SetSpatial(shots.Append(add).OrderBy(s=>s.Start).ToArray()))
@@ -100,11 +100,11 @@ internal sealed partial class EditorWindow
         _aim.Visibility=Visibility.Collapsed;
         if (shot==null)
         {
-            panel.Children.Add(Tip("把播放头移到空白处，点「添加」创建镜头。点时间线上的 3D 条可继续编辑。"));
+            panel.Children.Add(Tip(Ui("把播放头移到空白处，点「添加」创建镜头。点时间线上的 3D 条可继续编辑。")));
             foreach (var item in shots.Where(s=>s.End>clip.Start && s.Start<clip.Start+clip.Length).Take(40))
             {
                 long start=Math.Max(item.Start,clip.Start), end=Math.Min(item.End,clip.Start+clip.Length);
-                panel.Children.Add(Word($"屏幕 3D   {Stamp(at+start-clip.Start,true)}","选择此运镜",() =>
+                panel.Children.Add(Word(UiF($"屏幕 3D   {Stamp(at+start-clip.Start,true)}"),Ui("选择此运镜"),() =>
                 {
                     Seek(at-clip.Start+(start+end)/2);DrawInspector();
                 },0,fill:Paper));
@@ -136,11 +136,11 @@ internal sealed partial class EditorWindow
             panel.Children.Add(row);
         }
         panel.Children.Add(Copy($"{Stamp(at+Math.Max(0,shot.Start-clip.Start),true)}   –   {Stamp(at+Math.Min(clip.Length,shot.End-clip.Start),true)}",11,Sub,550));
-        Strip(["位置","过渡","画面效果"],_spatialPage,i=>{_spatialPage=i; DrawInspector();});
+        Strip([Ui("位置"),Ui("过渡"),Ui("画面效果")],_spatialPage,i=>{_spatialPage=i; DrawInspector();});
         panel.Children.Add(Line());
         if (_spatialPage==0)
         {
-            Strip(["向左","正面","向右","俯视","斜飞","环绕"],-1,i=>EditShot(i switch
+            Strip([Ui("向左"),Ui("正面"),Ui("向右"),Ui("俯视"),Ui("斜飞"),Ui("环绕")],-1,i=>EditShot(i switch
             {
                 0=>shot with {Pitch=5,Yaw=-26,Roll=-3,Scale=86},
                 1=>shot with {Pitch=0,Yaw=0,Roll=0,Scale=100},
@@ -149,39 +149,39 @@ internal sealed partial class EditorWindow
                 4=>shot with {Pitch=19,Yaw=-28,Roll=-10,Scale=82,Entrance=SlideFrom.Bottom},
                 _=>shot with {Pitch=14,Yaw=28,Roll=7,Scale=83,Follow=true,DynamicTilt=true}
             }));
-            Slider("X 轴旋转",-75,75,shot.Pitch,0,v=>shot with {Pitch=v});
-            Slider("Y 轴旋转",-75,75,shot.Yaw,0,v=>shot with {Yaw=v});
-            Slider("Z 轴旋转",-180,180,shot.Roll,0,v=>shot with {Roll=v});
-            Slider("缩放",20,500,shot.Scale,100,v=>shot with {Scale=v},"%");
-            Slider("透视",0,200,shot.Perspective,65,v=>shot with {Perspective=v},"%");
-            Strip(["手动定位","自动跟随"],shot.Follow ? 1:0,i=>EditShot(shot with {Follow=i==1}),2);
-            Strip(["固定倾角","动态倾斜"],shot.DynamicTilt ? 1:0,i=>EditShot(shot with {DynamicTilt=i==1}),2);
-            Slider("水平锚点",0,100,shot.X,50,v=>shot with {X=v},"%");
-            Slider("垂直锚点",0,100,shot.Y,50,v=>shot with {Y=v},"%");
+            Slider(Ui("X 轴旋转"),-75,75,shot.Pitch,0,v=>shot with {Pitch=v});
+            Slider(Ui("Y 轴旋转"),-75,75,shot.Yaw,0,v=>shot with {Yaw=v});
+            Slider(Ui("Z 轴旋转"),-180,180,shot.Roll,0,v=>shot with {Roll=v});
+            Slider(Ui("缩放"),20,500,shot.Scale,100,v=>shot with {Scale=v},"%");
+            Slider(Ui("透视"),0,200,shot.Perspective,65,v=>shot with {Perspective=v},"%");
+            Strip([Ui("手动定位"),Ui("自动跟随")],shot.Follow ? 1:0,i=>EditShot(shot with {Follow=i==1}),2);
+            Strip([Ui("固定倾角"),Ui("动态倾斜")],shot.DynamicTilt ? 1:0,i=>EditShot(shot with {DynamicTilt=i==1}),2);
+            Slider(Ui("水平锚点"),0,100,shot.X,50,v=>shot with {X=v},"%");
+            Slider(Ui("垂直锚点"),0,100,shot.Y,50,v=>shot with {Y=v},"%");
         }
         else if (_spatialPage==1)
         {
-            panel.Children.Add(Copy("入场方向",12,Text,600));
-            Strip(["无","下方","左侧","右侧","上方"],(int)shot.Entrance,i=>EditShot(shot with {Entrance=(SlideFrom)i}),5);
-            Strip(["定格聚焦","缓缓推进"],shot.SlowPush?1:0,i=>EditShot(shot with {SlowPush=i==1}),2);
-            Strip(["弹簧","三次","五次","线性"],shot.Curve==null?(int)shot.Easing:-1,
+            panel.Children.Add(Copy(Ui("入场方向"),12,Text,600));
+            Strip([Ui("无"),Ui("下方"),Ui("左侧"),Ui("右侧"),Ui("上方")],(int)shot.Entrance,i=>EditShot(shot with {Entrance=(SlideFrom)i}),5);
+            Strip([Ui("定格聚焦"),Ui("缓缓推进")],shot.SlowPush?1:0,i=>EditShot(shot with {SlowPush=i==1}),2);
+            Strip([Ui("弹簧"),Ui("三次"),Ui("五次"),Ui("线性")],shot.Curve==null?(int)shot.Easing:-1,
                 i=>EditShot(shot with {Easing=(LensEasing)i,Curve=null}),4);
-            Pair(panel,"二次方","自定义曲线",()=>EditShot(shot with {Curve=SpatialCurve.Quadratic}),
+            Pair(panel,Ui("二次方"),Ui("自定义曲线"),()=>EditShot(shot with {Curve=SpatialCurve.Quadratic}),
                 ()=>EditShot(shot with {Curve=shot.Curve??new SpatialCurve(.65f,0,.35f,1)}));
             if(shot.Curve is { } curve)
             {
                 void Axis(string label,float value,int reset,Func<float,SpatialCurve> change)=>
                     Slider(label,0,100,(int)Math.Round(value*100),reset,v=>shot with {Curve=change(v*.01f)},"%");
-                Axis("起点控制柄 X",curve.X1,65,x=>curve with {X1=x});
-                Axis("起点控制柄 Y",curve.Y1,0,y=>curve with {Y1=y});
-                Axis("终点控制柄 X",curve.X2,35,x=>curve with {X2=x});
-                Axis("终点控制柄 Y",curve.Y2,100,y=>curve with {Y2=y});
+                Axis(Ui("起点控制柄 X"),curve.X1,65,x=>curve with {X1=x});
+                Axis(Ui("起点控制柄 Y"),curve.Y1,0,y=>curve with {Y1=y});
+                Axis(Ui("终点控制柄 X"),curve.X2,35,x=>curve with {X2=x});
+                Axis(Ui("终点控制柄 Y"),curve.Y2,100,y=>curve with {Y2=y});
             }
-            if(!shot.SlowPush) Slider("进入",0,Math.Max(3000,shot.EnterMs),shot.EnterMs,600,v=>shot with {EnterMs=v}," ms");
+            if(!shot.SlowPush) Slider(Ui("进入"),0,Math.Max(3000,shot.EnterMs),shot.EnterMs,600,v=>shot with {EnterMs=v}," ms");
             if(shots.Any(s=>s.Start>=shot.End && s.Start-shot.End<=750))
-                panel.Children.Add(Tip("已无缝衔接下个镜头，使用它的入场曲线。"));
-            else Slider("回落",0,Math.Max(3000,shot.ExitMs),shot.ExitMs,500,v=>shot with {ExitMs=v}," ms");
-            Slider("运动模糊",0,100,shot.Shutter,40,v=>shot with {Shutter=v},"%");
+                panel.Children.Add(Tip(Ui("已无缝衔接下个镜头，使用它的入场曲线。")));
+            else Slider(Ui("回落"),0,Math.Max(3000,shot.ExitMs),shot.ExitMs,500,v=>shot with {ExitMs=v}," ms");
+            Slider(Ui("运动模糊"),0,100,shot.Shutter,40,v=>shot with {Shutter=v},"%");
             var left = Math.Max(clip.Start,shots.LastOrDefault(s=>s.End<=shot.Start)?.End ?? 0);
             var right = Math.Min(clip.Start+clip.Length,shots.FirstOrDefault(s=>s.Start>=shot.End)?.Start ?? long.MaxValue);
             long delta=right-left;
@@ -189,20 +189,20 @@ internal sealed partial class EditorWindow
             {
                 int extent=(int)Math.Max(1,delta/90);
                 long Pos(int v)=>left+v*90L;
-                Slider("开始时间",0,extent,(int)((shot.Start-left)/90),0,v=>shot with {Start=Math.Min(shot.End-1,Pos(v))}," ms");
-                Slider("结束时间",0,extent,(int)((shot.End-left)/90),extent,v=>shot with {End=Math.Max(shot.Start+1,Pos(v))}," ms");
+                Slider(Ui("开始时间"),0,extent,(int)((shot.Start-left)/90),0,v=>shot with {Start=Math.Min(shot.End-1,Pos(v))}," ms");
+                Slider(Ui("结束时间"),0,extent,(int)((shot.End-left)/90),extent,v=>shot with {End=Math.Max(shot.Start+1,Pos(v))}," ms");
             }
         }
         else
         {
-            Slider("景深虚化",0,100,shot.Softness,0,v=>shot with {Softness=v},"%");
-            Slider("暗角",0,100,shot.Vignette,0,v=>shot with {Vignette=v},"%");
-            Slider("聚光",0,100,shot.Spotlight,0,v=>shot with {Spotlight=v},"%");
+            Slider(Ui("景深虚化"),0,100,shot.Softness,0,v=>shot with {Softness=v},"%");
+            Slider(Ui("暗角"),0,100,shot.Vignette,0,v=>shot with {Vignette=v},"%");
+            Slider(Ui("聚光"),0,100,shot.Spotlight,0,v=>shot with {Spotlight=v},"%");
             FinishControls(panel,Edit.Look);
         }
         panel.Children.Add(Line());
-        panel.Children.Add(Word("播放此镜头","从运镜起点开始",()=>{Seek(at+Math.Max(0,shot.Start-clip.Start));Play();},0,"\uE768",fill:Tint));
-        panel.Children.Add(Word("重置参数","保留起止时间",()=>EditShot(new SpatialShot(shot.Start,shot.End)),0,fill:Paper));
+        panel.Children.Add(Word(Ui("播放此镜头"),Ui("从运镜起点开始"),()=>{Seek(at+Math.Max(0,shot.Start-clip.Start));Play();},0,"\uE768",fill:Tint));
+        panel.Children.Add(Word(Ui("重置参数"),Ui("保留起止时间"),()=>EditShot(new SpatialShot(shot.Start,shot.End)),0,fill:Paper));
         return true;
     }
 }

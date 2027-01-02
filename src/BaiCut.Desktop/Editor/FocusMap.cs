@@ -46,9 +46,9 @@ internal sealed partial class EditorWindow
         if (active is { } chosen)
         {
             sourceTime = chosen.Click;
-            panel.Children.Add(SectionLabel("镜头  ·  " + Stamp(clock + chosen.Click - clip.Start, true)));
+            panel.Children.Add(SectionLabel(Ui("镜头  ·  ") + Stamp(clock + chosen.Click - clip.Start, true)));
         }
-        else panel.Children.Add(SectionLabel("整段取景"));
+        else panel.Children.Add(SectionLabel(Ui("整段取景")));
         void Focus(double px, double py, int zoom)
         {
             if (active is { } shot)
@@ -71,8 +71,8 @@ internal sealed partial class EditorWindow
         {
             var choice = Matrix([-1, -1]);
             choice.Background = ColorOf(Well); choice.Padding = new Thickness(2); choice.CornerRadius = new CornerRadius(8);
-            Put(choice, ActionKey(Copy("自动跟随", 11.8, automatic ? Text : Sub, 580), "自动跟随", Automatic, 0, 25, automatic ? Chrome : Well, 6));
-            Put(choice, ActionKey(Copy("手动定位", 11.8, !automatic ? Text : Sub, 580), "手动定位", () => Focus(x, y, percent), 0, 25, !automatic ? Chrome : Well, 6), 1);
+            Put(choice, ActionKey(Copy(Ui("自动跟随"), 11.8, automatic ? Text : Sub, 580), Ui("自动跟随"), Automatic, 0, 25, automatic ? Chrome : Well, 6));
+            Put(choice, ActionKey(Copy(Ui("手动定位"), 11.8, !automatic ? Text : Sub, 580), Ui("手动定位"), () => Focus(x, y, percent), 0, 25, !automatic ? Chrome : Well, 6), 1);
             panel.Children.Add(choice);
         }
         double ratio = asset.Width / (double)asset.Height;
@@ -152,8 +152,8 @@ internal sealed partial class EditorWindow
         timer.Tick += (_, _) => { if (slider.IsLoaded && session == _session && clip == session.Selection) Zoom((int)Math.Round(slider.Value)); };
         slider.ValueChanged += (_, e) => { PlaceAt(x, y, (int)Math.Round(e.NewValue)); timer.Stop(); timer.Start(); };
         panel.Children.Add(TrackControl(slider));
-        panel.Children.Add(Tip(automatic ? "拖动上方焦点切换为手动定位，松开应用。" : "在上方画面中拖动焦点，滑动调节倍率。"));
-        Pair(panel, "居中", active is { } hit ? (hit.Disabled ? "启用镜头" : "停用镜头") : "移除缩放",
+        panel.Children.Add(Tip(automatic ? Ui("拖动上方焦点切换为手动定位，松开应用。") : Ui("在上方画面中拖动焦点，滑动调节倍率。")));
+        Pair(panel, Ui("居中"), active is { } hit ? (hit.Disabled ? Ui("启用镜头") : Ui("停用镜头")) : Ui("移除缩放"),
             () => Focus(.5, .5, percent), () =>
             {
                 if (active is { } shot)
@@ -165,6 +165,6 @@ internal sealed partial class EditorWindow
                     else DrawInspector();
                 }
             });
-        if (trace != null) panel.Children.Add(Word("返回鼠标设置", "返回鼠标设置", () => { _framingClip = null; DrawInspector(); }, 0, fill: Well));
+        if (trace != null) panel.Children.Add(Word(Ui("返回鼠标设置"), Ui("返回鼠标设置"), () => { _framingClip = null; DrawInspector(); }, 0, fill: Well));
     }
 }

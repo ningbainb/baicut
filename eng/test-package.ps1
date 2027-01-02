@@ -215,9 +215,25 @@ try {
     Invoke-BarControl '重播小演示'
     Invoke-BarControl '返回帮助'
     Invoke-BarControl '关闭帮助'
-    $null=Wait-BarControl '从视频创建独立工程*'
+    Invoke-BarControl '新建空项目或从素材开始*Ctrl+N'
+    $null=Wait-BarControl '创建空项目'
+    $null=Wait-BarControl '创建并添加素材'
+    Invoke-BarControl '取消'
+    # WinUI still exposes the library under the modal while it animates out.
+    # Closing during that interval is intentionally vetoed to protect a dialog.
+    $returning=[Diagnostics.Stopwatch]::StartNew()
+    $ready=0
+    do {
+        if($returning.ElapsedMilliseconds -gt 5000){throw 'New project dialog did not release the library.'}
+        [Threading.Thread]::Sleep(75)
+        $buttons=(Get-BarControls).Current
+        $library=$buttons | Where-Object { $_.Name -like '新建空项目或从素材开始*Ctrl+N' -and $_.IsEnabled }
+        if($library -and '创建并添加素材' -notin $buttons.Name -and '创建空项目' -notin $buttons.Name){$ready++}
+        else{$ready=0}
+    } while ($ready -lt 3)
+    Write-Host "Project dialog dismissed in $($returning.ElapsedMilliseconds) ms."
     if (Test-Path -LiteralPath "$guideRoot/onboarding.tour.editor.completed") {throw 'AI demo completed the independent editor tour.'}
-    Write-Host 'Editor launcher, help, demo, library return passed.'
+    Write-Host 'Editor launcher, help, demo, blank project dialog and library return passed.'
     $null=$app.CloseMainWindow()
     if(!$app.WaitForExit(6000) -or $app.ExitCode){throw 'Editor did not shut down cleanly.'}
     $app=$null

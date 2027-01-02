@@ -92,19 +92,19 @@ internal sealed partial class EditorWindow
                         if(!closing&&request==revision)
                         {
                             face.Visual.Visibility=Visibility.Collapsed;
-                            Notify("人像处理失败。"+ex.Message);
+                            Notify(Ui("人像处理失败。")+ex.Message);
                         }
                     }
                 }
             }
             var tools=Matrix([-1,82,64,64]);
-            var hint=Copy("拖动取景，滚轮缩放",12,Sub);
+            var hint=Copy(Ui("拖动取景，滚轮缩放"),12,Sub);
             Put(tools,hint);
             Button mirror=null!,context=null!;
-            mirror=Put(tools,Word("镜像","切换人像镜像",()=>{
+            mirror=Put(tools,Word(Ui("镜像"),Ui("切换人像镜像"),()=>{
                 style=style with{Mirror=!style.Mirror};Redraw();
             },60,fill:Well),2);
-            context=Put(tools,Word("看构图","对照当前主画面预览人像",()=>_=ToggleScene(),78,fill:Tint),1);
+            context=Put(tools,Word(Ui("看构图"),Ui("对照当前主画面预览人像"),()=>_=ToggleScene(),78,fill:Tint),1);
             body.Children.Add(tools);
             async Task ToggleScene()
             {
@@ -114,7 +114,7 @@ internal sealed partial class EditorWindow
                     if(!compose && sceneImage.Source==null)
                     {
                         requesting=true;context.IsEnabled=false;
-                        hint.Text="正在读取当前帧…";
+                        hint.Text=Ui("正在读取当前帧…");
                         // One paused main frame, taken only when the user asks.
                         // Neither dragging nor a style change fetches another frame.
                         var point=initial.Map.Resolve(sceneAt)!.Value;
@@ -134,7 +134,7 @@ internal sealed partial class EditorWindow
                     compose=!compose;
                     Redraw();
                 }
-                catch(Exception){hint.Text="主画面暂不可用";}
+                catch(Exception){hint.Text=Ui("主画面暂不可用");}
                 finally{requesting=false;context.IsEnabled=true;}
             }
             void Redraw()
@@ -163,8 +163,8 @@ internal sealed partial class EditorWindow
                 }
                 sceneImage.Visibility=compose?Visibility.Visible:Visibility.Collapsed;
                 face.Visual.Opacity=compose?layer.Opacity*.01:1;
-                context.Content=Copy(compose?"看人像":"看构图",12,Blue,590);
-                hint.Text=compose?"主画面与当前人像":"拖动取景，滚轮缩放";
+                context.Content=Copy(compose?Ui("看人像"):Ui("看构图"),12,Blue,590);
+                hint.Text=compose?Ui("主画面与当前人像"):Ui("拖动取景，滚轮缩放");
                 double uw=1/(zoom*.01),vh=uw;
                 if(masked&&style.Shape!=PortraitShape.Frameless)
                 {
@@ -182,7 +182,7 @@ internal sealed partial class EditorWindow
                 Canvas.SetTop(face.Visual,y0);
                 mirror.Visibility=masked?Visibility.Visible:Visibility.Collapsed;
                 mirror.Background=ColorOf(flip?Tint:Well);
-                mirror.Content=Copy(flip?"已镜像":"镜像",12,flip?Blue:Text,580);
+                mirror.Content=Copy(flip?Ui("已镜像"):Ui("镜像"),12,flip?Blue:Text,580);
                 controls.Visibility=masked?Visibility.Visible:Visibility.Collapsed;
             }
             Slider Knob(StackPanel host,string title,int min,int max,int value,string suffix,Action<int> change)
@@ -203,15 +203,15 @@ internal sealed partial class EditorWindow
                 host.Children.Add(row);
                 return slider;
             }
-            var scaleKnob=Knob(body,"框内缩放",100,400,zoom,"%",v=>zoom=v);
+            var scaleKnob=Knob(body,Ui("框内缩放"),100,400,zoom,"%",v=>zoom=v);
             void Reset(){fx=fy=.5;scaleKnob.Value=100;zoom=100;Redraw();}
-            Put(tools,Word("复位","还原框内取景",Reset,60,fill:Well),3);
+            Put(tools,Word(Ui("复位"),Ui("还原框内取景"),Reset,60,fill:Well),3);
             body.Children.Add(controls);
-            Knob(controls,"圆角",0,100,style.Roundness,"%",v=>style=style with {Roundness=v});
-            Knob(controls,"白色描边",0,18,style.Border," px",v=>style=style with {Border=v});
-            Knob(controls,"阴影",0,100,style.Shadow,"%",v=>style=style with {Shadow=v});
-            var linkKnob=Knob(controls,"主画面放大时",10,200,style.DuringZoom,"%",v=>style=style with {DuringZoom=v});
-            Knob(controls,"虚化强度",1,100,style.BlurAmount,"%",v=>{
+            Knob(controls,Ui("圆角"),0,100,style.Roundness,"%",v=>style=style with {Roundness=v});
+            Knob(controls,Ui("白色描边"),0,18,style.Border," px",v=>style=style with {Border=v});
+            Knob(controls,Ui("阴影"),0,100,style.Shadow,"%",v=>style=style with {Shadow=v});
+            var linkKnob=Knob(controls,Ui("主画面放大时"),10,200,style.DuringZoom,"%",v=>style=style with {DuringZoom=v});
+            Knob(controls,Ui("虚化强度"),1,100,style.BlurAmount,"%",v=>{
                 style=style with{BlurAmount=v};RefreshMatte();
             });
             void Choices()
@@ -262,9 +262,9 @@ internal sealed partial class EditorWindow
             viewport.PointerCanceled+=(_,_)=>pointer=null;
             viewport.DoubleTapped+=(_,_)=>Reset();
             Redraw();
-            var dialog=new ContentDialog{Title="画中画取景",XamlRoot=_root.XamlRoot,Content=body,
+            var dialog=new ContentDialog{Title=Ui("画中画取景"),XamlRoot=_root.XamlRoot,Content=body,
                 RequestedTheme=_night?ElementTheme.Dark:ElementTheme.Light,
-                PrimaryButtonText="应用",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary};
+                PrimaryButtonText=Ui("应用"),CloseButtonText=Ui("取消"),DefaultButton=ContentDialogButton.Primary};
             var shown=dialog.ShowAsync();
 #if BAICUT_DIAGNOSTICS
             if(Program.Inspect is {} folder&&File.Exists(Path.Combine(folder,"dialog.bench")))
@@ -300,7 +300,7 @@ internal sealed partial class EditorWindow
             VideoFraming? result=zoom==100&&(!masked||x==50&&y==50)?null:new(zoom,x,y);
             if(_session!.SetLayer(layer with{Framing=result,Portrait=masked?style:null}))Changed(_position);
         }
-        catch(Exception ex){if(Program.Inspect!=null)Program.Trace("Framing "+ex);Notify("无法调整取景。"+ex.Message);}
+        catch(Exception ex){if(Program.Inspect!=null)Program.Trace("Framing "+ex);Notify(Ui("无法调整取景。")+ex.Message);}
         finally{_dialog=false;}
     }
 }

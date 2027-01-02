@@ -66,10 +66,17 @@ public static class PhoneInput
             "scrcpy" or "qtscrcpy"=>"安卓 USB",
             "phoneexperiencehost" or "yourphone"=>"手机连接",
             "wirelessdisplay" or "miracastreceiver"=>"无线显示器",
-            "airserver" or "airserverwindowsdesktop" or "reflector 4" or "uxplay"=>"AirPlay",
+            "airserver" or "airserverwindowsdesktop" or "reflector 4" or "uxplay" or "uxplay-windows"=>"AirPlay",
             "apowermirror" or "letsview" or "airplayer" or "airplayreceiver"=>"手机投屏",
             _=>null
         };
+    }
+
+    public static bool AppleMirror(string process,string title)
+    {
+        if(Receiver(process)!="AirPlay"||string.IsNullOrWhiteSpace(title))return false;
+        return !title.Equals("uxplay-windows",StringComparison.OrdinalIgnoreCase)&&
+            !title.StartsWith("Settings - ",StringComparison.OrdinalIgnoreCase);
     }
 
     public static (bool System,bool OnlyApplication,bool Microphone) Sound(bool mirror,bool microphone) =>

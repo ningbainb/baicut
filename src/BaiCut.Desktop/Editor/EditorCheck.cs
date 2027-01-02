@@ -20,6 +20,10 @@ internal sealed partial class EditorWindow
                 }
                 throw new TimeoutException(name+" timeout");
             }
+            if(File.Exists(Path.Combine(folder,"studio35.bench")))
+            {
+                await VerifyWorkspace35(folder,WaitUntil);return;
+            }
             if(File.Exists(Path.Combine(folder,"portrait.bench")))
             {
                 await CheckPortrait(folder,WaitUntil);

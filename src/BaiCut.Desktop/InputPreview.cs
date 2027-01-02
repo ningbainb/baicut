@@ -153,7 +153,7 @@ internal sealed class InputPreview
             Camera=camera;Device=id;Follow=follow;
             View=new Grid{Width=width,Height=camera?Math.Round(width*9/16):40,CornerRadius=new(9),
                 IsHitTestVisible=false};
-            AutomationProperties.SetName(View,camera?"摄像头实时预览":"输入电平");
+            AutomationProperties.SetName(View,camera?Ui("摄像头实时预览"):Ui("输入电平"));
             _bars=new Border[camera?0:InputWave.Count];
             if(camera)
             {
@@ -181,7 +181,7 @@ internal sealed class InputPreview
                 columns.UseLayoutRounding=false;
                 View.Children.Add(columns);
             }
-            _message=new TextBlock{Text=camera?"正在连接摄像头…":"",FontSize=12,IsTextScaleFactorEnabled=false,
+            _message=new TextBlock{Text=camera?Ui("正在连接摄像头…"):"",FontSize=12,IsTextScaleFactorEnabled=false,
                 TextAlignment=TextAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
                 VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new(6,0,6,0),
                 Foreground=camera?Paint(241,243,247):_quiet};
@@ -197,8 +197,8 @@ internal sealed class InputPreview
         public void Unavailable(bool denied)
         {
             View.Children[0].Visibility=Visibility.Collapsed;
-            _message.Text=denied?"请在 Windows 隐私设置里允许访问"+(Camera?"摄像头":"麦克风"):
-                Camera?"预览不可用，请检查摄像头是否被占用":"暂无输入，请检查设备、权限或重新选择";
+            _message.Text=denied?Ui("请在 Windows 隐私设置里允许访问")+(Camera?Ui("摄像头"):Ui("麦克风")):
+                Camera?Ui("预览不可用，请检查摄像头是否被占用"):Ui("暂无输入，请检查设备、权限或重新选择");
             AutomationProperties.SetName(View,_message.Text);
         }
 
@@ -221,7 +221,7 @@ internal sealed class InputPreview
             try
             {
                 if(_portrait!=null)_matte=new PortraitCamera(player,_portrait,Background,()=>failed.TrySetResult(),
-                    empty=>_message.Text=empty?"未检测到人像":"");
+                    empty=>_message.Text=empty?Ui("未检测到人像"):"");
                 else _image!.SetMediaPlayer(player);
                 player.Source=source;
                 player.Play();
@@ -233,7 +233,7 @@ internal sealed class InputPreview
 #if BAICUT_DIAGNOSTICS
                 VideoWidth=session.NaturalVideoWidth;
 #endif
-                AutomationProperties.SetName(View,$"摄像头预览已开启 {session.NaturalVideoWidth} × {session.NaturalVideoHeight}");
+                AutomationProperties.SetName(View,UiF($"摄像头预览已开启 {session.NaturalVideoWidth} × {session.NaturalVideoHeight}"));
                 await failed.Task.WaitAsync(token);
             }
             finally
@@ -254,7 +254,7 @@ internal sealed class InputPreview
             clock.Tick+=(_,_) =>
             {
                 long last=Interlocked.Read(ref _sampleAt);
-                if(last!=0 && !active){active=true;AutomationProperties.SetName(View,"输入电平 · 正在接收麦克风采样");}
+                if(last!=0 && !active){active=true;AutomationProperties.SetName(View,Ui("输入电平 · 正在接收麦克风采样"));}
                 _wave.Push(last==0 || Environment.TickCount64-last>160?0:Volatile.Read(ref _level));
                 DrawWave();
             };
@@ -296,7 +296,7 @@ internal sealed class InputPreview
                 DrawWave();
                 return;
             }
-            _message.Text="模拟输入 · 16 ∶ 9";
+            _message.Text=Ui("模拟输入 · 16 ∶ 9");
             View.Background=Paint(38,48,65);
             var chart=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,
                 VerticalAlignment=VerticalAlignment.Top,Margin=new(0,View.Height*.2,0,0),CornerRadius=new(4)};

@@ -138,7 +138,7 @@ internal sealed partial class EditorWindow
         Put(head, new Border { Child = Mark(symbol, 16, accent), Background = ColorOf(Tint),
             Width = 28, Height = 28, CornerRadius = new CornerRadius(9) });
         Put(head, Copy(title, 14.5, Text, 650), 1).Margin = new Thickness(9, 0, 0, 0);
-        Put(head, ActionKey(Symbol("\uE711", 11, Sub), target == null ? "关闭帮助" : "关闭引导",
+        Put(head, ActionKey(Symbol("\uE711", 11, Sub), target == null ? Ui("关闭帮助") : Ui("关闭引导"),
             () => HideGuide(true), 24, 24, Well, 12), 2);
         var body = Copy(note, 12.5, Sub);
         body.TextWrapping = TextWrapping.Wrap;
@@ -169,14 +169,14 @@ internal sealed partial class EditorWindow
             rows.Children.Add(key);
             return key;
         }
-        var start = Item("重看剪辑台引导", "\uE768", () => BeginEditorTour());
-        Item("字幕与 AI 剪辑演示", "\uE8BD", () => BeginEditorTour(true));
-        Item("键盘快捷键", "\uE765", () => { HideGuide(); _ = Help(); }, "Ctrl+/");
-        Item("重播开场动画", "\uE714", () => { HideGuide(); ShowIntroduction(true); });
-        Item("打开《快速上手》", "\uE8F1", () =>
+        var start = Item(Ui("重看剪辑台引导"), "\uE768", () => BeginEditorTour());
+        Item(Ui("字幕与 AI 剪辑演示"), "\uE8BD", () => BeginEditorTour(true));
+        Item(Ui("键盘快捷键"), "\uE765", () => { HideGuide(); _ = Help(); }, "Ctrl+/");
+        Item(Ui("重播开场动画"), "\uE714", () => { HideGuide(); ShowIntroduction(true); });
+        Item(Ui("打开《快速上手》"), "\uE8F1", () =>
         {
             HideGuide();
-            if (!GuideJournal.OpenManual()) Notify("请从完整解压的目录打开《快速上手》。");
+            if (!GuideJournal.OpenManual()) Notify(Ui("请从完整解压的目录打开《快速上手》。"));
         });
         return start;
     }
@@ -184,19 +184,19 @@ internal sealed partial class EditorWindow
     private Button LessonControls(StackPanel content, string target, uint accent)
     {
         var canvas = new Canvas { Width = 284, Height = 68, Background = ColorOf(Well) };
-        content.Children.Add(ActionKey(canvas, "重播小演示", () => PlayLesson(canvas, target), 284, 68, Well, 10));
+        content.Children.Add(ActionKey(canvas, Ui("重播小演示"), () => PlayLesson(canvas, target), 284, 68, Well, 10));
         canvas.Loaded += (_, _) => { if (canvas.IsLoaded) PlayLesson(canvas, target); };
         var footer = Matrix([-1, 0, 0, 0]);
         content.Children.Add(footer);
         bool last = _editorTour?.IsLast ?? true;
         if (_editorTour is { } tour)
         {
-            Put(footer, Copy($"剪辑  {tour.Index + 1} / {tour.Count}", 11.5, Sub, 500));
-            Put(footer, ActionKey(Copy("跳过引导", 12, Sub), "跳过引导", () => HideGuide(true), 66, 28), 1);
-            if (tour.Index > 0) Put(footer, Word("上一步", "上一步", () => AdvanceLesson(false), 56, height: 28, fill: Well), 2);
+            Put(footer, Copy(UiF($"剪辑  {tour.Index + 1} / {tour.Count}"), 11.5, Sub, 500));
+            Put(footer, ActionKey(Copy(Ui("跳过引导"), 12, Sub), Ui("跳过引导"), () => HideGuide(true), 66, 28), 1);
+            if (tour.Index > 0) Put(footer, Word(Ui("上一步"), Ui("上一步"), () => AdvanceLesson(false), 56, height: 28, fill: Well), 2);
         }
-        else Put(footer, ActionKey(Copy("返回帮助", 12, accent), "返回帮助", ShowEditorHelp, 72, 28));
-        var action = last ? "完成" : "下一步";
+        else Put(footer, ActionKey(Copy(Ui("返回帮助"), 12, accent), Ui("返回帮助"), ShowEditorHelp, 72, 28));
+        var action = last ? Ui("完成") : Ui("下一步");
         var next = Put(footer, Word(action, action, () => { if (_showAssistant) HideGuide(); else AdvanceLesson(true); },
             66, primary: true, height: 28), 3);
         next.Margin = new Thickness(6, 0, 0, 0);
@@ -208,16 +208,16 @@ internal sealed partial class EditorWindow
         string Shortcut(string action) => KeyLabel(KeyFor(action));
         return target switch
         {
-            "editor.library" => ("把素材放进时间线", "从左侧「素材」导入视频，也可将文件拖到时间线。再点一次当前栏目可收起面板。", "media"),
-            "editor.canvasbar" => ("在监视器里调整构图", "在预览里拖动画中画或贴图。下方可改画布比例。「流畅」适合剪辑，「原画」方便检查细节。", "crop"),
-            "editor.inspector" => ("看清正在调整的范围", "右侧检查器可调画布和效果。先看作用范围，再为全片、当前片段或选区调整外观。画布比例应用到全片。", "sideRight"),
-            "editor.timeline" => ("安排片段的顺序", "拖动片段重新排序，拖两端修剪。点时间尺定位播放头，空格播放或暂停。", "play"),
-            "editor.cuts" => ("留下需要的部分", $"{Shortcut("split")} 在播放头切开，{Shortcut("delete")} 删除选中内容。{Shortcut("cutLeft")} 裁去左侧，{Shortcut("cutRight")} 裁去右侧。按 Ctrl+Z 撤销。", "split"),
-            "editor.export.preferences" => ("提前准备导出",
-                "在「导出偏好」设置默认格式、分辨率上限和帧率。窄窗口可点项目名称旁的下拉菜单。", "sliders"),
-            "editor.export" => ("保存成片", "Ctrl+S 保存可继续修改的工程。按 Ctrl+E 选择文件名和位置，导出可单独分享的视频或音频。", "export"),
-            "editor.assistant" => ("字幕与 AI 剪辑", "按 Ctrl+J 打开字幕，点「自动识别字幕」。按 Ctrl+K 打开助手，试试「删掉长停顿」。使用外部模型前请核对发送范围。", "sparkle"),
-            _ => ("使用帮助", "用左右键翻页，Esc 退出。点小演示可重播，演示不会改动工程。", "media")
+            "editor.library" => (Ui("把素材放进时间线"), Ui("从左侧「素材」导入视频，也可将文件拖到时间线。再点一次当前栏目可收起面板。"), "media"),
+            "editor.canvasbar" => (Ui("在监视器里调整构图"), Ui("在预览里拖动画中画或贴图。下方可改画布比例。「流畅」适合剪辑，「原画」方便检查细节。"), "crop"),
+            "editor.inspector" => (Ui("看清正在调整的范围"), Ui("右侧检查器可调画布和效果。先看作用范围，再为全片、当前片段或选区调整外观。画布比例应用到全片。"), "sideRight"),
+            "editor.timeline" => (Ui("安排片段的顺序"), Ui("拖动片段重新排序，拖两端修剪。点时间尺定位播放头，空格播放或暂停。"), "play"),
+            "editor.cuts" => (Ui("留下需要的部分"), UiF($"{Shortcut("split")} 在播放头切开，{Shortcut("delete")} 删除选中内容。{Shortcut("cutLeft")} 裁去左侧，{Shortcut("cutRight")} 裁去右侧。按 Ctrl+Z 撤销。"), "split"),
+            "editor.export.preferences" => (Ui("提前准备导出"),
+                Ui("在「导出偏好」设置默认格式、分辨率上限和帧率。窄窗口可点项目名称旁的下拉菜单。"), "sliders"),
+            "editor.export" => (Ui("保存成片"), Ui("Ctrl+S 保存可继续修改的工程。按 Ctrl+E 选择文件名和位置，导出可单独分享的视频或音频。"), "export"),
+            "editor.assistant" => (Ui("字幕与 AI 剪辑"), Ui("按 Ctrl+J 打开字幕，点「自动识别字幕」。按 Ctrl+K 打开助手，试试「删掉长停顿」。使用外部模型前请核对发送范围。"), "sparkle"),
+            _ => (Ui("使用帮助"), Ui("用左右键翻页，Esc 退出。点小演示可重播，演示不会改动工程。"), "media")
         };
     }
 

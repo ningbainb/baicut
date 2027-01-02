@@ -22,6 +22,22 @@ internal sealed partial class RecorderWindow
                 await InspectPortraitCamera(folder,Program.LivePortraitPreview);
                 return;
             }
+            if(File.Exists(Path.Combine(folder,"approval.bench")))
+            {
+                _settings.Screen=false;_settings.SystemAudio=true;_settings.OnlyAppAudio=true;
+                _settings.TypingHints=true;_settings.KeyboardHints=false;
+                var display=new SourceChoice(0,0,true,"Test Display","1920 × 1080");
+                var window=new SourceChoice(0,0,false,"Test Window","1920 × 1080");
+                if(!AgentCaptureSettings(display).Contains("系统声关")||
+                   !AgentCaptureSettings(window).Contains("仅录所选窗口的应用")||
+                   !AgentCaptureSettings(window).Contains("打字节奏开"))
+                    throw new InvalidOperationException("MCP consent must match the actual source, sound scope and typing setting.");
+                _settings.Screen=true;
+                if(!AgentCaptureSettings(window).Contains("系统声关"))
+                    throw new InvalidOperationException("A disabled input must remain off.");
+                Program.Trace("Recorder consent OK");
+                return;
+            }
             if(File.Exists(Path.Combine(folder,"support.bench")))
             {
                 await UpdateWindow.InspectAsync(this,folder);
@@ -145,6 +161,9 @@ internal sealed partial class RecorderWindow
             Render(false);
             await Save("android-choice");
             if(_choices.Count!=2 || Phase!=RecorderPhase.Picking)throw new InvalidOperationException("Missing mirror fixtures");
+            ShowApple();
+            if(!_applePage||_phoneAudio||_usbPage||_mirror!=null)throw new InvalidOperationException("Apple input is opt-in");
+            await Save("apple");
             ScanPhone(true);
             if(_receivers.Length!=1)throw new InvalidOperationException("Missing device fixture");
             await Save("phone-devices");
@@ -177,6 +196,11 @@ internal sealed partial class RecorderWindow
             _sheet = Sheet.Settings;
             _settings.HideDesktopFiles=true;
             await Save("settings");
+            SwitchLanguage();
+            if(!UiText.English||Ui("录制设置")!="Settings"||_sheet!=Sheet.Settings)
+                throw new InvalidOperationException("English recorder labels");
+            await Save("settings-en");
+            SwitchLanguage();
             _sheet=Sheet.Files;
             await Save("files");
             TogglePrompt();

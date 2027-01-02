@@ -50,8 +50,13 @@ public sealed record InsetPlacement(int Scale, int Left, int Top, int Opacity, V
 
 public sealed record MainTrackStyle(ClipText? Title,PointerLook? Pointer,SpatialShot[]? Spatial,LensFinish? Finish)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClipLayout? Layout {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LensRange[]? Textures {get;init;}
     internal void Validate()
     {
+        Layout?.Validate();LensRange.Validate(Textures);
         if(Title is { } text && (text.Value is not {Length:>0 and <=120} || text.Placement is <0 or >2 ||
             text.Color is <0 or >3 || text.Size is <0 or >2 || !Enum.IsDefined(text.Face)))
             throw new InvalidDataException("原主轨标题无效。");
@@ -143,11 +148,11 @@ public sealed partial class EditSession
     private static LayerClip Inset(EditClip clip,Guid media,long start,bool copy,InsetPlacement? placement=null)
     {
         var box=placement??clip.Inset;
-        var style=clip.Caption!=null || clip.Pointer!=null || clip.Spatial!=null || clip.Finish!=null
-            ? new MainTrackStyle(clip.Caption,clip.Pointer,clip.Spatial,clip.Finish) : null;
+        var style=clip.Caption!=null || clip.Pointer!=null || clip.Spatial!=null || clip.Finish!=null || clip.Layout!=null || clip.Textures!=null
+            ? new MainTrackStyle(clip.Caption,clip.Pointer,clip.Spatial,clip.Finish){Layout=clip.Layout,Textures=clip.Textures} : null;
         return new LayerClip(copy?Guid.NewGuid():clip.Id,LayerType.Video,start,clip.Length,
             clip.Start,copy ? 0 : clip.Volume,box?.Scale??28,box?.Left??94,box?.Top??92,box?.Opacity??100)
-        { SharedSource=media,Framing=box?.Framing,Portrait=box?.Portrait,MainStyle=style };
+        { SharedSource=media,Framing=box?.Framing,Portrait=box?.Portrait,MainStyle=style,Rotation=clip.Rotation };
     }
 
     private static InsetPlacement Box(LayerClip layer) =>
@@ -157,7 +162,8 @@ public sealed partial class EditSession
         new(layer.Id,source,layer.Offset,layer.Length,layer.Volume,layer.MainStyle?.Title)
         {
             Pointer=layer.MainStyle?.Pointer, Spatial=layer.MainStyle?.Spatial,
-            Finish=layer.MainStyle?.Finish, Inset=Box(layer)
+            Finish=layer.MainStyle?.Finish, Inset=Box(layer),Rotation=layer.Rotation,
+            Layout=layer.MainStyle?.Layout,Textures=layer.MainStyle?.Textures
         };
 
     // Like DogSC's VisualTrackTransfer, copying keeps duration and mutes

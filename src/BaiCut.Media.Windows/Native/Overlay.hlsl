@@ -6,6 +6,7 @@ cbuffer Layer : register(b0)
     float4 rim;          // continuous corner, rim width, shadow sigma (zero for plain overlays), strength
     float4 crop;         // normalized origin and extent
     float4 appearance;   // opacity, type (premultiplied / opaque / NV12), 709, full range
+    float4 rotation;
     float4 treatment;   // 0 original, 1 cutout, 2 background blur
 };
 Texture2D<float4> layer : register(t0);
@@ -140,7 +141,12 @@ float4 OverlayColor(float4 position : SV_Position) : SV_Target
 {
     float2 local = (position.xy - rectangle.xy) / rectangle.zw;
     float2 uv = crop.xy + local * crop.zw;
-    [branch] if (rim.z==0) return SampleOverlay(uv);
+    if(any(rotation))uv=.5+float2(dot(rotation.xy,uv-.5),dot(rotation.zw,uv-.5));
+    [branch] if (rim.z==0)
+    {
+        if(treatment.w>0 && (any(uv<0) || uv.x>treatment.w || uv.y>1)) return 0;
+        return SampleOverlay(uv);
+    }
     float2 halfSize=rectangle.zw*0.5;
     float2 p=position.xy-rectangle.xy-halfSize;
     float inner=saturate(0.5-ApertureDistance(p,halfSize,rim.x));

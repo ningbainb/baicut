@@ -49,9 +49,9 @@ internal sealed partial class RecorderWindow
         grip.PointerReleased += (_, e) => EndDrag(e.Pointer.PointerId);
         grip.PointerCanceled += (_, e) => EndDrag(e.Pointer.PointerId);
         grip.PointerCaptureLost += (_, e) => EndDrag(e.Pointer.PointerId);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(grip, "拖动录制条");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(grip, Ui("拖动录制条"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(grip, "recorder.window-drag-grip");
-        ToolTipService.SetToolTip(grip, "按住并拖动录制条");
+        ToolTipService.SetToolTip(grip, Ui("按住并拖动录制条"));
     }
 
     private Button TakeKey(bool stopping, int side)
@@ -72,9 +72,9 @@ internal sealed partial class RecorderWindow
             backing.Children.Add(new Ellipse { Width = 19, Height = 19, Stroke = Inverse, StrokeThickness = 1.55 });
             backing.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Inverse });
         }
-        string hint = stopping ? (_stopHotKey != null ? $"停止并保存  {_stopHotKey}" : "停止并保存")
-            : _launchingStudio ? "正在打开准备窗口"
-            : _phone ? "选择手机画面" : _studioMode == 1 ? "打开摄像头口播" : _studioMode == 2 ? "选择视频采集设备" : _settings.Region ? "选择区域并录制" : _settings.Screen ? "选择屏幕并录制" : "选择窗口并录制";
+        string hint = stopping ? (_stopHotKey != null ? UiF($"停止并保存  {_stopHotKey}") : Ui("停止并保存"))
+            : _launchingStudio ? Ui("正在打开准备窗口")
+            : _phone ? Ui("选择手机画面") : _studioMode == 1 ? Ui("打开摄像头口播") : _studioMode == 2 ? Ui("选择视频采集设备") : _settings.Region ? Ui("选择区域并录制") : _settings.Screen ? Ui("选择屏幕并录制") : Ui("选择窗口并录制");
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
         b.PointerEntered += (_, _) => backing.Opacity = .88;
         b.PointerExited += (_, _) => backing.Opacity = 1;
@@ -85,12 +85,12 @@ internal sealed partial class RecorderWindow
     {
         var bar = Row(358, 56);
         var picker = Row(91, 40);
-        var mode = Row(64, 32);
+        var mode = Row(English?76:64, 32);
         Place(mode, Icon(_phone ? "phone" : _studioMode > 0 ? "camera" : _settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
-        Place(mode, Center(Label(_phone ? "手机" : _studioMode == 1 ? "口播" : _studioMode == 2 ? "设备" : _settings.Region ? "区域" : _settings.Screen ? "屏幕" : "窗口", 13, TextInk, 650), 29, 32), 33, 0);
+        Place(mode, Center(Label(_phone ? Ui("手机") : _studioMode == 1 ? Ui("口播") : _studioMode == 2 ? Ui("设备") : _settings.Region ? Ui("区域") : _settings.Screen ? Ui("屏幕") : Ui("窗口"), English?11.7:13, TextInk, 650), English?50:29, 32), English?25:33, 0);
         Place(picker, mode, 2, 4);
-        Place(picker, Icon("selector", Secondary), 65, 10);
-        var key = Key(picker, 91, 40, "切换录制模式，也可滚动切换", () => SwitchMode(1));
+        Place(picker, Icon("selector", Secondary), English?75:65, 10);
+        var key = Key(picker, 91, 40, Ui("切换录制模式，也可滚动切换"), () => SwitchMode(1));
         key.PointerWheelChanged += (_, args) =>
         {
             int delta = args.GetCurrentPoint(key).Properties.MouseWheelDelta;
@@ -104,7 +104,7 @@ internal sealed partial class RecorderWindow
         void Input(int x,string glyph,string label,bool on,Action? change,InputSource? source=null)
         {
             var icon=Icon(glyph,on?TextInk:Muted,18,!on);
-            var button=Key(icon,44,44,label+(on?" · 已开启":" · 已关闭"),()=>
+            var button=Key(icon,44,44,label+(on?Ui(" · 已开启"):Ui(" · 已关闭")),()=>
             {
                 if(source is { } input){OpenInput(input);return;}
                 change?.Invoke();
@@ -117,43 +117,43 @@ internal sealed partial class RecorderWindow
         }
         if (_phone)
         {
-            Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
-            Place(bar,Key(Icon("cast",Accent,18),44,44,"手机联动 · 选择来源",Pick,
+            Input(126,"mic",Ui("麦克风"),_microphone,null,InputSource.Microphone);
+            Place(bar,Key(Icon("cast",Accent,18),44,44,Ui("手机联动 · 选择来源"),Pick,
                 _sheet==Sheet.Sources?Wash:null),148,6);
-            Input(214,"speaker","手机投屏应用声音",_phoneAudio,()=>
+            Input(214,"speaker",Ui("手机投屏应用声音"),_phoneAudio,()=>
             {
-                if(SilentMirror || UsbBusy){Toast("如需声音，请在安卓 USB 页打开声音再连接。");return;}
+                if(SilentMirror || UsbBusy){Toast(Ui("如需声音，请在安卓 USB 页打开声音再连接。"));return;}
                 _phoneAudio=!_phoneAudio;
             });
         }
         else if (_studioMode == 0)
         {
-            Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
-            Input(170,"camera","摄像头",_camera,null,InputSource.Camera);
-            Input(214,"speaker","系统声音",SystemOn,null,InputSource.System);
+            Input(126,"mic",Ui("麦克风"),_microphone,null,InputSource.Microphone);
+            Input(170,"camera",Ui("摄像头"),_camera,null,InputSource.Camera);
+            Input(214,"speaker",Ui("系统声音"),SystemOn,null,InputSource.System);
         }
         else if(_studioMode==1)
         {
-            Input(126,"mic","麦克风",_microphone,null,InputSource.Microphone);
+            Input(126,"mic",Ui("麦克风"),_microphone,null,InputSource.Microphone);
             void Effect(bool mirror)
             {
                 if(!mirror && !BaiCut.Media.Windows.ClipRenderer.Available)
                 {
-                    DispatcherQueue.TryEnqueue(()=>Toast("柔肤需要本机 FFmpeg"));
+                    DispatcherQueue.TryEnqueue(()=>Toast(Ui("柔肤需要本机 FFmpeg")));
                     return;
                 }
                 if(mirror)_studioMirror=!_studioMirror;
                 else _studioBeauty=!_studioBeauty;
             }
-            Input(170,"mirror","镜像",_studioMirror,()=>Effect(true));
-            Input(214,"sparkle","轻柔肤",_studioBeauty,()=>Effect(false));
+            Input(170,"mirror",Ui("镜像"),_studioMirror,()=>Effect(true));
+            Input(214,"sparkle",Ui("轻柔肤"),_studioBeauty,()=>Effect(false));
         }
         else
         {
-            Input(126,"mic","设备声音",_microphone,null,InputSource.Microphone);
-            Place(bar,Key(Label("选择设备",12.6,Secondary,550),86,38,"视频采集设备",Pick),150,9);
+            Input(126,"mic",Ui("设备声音"),_microphone,null,InputSource.Microphone);
+            Place(bar,Key(Label(Ui("选择设备"),12.6,Secondary,550),86,38,Ui("视频采集设备"),Pick),150,9);
         }
-        Place(bar, Key(Icon("more", Secondary, 15), 44, 44, "录制设置", Settings,
+        Place(bar, Key(Icon("more", Secondary, 15), 44, 44, Ui("录制设置"), Settings,
             _sheet is Sheet.Settings or Sheet.Files ? Wash : null), 236, 6);
         _brandAnchor = Place(bar, TakeKey(false, 38), 288, 6);
         Grip(bar, 334);
@@ -244,7 +244,7 @@ internal sealed partial class RecorderWindow
         _clockText.FontFamily = new FontFamily("Segoe UI Variable Display");
         Typography.SetNumeralAlignment(_clockText, FontNumeralAlignment.Tabular);
         Place(time, Center(_clockText, _compact ? 51 : 61, time.Height), _compact ? 19 : 30, 0);
-        Place(bar, Key(time, time.Width, time.Height, _compact ? "展开录制条" : "收起录制条", ToggleCompact),
+        Place(bar, Key(time, time.Width, time.Height, _compact ? Ui("展开录制条") : Ui("收起录制条"), ToggleCompact),
             _compact ? 4 : 8, 4);
         int extra=KeyboardHints?22:0;
         if(KeyboardHints)
@@ -258,23 +258,23 @@ internal sealed partial class RecorderWindow
             int offset=98+extra;
             var audio=SystemOn || _microphone;
             var sound=_microphone && !_muted?LevelBars():Icon(_microphone?"mic":"speaker",audio && !_muted?TextInk:Muted,16,!audio || _muted);
-            Place(bar,Key(sound,28,36,!audio?"本次为静音录制":_muted?"恢复录制声音":
-                _microphone?"麦克风实时音量 · 静音所有录制声音":"静音所有录制声音",()=>
+            Place(bar,Key(sound,28,36,!audio?Ui("本次为静音录制"):_muted?Ui("恢复录制声音"):
+                _microphone?Ui("麦克风实时音量 · 静音所有录制声音"):Ui("静音所有录制声音"),()=>
             {
-                if(!audio){Toast("本次未开启录音");return;}
+                if(!audio){Toast(Ui("本次未开启录音"));return;}
                 _muted=!_muted;
                 _session?.SetMuted(_muted);
                 _prompt?.SyncSpeech();
-                Toast(_muted?"已静音":"已恢复录音");
+                Toast(_muted?Ui("已静音"):Ui("已恢复录音"));
             }),offset,6);
             if(_qualityWarning)
             {
-                Place(bar,Key(Icon("alert",Danger,16),24,36,"录制画面丢帧 · 查看详情",ShowRecordingInfo),offset+28,6);
+                Place(bar,Key(Icon("alert",Danger,16),24,36,Ui("录制画面丢帧 · 查看详情"),ShowRecordingInfo),offset+28,6);
                 extra+=24;
             }
             Place(bar,Key(Icon("script",PromptOpen?Accent:Secondary,18),36,36,
-                PromptOpen?"收起提词器":"打开提词器",TogglePrompt,PromptOpen?Wash:null),126+extra,6);
-            Place(bar,Key(Icon("more",_camera?Accent:Secondary,15),32,36,"更多录制操作",()=>
+                PromptOpen?Ui("收起提词器"):Ui("打开提词器"),TogglePrompt,PromptOpen?Wash:null),126+extra,6);
+            Place(bar,Key(Icon("more",_camera?Accent:Secondary,15),32,36,Ui("更多录制操作"),()=>
             {
                 _toast=null;
                 _sheet=_sheet==Sheet.Details?Sheet.None:Sheet.Details;
@@ -282,7 +282,7 @@ internal sealed partial class RecorderWindow
             },_sheet is Sheet.Details or Sheet.RecordingInfo or Sheet.ConfirmTake?Wash:null),198+extra,6);
         }
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
-            _compact ? 28 : 34, 32, (paused ? "继续录制" : "暂停录制") + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
+            _compact ? 28 : 34, 32, (paused ? Ui("继续录制") : Ui("暂停录制")) + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
             (_compact?76:163)+extra, (height - 32) / 2);
         Place(_liveTrailing,TakeKey(true,_compact?28:36),0,3);
         Grip(_liveTrailing,_compact?34:41);
@@ -303,7 +303,7 @@ internal sealed partial class RecorderWindow
         if (_session == null) return;
         _sheet=Sheet.None;
         _markers.Add(_session.Elapsed);
-        Toast($"已添加标记 {_markers.Count}   ·   {DisplayTime()}");
+        Toast(UiF($"已添加标记 {_markers.Count}   ·   {DisplayTime()}"));
     }
 
     private string DisplayTime()
@@ -318,9 +318,9 @@ internal sealed partial class RecorderWindow
     private Canvas CountdownBar()
     {
         var bar = Row(224, 48);
-        Place(bar, Key(Icon("close", Secondary, 14), 30, 30, "取消  Esc", Dismiss, Well, Wash, 15), 10, 9);
-        Place(bar, TextSlot("即将开始", 107, 18, 13, TextInk, 650), 52, 6);
-        Place(bar, TextSlot("点击数字立即开始", 107, 16, 11, Secondary, 450), 52, 25);
+        Place(bar, Key(Icon("close", Secondary, 14), 30, 30, Ui("取消  Esc"), Dismiss, Well, Wash, 15), 10, 9);
+        Place(bar, TextSlot(Ui("即将开始"), 107, 18, 13, TextInk, 650), 52, 6);
+        Place(bar, TextSlot(Ui("点击数字立即开始"), 107, 16, 11, Secondary, 450), 52, 25);
         var dial = Row(36, 36);
         var ring = new ProgressRing
         {
@@ -338,7 +338,7 @@ internal sealed partial class RecorderWindow
         _countdownRing = Place(dial, ring, 4, 4);
         _clockText = Label(_seconds.ToString(), 14.5, Inverse, 700);
         Place(dial, Center(_clockText, 36, 36), 0, 0);
-        Place(bar, Key(dial, 36, 36, "立即开始", StartRecording, Accent, Accent, 10), 162, 6);
+        Place(bar, Key(dial, 36, 36, Ui("立即开始"), StartRecording, Accent, Accent, 10), 162, 6);
         Grip(bar, 199);
         return bar;
     }
@@ -348,12 +348,12 @@ internal sealed partial class RecorderWindow
         bool saving = Phase == RecorderPhase.Saving;
         var bar = Row(224, 48);
         Place(bar, new ProgressRing { IsActive = true, Width = 20, Height = 20, Foreground = Accent }, 18, 14);
-        var status=!saving?"正在准备录制…":_finishing switch
+        var status=!saving?Ui("正在准备录制…"):_finishing switch
         {
-            TakeEnd.Restart=>"正在准备重录…",TakeEnd.Discard=>"正在移入回收站…",_=>"正在保存录制…"
+            TakeEnd.Restart=>Ui("正在准备重录…"),TakeEnd.Discard=>Ui("正在移入回收站…"),_=>Ui("正在保存录制…")
         };
         Place(bar,Center(Label(status,13,TextInk,600),142,48),40,0);
-        if (!saving) Place(bar, Key(Icon("close", Secondary, 16), 30, 30, "取消录制", Stop, Soft, Well, 15), 186, 9);
+        if (!saving) Place(bar, Key(Icon("close", Secondary, 16), 30, 30, Ui("取消录制"), Stop, Soft, Well, 15), 186, 9);
         return bar;
     }
 }

@@ -16,12 +16,14 @@ internal sealed partial class EditorWindow
             .Select(l=>_tracks[l.MediaId].Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var asset in _assets.Values)if(insetPointers.Contains(asset.Path))tracked.Add(asset.Id);
         var assets = _assets.Values.Select(a => new FileRef(a.Id,Path.GetRelativePath(folder,a.Path),a.Duration,
-            tracked.Contains(a.Id) && a.Pointer?.HasPath == true)).ToArray();
+            tracked.Contains(a.Id) && a.Pointer?.HasPath == true){TitleCanvas=a.TitleCanvas}).ToArray();
         var layers = edit.Layers.Select(l => new LayerReference(l.Card == null ?
             Path.GetRelativePath(folder,_tracks[l.MediaId].Source) : "",l)).ToArray();
         var bin = _importedMedia.Where(_tracks.ContainsKey).Select(id =>
             new LibraryItem(id,Path.GetRelativePath(folder,_tracks[id].Source),_tracks[id].Kind)).ToArray();
-        int schema = edit.Clips.Any(c=>c.Inset?.Portrait is {Background:not PortraitBackground.Original}) ||
+        int schema = assets.Any(a=>a.TitleCanvas!=null)||edit.Look.Aspect>4 || _projectSetup!=null || edit.Sounds.Adaptive || edit.Clips.Any(c=>c.Rotation!=null||c.Layout!=null||c.Textures!=null||c.Inset?.Portrait?.Moves!=null) ||
+            edit.Layers.Any(l=>l.Rotation!=null||l.Card?.Art!=null||l.Portrait?.Moves!=null||l.MainStyle?.Layout!=null||l.MainStyle?.Textures!=null)||edit.Sounds.Typing!=TypingVoice.Off ||
+            edit.Keys.EnglishTyping||edit.Keys.Edits?.Any(k=>k.Hidden||k.Muted||k.Activity==KeyboardActivity.Typing)==true ? 17 : edit.Clips.Any(c=>c.Inset?.Portrait is {Background:not PortraitBackground.Original}) ||
             edit.Layers.Any(l=>l.Portrait is {Background:not PortraitBackground.Original}) ? 16 :
             edit.Clips.Any(c=>c.Inset?.Portrait!=null || c.Pointer?.Glide==true) ||
             edit.Layers.Any(l=>l.Portrait!=null || l.MainStyle?.Pointer?.Glide==true) ? 15 :
@@ -31,16 +33,16 @@ internal sealed partial class EditorWindow
             edit.Dialogue.Cues.Count > 0 || edit.Dialogue.Style != new SubtitleLook() || !edit.Dialogue.Visible ? 4 :
             layers.Length > 0 || edit.Look.Decorated ? 3 : edit.Clips.Any(c => c.Caption != null) ? 2 : 1;
         return new(Math.Max(schema,floor),_name,assets,edit.Clips.ToArray(),edit.Look,_marks.ToArray(),_position,
-            _session!.Selected,layers,edit.Dialogue.Cues.ToArray(),edit.Dialogue.Style,edit.Dialogue.Visible,edit.Sounds,edit.Keys,bin.Length>0 ? bin : null);
+            _session!.Selected,layers,edit.Dialogue.Cues.ToArray(),edit.Dialogue.Style,edit.Dialogue.Visible,edit.Sounds,edit.Keys,bin.Length>0 ? bin : null){Setup=_projectSetup is {} setup?setup with{Aspect=edit.Look.Aspect,Width=edit.Look.RatioWidth,Height=edit.Look.RatioHeight}:null};
     }
 
     private static byte[] EncodeProject(ProjectFile file)
     {
         if (file.Assets.Length > 512 || file.Clips.Length > 10000 || file.Marks.Length > 20000 ||
             file.Layers is { Length: > 2048 } || file.Layers?.Select(l=>l.Layer.MediaId).Distinct().Count() > 120)
-            throw new InvalidDataException("该工程超过可重开规模，请分成多个工程。");
-        var bytes=JsonSerializer.SerializeToUtf8Bytes(file,JsonSerializerOptions.Web);
-        if (bytes.Length > 8*1024*1024) throw new InvalidDataException("工程清单超过 8 MB。");
+            throw new InvalidDataException(Ui("该工程超过可重开规模，请分成多个工程。"));
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(StorePictures(file),JsonSerializerOptions.Web);
+        if (bytes.Length > MaxManifestBytes) throw new InvalidDataException(Ui("工程清单超过 32 MB。请减少标题中的内嵌图片，或使用独立图片轨道。"));
         return bytes;
     }
 
@@ -56,11 +58,11 @@ internal sealed partial class EditorWindow
             WinRT.Interop.InitializeWithWindow.Initialize(picker,_hwnd);
             var folder = await picker.PickSingleFolderAsync();
             if (folder == null || !Ready) return;
-            var status = Copy("准备复制视频、声音和轨迹…",13);
+            var status = Copy(Ui("准备复制视频、声音和轨迹…"),13);
             var bar = new ProgressBar { Minimum=0,Maximum=1,Height=6 };
             var body = Rail(12,true);
             body.Children.Add(status); body.Children.Add(bar);
-            var dialog = new ContentDialog { Title="整理工程与素材", Content=body, XamlRoot=_root.XamlRoot, CloseButtonText="取消" };
+            var dialog = new ContentDialog { Title=Ui("整理工程与素材"), Content=body, XamlRoot=_root.XamlRoot, CloseButtonText=Ui("取消") };
             _exportCancel = new CancellationTokenSource();
             var cancel = _exportCancel;
             dialog.CloseButtonClick += (_,_) => cancel.Cancel();
@@ -69,13 +71,13 @@ internal sealed partial class EditorWindow
             try
             {
                 output = await CollectProjectAsync(folder.Path,
-                    new Progress<double>(v => { bar.Value=v; status.Text=$"复制工程文件    {v:P0}"; }),cancel.Token);
+                    new Progress<double>(v => { bar.Value=v; status.Text=UiF($"复制工程文件    {v:P0}"); }),cancel.Token);
             }
             finally { dialog.Hide(); await show; }
-            Notify("已整理到 " + Path.GetFileName(Path.GetDirectoryName(output)) + "。原工程未变。");
+            Notify(Ui("已整理到 ") + Path.GetFileName(Path.GetDirectoryName(output)) + Ui("。原工程未变。"));
         }
-        catch (OperationCanceledException) { Notify("已取消整理，原工程未变。"); }
-        catch (Exception ex) { Notify("整理失败。" + ex.Message); }
+        catch (OperationCanceledException) { Notify(Ui("已取消整理，原工程未变。")); }
+        catch (Exception ex) { Notify(Ui("整理失败。") + ex.Message); }
         finally { _exportCancel?.Dispose(); _exportCancel = null; _dialog=false; }
     }
 
@@ -85,7 +87,7 @@ internal sealed partial class EditorWindow
     }
 
     private static Task<string> CopyProject(ProjectFile file,string parent,IProgress<double>? progress,CancellationToken token,
-        Dictionary<Guid,PointerRecording>? importedPointers = null, string? report = null)
+        Dictionary<Guid,PointerRecording>? importedPointers = null, string? report = null,Dictionary<Guid,KeyboardEvent[]>? importedKeys=null)
     {
         // Snapshot before leaving the dispatcher. Resolve all paths from this immutable copy.
         return Task.Run(async () =>
@@ -115,12 +117,12 @@ internal sealed partial class EditorWindow
                     string sidecar=Path.ChangeExtension(source,ext);
                     if (!File.Exists(sidecar))
                     {
-                        if (ext==".cursor.json" && item.WithCursor) throw new FileNotFoundException("缺少必要的指针轨迹。");
+                        if (ext==".cursor.json" && item.WithCursor) throw new FileNotFoundException(Ui("缺少必要的指针轨迹。"));
                         continue;
                     }
                     string relative=Path.ChangeExtension(destination,ext);
                     if (sources.TryGetValue(sidecar,out var prior) && prior == relative) continue;
-                    if (!names.Add(relative)) throw new IOException("关联文件名重复。请先区分同名原片。");
+                    if (!names.Add(relative)) throw new IOException(Ui("关联文件名重复。请先区分同名原片。"));
                     sources.Add(sidecar,relative);
                 }
             }
@@ -149,12 +151,21 @@ internal sealed partial class EditorWindow
                         double value=(double)done/Math.Max(1,total);
                         if (value-sent>=.01) { progress?.Report(value); sent=value; }
                     }
-                    if (output.Length!=input.Length) throw new IOException("素材复制不完整。");
+                    if (output.Length!=input.Length) throw new IOException(Ui("素材复制不完整。"));
                 }
                 if(importedPointers != null)
                 {
                     foreach(var a in assets)
                     {
+                        if(importedKeys!=null&&importedKeys.TryGetValue(a.Id,out var inputEvents)&&inputEvents.Length>0)
+                        {
+                            var keyFile=Path.ChangeExtension(Path.Combine(stage,a.Path),".keys.json");
+                            if(!File.Exists(keyFile))
+                            {
+                                await using var keys=new FileStream(keyFile,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true);
+                                await JsonSerializer.SerializeAsync(keys,inputEvents,JsonSerializerOptions.Web,token);
+                            }
+                        }
                         if(!importedPointers.TryGetValue(a.Id,out var pointer)) continue;
                         string cursor=Path.ChangeExtension(Path.Combine(stage,a.Path),".cursor.json");
                         if(File.Exists(cursor)) continue;
@@ -172,7 +183,7 @@ internal sealed partial class EditorWindow
         Func<string,Task<byte[]>> populate,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if(!Path.IsPathFullyQualified(parent))throw new IOException("请在电脑上选择存放项目的文件夹。");
+        if(!Path.IsPathFullyQualified(parent))throw new IOException(Ui("请在电脑上选择存放项目的文件夹。"));
         string stage=Path.Combine(parent,".baicut-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         bool published=false;

@@ -26,7 +26,7 @@ internal sealed partial class EditorWindow : Window
     private readonly Grid _stage = new();
     private readonly MediaPlayerElement _video = new() { AreTransportControlsEnabled = false, AutoPlay = false, Stretch = Stretch.Uniform };
     private readonly Border _canvas = Tile(0x141720, 9);
-    private readonly TextBlock _title = Copy("新建剪辑", 12.5, Text, 650);
+    private readonly TextBlock _title = Copy(Ui("新建剪辑"), 12.5, Text, 650);
     private readonly TextBlock _status = Copy("", 11.5, Sub);
     private readonly Border _toastBox = Tile(0x192334, 10);
     private readonly TextBlock _toastText = Copy("", 13, White, 520);
@@ -40,7 +40,7 @@ internal sealed partial class EditorWindow : Window
     private readonly List<Button> _needsMedia = [];
     private EditSession? _session;
     private EditSnapshot? _savedState;
-    private string _name = "新建剪辑", _folder = RecorderSettings.DefaultFolder();
+    private string _name = Ui("新建剪辑"), _folder = RecorderSettings.DefaultFolder();
     private string? _project;
     private bool _closed, _loading, _dialog, _allowClose;
     private int _noticeId;
@@ -55,7 +55,7 @@ internal sealed partial class EditorWindow : Window
 
     internal EditorWindow(bool studioOnly=false)
     {
-        Title = "BaiCut · 剪辑";
+        Title = Ui("BaiCut · 剪辑");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         BaiCutBrand.Apply(this);
         _root.Background = ColorOf(Chrome);
@@ -96,30 +96,65 @@ internal sealed partial class EditorWindow : Window
         Put(_root, _toastBox, 0, 1);
         _clock.Interval = TimeSpan.FromMilliseconds(20);
         _clock.Tick += (_, _) => PlaybackTick();
+        // Own Space before a focused shelf button consumes it as a click.
+        // Leave text input, open dialogs and the project library to WinUI.
+        _root.PreviewKeyDown+=(_,e)=>
+        {
+            if(e.Key!=WinKey.Space||_closed||_loading||_dialog||_guideOverlay!=null||_catalogWindow!=null||
+               _take!=null||!Ready||_root.XamlRoot==null||KeyIsDown(WinKey.Control)||KeyIsDown(WinKey.Menu))return;
+            if(e.OriginalSource is TextBox or RichEditBox or PasswordBox ||
+                FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox or RichEditBox or PasswordBox)return;
+            e.Handled=true;
+            if(!e.KeyStatus.WasKeyDown)TogglePlay();
+        };
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnEditorKey), true);
         _root.AllowDrop = true;
         _root.DragOver += (_, e) =>
         {
             if (_guideOverlay != null) { e.Handled = true; return; }
-            if (_dragTitle!=null && Ready && _catalogWindow==null)
+            if(_dragArt!=null&&Ready&&_catalogWindow==null)
+            {
+                var at=e.GetPosition(_canvas);
+                if(at.X>=0&&at.X<=_canvas.ActualWidth&&at.Y>=0&&at.Y<=_canvas.ActualHeight)
+                {
+                    e.AcceptedOperation=DataPackageOperation.Copy;e.DragUIOverride.Caption=Ui("叠加到画面");return;
+                }
+            }
+            if ((_dragTitle!=null||_dragArt!=null) && Ready && _catalogWindow==null)
             {
                 var point=e.GetPosition(_scroll);
                 if(point.X>=0 && point.X<_scroll.ActualWidth && point.Y>=0 && point.Y<_scroll.ActualHeight)
                 {
                     e.AcceptedOperation=DataPackageOperation.Copy;
-                    e.DragUIOverride.Caption="在此处添加标题";
+                    e.DragUIOverride.Caption=Ui("在此处添加标题");
                 }
                 return;
             }
             if (e.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 e.AcceptedOperation = DataPackageOperation.Copy;
-                e.DragUIOverride.Caption = "添加到 BaiCut 时间线";
+                e.DragUIOverride.Caption = Ui("添加到 BaiCut 时间线");
             }
         };
         _root.Drop += async (_, e) =>
         {
             if (_guideOverlay != null) { e.Handled = true; return; }
+            if(_dragArt is {} book&&Ready&&_catalogWindow==null)
+            {
+                var saved=_dragPersonal;_dragArt=null;_dragPersonal=null;e.Handled=true;
+                var at=e.GetPosition(_canvas);
+                if(at.X>=0&&at.X<=_canvas.ActualWidth&&at.Y>=0&&at.Y<=_canvas.ActualHeight)
+                {
+                    var pos=((int)(at.X*100/_canvas.ActualWidth),(int)(at.Y*100/_canvas.ActualHeight));
+                    await WithTemplate(book,saved,b=>PlaceTitle(b,false,null,pos));
+                }
+                else
+                {
+                    var target=T(e.GetPosition(_timeline).X);
+                    await WithTemplate(book,saved,b=>PlaceTitle(b,_standalone,target));
+                }
+                return;
+            }
             if(_dragTitle is { } title && Ready && _catalogWindow==null)
             {
                 e.Handled=true;
@@ -144,10 +179,12 @@ internal sealed partial class EditorWindow : Window
                     return;
                 }
                 string[] paths=selected.Select(f=>f.Path).ToArray();
+                if(paths.Length>0&&paths.All(p=>p.EndsWith(".dogsctitle",StringComparison.OrdinalIgnoreCase)))
+                {await ImportDesigns(paths);return;}
                 if (Ready && _catalogWindow==null && !_dialog && paths.Length == 1)
                 {
                     string ext = Path.GetExtension(paths[0]).ToLowerInvariant();
-                    if (ext is ".html" or ".htm") { await ImportMotion(paths[0]); return; }
+                    if (ext is ".html" or ".htm" or ".dmhtml") { await ImportMotion(paths[0]); return; }
                     if (ext == ".srt") { await ImportSrt(paths[0]); return; }
                     if (Photos.Contains(ext) || Sounds.Contains(ext))
                     {
@@ -174,12 +211,12 @@ internal sealed partial class EditorWindow : Window
                 e.Cancel = true;
                 _assistantStop?.Cancel();
                 _voiceStop?.Cancel();
-                Notify("已停止后台任务，工程仍保持打开。");
+                Notify(Ui("已停止后台任务，工程仍保持打开。"));
                 return;
             }
             if (_talking != null) { e.Cancel = true; _talking.Hide(); return; }
             if (_take != null || _takeBusy) { e.Cancel = true; _ = FinishTake(true); return; }
-            if (_exportCancel != null) { e.Cancel = true; Notify("请先取消或完成导出。"); return; }
+            if (_exportCancel != null) { e.Cancel = true; Notify(Ui("请先取消或完成导出。")); return; }
             if (Dirty || _dialog || _loading)
             {
                 e.Cancel = true;
@@ -192,6 +229,8 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _=DisconnectWorkspace(false);_videoJobs.Dispose();
+            StopRender();ForgetReview();
             HideGuide();
             CloseCatalog();
             ClearRecovery();
@@ -206,6 +245,12 @@ internal sealed partial class EditorWindow : Window
             CleanupSnapshots();
             ReleasePlayer();
             ResetProxies();
+        };
+        RememberLabels();
+        Activated+=(_,a)=>
+        {
+            if(a.WindowActivationState!=WindowActivationState.Deactivated&&!_closed&&!_loading&&!_dialog&&
+               !Working&&_take==null&&!Playing&&UiText.Reload())RefreshLanguage();
         };
         if (_dark) { _dark = false; ToggleAppearance(); }
         UpdateEditor();
@@ -233,8 +278,9 @@ internal sealed partial class EditorWindow : Window
             !_takeBusy && !_clock.IsRunning && _exportCancel == null, () =>
             {
                 RefreshCatalog();
-                Notify("发现新版本，可在项目库或剪辑设置中更新。");
+                Notify(Ui("发现新版本，可在项目库或剪辑设置中更新。"));
             }, () => _closed);
+        if(Program.ControlSession is {} id){BeginWorkspace(id,false);return;}
         if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
         else
         {
@@ -253,8 +299,8 @@ internal sealed partial class EditorWindow : Window
     private string? UpdateBlock()
     {
         if (_closed || _loading || _dialog || _take != null || _takeBusy || _exportCancel != null || Working || _talking != null)
-            return "请先完成录制、导出或后台任务，并关闭其他对话框。";
-        if (Dirty) return "工程有未保存的更改。请先按 Ctrl+S 保存，再回来安装。";
+            return Ui("请先完成录制、导出或后台任务，并关闭其他对话框。");
+        if (Dirty) return Ui("工程有未保存的更改。请先按 Ctrl+S 保存，再回来安装。");
         return null;
     }
 
@@ -268,10 +314,12 @@ internal sealed partial class EditorWindow : Window
     {
         if (_closed) return;
         CheckTimelineScope();
+        QueuePreparation();
         if (!_loading) QueueRecovery();
         _title.Text = _name;
-        Title = $"{_name} · BaiCut 剪辑";
+        Title = UiF($"{_name} · BaiCut 剪辑");
         UpdateSaveLabel();
+        RefreshWelcome();
         _welcome.Visibility = _session == null ? Visibility.Visible : Visibility.Collapsed;
         _canvas.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
         _busy.Visibility = _loading ? Visibility.Visible : Visibility.Collapsed;
@@ -346,64 +394,64 @@ internal sealed partial class EditorWindow : Window
             string? keyError = null;
             (string Group, (string Action, string Keys, string? Id)[] Items)[] Groups() =>
             [
-                ("剪辑（点击高亮键帽可改键）", [
-                    ("在播放头分割", $"{KeyLabel(KeyFor("split"))} / Ctrl+B", "split"),
-                    ("在鼠标位置分割", "Alt+单击", null),
-                    ("选择工具", KeyLabel(KeyFor("select")), "select"),
-                    ("切割工具", KeyLabel(KeyFor("blade")), "blade"),
-                    ("抓手平移", KeyLabel(KeyFor("hand")), "hand"),
-                    ("磁性吸附（按住 Shift 临时释放）",KeyLabel(KeyFor("magnet")),"magnet"),
-                    ("显示完整时间线",KeyLabel(KeyFor("fit")),"fit"),
-                    ("标记入点",KeyLabel(KeyFor("in")),"in"),
-                    ("标记出点",KeyLabel(KeyFor("out")),"out"),
-                    ("清除入点和出点","Esc",null),
-                    ("删除区间并合拢","Shift+Delete",null),
-                    ("循环区间或全片","Ctrl+L",null),
-                    ("跨轨框选与整组移动", KeyLabel(KeyFor("marquee")), "marquee"),
-                    ("增减选择 / 取消选择", "Ctrl+单击 / Esc", null),
-                    ("主轨与画中画互换", "右键视频画中画", null),
-                    ("裁去左侧", KeyLabel(KeyFor("cutLeft")), "cutLeft"),
-                    ("裁去右侧", KeyLabel(KeyFor("cutRight")), "cutRight"),
-                    ("删除片段并合拢", $"{KeyLabel(KeyFor("delete"))} / Delete", "delete"),
-                    ("复制片段", "Ctrl+D", null),
-                    ("复制 / 剪切 / 粘贴片段或多轨选择", "Ctrl+C / X / V", null),
-                    ("粘贴属性（含多选）", "Ctrl+Shift+V", null),
-                    ("添加时间标记", KeyLabel(KeyFor("marker")), "marker"),
-                    ("标记展开 / 重命名", "Alt+单击 / 双击", null),
-                    ("粘贴剪贴板图片为贴图", "Ctrl+V", null)
+                (Ui("剪辑（点击高亮键帽可改键）"), [
+                    (Ui("在播放头分割"), $"{KeyLabel(KeyFor("split"))} / Ctrl+B", "split"),
+                    (Ui("在鼠标位置分割"), Ui("Alt+单击"), null),
+                    (Ui("选择工具"), KeyLabel(KeyFor("select")), "select"),
+                    (Ui("切割工具"), KeyLabel(KeyFor("blade")), "blade"),
+                    (Ui("抓手平移"), KeyLabel(KeyFor("hand")), "hand"),
+                    (Ui("磁性吸附（按住 Shift 临时释放）"),KeyLabel(KeyFor("magnet")),"magnet"),
+                    (Ui("显示完整时间线"),KeyLabel(KeyFor("fit")),"fit"),
+                    (Ui("标记入点"),KeyLabel(KeyFor("in")),"in"),
+                    (Ui("标记出点"),KeyLabel(KeyFor("out")),"out"),
+                    (Ui("清除入点和出点"),"Esc",null),
+                    (Ui("删除区间并合拢"),"Shift+Delete",null),
+                    (Ui("循环区间或全片"),"Ctrl+L",null),
+                    (Ui("跨轨框选与整组移动"), KeyLabel(KeyFor("marquee")), "marquee"),
+                    (Ui("增减选择 / 取消选择"), Ui("Ctrl+单击 / Esc"), null),
+                    (Ui("主轨与画中画互换"), Ui("右键视频画中画"), null),
+                    (Ui("裁去左侧"), KeyLabel(KeyFor("cutLeft")), "cutLeft"),
+                    (Ui("裁去右侧"), KeyLabel(KeyFor("cutRight")), "cutRight"),
+                    (Ui("删除片段并合拢"), $"{KeyLabel(KeyFor("delete"))} / Delete", "delete"),
+                    (Ui("复制片段"), "Ctrl+D", null),
+                    (Ui("复制 / 剪切 / 粘贴片段或多轨选择"), "Ctrl+C / X / V", null),
+                    (Ui("粘贴属性（含多选）"), "Ctrl+Shift+V", null),
+                    (Ui("添加时间标记"), KeyLabel(KeyFor("marker")), "marker"),
+                    (Ui("标记展开 / 重命名"), Ui("Alt+单击 / 双击"), null),
+                    (Ui("粘贴剪贴板图片为贴图"), "Ctrl+V", null)
                 ]),
-                ("播放与浏览", [
-                    ("播放或暂停", "空格", null),
-                    ("上一帧 / 下一帧", "← / →", null),
-                    ("后退 / 前进 5 帧", "Alt+← / Alt+→", null),
-                    ("上一个 / 下一个标记", "Ctrl+← / Ctrl+→", null),
-                    ("后退 / 前进 5 秒", "Shift+← / Shift+→", null),
-                    ("跳至上 / 下一个剪点", "↑ / ↓", null),
-                    ("对比原画", KeyLabel(KeyFor("compare")), "compare"),
-                    ("专注预览", $"{KeyLabel(KeyFor("focus"))} / Esc", "focus")
+                (Ui("播放与浏览"), [
+                    (Ui("播放或暂停"), Ui("空格"), null),
+                    (Ui("上一帧 / 下一帧"), "← / →", null),
+                    (Ui("后退 / 前进 5 帧"), "Alt+← / Alt+→", null),
+                    (Ui("上一个 / 下一个标记"), "Ctrl+← / Ctrl+→", null),
+                    (Ui("后退 / 前进 5 秒"), "Shift+← / Shift+→", null),
+                    (Ui("跳至上 / 下一个剪点"), "↑ / ↓", null),
+                    (Ui("对比原画"), KeyLabel(KeyFor("compare")), "compare"),
+                    (Ui("专注预览"), $"{KeyLabel(KeyFor("focus"))} / Esc", "focus")
                 ]),
-                ("面板与通用", [
-                    ("撤销 / 重做", "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y", null),
-                    ("打开 / 追加视频", "Ctrl+O / Ctrl+I", null),
-                    ("新建项目 / 项目库", "Ctrl+N / Ctrl+Shift+O", null),
-                    ("查找素材", "Ctrl+F", null),
-                    ("显示或隐藏素材面板", "Ctrl+Alt+L", null),
-                    ("导入 Mac 工程", "Ctrl+Alt+I", null),
-                    ("剪辑设置", "Ctrl+,", null),
-                    ("保存 / 另存工程", "Ctrl+S / Ctrl+Shift+S", null),
-                    ("编辑标题", "Ctrl+T", null),
-                    ("字幕校对", "Ctrl+J", null),
-                    ("AI 剪辑助手", "Ctrl+K", null),
-                    ("使用帮助和演示", "F1", null),
-                    ("快捷键速查", "Ctrl+/", null),
-                    ("导出项目 / 选中范围", "Ctrl+E / Alt+X", null)
+                (Ui("面板与通用"), [
+                    (Ui("撤销 / 重做"), "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y", null),
+                    (Ui("打开 / 追加视频"), "Ctrl+O / Ctrl+I", null),
+                    (Ui("新建项目 / 项目库"), "Ctrl+N / Ctrl+Shift+O", null),
+                    (Ui("查找素材"), "Ctrl+F", null),
+                    (Ui("显示或隐藏素材面板"), "Ctrl+Alt+L", null),
+                    (Ui("导入 Mac 工程"), "Ctrl+Alt+I", null),
+                    (Ui("剪辑设置"), "Ctrl+,", null),
+                    (Ui("保存 / 另存工程"), "Ctrl+S / Ctrl+Shift+S", null),
+                    (Ui("编辑标题"), "Ctrl+T", null),
+                    (Ui("字幕校对"), "Ctrl+J", null),
+                    (Ui("AI 剪辑助手"), "Ctrl+K", null),
+                    (Ui("使用帮助和演示"), "F1", null),
+                    (Ui("快捷键速查"), "Ctrl+/", null),
+                    (Ui("导出项目 / 选中范围"), "Ctrl+E / Alt+X", null)
                 ])
             ];
 
             var root = Rail(10, true);
             root.Width = 440;
             var header = Matrix([-1, 6, 72]);
-            var search = new TextBox { PlaceholderText = "搜索快捷键或操作" };
+            var search = new TextBox { PlaceholderText = Ui("搜索快捷键或操作") };
             var errText = Copy("", 11.5, 0xDC2626u, 540);
             errText.Visibility = Visibility.Collapsed;
             var listHost = Rail(8, true);
@@ -437,8 +485,8 @@ internal sealed partial class EditorWindow : Window
                             cap.Padding = new Thickness(7, 2, 7, 2);
                             cap.BorderBrush = ColorOf(active || custom ? Blue : Faint);
                             cap.BorderThickness = new Thickness(active ? 1.2 : 0.8);
-                            cap.Child = Copy(active ? "按下新键… (Esc 取消)" : keys, 11.5, active ? Blue : Sub, 580);
-                            Put(row, ActionKey(cap, "修改快捷键 " + action, () =>
+                            cap.Child = Copy(active ? Ui("按下新键… (Esc 取消)") : keys, 11.5, active ? Blue : Sub, 580);
+                            Put(row, ActionKey(cap, Ui("修改快捷键 ") + action, () =>
                             {
                                 keyError = null;
                                 listening = active ? null : id;
@@ -457,9 +505,9 @@ internal sealed partial class EditorWindow : Window
                         listHost.Children.Add(row);
                     }
                 }
-                if (matches == 0) listHost.Children.Add(Copy("没有匹配的快捷键。", 12, Sub));
+                if (matches == 0) listHost.Children.Add(Copy(Ui("没有匹配的快捷键。"), 12, Sub));
             }
-            resetBtn = Word("恢复默认", "恢复默认快捷键", () =>
+            resetBtn = Word(Ui("恢复默认"), Ui("恢复默认快捷键"), () =>
             {
                 _customKeys.Clear();
                 listening = null;
@@ -477,8 +525,8 @@ internal sealed partial class EditorWindow : Window
             var dlg = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "快捷键速查",
-                CloseButtonText = "完成",
+                Title = Ui("快捷键速查"),
+                CloseButtonText = Ui("完成"),
                 Content = root
             };
             KeyEventHandler capture = (_, e) =>
@@ -491,14 +539,14 @@ internal sealed partial class EditorWindow : Window
                 if (k == WinKey.Escape) { listening = null; keyError = null; Render(search.Text); return; }
                 if (k is WinKey.Space or WinKey.Enter or WinKey.Tab or WinKey.Left or WinKey.Right or WinKey.Up or WinKey.Down or WinKey.Home or WinKey.End)
                 {
-                    keyError = $"按键 {KeyLabel(k)} 为系统导航键，请换一个按键。";
+                    keyError = UiF($"按键 {KeyLabel(k)} 为系统导航键，请换一个按键。");
                     Render(search.Text);
                     return;
                 }
                 var conflict = DefaultKeys.Keys.FirstOrDefault(other => other != listening && KeyFor(other) == k);
                 if (conflict != null)
                 {
-                    keyError = $"按键 {KeyLabel(k)} 已被其他操作占用。";
+                    keyError = UiF($"按键 {KeyLabel(k)} 已被其他操作占用。");
                     Render(search.Text);
                     return;
                 }
@@ -548,9 +596,9 @@ internal sealed partial class EditorWindow : Window
                 await encoder.FlushAsync();
             }
             await AddLayer(path, LayerType.Photo, _position);
-            Notify("已粘贴剪贴板图片为贴图。");
+            Notify(Ui("已粘贴剪贴板图片为贴图。"));
         }
-        catch (Exception ex) { Notify("无法粘贴图片。" + ex.Message); }
+        catch (Exception ex) { Notify(Ui("无法粘贴图片。") + ex.Message); }
     }
 
     private EditClip? _clipboardClip;
@@ -559,6 +607,7 @@ internal sealed partial class EditorWindow : Window
 
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
+        if(_closed||_root.XamlRoot==null||e.Handled&&e.Key==WinKey.Space)return;
         if (HandleGuideKey(e)) return;
         if (_catalogWindow!=null)
         {
@@ -568,7 +617,7 @@ internal sealed partial class EditorWindow : Window
             {
                 if(e.Key==WinKey.F){_catalogSearch?.Focus(FocusState.Keyboard);e.Handled=true;}
                 if(e.Key==WinKey.O){_ = ChooseFiles(false);e.Handled=true;}
-                if(e.Key==WinKey.N){_ = NewCatalogProject();e.Handled=true;}
+                if(e.Key==WinKey.N){_ = CreateBlank();e.Handled=true;}
             }
             return;
         }
@@ -600,7 +649,7 @@ internal sealed partial class EditorWindow : Window
                     if(KeyIsDown(WinKey.Menu))_ = PickDogProject();
                     else _ = ChooseFiles(true);
                     break;
-                case WinKey.N: if(_take==null)_ = NewCatalogProject(); break;
+                case WinKey.N: if(_take==null)_ = CreateBlank(); break;
                 case WinKey.F:
                     if(_focusMode)FocusPreview();
                     _showShelfSearch=true;
@@ -630,7 +679,7 @@ internal sealed partial class EditorWindow : Window
                         Changed(Edit.At(_session.Selected));
                     else if (_clipboardClip == null)
                         _ = TryPasteClipboardImageAsync();
-                    else Notify("当前工程中没有这段素材。");
+                    else Notify(Ui("当前工程中没有这段素材。"));
                     break;
                 case WinKey.S: _ = SaveProject(KeyIsDown(WinKey.Shift)); break;
                 case WinKey.E: _ = ExportDialog(); break;

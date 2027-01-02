@@ -30,8 +30,9 @@ internal sealed partial class EditorWindow
         _editPlane.Children.Clear();
 
         var look = Edit.Look;
-        var src = _assets[Edit.Clips[0].SourceId];
-        var fit = look.Frame(size, src.Width, src.Height);
+        var clip=Edit.Clips[Edit.Find(DisplayTime)];
+        var src = _assets[clip.SourceId];
+        var fit = look.Frame(size,src.Width,src.Height,clip.Rotation);
         double sx = _canvas.Width / size.Width, sy = _canvas.Height / size.Height;
         double fx = fit.X * sx, fy = fit.Y * sy, fw = Math.Max(20, fit.Width * sx), fh = Math.Max(20, fit.Height * sy);
 
@@ -61,7 +62,7 @@ internal sealed partial class EditorWindow
         var pill = Tile(0x141720, 5);
         pill.Background = ColorOf(0x141720, 210);
         pill.Padding = new Thickness(6, 2, 6, 2);
-        pill.Child = Copy("拖动四角或框内裁切", 10, White, 560);
+        pill.Child = Copy(Ui("拖动四角或框内裁切"), 10, White, 560);
         pill.IsHitTestVisible = false;
         _editPlane.Children.Add(pill);
 

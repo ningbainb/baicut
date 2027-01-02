@@ -11,7 +11,7 @@ internal static class EnduranceChecks
 {
     private sealed record Sample(double Second, double WorkingMiB, double PrivateMiB, double ManagedMiB, double Cpu, long Drops, int Handles,double MaxSourceGapMs);
 
-    public static int Run(string folder, int seconds,bool hevc,int height=1080)
+    public static int Run(string folder, int seconds,bool hevc,int height=1080,bool prores=false)
     {
         if (!Directory.Exists(folder) || !Guid.TryParseExact(Path.GetFileName(folder), "N", out _) ||
             height is not (1080 or 2160) || seconds is < 5 or > 3600 || Directory.EnumerateFiles(folder, "*.mp4").Any()) return 2;
@@ -26,7 +26,7 @@ internal static class EnduranceChecks
                 nint hwnd = source.Handle;
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 60));
                 var timeline=new PresentTrace(seconds);
-                var drawing = Task.Run(() => source.Draw(hwnd, 60, deadline.Token, timeline.Presented));
+                var drawing = Task.Run(() => source.Draw(hwnd, prores?30:60, deadline.Token, timeline.Presented));
                 using var process = Process.GetCurrentProcess();
                 var watch = Stopwatch.StartNew();
                 var cpuStart = process.TotalProcessorTime;
@@ -34,7 +34,16 @@ internal static class EnduranceChecks
                     Math.Max(.001, watch.Elapsed.TotalSeconds) / Environment.ProcessorCount, 3);
                 var seen = new List<Sample>();
                 var recording = new RecordingSession(RecordingTarget.Window(hwnd, (uint)Environment.ProcessId, "BaiCut test window"),
-                    new RecordingOptions(folder,60,height,false){GapHistory=1024,GapThreshold=TimeSpan.TicksPerSecond/40,Codec=hevc?CaptureCodec.Hevc:CaptureCodec.H264});
+                    new RecordingOptions(folder,prores?30:60,height,false)
+                    {
+                        GapHistory=1024,GapThreshold=TimeSpan.TicksPerSecond/40,
+                        Codec=prores?CaptureCodec.ProRes422:hevc?CaptureCodec.Hevc:CaptureCodec.H264,
+                        TestSignal=prores?static (offset,data)=>
+                        {
+                            for(int i=0;i<data.Length/2;i++)data[i*2]=data[i*2+1]=(short)((i+offset)%24000<2400?
+                                2800*Math.Sin((i+offset)*Math.Tau*440/48000):0);
+                        }:null
+                    });
                 var result = recording.RunAsync();
                 try
                 {

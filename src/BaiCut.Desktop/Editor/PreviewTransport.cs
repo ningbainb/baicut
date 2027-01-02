@@ -19,20 +19,22 @@ internal sealed class PreviewTransport : IDisposable
     private SeekPresenter.IPanel? _host;
     private Grid? _parent;
 
-    internal PreviewTransport(GpuPlayback? direct)
+    private readonly PreviewSound? _sound;
+    internal PreviewTransport(GpuPlayback? direct,PreviewSound? sound=null)
     {
+        _sound=sound;
         Direct=direct;
         if(direct!=null)
         {
             direct.SeekCompleted+=()=>SeekCompleted?.Invoke();
-            direct.Ended+=()=>Ended?.Invoke();
+            if(sound==null)direct.Ended+=()=>Ended?.Invoke();
             direct.Failed+=message=>Failed?.Invoke(message);
         }
-        else
+        if(direct==null||sound!=null)
         {
             Media=new(){AutoPlay=false,IsMuted=true,RealTimePlayback=true};
             Media.CommandManager.IsEnabled=false;
-            Media.PlaybackSession.SeekCompleted+=(_,_)=>SeekCompleted?.Invoke();
+            if(direct==null)Media.PlaybackSession.SeekCompleted+=(_,_)=>SeekCompleted?.Invoke();
             Media.MediaOpened+=(_,_)=>Opened?.Invoke();
             Media.MediaEnded+=(_,_)=>Ended?.Invoke();
             Media.MediaFailed+=(_,e)=>Failed?.Invoke(e.ErrorMessage);
@@ -49,7 +51,7 @@ internal sealed class PreviewTransport : IDisposable
         _host=_panel.As<SeekPresenter.IPanel>();
         _host.SetSwapChain(Direct.Chain);
         Direct.Resize(parent.Width,parent.Height);
-        Opened?.Invoke();
+        if(_sound==null)Opened?.Invoke();else Media!.Source=_sound.Source;
     }
 
     private void Resize(object sender,SizeChangedEventArgs e)
@@ -58,22 +60,28 @@ internal sealed class PreviewTransport : IDisposable
         catch(Exception ex){Failed?.Invoke(ex.Message);}
     }
 
-    internal void Play(){if(Direct!=null)Direct.Play();else Media!.Play();}
-    internal void Pause(){if(Direct!=null)Direct.Pause();else Media!.Pause();}
+    internal void Play(){Media?.Play();Direct?.Play();}
+    internal void Pause(){Direct?.Pause();Media?.Pause();}
     internal bool IsLoopingEnabled
     {
-        set{if(Direct!=null)Direct.Loop=value;else Media!.IsLoopingEnabled=value;}
+        set{if(Direct!=null)Direct.Loop=value;if(Media!=null)Media.IsLoopingEnabled=value;}
     }
-    internal bool Playing=>Direct?.Playing??Media!.PlaybackSession.PlaybackState==MediaPlaybackState.Playing;
+    internal bool Playing=>Media!=null?Media.PlaybackSession.PlaybackState==MediaPlaybackState.Playing:Direct!.Playing;
     internal TimeSpan NaturalDuration=>Direct?.Duration??Media!.PlaybackSession.NaturalDuration;
     internal TimeSpan Position
     {
-        get=>Direct?.Position??Media!.PlaybackSession.Position;
-        set{if(Direct!=null)Direct.Position=value;else Media!.PlaybackSession.Position=value;}
+        get
+        {
+            if(Media==null)return Direct!.Position;
+            var at=Media.PlaybackSession.Position;
+            if(Direct!=null&&Playing)Direct.Synchronize(at);
+            return at;
+        }
+        set{if(Direct!=null)Direct.Position=value;if(Media!=null)Media.PlaybackSession.Position=value;}
     }
     internal double PlaybackRate
     {
-        set{if(Direct!=null)Direct.Rate=value;else Media!.PlaybackSession.PlaybackRate=value;}
+        set{if(Direct!=null)Direct.Rate=value;if(Media!=null)Media.PlaybackSession.PlaybackRate=value;}
     }
 
     public void Dispose()
@@ -86,5 +94,6 @@ internal sealed class PreviewTransport : IDisposable
         }
         Direct?.Dispose();
         if(Media!=null){Media.Source=null;Media.Dispose();}
+        _sound?.Dispose();
     }
 }

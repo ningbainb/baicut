@@ -46,7 +46,7 @@ internal sealed partial class RecorderWindow
     {
         EndBubble();
         if(!_closing && _session is {Stopping:false} && _cameraTake?.Failure==null)
-            Toast("摄像头预览已收起，录制仍在继续");
+            Toast(Ui("摄像头预览已收起，录制仍在继续"));
     }
 
     // The only source is the ongoing DeviceTake. Closing this window detaches
@@ -90,7 +90,7 @@ internal sealed partial class RecorderWindow
         public LiveCameraWindow(RecorderWindow owner)
         {
             _owner=owner;
-            Title="BaiCut · 摄像头预览";
+            Title=Ui("BaiCut · 摄像头预览");
             _handle=WinRT.Interop.WindowNative.GetWindowHandle(this);
             var presenter=OverlappedPresenter.Create();
             presenter.SetBorderAndTitleBar(false,false);
@@ -107,7 +107,7 @@ internal sealed partial class RecorderWindow
                 _video.RenderTransform=new ScaleTransform{ScaleX=-1};
             }
             _surface.Children.Add(_video);
-            _status=owner.Label("正在连接摄像头…",12,Ink(0xFFFFFF),510);
+            _status=owner.Label(Ui("正在连接摄像头…"),12,Ink(0xFFFFFF),510);
             _status.HorizontalAlignment=HorizontalAlignment.Center;
             _status.VerticalAlignment=VerticalAlignment.Center;
             _notice=new Border{Child=_status,Background=Ink(0x121318,180),CornerRadius=new(10),
@@ -117,7 +117,7 @@ internal sealed partial class RecorderWindow
             _surface.Children.Add(new Border{BorderBrush=Ink(0xFFFFFF,56),BorderThickness=new(1),IsHitTestVisible=false});
             var grip=new DragHandle{Background=Empty};
             _surface.Children.Add(grip);
-            _close=owner.Key(owner.Icon("close",Ink(0xFFFFFF),13),26,26,"隐藏摄像头预览",()=>
+            _close=owner.Key(owner.Icon("close",Ink(0xFFFFFF),13),26,26,Ui("隐藏摄像头预览"),()=>
             {
                 if(!_released)owner.SetCameraFloat(false);
             },Ink(0x0C0F14,160),Ink(0x0C0F14,208),13,false);
@@ -202,10 +202,10 @@ internal sealed partial class RecorderWindow
 
         internal void Present(MediaSource? source,bool screen)
         {
-            _source=source??throw new InvalidOperationException("没有可用的预览流。");
+            _source=source??throw new InvalidOperationException(Ui("没有可用的预览流。"));
             LayoutBubble();
             Native.SetWindowDisplayAffinity(_handle,0x11);
-            if(screen && !Protected)throw new InvalidOperationException("无法排除摄像头预览。");
+            if(screen && !Protected)throw new InvalidOperationException(Ui("无法排除摄像头预览。"));
             var ui=DispatcherQueue;
             var player=_player=new MediaPlayer{AutoPlay=false,IsMuted=true,RealTimePlayback=true};
             player.CommandManager.IsEnabled=false;
@@ -237,7 +237,7 @@ internal sealed partial class RecorderWindow
                 _matte=new PortraitCamera(player,_treated,mode,()=>{
                     if(!_released&&_owner._bubble==this)_owner.BubbleFailed();
                 },empty=>{
-                    _status.Text="未检测到人像";
+                    _status.Text=Ui("未检测到人像");
                     _notice.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
                 });
             }

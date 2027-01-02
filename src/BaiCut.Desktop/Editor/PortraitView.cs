@@ -109,7 +109,7 @@ internal sealed partial class EditorWindow
         if(current==PortraitShape.Frameless)current=null;
         var row=Matrix([-1,-1,-1,-1,-1,-1]);
         row.ColumnSpacing=compact?2:4;
-        string[] names=["无框","方形","横向","纵向","原比例","圆形"];
+        string[] names=[Ui("无框"),Ui("方形"),Ui("横向"),Ui("纵向"),Ui("原比例"),Ui("圆形")];
         for(int i=0;i<names.Length;i++)
         {
             var shape=i==0?(PortraitShape?)null:(PortraitShape)(i-1);
@@ -129,8 +129,8 @@ internal sealed partial class EditorWindow
                 label.HorizontalAlignment=HorizontalAlignment.Center;
                 face.Children.Add(label);
             }
-            var button=ActionKey(face,"画中画形状 · "+names[i],()=>choose(shape),0,compact?31:50,on?AccentBlue:Well,8);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,on?"已选择":"未选择");
+            var button=ActionKey(face,Ui("画中画形状 · ")+names[i],()=>choose(shape),0,compact?31:50,on?AccentBlue:Well,8);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,on?Ui("已选择"):Ui("未选择"));
             Put(row,button,i);
         }
         return row;

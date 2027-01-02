@@ -25,7 +25,7 @@ internal sealed partial class EditorWindow
     private readonly StackPanel _attachBar = Rail(5);
     private readonly TextBox _instruction = new()
     {
-        PlaceholderText = "告诉我你想怎么剪…",
+        PlaceholderText = Ui("告诉我你想怎么剪…"),
         TextWrapping = TextWrapping.Wrap,
         AcceptsReturn = true,
         Height = 58,
@@ -164,10 +164,10 @@ internal sealed partial class EditorWindow
 
         var header = Put(_chatPanel, Matrix([-1, 26, 26]));
         header.Margin = new Thickness(11, 8, 9, 0);
-        _engine = Put(header, Word(CodexCatalog.Label(_options) + "  ﹀", "快速切换模型与推理强度", () => ShowModelQuickMenu(_engine), 0, height: 28, fill: Well));
+        _engine = Put(header, Word(CodexCatalog.Label(_options) + "  ﹀", Ui("快速切换模型与推理强度"), () => ShowModelQuickMenu(_engine), 0, height: 28, fill: Well));
         Button historyBtn = null!;
-        historyBtn = Put(header, Glyph("\uE81C", "历史对话", () => ShowHistoryMenu(historyBtn), 13, 25), 1);
-        Put(header, Glyph("\uE710", "新对话", () =>
+        historyBtn = Put(header, Glyph("\uE81C", Ui("历史对话"), () => ShowHistoryMenu(historyBtn), 13, 25), 1);
+        Put(header, Glyph("\uE710", Ui("新对话"), () =>
         {
             if (Working) return;
             SaveConversation();
@@ -222,13 +222,13 @@ internal sealed partial class EditorWindow
 
         var toolbar = Put(composer, Matrix([0, -1, 0, 32]), 0, 2);
         Button shortcuts = null!;
-        shortcuts = Put(toolbar, Glyph("plus", "常用指令与附件", () => Menu(shortcuts, QuickActions()), 16, 28, Text, Well));
-        var context = Put(toolbar, Copy("当前时间线", 11, Sub), 1);
+        shortcuts = Put(toolbar, Glyph("plus", Ui("常用指令与附件"), () => Menu(shortcuts, QuickActions()), 16, 28, Text, Well));
+        var context = Put(toolbar, Copy(Ui("当前时间线"), 11, Sub), 1);
         context.Margin = new Thickness(6, 0, 0, 0);
-        _stopBtn = Put(toolbar, Glyph("\uE71A", "停止当前任务", () => { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }, 12, 26, 0xDC2626u, Well), 2);
+        _stopBtn = Put(toolbar, Glyph("\uE71A", Ui("停止当前任务"), () => { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }, 12, 26, 0xDC2626u, Well), 2);
         _stopBtn.Margin = new Thickness(0, 0, 4, 0);
         _stopBtn.Visibility = Visibility.Collapsed;
-        _ask = Put(toolbar, Glyph("\uE74A", "发送或停止", () =>
+        _ask = Put(toolbar, Glyph("\uE74A", Ui("发送或停止"), () =>
         {
             bool hasDraft = !string.IsNullOrWhiteSpace(_instruction.Text) || _pendingAttachments.Count > 0;
             if (Working && !hasDraft) { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }
@@ -267,10 +267,10 @@ internal sealed partial class EditorWindow
         }
         if (_options.Engine is Engine.Codex or Engine.Claude)
         {
-            foreach (var (code, label) in new[] { ("", "自动"), ("low", "低"), ("medium", "中"), ("high", "高"), ("xhigh", "极高") })
+            foreach (var (code, label) in new[] { ("", Ui("自动")), ("low", Ui("低")), ("medium", "中"), ("high", Ui("高")), ("xhigh", Ui("极高")) })
             {
                 string mark = string.Equals(_options.Effort, code, StringComparison.OrdinalIgnoreCase) ? "✓ " : "   ";
-                items.Add(($"{mark}推理强度：{label}", () =>
+                items.Add((UiF($"{mark}推理强度：{label}"), () =>
                 {
                     _options = _options with { Effort = code };
                     SaveAIOptions(); RefreshChat();
@@ -282,7 +282,7 @@ internal sealed partial class EditorWindow
             if (eng == _options.Engine) continue;
             if (eng == Engine.Offline && !LocalLanguageModel.Available) continue;
             if (eng != Engine.Offline && ModelClient.Find(eng) == null) continue;
-            items.Add(("切换至 " + ModelClient.Name(eng), () =>
+            items.Add((Ui("切换至 ") + ModelClient.Name(eng), () =>
             {
                 string defModel = eng == Engine.Codex && codexEntries.Any(e => e.Slug == CodexCatalog.Luna) ? CodexCatalog.Luna
                     : eng == Engine.Claude ? "sonnet" : "";
@@ -291,7 +291,7 @@ internal sealed partial class EditorWindow
                 _approvedModel = null; SaveAIOptions(); RefreshChat();
             }));
         }
-        items.Add(("AI 设置…", () => _ = AISettings()));
+        items.Add((Ui("AI 设置…"), () => _ = AISettings()));
         Menu(anchor, items);
     }
 
@@ -316,7 +316,7 @@ internal sealed partial class EditorWindow
             }
             if (threads.Any(t => t.Id == _threadId))
             {
-                items.Add(("删除当前对话", () =>
+                items.Add((Ui("删除当前对话"), () =>
                 {
                     ConversationStore.DeleteThread(_threadKey, _threadId);
                     _threadId = Guid.NewGuid().ToString("N")[..12];
@@ -325,7 +325,7 @@ internal sealed partial class EditorWindow
                 }));
             }
         }
-        if (items.Count == 0) items.Add(("暂无历史对话", () => { }));
+        if (items.Count == 0) items.Add((Ui("暂无历史对话"), () => { }));
         Menu(anchor, items);
     }
 
@@ -348,7 +348,7 @@ internal sealed partial class EditorWindow
             }
             RefreshChat();
         }
-        catch (Exception ex) { Notify("无法添加附件。" + ex.Message); }
+        catch (Exception ex) { Notify(Ui("无法添加附件。") + ex.Message); }
         finally { _dialog = false; }
     }
 
@@ -358,7 +358,7 @@ internal sealed partial class EditorWindow
         try
         {
             var data = Clipboard.GetContent();
-            if (!data.Contains(StandardDataFormats.Bitmap)) { Notify("剪贴板中没有图片。"); return; }
+            if (!data.Contains(StandardDataFormats.Bitmap)) { Notify(Ui("剪贴板中没有图片。")); return; }
             var refStream = await data.GetBitmapAsync();
             using var stream = await refStream.OpenReadAsync();
             string dir = Path.Combine(AppStorage.Home, "Clipboard");
@@ -377,25 +377,25 @@ internal sealed partial class EditorWindow
                     decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
                 await encoder.FlushAsync();
             }
-            _pendingAttachments.Add(new($"参考图 {_pendingAttachments.Count + 1}.png", path, true));
+            _pendingAttachments.Add(new(UiF($"参考图 {_pendingAttachments.Count + 1}.png"), path, true));
             RefreshChat();
         }
-        catch (Exception ex) { Notify("无法粘贴参考图。" + ex.Message); }
+        catch (Exception ex) { Notify(Ui("无法粘贴参考图。") + ex.Message); }
     }
 
     private IEnumerable<(string Label, Action Action)> QuickActions()
     {
-        yield return ("自动识别字幕", () => _ = Recognize());
-        yield return ("去停顿与重复", () => _ = SmartCut());
-        yield return ("生成中英双语字幕", () => _ = TranslateAll("英语"));
-        yield return ("生成中文翻译", () => _ = TranslateAll("简体中文"));
-        yield return ("标出口误建议", () => _instruction.Text = "找出重录和重复的内容，保留最后一遍。");
-        yield return ("改成竖屏视频", () => _instruction.Text = "把画布调整为竖屏，加一个简短的中文开场标题。");
-        yield return ("聚焦选中片段", () => _instruction.Text = "把选中的画面平滑放大到 160%，焦点在中心。");
-        yield return ("附加参考图或文本文件…", () => _ = PickAttachmentsAsync());
-        yield return ("粘贴剪贴板图片作为参考", () => _ = PasteAttachmentImageAsync());
-        yield return ("连接外部助手  ·  MCP", () => _ = OpenEndpoint());
-        yield return ("AI 设置", () => _ = AISettings());
+        yield return (Ui("自动识别字幕"), () => _ = Recognize());
+        yield return (Ui("去停顿与重复"), () => _ = SmartCut());
+        yield return (Ui("生成中英双语字幕"), () => _ = TranslateAll(Ui("英语")));
+        yield return (Ui("生成中文翻译"), () => _ = TranslateAll(Ui("简体中文")));
+        yield return (Ui("标出口误建议"), () => _instruction.Text = Ui("找出重录和重复的内容，保留最后一遍。"));
+        yield return (Ui("改成竖屏视频"), () => _instruction.Text = Ui("把画布调整为竖屏，加一个简短的中文开场标题。"));
+        yield return (Ui("聚焦选中片段"), () => _instruction.Text = Ui("把选中的画面平滑放大到 160%，焦点在中心。"));
+        yield return (Ui("附加参考图或文本文件…"), () => _ = PickAttachmentsAsync());
+        yield return (Ui("粘贴剪贴板图片作为参考"), () => _ = PasteAttachmentImageAsync());
+        yield return (Ui("连接外部助手  ·  MCP"), () => _ = OpenEndpoint());
+        yield return (Ui("AI 设置"), () => _ = AISettings());
     }
 
     private void ResetConversation()
@@ -428,7 +428,7 @@ internal sealed partial class EditorWindow
         if (_closed || _shelf != Inspector.Assistant) return;
         _engine.Content = Copy(CodexCatalog.Label(_options) + "  ﹀", 11.4, Text, 590);
         _engine.IsEnabled = !Working;
-        _instruction.PlaceholderText = Working ? "补充说明，当前任务结束后自动发送…" : "告诉我你想怎么剪…";
+        _instruction.PlaceholderText = Working ? Ui("补充说明，当前任务结束后自动发送…") : Ui("告诉我你想怎么剪…");
         UpdateComposerButtons();
         _taskProgress.Visibility = Working ? Visibility.Visible : Visibility.Collapsed;
 
@@ -443,7 +443,7 @@ internal sealed partial class EditorWindow
             chip.BorderThickness = new Thickness(0.8);
             var row = Rail(4);
             row.Children.Add(Copy(att.IsImage ? "🖼 " + att.Name : att.Name, 10.5, Text, 530));
-            row.Children.Add(Glyph("\uE711", "移除附件", () => { _pendingAttachments.Remove(att); RefreshChat(); }, 9, 16, Sub));
+            row.Children.Add(Glyph("\uE711", Ui("移除附件"), () => { _pendingAttachments.Remove(att); RefreshChat(); }, 9, 16, Sub));
             chip.Child = row;
             _attachBar.Children.Add(chip);
         }
@@ -465,12 +465,12 @@ internal sealed partial class EditorWindow
                 var qTxt = Copy(_queuedPrompts[i].Text, 11.5, Text, 500);
                 qTxt.MaxLines = 1;
                 Put(qRow, qTxt);
-                Put(qRow, Glyph("\uE711", "取消排队", () => { _queuedPrompts.RemoveAt(idx); RefreshChat(); }, 9, 18, Sub), 1);
+                Put(qRow, Glyph("\uE711", Ui("取消排队"), () => { _queuedPrompts.RemoveAt(idx); RefreshChat(); }, 9, 18, Sub), 1);
                 qStack.Children.Add(qRow);
             }
             var qFoot = Matrix([-1, 0]);
-            Put(qFoot, Copy("当前任务结束后自动发送", 10.5, Sub));
-            if (Working) Put(qFoot, Word("立即打断并发送", "打断当前任务并发送排队消息", InterruptWithQueued, 0, height: 22, fill: Tint), 1);
+            Put(qFoot, Copy(Ui("当前任务结束后自动发送"), 10.5, Sub));
+            if (Working) Put(qFoot, Word(Ui("立即打断并发送"), Ui("打断当前任务并发送排队消息"), InterruptWithQueued, 0, height: 22, fill: Tint), 1);
             qStack.Children.Add(qFoot);
             qCard.Child = qStack;
             _queueBar.Children.Add(qCard);
@@ -480,11 +480,11 @@ internal sealed partial class EditorWindow
         if (_chatEntries.Count == 0)
         {
             var top = Rail(6); top.Margin = new Thickness(1, 6, 0, 2);
-            top.Children.Add(Mark("sparkle", 21, Blue)); top.Children.Add(Copy("AI 剪辑", 15, Text, 650));
+            top.Children.Add(Mark("sparkle", 21, Blue)); top.Children.Add(Copy(Ui("AI 剪辑"), 15, Text, 650));
             _conversation.Children.Add(top);
             _conversation.Children.Add(Tip(_options.Engine == Engine.Offline
-                ? "本机分析字幕、停顿和画面时序。先看建议，选好再应用。"
-                : "助手可查看素材信息、转写语音、剪辑和校对。一次撤销可还原整轮修改。"));
+                ? Ui("本机分析字幕、停顿和画面时序。先看建议，选好再应用。")
+                : Ui("助手可查看素材信息、转写语音、剪辑和校对。一次撤销可还原整轮修改。")));
             foreach (var (label, run) in QuickActions().Take(3))
                 _conversation.Children.Add(Labeled("sparkle", label, label, run, 0, 32, Text, Well, 15, 12));
         }
@@ -502,7 +502,7 @@ internal sealed partial class EditorWindow
                         var text = Tip(entry.Text); text.FontSize = 12.5; text.Foreground = ColorOf(Text); text.LineHeight = 19;
                         stack.Children.Add(text);
                         if (entry.Attachments is { Length: > 0 } atts)
-                            stack.Children.Add(Copy("附件：" + string.Join("、", atts), 10.5, Sub));
+                            stack.Children.Add(Copy(Ui("附件：") + string.Join("、", atts), 10.5, Sub));
                         box.Child = stack;
                         _conversation.Children.Add(box);
                         break;
@@ -518,12 +518,12 @@ internal sealed partial class EditorWindow
                         var foot = Matrix([-1, 22, 22]);
                         foot.Margin = new Thickness(0, 2, 0, 0);
                         Put(foot, Copy(entry.Meta ?? "", 11, Sub));
-                        Put(foot, Glyph("\uE8C8", "复制回复", () =>
+                        Put(foot, Glyph("\uE8C8", Ui("复制回复"), () =>
                         {
                             var dp = new DataPackage(); dp.SetText(entry.Text); Clipboard.SetContent(dp);
-                            Notify("已复制回复。");
+                            Notify(Ui("已复制回复。"));
                         }, 11, 20, Sub), 1);
-                        Put(foot, Glyph("\uE72C", "重试上一条", () => _ = RetryLastAssistantAsync(), 11, 20, Sub), 2);
+                        Put(foot, Glyph("\uE72C", Ui("重试上一条"), () => _ = RetryLastAssistantAsync(), 11, 20, Sub), 2);
                         stack.Children.Add(foot);
                         box.Child = stack;
                         _conversation.Children.Add(box);
@@ -540,17 +540,17 @@ internal sealed partial class EditorWindow
                         var head = Matrix([-1, 6, 0]);
                         Put(head, Copy("✓ " + entry.Text, 11.5, 0x166534u, 620));
                         if (_lastAI == Edit && ReferenceEquals(entry, _chatEntries.LastOrDefault(m => m.Role == "result")))
-                            Put(head, Word("撤销", "撤销本轮 AI 编辑", () => { History(false); _lastAI = null; RefreshChat(); }, 42, height: 22, fill: White), 2);
+                            Put(head, Word(Ui("撤销"), Ui("撤销本轮 AI 编辑"), () => { History(false); _lastAI = null; RefreshChat(); }, 42, height: 22, fill: White), 2);
                         stack.Children.Add(head);
                         if (entry.Changes is { Length: > 0 } changes)
                         {
                             foreach (var line in changes.Take(5))
                                 stack.Children.Add(Copy("  · " + line, 11, 0x1F4D34u));
                             if (changes.Length > 5)
-                                stack.Children.Add(Copy($"  …共 {changes.Length} 项改动", 10.5, Sub));
+                                stack.Children.Add(Copy(UiF($"  …共 {changes.Length} 项改动"), 10.5, Sub));
                         }
                         if (entry.Steps is { Length: > 0 } steps)
-                            stack.Children.Add(Copy($"已完成 {steps.Length} 步工具调用", 10.5, Sub));
+                            stack.Children.Add(Copy(UiF($"已完成 {steps.Length} 步工具调用"), 10.5, Sub));
                         box.Child = stack;
                         _conversation.Children.Add(box);
                         break;
@@ -583,53 +583,53 @@ internal sealed partial class EditorWindow
     {
         if (Working)
         {
-            column.Children.Add(Tip("助手正在本轮时间线上工作。可随时停止。"));
+            column.Children.Add(Tip(Ui("助手正在本轮时间线上工作。可随时停止。")));
             foreach (var step in _runs.TakeLast(9)) column.Children.Add(Copy("  ·   " + step, 11.5, Sub));
-            column.Children.Add(Word("停止", "停止助手", () => { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }, 0, fill: Well));
+            column.Children.Add(Word(Ui("停止"), Ui("停止助手"), () => { _assistantStop?.Cancel(); _voiceStop?.Cancel(); }, 0, fill: Well));
             return;
         }
         if (_lastAI == Edit)
-            column.Children.Add(Word("撤销本轮", "撤销本轮 AI 编辑", () => { History(false); _lastAI = null; }, 0, "\uE7A7", fill: Tint));
+            column.Children.Add(Word(Ui("撤销本轮"), Ui("撤销本轮 AI 编辑"), () => { History(false); _lastAI = null; }, 0, "\uE7A7", fill: Tint));
         if (_turnPreview is { } turn)
         {
-            column.Children.Add(SectionLabel("本轮结果"));
+            column.Children.Add(SectionLabel(Ui("本轮结果")));
             column.Children.Add(Copy(Stamp(Edit.Duration, true) + "    →    " + Stamp(turn.Tools.Draft.State.Duration, true), 13, Blue, 580));
-            column.Children.Add(Word("应用本轮", "一次提交本轮改动", () => _ = AcceptTurn(false), 0, null, true, 32));
-            Pair(column, "预览成片", "放弃", () => _ = AcceptTurn(true), DropPlan);
+            column.Children.Add(Word(Ui("应用本轮"), Ui("一次提交本轮改动"), () => _ = AcceptTurn(false), 0, null, true, 32));
+            Pair(column, Ui("预览成片"), Ui("放弃"), () => _ = AcceptTurn(true), DropPlan);
             foreach (var step in turn.Tools.Draft.Activity.Take(40)) column.Children.Add(Tip(step));
             return;
         }
         if (_aiPlan == null)
         {
-            column.Children.Add(SectionLabel("工程概览"));
-            column.Children.Add(Copy($"{Stamp(Edit.Duration, true)}    ·    {Edit.Clips.Count} 段画面", 13, Text, 620));
-            column.Children.Add(Copy($"{Edit.Dialogue.Cues.Count} 句字幕    ·    {Edit.Layers.Count} 个图层", 12, Sub));
+            column.Children.Add(SectionLabel(Ui("工程概览")));
+            column.Children.Add(Copy(UiF($"{Stamp(Edit.Duration, true)}    ·    {Edit.Clips.Count} 段画面"), 13, Text, 620));
+            column.Children.Add(Copy(UiF($"{Edit.Dialogue.Cues.Count} 句字幕    ·    {Edit.Layers.Count} 个图层"), 12, Sub));
             column.Children.Add(Line());
-            column.Children.Add(Tip("可以说“剪掉开头两秒，去掉重复的一遍和长停顿”，或“改成竖屏，给开头加个标题”。"));
-            column.Children.Add(Word("设置助手", "AI 设置", () => _ = AISettings(), 0, fill: Well));
-            column.Children.Add(Word("连接外部助手", "复制仅本轮生效的 MCP 连接配置", () => _ = OpenEndpoint(), 0, fill: Well));
-            if (_runs.Count > 0) column.Children.Add(SectionLabel("本轮操作"));
+            column.Children.Add(Tip(Ui("可以说“剪掉开头两秒，去掉重复的一遍和长停顿”，或“改成竖屏，给开头加个标题”。")));
+            column.Children.Add(Word(Ui("设置助手"), Ui("AI 设置"), () => _ = AISettings(), 0, fill: Well));
+            column.Children.Add(Word(Ui("连接外部助手"), Ui("复制仅本轮生效的 MCP 连接配置"), () => _ = OpenEndpoint(), 0, fill: Well));
+            if (_runs.Count > 0) column.Children.Add(SectionLabel(Ui("本轮操作")));
             foreach (var step in _runs.TakeLast(12)) column.Children.Add(Copy("  ·   " + step, 11.5, Sub));
             return;
         }
         if (!ReferenceEquals(Edit, _aiPlan.Basis))
         {
-            column.Children.Add(Tip("时间线已更新。这份方案已过期，请重新生成。"));
-            column.Children.Add(Word("收起建议", "清除建议", DropPlan, 0, fill: Well)); return;
+            column.Children.Add(Tip(Ui("时间线已更新。这份方案已过期，请重新生成。")));
+            column.Children.Add(Word(Ui("收起建议"), Ui("清除建议"), DropPlan, 0, fill: Well)); return;
         }
         var list = _aiPlan.Changes;
         int count = _selectedSteps.Count(x => x);
         var cuts = EditProposal.Ranges(list.Where((x, i) => _selectedSteps[i]), Edit);
         long removed = cuts.Sum(x => x.Length);
-        column.Children.Add(Copy($"已选择 {count} / {list.Count} 项", 13, Text, 620));
-        if (removed > 0) column.Children.Add(Copy($"剪去 {removed / 90000d:F2} 秒    →    {Stamp(Edit.Duration - removed, true)}", 11.5, Blue, 550));
-        if (_offerTrack != null) column.Children.Add(Tip($"同时加入本机识别的 {_offerTrack.Cues.Count} 句字幕。"));
-        var apply = Word("应用本轮", "一次应用所选编辑", () => _ = ApplyAgent(false), 0, null, true, 32);
+        column.Children.Add(Copy(UiF($"已选择 {count} / {list.Count} 项"), 13, Text, 620));
+        if (removed > 0) column.Children.Add(Copy(UiF($"剪去 {removed / 90000d:F2} 秒    →    {Stamp(Edit.Duration - removed, true)}"), 11.5, Blue, 550));
+        if (_offerTrack != null) column.Children.Add(Tip(UiF($"同时加入本机识别的 {_offerTrack.Cues.Count} 句字幕。")));
+        var apply = Word(Ui("应用本轮"), Ui("一次应用所选编辑"), () => _ = ApplyAgent(false), 0, null, true, 32);
         Enable(apply, count != 0 || _offerTrack != null); column.Children.Add(apply);
-        Pair(column, "预览成片", "放弃", () => _ = ApplyAgent(true), DropPlan);
+        Pair(column, Ui("预览成片"), Ui("放弃"), () => _ = ApplyAgent(true), DropPlan);
         var head = Matrix([-1, 0]);
-        Put(head, Copy("编辑建议", 12.5, Text, 600));
-        Put(head, Word(count == list.Count ? "全不选" : "全选", "切换全部建议", () => { Array.Fill(_selectedSteps, count != list.Count); DrawInspector(); }, 66, height: 24), 1);
+        Put(head, Copy(Ui("编辑建议"), 12.5, Text, 600));
+        Put(head, Word(count == list.Count ? Ui("全不选") : Ui("全选"), Ui("切换全部建议"), () => { Array.Fill(_selectedSteps, count != list.Count); DrawInspector(); }, 66, height: 24), 1);
         column.Children.Add(head);
         for (int i = _reviewOffset; i < Math.Min(_reviewOffset + 30, list.Count); i++)
         {
@@ -638,10 +638,10 @@ internal sealed partial class EditorWindow
             var check = Put(row, new CheckBox { IsChecked = _selectedSteps[n], MinHeight = 25, MinWidth = 23, Width = 25, VerticalAlignment = VerticalAlignment.Center });
             check.Click += (_, _) => { _selectedSteps[n] = check.IsChecked == true; DrawInspector(); };
             var label = Put(row, Tip(item.Label), 1); label.Foreground = ColorOf(Text); label.MaxLines = 4;
-            Put(row, Glyph("play", "跳到建议位置", () => { PausePlayback(); Seek(item.Start); FollowCursor(true); }, 11, 21, Blue), 2);
+            Put(row, Glyph("play", Ui("跳到建议位置"), () => { PausePlayback(); Seek(item.Start); FollowCursor(true); }, 11, 21, Blue), 2);
             column.Children.Add(row);
         }
-        if (list.Count > 30) Pair(column, "上一页", "下一页", () => { _reviewOffset = Math.Max(0, _reviewOffset - 30); DrawInspector(); },
+        if (list.Count > 30) Pair(column, Ui("上一页"), Ui("下一页"), () => { _reviewOffset = Math.Max(0, _reviewOffset - 30); DrawInspector(); },
             () => { if (_reviewOffset + 30 < list.Count) _reviewOffset += 30; DrawInspector(); });
     }
 
@@ -662,35 +662,35 @@ internal sealed partial class EditorWindow
             await Task.Run(AgentLocator.Refresh);
             if(_closed)return;
             string[] Names()=>engines.Select(x=>x==Engine.Offline
-                ? (LocalLanguageModel.Available ? "本机 Qwen3  ·  已就绪（离线）" : "本机 Qwen3  ·  未下载（按需 1.06 GB）")
+                ? (LocalLanguageModel.Available ? Ui("本机 Qwen3  ·  已就绪（离线）") : Ui("本机 Qwen3  ·  未下载（按需 1.06 GB）"))
                 : ModelClient.Name(x)+(AgentLocator.Cli(x)?"  ·  "+AgentLocator.Status(x):"")).ToArray();
-            var provider = SelectBox("剪辑助手", Names(), Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
+            var provider = SelectBox(Ui("剪辑助手"), Names(), Math.Max(0, Array.IndexOf(engines, _options.Engine))); form.Children.Add(provider);
             var location=Matrix([-1,6,88]);
-            var custom=Put(location,new TextBox{MaxLength=1024,PlaceholderText="自动查找，或粘贴 CLI 的 .exe 路径",FontSize=12});
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(custom,"指定本机助手路径，留空自动查找");
-            var scan=Put(location,Word("重新识别","重新扫描本机助手，不发送请求",()=>{},88,fill:Well),2);
+            var custom=Put(location,new TextBox{MaxLength=1024,PlaceholderText=Ui("自动查找，或粘贴 CLI 的 .exe 路径"),FontSize=12});
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(custom,Ui("指定本机助手路径，留空自动查找"));
+            var scan=Put(location,Word(Ui("重新识别"),Ui("重新扫描本机助手，不发送请求"),()=>{},88,fill:Well),2);
             form.Children.Add(location);
             var details = Tip(""); form.Children.Add(details);
             bool requestQwen = false;
             ContentDialog? settingsDialog = null;
-            var qwenBtn = Word("按需下载 / 导入本机 Qwen3 (.gguf)", "下载国内镜像/官方源或导入本地 Qwen3-1.7B-Q4_K_M.gguf", () =>
+            var qwenBtn = Word(Ui("按需下载 / 导入本机 Qwen3 (.gguf)"), Ui("下载国内镜像/官方源或导入本地 Qwen3-1.7B-Q4_K_M.gguf"), () =>
             {
                 requestQwen = true;
                 settingsDialog?.Hide();
             }, 0, height: 30, fill: Tint);
             form.Children.Add(qwenBtn);
-            var model = new TextBox { Header = "模型名称", PlaceholderText = "留空使用 CLI 默认模型", Text = _options.Model, MaxLength = 120 };
-            var endpoint = new TextBox { Header = "兼容 OpenAI 的服务地址", Text = _options.Endpoint, MaxLength = 400 };
-            var key = new PasswordBox { Header = "API 密钥，仅本次进程使用", Password = _options.Key, MaxLength = 2048 };
+            var model = new TextBox { Header = Ui("模型名称"), PlaceholderText = Ui("留空使用 CLI 默认模型"), Text = _options.Model, MaxLength = 120 };
+            var endpoint = new TextBox { Header = Ui("兼容 OpenAI 的服务地址"), Text = _options.Endpoint, MaxLength = 400 };
+            var key = new PasswordBox { Header = Ui("API 密钥，仅本次进程使用"), Password = _options.Key, MaxLength = 2048 };
             form.Children.Add(model);
 
             var catalog = CodexCatalog.InstalledEntries();
             var picks = Matrix([-1, 6, -1]);
             string[] effortCodes = ["", "low", "medium", "high", "xhigh"];
-            var effortBox = SelectBox("推理强度", ["自动（CLI 默认）", "低  ·  更快", "中  ·  均衡", "高  ·  深入", "极高  ·  复杂创作"],
+            var effortBox = SelectBox(Ui("推理强度"), [Ui("自动（CLI 默认）"), Ui("低  ·  更快"), Ui("中  ·  均衡"), Ui("高  ·  深入"), Ui("极高  ·  复杂创作")],
                 Math.Max(0, Array.IndexOf(effortCodes, _options.Effort.ToLowerInvariant())));
 
-            Put(picks, Word("GPT-6-Luna", "使用 Codex 的 GPT-6-Luna", () =>
+            Put(picks, Word("GPT-6-Luna", Ui("使用 Codex 的 GPT-6-Luna"), () =>
             {
                 model.Text = CodexCatalog.Luna;
                 var hit = catalog.FirstOrDefault(e => e.Slug == CodexCatalog.Luna);
@@ -699,7 +699,7 @@ internal sealed partial class EditorWindow
             }, 0, height: 28, fill: Tint));
             IEnumerable<(string Label, Action Action)> AvailableModels()
             {
-                yield return ("CLI 默认模型", () => { model.Text = ""; effortBox.SelectedIndex = 0; });
+                yield return (Ui("CLI 默认模型"), () => { model.Text = ""; effortBox.SelectedIndex = 0; });
                 foreach (var entry in catalog.Where(m => m.Slug != CodexCatalog.Luna))
                 {
                     string lbl = string.IsNullOrEmpty(entry.Summary) ? entry.Name : $"{entry.Name}  ·  {entry.Summary[..Math.Min(18, entry.Summary.Length)]}";
@@ -712,7 +712,7 @@ internal sealed partial class EditorWindow
                 }
             }
             Button choose = null!;
-            choose = Put(picks, Word("其他模型  ﹀", "读取本机 Codex 的模型列表", () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
+            choose = Put(picks, Word(Ui("其他模型  ﹀"), Ui("读取本机 Codex 的模型列表"), () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
             form.Children.Add(picks);
 
             var claudePicks = Matrix([-1, 6, -1, 6, -1]);
@@ -728,7 +728,7 @@ internal sealed partial class EditorWindow
             form.Children.Add(claudePicks);
             form.Children.Add(effortBox);
             form.Children.Add(endpoint); form.Children.Add(key);
-            var modeSwitch = new CheckBox { Content = "应用前先看方案", IsChecked = _options.ReviewFirst };
+            var modeSwitch = new CheckBox { Content = Ui("应用前先看方案"), IsChecked = _options.ReviewFirst };
             form.Children.Add(modeSwitch);
 
             void Display()
@@ -742,17 +742,17 @@ internal sealed partial class EditorWindow
                 model.Visibility = mode is Engine.Offline or Engine.Dsh ? Visibility.Collapsed : Visibility.Visible;
                 location.Visibility=AgentLocator.Cli(mode)?Visibility.Visible:Visibility.Collapsed;
                 custom.Text=AgentLocator.Override(mode);
-                custom.PlaceholderText=AgentLocator.Locate(mode)?.PathHint??"粘贴 CLI 的 .exe 路径，留空自动查找";
+                custom.PlaceholderText=AgentLocator.Locate(mode)?.PathHint??Ui("粘贴 CLI 的 .exe 路径，留空自动查找");
                 ToolTipService.SetToolTip(custom,custom.PlaceholderText);
                 endpoint.Visibility = key.Visibility = mode == Engine.Compatible ? Visibility.Visible : Visibility.Collapsed;
                 details.Text = mode == Engine.Offline
                     ? (LocalLanguageModel.Available
-                        ? "本机 Qwen3 1.7B 已就绪。输入与字幕不离开本机，完全断网可用。"
-                        : "未安装本机 Qwen3 1.7B（约 1.06 GB）。可按需下载或导入本地 .gguf，也可直接选用 Codex CLI。")
-                    : mode == Engine.Compatible ? "请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。"
-                    : mode==Engine.Dsh?"使用 DeepSeek Harness 的 headless 配置和默认模型。需要 dsh 命令行，桌面版若未附带 CLI，请另行指定。"
-                    : mode==Engine.Antigravity?"需要 agy 命令行。仅安装 Antigravity 编辑器时，请先安装 CLI 或指定 agy.exe。"
-                    : "使用本机 CLI 登录状态。已找到程序不代表已登录。提交前需确认发送内容。";
+                        ? Ui("本机 Qwen3 1.7B 已就绪。输入与字幕不离开本机，完全断网可用。")
+                        : Ui("未安装本机 Qwen3 1.7B（约 1.06 GB）。可按需下载或导入本地 .gguf，也可直接选用 Codex CLI。"))
+                    : mode == Engine.Compatible ? Ui("请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。")
+                    : mode==Engine.Dsh?Ui("使用 DeepSeek Harness 的 headless 配置和默认模型。需要 dsh 命令行，桌面版若未附带 CLI，请另行指定。")
+                    : mode==Engine.Antigravity?Ui("需要 agy 命令行。仅安装 Antigravity 编辑器时，请先安装 CLI 或指定 agy.exe。")
+                    : Ui("使用本机 CLI 登录状态。已找到程序不代表已登录。提交前需确认发送内容。");
             }
             bool scanning=false;
             scan.Click+=async (_,_) =>
@@ -768,7 +768,7 @@ internal sealed partial class EditorWindow
                     provider.ItemsSource=Names();provider.SelectedIndex=before;
                     Display();custom.Text=entered;
                 }
-                catch(Exception){details.Text="识别未完成，请指定本机 CLI 路径。";}
+                catch(Exception){details.Text=Ui("识别未完成，请指定本机 CLI 路径。");}
                 finally{scanning=false;scan.IsEnabled=true;}
             };
             provider.SelectionChanged += (_, _) =>
@@ -781,7 +781,7 @@ internal sealed partial class EditorWindow
                 else { model.Text = ""; effortBox.SelectedIndex = 0; }
             };
             Display();
-            settingsDialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "AI 设置", Content = new ScrollViewer { Content = form, MaxHeight = 490 }, PrimaryButtonText = "保存", CloseButtonText = "取消" };
+            settingsDialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("AI 设置"), Content = new ScrollViewer { Content = form, MaxHeight = 490 }, PrimaryButtonText = Ui("保存"), CloseButtonText = Ui("取消") };
             var result = await settingsDialog.ShowAsync();
             if (requestQwen)
             {
@@ -803,12 +803,12 @@ internal sealed partial class EditorWindow
             else if (selected == Engine.Compatible)
             {
                 ModelClient.Endpoint(endpoint.Text);
-                if (string.IsNullOrWhiteSpace(model.Text)) throw new InvalidDataException("请填写本机或远端服务的模型名。");
+                if (string.IsNullOrWhiteSpace(model.Text)) throw new InvalidDataException(Ui("请填写本机或远端服务的模型名。"));
             }
             else
             {
                 if(custom.Text.Trim()!=AgentLocator.Override(selected))AgentLocator.SetOverride(selected,custom.Text);
-                if(ModelClient.Find(selected)==null)throw new InvalidDataException("未找到对应的 CLI。请重新识别或指定程序路径。");
+                if(ModelClient.Find(selected)==null)throw new InvalidDataException(Ui("未找到对应的 CLI。请重新识别或指定程序路径。"));
             }
             string pickedEffort = selected is Engine.Codex or Engine.Claude ? effortCodes[Math.Clamp(effortBox.SelectedIndex, 0, effortCodes.Length - 1)] : "";
             _options = new(selected, model.Text.Trim(), endpoint.Text.Trim(), selected == Engine.Compatible ? key.Password : "", modeSwitch.IsChecked == true, pickedEffort);

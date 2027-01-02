@@ -18,6 +18,7 @@ internal sealed class ExportCanvas : IDisposable
     internal int MainPreroll=>_base?.Preroll??0;
     private readonly ID3D11DeviceContext _context;
     private OverlayBatch? _draw;
+    private TitleBatch? _titles;
     private ID3D11Texture2D? _canvas;
     private readonly List<int> _lastVisible = [];
     private ClipText? _lastTitle;
@@ -92,7 +93,7 @@ internal sealed class ExportCanvas : IDisposable
     {
         if (_tiles.TryGetValue(key,out var hit)) return hit;
         var frame=create();
-        while (_tiles.Count>0 && (_tiles.Count>=24 || _tileBytes+frame.Bgra.Length>32*1024*1024))
+        while (_tiles.Count>0 && (_tiles.Count>=(_keys.Count>0?54:24) || _tileBytes+frame.Bgra.Length>32*1024*1024))
         {
             var victim=_tiles.First();
             _tiles.Remove(victim.Key);
@@ -104,6 +105,7 @@ internal sealed class ExportCanvas : IDisposable
         return _tiles[key]=tile;
     }
 
+    private CanvasLook? _painted;
     private void MainPlane(PreviewRun run,FrameRect box)
     {
         if (ReferenceEquals(run,_run)) return;
@@ -126,14 +128,20 @@ internal sealed class ExportCanvas : IDisposable
             _effect.InitializeDevice(dxgi);
         }
         _run=run;
+        var style=run.Layout??_scene.Look;
+        if(_painted!=style)
+        {
+            _painted=style;
+            _ramp?.Dispose();_ramp=null;_border?.Dispose();_border=null;_decorated=default;
+        }
         if (_bounds!=box && _ramp==null)
         {
-            var colors=EditorMedia.Swatches[_scene.Look.Background];
+            var colors=EditorMedia.Swatches[style.Background];
             _ramp=Upload(EditorMedia.Ramp(_size.Width,_size.Height,colors.Start,colors.End),_bounds);
         }
-        if (_scene.Look.Decorated && box!=_decorated)
+        if (style.Decorated && box!=_decorated)
         {
-            var path=FrameDecoration.Get(_scene.Look,_size,box).GetAwaiter().GetResult().Path;
+            var path=FrameDecoration.Get(style,_size,box).GetAwaiter().GetResult().Path;
             _border?.Dispose(); _border=null;
             _border=Upload(PausedVideo.Pixels(path,_size.Width,_size.Height).GetAwaiter().GetResult(),_bounds);
             _decorated=box;
@@ -211,7 +219,7 @@ internal sealed class ExportCanvas : IDisposable
         foreach (int index in _visible)
         {
             var item=_scene.Items[index];
-            if (item.Clip.Animation!=null) return false;
+            if (item.Clip.Animation!=null||item.Clip.Portrait?.Moves?.Length>0) return false;
             if (item.Video==null || _copies.Contains(index)) continue;
             if (!_angles.TryGetValue(item.Plane,out var plane) || !plane.Holds(item.At(tick))) return false;
         }
@@ -292,7 +300,7 @@ internal sealed class ExportCanvas : IDisposable
                 var layer=_copies.Contains(index)?_base:_angles[item.Plane];
                 if (layer.Planar!=null) ++PlanarDraws;
                 if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
-                _draw!.Video(_context,layer.Planar?.Luma??layer.Picture,item,_size,zoom??1,layer.Planar,layer.PresentationTime);
+                _draw!.Video(_context,layer.Planar?.Luma??layer.Picture,item,_size,zoom??1,layer.Planar,layer.PresentationTime,tick);
                 continue;
             }
             var tile=Cached((item.Path,item.Rect.Width,item.Rect.Height),()=>new CaptionFrame(item.Rect,
@@ -322,6 +330,11 @@ internal sealed class ExportCanvas : IDisposable
         foreach (var i in _activeCards)
         {
             var item=_cards[i];
+            if(item.Card?.Art!=null)
+            {
+                (_titles??=new()).Paint(_gpu,_context,_draw!,item,tick,_size);
+                continue;
+            }
             int target=Math.Max(600,_size.Width*item.Scale/100);
             var tile=Cached((item.Card!,target),()=>CaptionRenderer.DrawCard(item.Card!,target));
             var pose=CaptionRenderer.CardPose(item,tick,_size);
@@ -337,21 +350,11 @@ internal sealed class ExportCanvas : IDisposable
             _draw!.Paint(tile.Bitmap,pose.Box,pose.Opacity);
         }
         if (_key>=_keys.Count || _keys[_key].Start>tick) return;
-        var win=_keys[_key];
+        if(KeyboardHintTrack.Evaluate(_keys[_key],tick) is not {} hint)return;
         var look=_edit.Keys;
-        var pill=Cached(win.Activity,()=>
-        {
-            var (mods,key)=KeyboardHintTrack.Labels(win.Activity);
-            var frame=KeyboardHintRenderer.DrawPill(mods,key,look,_size);
-            var b=frame.Bgra;
-            for(int i=0;i<b.Length;i+=4)
-                for(int color=0;color<3;color++)b[i+color]=(byte)((b[i+color]*b[i+3]+127)/255);
-            return frame;
-        });
-        bool caption=_edit.Dialogue.Visible && _edit.Dialogue.Cues.Any(c=>c.Start<win.End && c.End>win.Start);
-        int x=(int)Math.Max(8,_size.Width*.96-pill.Box.Width);
-        int y=(int)Math.Max(8,_size.Height*(caption?.81:.95)-pill.Box.Height);
-        _draw!.Paint(pill.Bitmap,pill.Box with { X=x,Y=y },look.Opacity/100d);
+        var pill=Cached((hint.Activity,hint.TypingPose),()=>KeyboardHintRenderer.DrawPill(hint.Activity,look,_size,hint.TypingPose,true));
+        var box=KeyboardHintTrack.Placement(_size,pill.Box.Width,pill.Box.Height,hint.Visibility);
+        _draw!.Paint(pill.Bitmap,box,hint.Visibility*look.Opacity/100d);
     }
 
     public void Dispose()
@@ -363,6 +366,6 @@ internal sealed class ExportCanvas : IDisposable
         _base?.Dispose(); _effect?.Release();
         _image?.Dispose(); _processed?.Dispose();
         _canvas?.Dispose();
-        _draw?.Dispose();
+        _titles?.Dispose();_draw?.Dispose();
     }
 }

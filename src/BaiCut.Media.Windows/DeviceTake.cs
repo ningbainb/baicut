@@ -13,6 +13,8 @@ public sealed class DeviceTake : IAsyncDisposable
     private readonly MediaCapture _device = new();
     private EventWaitHandle? _captureMarker;
     private CameraRate? _rate;
+    private ProductionCapture.CameraPipe? _maker;
+    public int DroppedFrames=>_maker?.Dropped??0;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _path;
     private bool _recording, _paused, _disposed, _created,_withMicrophone;
@@ -26,24 +28,36 @@ public sealed class DeviceTake : IAsyncDisposable
         Directory.CreateDirectory(folder);
         _device.Failed += (_, e) => Failure = e.Message;
         _device.RecordLimitationExceeded += _ => Failure = "设备已达到录制时长限制。";
+        bool production=camera&&codec==CaptureCodec.ProRes422;
         var request = new MediaCaptureInitializationSettings
         {
-            StreamingCaptureMode = camera ? (microphone ? StreamingCaptureMode.AudioAndVideo : StreamingCaptureMode.Video) : StreamingCaptureMode.Audio
+            MemoryPreference=production?MediaCaptureMemoryPreference.Cpu:MediaCaptureMemoryPreference.Auto,
+            StreamingCaptureMode = camera ? (microphone&&!production ? StreamingCaptureMode.AudioAndVideo : StreamingCaptureMode.Video) : StreamingCaptureMode.Audio
         };
         if (camera && !string.IsNullOrEmpty(videoId)) request.VideoDeviceId = videoId;
-        if (microphone && !string.IsNullOrEmpty(audioId)) request.AudioDeviceId = audioId;
+        if (microphone && !production && !string.IsNullOrEmpty(audioId)) request.AudioDeviceId = audioId;
         await _device.InitializeAsync(request);
         if (_disposed) throw new ObjectDisposedException(nameof(DeviceTake));
         if (canceled?.Invoke() == true) throw new OperationCanceledException();
-        if(camera && mirror)
+        if(camera && mirror && !production)
         {
             var effect=new VideoTransformEffectDefinition{Mirror=MediaMirroringOptions.Horizontal};
             await _device.AddVideoEffectAsync(effect,MediaStreamType.VideoRecord);
         }
         string tag = camera ? "摄像头" : "旁白";
-        string extension = camera ? ".mp4" : ".m4a";
+        string extension = production ? ".mov" : camera ? ".mp4" : ".m4a";
         _path = Path.Combine(folder, $"BaiCut {tag} {DateTime.Now:yyyy-MM-dd HH-mm-ss}-{Guid.NewGuid().ToString("N")[..8]}{extension}");
         using (File.Open(_path, FileMode.CreateNew, FileAccess.Write)) { _created = true; }
+        if(production)
+        {
+            var config=new RecordingOptions(folder,30,fullHd?1080:720,Cursor:false,Microphone:microphone)
+                {Codec=codec,MicrophoneId=audioId};
+            if(preferRate)_rate=CameraRate.Acquire(_device.VideoDeviceController);
+            _captureMarker=CaptureActivity.Announce();
+            _maker=await ProductionCapture.CameraPipe.Record(_device,_path,config,mirror,message=>Failure=message,canceled);
+            _withMicrophone=microphone;_recording=true;
+            return;
+        }
         var file = await StorageFile.GetFileFromPathAsync(_path);
         var quality=fullHd?VideoEncodingQuality.HD1080p:VideoEncodingQuality.HD720p;
         var profile=!camera?MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High):
@@ -69,6 +83,7 @@ public sealed class DeviceTake : IAsyncDisposable
     public Task FollowPrompt(bool chinese,Func<int> revision,Action<string> heard,CancellationToken token)
     {
         if(!_recording || _disposed || !_withMicrophone)throw new InvalidOperationException("录音未开启");
+        if(_maker!=null)return _maker.Follow(chinese,revision,heard,token);
         string input=_device.MediaCaptureSettings.AudioDeviceId;
         return Task.Run(()=>SpeechReader.FollowPrompt(PrompterAudio.Read(input,revision),chinese,heard,token,revision),token);
     }
@@ -85,7 +100,8 @@ public sealed class DeviceTake : IAsyncDisposable
         try
         {
             if (!_recording || _disposed || paused == _paused) return;
-            if (paused) await _device.PauseRecordAsync(MediaCapturePauseBehavior.RetainHardwareResources);
+            if(_maker!=null)_maker.Pause(paused,RecordingSession.Now);
+            else if (paused) await _device.PauseRecordAsync(MediaCapturePauseBehavior.RetainHardwareResources);
             else await _device.ResumeRecordAsync();
             _paused = paused;
         }
@@ -101,7 +117,12 @@ public sealed class DeviceTake : IAsyncDisposable
             if (_disposed) return null;
             try
             {
-                if (_recording) { _recording = false; await _device.StopRecordAsync(); }
+                if (_recording)
+                {
+                    _recording=false;
+                    if(_maker!=null)await _maker.DisposeAsync();
+                    else await _device.StopRecordAsync();
+                }
             }
             finally
             {

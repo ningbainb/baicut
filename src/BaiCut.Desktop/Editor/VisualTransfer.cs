@@ -16,7 +16,7 @@ internal sealed partial class EditorWindow
     {
         if(!CanTransfer(action))
         {
-            Notify(_transferring?"正在准备跨轨素材。":"请先解锁画面轨和需要联动的字幕轨。");
+            Notify(_transferring?Ui("正在准备跨轨素材。"):Ui("请先解锁画面轨和需要联动的字幕轨。"));
             return false;
         }
         var session=_session!;
@@ -40,7 +40,7 @@ internal sealed partial class EditorWindow
                     if(down ? clip.Id!=id : state.At(i)>=end || state.At(i)+clip.Length<=begin)continue;
                     if(!EditSession.CanLower(clip))
                     {
-                        Notify("这段画面包含局部效果。为保护遮挡区域，请先导出这一段再作为画中画使用。");
+                        Notify(Ui("这段画面包含局部效果。为保护遮挡区域，请先导出这一段再作为画中画使用。"));
                         return false;
                     }
                     if(lower.ContainsKey(clip.SourceId))continue;
@@ -62,7 +62,7 @@ internal sealed partial class EditorWindow
                 main=_assets.Values.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Path,track.Source));
                 if(main==null)
                 {
-                    if(_assets.Count>=512){Notify("主轨素材已达工程上限。");return false;}
+                    if(_assets.Count>=512){Notify(Ui("主轨素材已达工程上限。"));return false;}
                     main=await VideoAsset.Load(track.Source);
                 }
             }
@@ -77,8 +77,8 @@ internal sealed partial class EditorWindow
             };
             if(!applied)
             {
-                Notify(action==TrackAction.MoveInset ? "合拢后没有足够空间放下这段视频，可以复制到画中画。" :
-                    "无法完整放入该片段，请检查素材时长或工程轨道数量。");
+                Notify(action==TrackAction.MoveInset ? Ui("合拢后没有足够空间放下这段视频，可以复制到画中画。") :
+                    Ui("无法完整放入该片段，请检查素材时长或工程轨道数量。"));
                 return false;
             }
             foreach(var pair in fresh)_tracks.Add(pair.Key,pair.Value);
@@ -104,14 +104,14 @@ internal sealed partial class EditorWindow
             if(added){ReadFocus(main!);StartThumbnails(main!);}
             Notify(action switch
             {
-                TrackAction.CopyInset=>"已在原位置复制画中画，副本默认静音。",
-                TrackAction.MoveInset=>"已移到画中画，主轨已合拢。",
-                TrackAction.Swap=>"已互换画面，时间线总时长不变。",
-                _=>"已插入主轨，后续片段随之顺延。"
+                TrackAction.CopyInset=>Ui("已在原位置复制画中画，副本默认静音。"),
+                TrackAction.MoveInset=>Ui("已移到画中画，主轨已合拢。"),
+                TrackAction.Swap=>Ui("已互换画面，时间线总时长不变。"),
+                _=>Ui("已插入主轨，后续片段随之顺延。")
             });
             return true;
         }
-        catch(Exception ex){Notify("跨轨编辑未完成。"+ex.Message);return false;}
+        catch(Exception ex){Notify(Ui("跨轨编辑未完成。")+ex.Message);return false;}
         finally{_transferring=false;}
     }
 }

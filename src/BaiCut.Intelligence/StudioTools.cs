@@ -102,9 +102,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
     public async Task<object> Call(string name, JsonElement p, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var tool = Catalog.FirstOrDefault(t => t.Name == name) ?? throw new InvalidDataException("未知工具。");
-        if (p.ValueKind != JsonValueKind.Object || p.EnumerateObject().Any(x => !tool.Properties.ContainsKey(x.Name)) ||
-            tool.Required.Any(x => !p.TryGetProperty(x, out _))) throw new InvalidDataException("请按工具说明补全参数。");
+        var tool = ValidateRequest(name,p);
         var state = draft.State;
         var revision = draft.Revision;
         var lines = state.Dialogue.Cues;
@@ -112,9 +110,9 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         if (writing)
         {
             draft.Check(p.GetProperty("revision").GetString() ?? "");
-            if (LockVideo && name is not ("timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "subtitles_align_to_speech" or "subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
+            if (LockVideo && name is not ("title_place" or "video_export" or "timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "subtitles_align_to_speech" or "subtitles_style" or "subtitles_set" or "subtitles_set_from_words" or "subtitles_update_text" or "settings_set" or "layer_update"))
                 throw new InvalidOperationException("画面轨已锁定。");
-            if (LockCaptions && name is not ("timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "pointer_update" or "settings_set" or "layer_update" or "zoom_add" or "motion3d_add" or "highlight_add"))
+            if (LockCaptions && name is not ("title_place" or "video_export" or "timeline_add_sticker" or "timeline_add_audio" or "timeline_add_video" or "sound_create" or "pointer_update" or "settings_set" or "layer_update" or "zoom_add" or "motion3d_add" or "highlight_add"))
                 throw new InvalidOperationException("字幕轨已锁定。");
         }
         Progress?.Invoke(Activity(name));
@@ -148,8 +146,17 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
         int offset = Math.Clamp(Int("offset", 0), 0, 1000000), count = Math.Clamp(Int("count", 60), 1, 100);
         var look = state.Look;
         var style = state.Dialogue.Style;
+        if(IsWorkspaceTool(name))
+            return Workspace!=null?await Workspace(name,p,token):throw new InvalidOperationException("当前未连接应用控制会话。");
+        if(name is "title_list" or "title_read" or "title_create" or "title_place" or "sticker_list"||
+           name=="timeline_add_sticker"&&p.TryGetProperty("stickerId",out _))
+            return await DesignTool(name,p,token);
         switch (name)
         {
+            case "video_export":
+            case "video_export_status":
+            case "video_export_cancel":
+                return Video!=null?await Video(state,name,p,token):throw new InvalidOperationException("未连接视频导出窗口。");
             case "audio_export":
                 if (ExportAudio == null) throw new InvalidOperationException("当前没有可用的导出窗口。");
                 await ExportAudio(state,token);
@@ -237,8 +244,11 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         layer.Left,
                         layer.Top,
                         layer.Opacity,
-                        card,
-                        html = card.ToHtml()
+                        // A title can embed private media. Only expose text and public
+                        // controls to the agent. Avoid creating lossy replacement HTML.
+                        card = card with { Art = null },
+                        html = card.Art?.Layers.Any(n=>n.Png!=null)==true ? null : card.ToHtml(),
+                        hasArtwork = card.Art != null
                     };
                 }
             case "html_create":
@@ -249,6 +259,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     var layer = add ? new LayerClip(Guid.NewGuid(), LayerType.Motion, 0, 0, 0, 0, 24, 27, 41) : state.Layers[Index(state.Layers.Count)];
                     if (!add && layer.Card == null) throw new InvalidDataException("只能修改动效图层。");
                     var card = p.TryGetProperty("html", out _) ? MotionCard.Import(Str("html")) : layer.Card ?? new MotionCard("01", "", "");
+                    if(add&&card.Art!=null)layer=layer with{Scale=100,Left=50,Top=50};
                     uint Color(string name, uint fallback)
                     {
                         string hex = Str(name, fallback.ToString("X6")).TrimStart('#');
@@ -270,6 +281,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         Fill = Color("fill", card.Fill),
                         Intro = Enum.Parse<CardIntro>(Str("intro", card.Intro.ToString()), true)
                     };
+                    if(card.Art!=null&&p.TryGetProperty("title",out _))card=card.Retitle(card.Title);
                     card.Validate();
                     var next = layer with
                     {
@@ -391,7 +403,7 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                         l.Top,
                         l.Scale, l.Framing,
                         l.Opacity,
-                        card = l.Card
+                        card = l.Card is {} card ? card with { Art = null } : null
                     }),
                     markers = Marks(state).Order().Skip(offset).Take(count).Select(Sec),
                     subtitles = lines.Count
@@ -872,6 +884,10 @@ public sealed partial class StudioTools(AgentDraft draft, long cursor, PauseRule
                     var curSound = state.Sounds;
                     var nextSound = curSound with
                     {
+                        Adaptive=Bool("adaptive",curSound.Adaptive),
+                        Typing=Enum.TryParse<TypingVoice>(Str("typingVoice",curSound.Typing.ToString()),true,out var typing)?typing:
+                            throw new InvalidDataException("请检查打字声音色。"),
+                        TypingVolume=Int("typingVolume",p.TryGetProperty("typingVoice",out _)?38:curSound.TypingVolume),
                         MotionEnabled = Bool("motionSounds", curSound.MotionEnabled),
                         ClickEnabled = Bool("clickSounds", curSound.ClickEnabled),
                         MotionVoice = p.TryGetProperty("motionVoice", out _) ? Str("motionVoice").ToLowerInvariant() switch

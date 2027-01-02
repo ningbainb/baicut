@@ -17,32 +17,41 @@ internal sealed class PointerSampler : IAsyncDisposable
     internal bool RecentShortcut=>_signal is { } light && Environment.TickCount64-Interlocked.Read(ref light.At)<360;
     public IReadOnlyList<KeyboardEvent> Keys { get { lock (_keys) return _keys.ToArray(); } }
 
-    internal static PointerSampler Start(RecordingSession capture, SourceChoice source, FrameRect? crop, bool trackShortcuts = false)
+    internal static PointerSampler Start(RecordingSession capture, SourceChoice source, FrameRect? crop, bool trackShortcuts = false,bool typing=false)
     {
         bool left = true, right = true;
         KeyboardActivity lastShortcut = 0;
         var signal=new Light{At=-1000};
-        List<KeyboardEvent>? shortcutSink = trackShortcuts ? [] : null;
+        List<KeyboardEvent>? shortcutSink = trackShortcuts||typing ? [] : null;
+        var rhythm=typing?new Native.TypingPulse(source,crop):null;
         PointerSample? Read()
         {
             if (capture.PointerTime() is not { } now)
             {
                 left = right = true;
-                lastShortcut = 0;
+                lastShortcut = 0;rhythm?.Reset();
                 return null;
             }
             if (shortcutSink != null)
             {
-                if (Native.TryReadSafeShortcut(source, crop, out var act))
+                if (trackShortcuts&&Native.TryReadSafeShortcut(source, crop, out var act))
                 {
-                    if (act != lastShortcut && shortcutSink.Count < 4000)
+                    if (act != lastShortcut && shortcutSink.Count < 96000)
                     {
                         shortcutSink.Add(new KeyboardEvent(now, act));
                         Interlocked.Exchange(ref signal.At,Environment.TickCount64);
                     }
                     lastShortcut = act;
                 }
-                else lastShortcut = 0;
+                else
+                {
+                    lastShortcut=0;
+                    if(rhythm!=null&&shortcutSink.Count<96000&&rhythm.Moved(now))
+                    {
+                        shortcutSink.Add(new(now,KeyboardActivity.Typing));
+                        Interlocked.Exchange(ref signal.At,Environment.TickCount64);
+                    }
+                }
             }
             bool down = Native.PrimaryButtonDown(), other = Native.RightButtonDown();
             bool pressed = down && !left || other && !right;

@@ -171,14 +171,14 @@ internal static partial class AppUpdates
     private static bool _setupStarted;
     internal static string? StartSetup(string path, Func<string?> block, bool onExit=false)
     {
-        if (_setupStarted)return "安装程序已经启动。";
-        if (Program.Inspect != null) return "诊断模式不会启动安装程序。";
-        if (AppStorage.Portable || !Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase))return "便携版仅支持解压到新目录。";
-        if (EditorMedia.RecordingActive || Exporting)return "请先停止录制和导出。";
+        if (_setupStarted)return Ui("安装程序已经启动。");
+        if (Program.Inspect != null) return Ui("诊断模式不会启动安装程序。");
+        if (AppStorage.Portable || !Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase))return Ui("便携版仅支持解压到新目录。");
+        if (EditorMedia.RecordingActive || Exporting)return Ui("请先停止录制和导出。");
         if (block() is { } message) return message;
         string? folder = InstalledFolder();
         if (folder != null && OtherWindows(folder))
-            return "请先保存并退出其他 BaiCut 窗口，再点安装。";
+            return Ui("请先保存并退出其他 BaiCut 窗口，再点安装。");
         var start = new ProcessStartInfo(path)
         {
             UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!
@@ -192,10 +192,10 @@ internal static partial class AppUpdates
                 foreach(var option in new[]{"/S","/NOSTART","/NODESKTOP","/NOSTARTMENU"})start.ArgumentList.Add(option);
             }
         }
-        else if(onExit)return "只能在已安装的程序目录自动升级。";
+        else if(onExit)return Ui("只能在已安装的程序目录自动升级。");
         // Interactive setup preserves the user's directory and shortcut choices.
         using var setup = Process.Start(start);
-        if (setup == null) return "安装程序未启动，请重试。";
+        if (setup == null) return Ui("安装程序未启动，请重试。");
         _setupStarted=true;
         if (Program.Editing && folder != null) Environment.ExitCode = UpdatingExitCode;
         return null;

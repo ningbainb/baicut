@@ -90,12 +90,12 @@ internal sealed partial class RecorderWindow
                 panel.Children.Add(b);
                 return b;
             }
-            _up=Tool(left,"memo-up","上一行",()=>MoveCue(-1));
-            _down=Tool(left,"memo-down","下一行",()=>MoveCue(1));
-            _auto=Tool(left,"play","定速翻行",ToggleTimed);
-            _listen=Tool(right,"mic","开启语音跟行",()=>{_autoLine.Stop();ToggleVoice();UpdateCard(false);});
-            _pen=Tool(right,"memo-edit","编辑稿件",EditCard);
-            Tool(right,"close","收起提词器",_owner.TogglePrompt);
+            _up=Tool(left,"memo-up",Ui("上一行"),()=>MoveCue(-1));
+            _down=Tool(left,"memo-down",Ui("下一行"),()=>MoveCue(1));
+            _auto=Tool(left,"play",Ui("定速翻行"),ToggleTimed);
+            _listen=Tool(right,"mic",Ui("开启语音跟行"),()=>{_autoLine.Stop();ToggleVoice();UpdateCard(false);});
+            _pen=Tool(right,"memo-edit",Ui("编辑稿件"),EditCard);
+            Tool(right,"close",Ui("收起提词器"),_owner.TogglePrompt);
             _card.PointerEntered+=(_,_)=>{_hover=true;ControlAlpha();};
             _card.PointerExited+=(_,_)=>{_hover=false;ControlAlpha();};
             _card.AddHandler(UIElement.PointerWheelChangedEvent,new PointerEventHandler((_,e)=>
@@ -139,34 +139,34 @@ internal sealed partial class RecorderWindow
                 bool selected=n==Draft.Lines;
                 var fill=selected?ui.Surface:Empty;
                 group.Children.Add(ui.Key(ui.Label(n.ToString(),12.5,selected?ui.TextInk:ui.Secondary,selected?660:510),
-                    26,23,"显示 "+n+" 行",()=>
+                    26,23,Ui("显示 ")+n+Ui(" 行"),()=>
                     {
                         _store.Change(Draft with {Lines=count});
                         Footer();
                     },fill,selected?fill:ui.Wash,6));
             }
-            var settings=ui.Key(ui.Icon("memo-settings",ui.Secondary,16),26,26,"提词设置",()=>{});
+            var settings=ui.Key(ui.Icon("memo-settings",ui.Secondary,16),26,26,Ui("提词设置"),()=>{});
             var menu=new MenuFlyout();
-            var warn=new ToggleMenuFlyoutItem{Text="偏离稿件时提示",IsChecked=Draft.WarnOffScript};
+            var warn=new ToggleMenuFlyoutItem{Text=Ui("偏离稿件时提示"),IsChecked=Draft.WarnOffScript};
             warn.Click+=(_,_)=>_store.Change(Draft with{WarnOffScript=warn.IsChecked});
             menu.Items.Add(warn);
-            var reset=new MenuFlyoutItem{Text="从第一句开始读",IsEnabled=Draft.Text.Length>0};
+            var reset=new MenuFlyoutItem{Text=Ui("从第一句开始读"),IsEnabled=Draft.Text.Length>0};
             reset.Click+=(_,_)=>{_text.Select(0,0);_=BeginCard(true);};
             menu.Items.Add(reset);
             settings.Flyout=menu;
             left.Children.Add(settings);
-            var lineLabel=ui.Label("显示行数",12,ui.Secondary,540);
+            var lineLabel=ui.Label(Ui("显示行数"),12,ui.Secondary,540);
             _footerLabel=lineLabel;
             lineLabel.Visibility=_footer.ActualWidth>=354?Visibility.Visible:Visibility.Collapsed;
             left.Children.Add(lineLabel);
             left.Children.Add(segment);
             bool enabled=Draft.Text.Length>0;
-            var caret=ui.Key(ui.Label("从光标处读",12.5,ui.Accent,590),81,28,
-                "从光标处读  Ctrl+Shift+Enter",()=>_=BeginCard(true),Empty,ui.Wash,7);
+            var caret=ui.Key(ui.Label(Ui("从光标处读"),12.5,ui.Accent,590),81,28,
+                Ui("从光标处读  Ctrl+Shift+Enter"),()=>_=BeginCard(true),Empty,ui.Wash,7);
             caret.IsEnabled=enabled; caret.Opacity=enabled?1:.42;
             right.Children.Add(caret);
-            var done=ui.Key(ui.Label("完成",12.5,ui.Inverse,600),52,28,
-                "完成编辑并显示提词卡  Ctrl+Enter",()=>_=BeginCard(false),ui.Accent,ui.Accent,8);
+            var done=ui.Key(ui.Label(Ui("完成"),12.5,ui.Inverse,600),52,28,
+                Ui("完成编辑并显示提词卡  Ctrl+Enter"),()=>_=BeginCard(false),ui.Accent,ui.Accent,8);
             done.IsEnabled=enabled;done.Opacity=enabled?1:.42;
             right.Children.Add(done);
         }
@@ -203,7 +203,7 @@ internal sealed partial class RecorderWindow
                 SyncSpeech();
                 if(_owner._motion)RecorderMotion.Cue(_card);
             }
-            catch(Exception){_owner.Toast("讲稿暂时无法分行，请检查文字。");}
+            catch(Exception){_owner.Toast(Ui("讲稿暂时无法分行，请检查文字。"));}
         }
 
         private void EditCard()
@@ -298,7 +298,7 @@ internal sealed partial class RecorderWindow
             _up.IsEnabled=_script.Index>0;
             _down.IsEnabled=_script.Index+1<_script.Count;
             bool playing=_autoLine.IsRunning;
-            string label=playing?"暂停翻行":"定速翻行";
+            string label=playing?Ui("暂停翻行"):Ui("定速翻行");
             if(AutomationProperties.GetName(_auto)!=label)
             {
                 AutomationProperties.SetName(_auto,label);
@@ -325,7 +325,7 @@ internal sealed partial class RecorderWindow
                 if(animate && text.Length>0 && row.IsLoaded && _owner._motion)RecorderMotion.Cue(row);
             }
             bool notice=_notice.Visibility==Visibility.Visible;
-            _notice.Text=Draft.WarnOffScript && _script.OffScript ? "未对上稿，可从附近一句接着读" : "";
+            _notice.Text=Draft.WarnOffScript && _script.OffScript ? Ui("未对上稿，可从附近一句接着读") : "";
             _notice.Visibility=_notice.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
             if (notice!=(_notice.Visibility==Visibility.Visible) && IsShowing)FitPage();
         }

@@ -13,7 +13,7 @@ namespace BaiCut.Desktop;
 internal sealed partial class EditorWindow
 {
     private bool _localFinish;
-    private static readonly string[] FinishNames = ["原画", "CRT 显像管", "VHS 录像带", "鱼眼", "胶片", "RGB 微距", "棱镜折射"];
+    private static string[] FinishNames => UiOptions<string[]>(static () => [Ui("原画"), Ui("CRT 显像管"), Ui("VHS 录像带"), Ui("鱼眼"), Ui("胶片"), Ui("RGB 微距"), Ui("棱镜折射")]);
 
     private Grid? _finishGrid;
     private Image[]? _finishThumbs;
@@ -88,25 +88,32 @@ internal sealed partial class EditorWindow
         if (_session == null) return;
         var (first, last) = SelectedRange();
         var header = Matrix([-1, 0]);
-        Put(header, Copy("镜头质感", 12.5, Text, 610));
+        Put(header, Copy(Ui("镜头质感"), 12.5, Text, 610));
         var scope = Rail(1);
         for (int i = 0; i < 2; i++)
         {
             bool shot = i == 1, on = _localFinish == shot;
-            string name = shot ? (first == last ? "片段" : "选区") : "全片";
-            scope.Children.Add(ActionKey(Copy(name,11,on ? AccentBlue : Sub,600), "调整" + name + "质感",
+            string name = shot ? (WorkRange!=null?Ui("区间"):first == last ? Ui("片段") : Ui("选区")) : Ui("全片");
+            scope.Children.Add(ActionKey(Copy(name,11,on ? AccentBlue : Sub,600), Ui("调整") + name + Ui("质感"),
                 () => { _localFinish = shot; DrawInspector(); }, 42, 25, on ? Tint : Paper, 6));
         }
         Put(header, scope, 1);
         panel.Children.Add(header);
         var current = (_localFinish ? _session.Selection.Finish : null) ?? look.Finish ?? new LensFinish(LensMaterial.None);
-        bool inherits = _localFinish && _session.Selection.Finish == null;
+        var timed=_localFinish?WorkRange:null;
+        var timedLook=timed is {} time?Edit.Clips[Edit.Find(time.Start)].Textures?.FirstOrDefault(e=>
+            e.Start<=Edit.Clips[Edit.Find(time.Start)].Start+time.Start-Edit.At(Edit.Find(time.Start))&&
+            e.End>Edit.Clips[Edit.Find(time.Start)].Start+time.Start-Edit.At(Edit.Find(time.Start))):null;
+        if(timedLook!=null)current=timedLook.Look;
+        if(timed!=null)panel.Children.Add(Tip(Ui("仅应用到入点和出点之间。滤镜会在边缘渐入渐出。")));
+        bool inherits = _localFinish && _session.Selection.Finish == null&&timedLook==null;
         void Apply(LensFinish? value)
         {
             if (!Ready) return;
             if (_localFinish)
             {
-                if (_session!.SetFinish(first, last, value)) Changed(_position);
+                if(timed is {} range){if(_session!.SetLensRange(range,value))Changed(_position);}
+                else if (_session!.SetFinish(first, last, value)) Changed(_position);
             }
             else ChangeLook(Edit.Look with { Finish = value?.Style == LensMaterial.None ? null : value });
         }
@@ -143,7 +150,7 @@ internal sealed partial class EditorWindow
             var text = Copy(FinishNames[i], 10.5, selected ? AccentBlue : Sub, (ushort)(selected ? 620 : 500));
             text.HorizontalAlignment = HorizontalAlignment.Center;
             content.Children.Add(text);
-            var key = ActionKey(content, selected ? "再次点按恢复原画" : FinishNames[i],
+            var key = ActionKey(content, selected ? Ui("再次点按恢复原画") : FinishNames[i],
                 () => Apply(current with { Style = selected ? LensMaterial.None : material }), 0, 71);
             key.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             key.Padding = new Thickness(0);
@@ -184,13 +191,13 @@ internal sealed partial class EditorWindow
         _finishThumbs = thumbnails;
         panel.Children.Add(choices);
         if (_localFinish)
-            panel.Children.Add(Word(inherits ? "跟随全片设置" : "恢复跟随全片", "移除选段质感覆盖", () => Apply(null), 0, fill: Paper));
+            panel.Children.Add(Word(timed!=null?Ui("清除区间滤镜"):inherits ? Ui("跟随全片设置") : Ui("恢复跟随全片"), Ui("移除选段质感覆盖"), () => Apply(null), 0, fill: Paper));
         if (current.Style == LensMaterial.None) return;
-        panel.Children.Add(Copy("质感强度", 11.5, Sub, 540));
+        panel.Children.Add(Copy(Ui("质感强度"), 11.5, Sub, 540));
         Adjust(panel, 0, 100, current.Strength, "%", value => Apply(current with { Strength = value }), defaultValue:55);
         if (current.Style == LensMaterial.Crt)
         {
-            panel.Children.Add(Copy("扫描线强度", 11.5, Sub, 540));
+            panel.Children.Add(Copy(Ui("扫描线强度"), 11.5, Sub, 540));
             Adjust(panel, 0, 100, current.Scanlines, "%", value => Apply(current with { Scanlines = value }), defaultValue:50);
         }
     }

@@ -15,8 +15,8 @@ internal sealed record LocalTicket(string Key,long Created,FeedbackReport Report
         new(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),DateTimeOffset.UtcNow.ToUnixTimeSeconds(),report);
     internal string Status=>State switch
     {
-        "pending"=>"待确认","investigating"=>"处理中","need_info"=>"待补充","fixed"=>"已修复",
-        "closed"=>"已关闭","expired"=>"已过期",_=>"已收到"
+        "pending"=>Ui("待确认"),"investigating"=>Ui("处理中"),"need_info"=>Ui("待补充"),"fixed"=>Ui("已修复"),
+        "closed"=>Ui("已关闭"),"expired"=>Ui("已过期"),_=>Ui("已收到")
     };
     internal bool Expired=>Created < DateTimeOffset.UtcNow.AddDays(-90).ToUnixTimeSeconds();
 }

@@ -20,11 +20,10 @@ internal sealed partial class EditorWindow
     private readonly Grid _header = Matrix([0, -1, 0]);
     private readonly List<FrameworkElement> _compactHide = [];
     private Button _presetButton = null!, _prefsButton = null!, _appearanceButton = null!, _showInspector = null!;
-    private static readonly (Inspector Page, string Label, string Symbol)[] Pages =
-    [
-        (Inspector.Library,"素材","media"),(Inspector.Titles,"标题","titles"),
-        (Inspector.Captions,"字幕","captions"),(Inspector.Soundtrack,"配乐","sound"),(Inspector.Assistant,"助手","sparkle")
-    ];
+    private static (Inspector Page, string Label, string Symbol)[] Pages => UiOptions<(Inspector Page, string Label, string Symbol)[]>(static () => [
+        (Inspector.Library,Ui("素材"),"media"),(Inspector.Titles,Ui("标题"),"titles"),
+        (Inspector.Captions,Ui("字幕"),"captions"),(Inspector.Soundtrack,Ui("配乐"),"sound"),(Inspector.Assistant,Ui("助手"),"sparkle")
+    ]);
 
     [DllImport("user32.dll", EntryPoint = "ReleaseCapture")] private static extern bool ReleaseDrag();
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SystemMove(nint hwnd, uint msg, nint action, nint data);
@@ -47,9 +46,9 @@ internal sealed partial class EditorWindow
             b.PointerEntered += (_, _) => b.Background = ColorOf(Chrome);
             window.Children.Add(b);
         }
-        Lamp("关闭", 0xFF6059, Close);
-        Lamp("最小化", 0xFFBD44, () => { if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize(); });
-        Lamp("最大化或还原", 0x29C941, ToggleMax);
+        Lamp(Ui("关闭"), 0xFF6059, Close);
+        Lamp(Ui("最小化"), 0xFFBD44, () => { if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize(); });
+        Lamp(Ui("最大化或还原"), 0x29C941, ToggleMax);
         window.PointerEntered += (_, _) => { foreach (var (dot, color) in controls) dot.Fill = ColorOf(color); };
         window.PointerExited += (_, _) => { foreach (var (dot, _) in controls) dot.Fill = ColorOf(0xC2C3C5); };
         window.Margin = new Thickness(0, 0, 9, 0);
@@ -75,13 +74,13 @@ internal sealed partial class EditorWindow
         _title.Margin = new Thickness(6, 0, 2, 0);
         left.Children.Add(_title);
         Button files = null!;
-        _fileButton = files = Glyph("down", "文件与工程", () => Menu(files, FileMenu()), 12, 21);
+        _fileButton = files = Glyph("down", Ui("文件与工程"), () => Menu(files, FileMenu()), 12, 21);
         left.Children.Add(files);
-        left.Children.Add(Glyph("\uE70F", "重命名项目", () => _ = RenameProject(), 12, 24));
-        left.Children.Add(Glyph("folder", "打开视频或工程  Ctrl+O", () => _ = ChooseFiles(false), 17, 28, Sub));
-        _saveKey = Glyph("\uE74E", "保存工程  Ctrl+S", () => _ = SaveProject(), 13, 24, Sub);
+        left.Children.Add(Glyph("\uE70F", Ui("重命名项目"), () => _ = RenameProject(), 12, 24));
+        left.Children.Add(Glyph("folder", Ui("打开视频或工程  Ctrl+O"), () => _ = ChooseFiles(false), 17, 28, Sub));
+        _saveKey = Glyph("\uE74E", Ui("保存工程  Ctrl+S"), () => _ = SaveProject(), 13, 24, Sub);
         left.Children.Add(_saveKey);
-        left.Children.Add(Glyph("\uECA5", "项目库   Ctrl+Shift+O", () => OpenCatalog(), 15, 26, Sub));
+        left.Children.Add(Glyph("\uECA5", Ui("项目库   Ctrl+Shift+O"), () => OpenCatalog(), 15, 26, Sub));
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
         _status.Margin = new Thickness(7, 0, 0, 0);
         drag.Children.Add(_status);
@@ -97,46 +96,49 @@ internal sealed partial class EditorWindow
         };
 
         var right = Put(_header, Rail(3), 2); right.Margin = new Thickness(0, 0, 10, 0);
-        _presetButton = Labeled("layers", "场景预设", "选择场景预设", () => ChooseScene(_presetButton), 93, 29, Text, null, 17);
+        _presetButton = Labeled("layers", Ui("场景预设"), Ui("选择场景预设"), () => ChooseScene(_presetButton), 93, 29, Text, null, 17);
         right.Children.Add(_presetButton); _needsMedia.Add(_presetButton);
-        _appearanceButton = Glyph("\uE706", "切换浅色或深色", ToggleAppearance, 15, 27);
+        _appearanceButton = Glyph("\uE706", Ui("切换浅色或深色"), ToggleAppearance, 15, 27);
         right.Children.Add(_appearanceButton);
-        var reset = Glyph("trash", "关闭当前工程并回到素材页，不删除文件", () => _ = CloseEdit(), 15, 27, Sub);
+        var reset = Glyph("trash", Ui("关闭当前工程并回到素材页，不删除文件"), () => _ = CloseEdit(), 15, 27, Sub);
         right.Children.Add(reset); _needsMedia.Add(reset); _compactHide.Add(reset);
-        right.Children.Add(Glyph("sliders", "剪辑设置", () => _ = EditorPreferences(), 16, 28));
-        _showInspector = Glyph("sideRight", "展开检查器", () => { _hideRight = false; if (_root.ActualWidth < WorkspaceLayout.MinimumBoth) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
+        right.Children.Add(Glyph("sliders", Ui("剪辑设置"), () => _ = EditorPreferences(), 16, 28));
+        _showInspector = Glyph("sideRight", Ui("展开检查器"), () => { _hideRight = false; if (_root.ActualWidth < WorkspaceLayout.MinimumBoth) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
         _showInspector.Visibility = Visibility.Collapsed; right.Children.Add(_showInspector);
         right.Children.Add(Line(true));
-        _prefsButton = Labeled("\uE945", "导出偏好", "选择导出格式与质量", () => _ = ExportPreferences(), 82, 30, Text, null, 14);
+        _prefsButton = Labeled("\uE945", Ui("导出偏好"), Ui("选择导出格式与质量"), () => _ = ExportPreferences(), 82, 30, Text, null, 14);
         _compactHide.Add(_prefsButton);
         right.Children.Add(_prefsButton);
-        _exportKey = Labeled("export", "导出", "导出 MP4 或音频  Ctrl+E", () => _ = ExportDialog(), 66, 29, White, Blue, 16, 12);
+        _exportKey = Labeled("export", Ui("导出"), Ui("导出 MP4 或音频  Ctrl+E"), () => _ = ExportDialog(), 66, 29, White, Blue, 16, 12);
         right.Children.Add(_exportKey);
     }
 
     private long _lastDrag;
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
-        yield return ("项目库     Ctrl+Shift+O", () => OpenCatalog());
-        yield return ("打开视频或工程     Ctrl+O", () => _ = ChooseFiles(false));
-        yield return ("导入 Mac 工程文件夹…", () => _ = PickDogProject());
-        yield return ("追加视频或工程     Ctrl+I", () => _ = ChooseFiles(true));
-        if(Ready) yield return ("追加 Mac 工程…", () => _ = PickDogProject(true));
+        yield return (Ui("新建项目     Ctrl+N"),()=>_=CreateBlank());
+        yield return (Ui("项目库     Ctrl+Shift+O"), () => OpenCatalog());
+        yield return (_workspaceBridge==null?Ui("连接外部助手 · MCP"):Ui("查看方案并断开 MCP"),()=>_=OpenEndpoint());
+        yield return (Ui("打开视频或工程     Ctrl+O"), () => _ = ChooseFiles(false));
+        yield return (Ui("导入 Mac 工程文件夹…"), () => _ = PickDogProject());
+        yield return (Ui("追加视频或工程     Ctrl+I"), () => _ = ChooseFiles(true));
+        if(Ready) yield return (Ui("追加 Mac 工程…"), () => _ = PickDogProject(true));
         foreach (var copy in InterruptedEdits())
-            yield return ("恢复未保存的剪辑    " + copy.LastWriteTime.ToString("MM/dd HH:mm"), () => _ = ImportMany([copy.FullName]));
+            yield return (Ui("恢复未保存的剪辑    ") + copy.LastWriteTime.ToString("MM/dd HH:mm"), () => _ = ImportMany([copy.FullName]));
         if (Ready)
         {
-            yield return ("保存     Ctrl+S", () => _ = SaveProject());
-            yield return ("另存工程     Ctrl+Shift+S", () => _ = SaveProject(true));
+            yield return (Ui("保存     Ctrl+S"), () => _ = SaveProject());
+            yield return (Ui("另存工程     Ctrl+Shift+S"), () => _ = SaveProject(true));
             if(_project is { } project)
-                yield return ("打开工程所在目录",()=>{try{Process.Start(new ProcessStartInfo(Path.GetDirectoryName(project)!){UseShellExecute=true});}catch(Exception error){Notify(error.Message);}});
-            yield return ("整理工程与素材到文件夹…", () => _ = CollectProjectDialog());
-            yield return ("导出选中范围     Alt+X", () => _ = ExportDialog(true));
-            yield return ("打开所在目录", () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });
+                yield return (Ui("打开工程所在目录"),()=>{try{Process.Start(new ProcessStartInfo(Path.GetDirectoryName(project)!){UseShellExecute=true});}catch(Exception error){Notify(error.Message);}});
+            yield return (Ui("整理工程与素材到文件夹…"), () => _ = CollectProjectDialog());
+            yield return (Ui("导出选中范围     Alt+X"), () => _ = ExportDialog(true));
+            yield return (Ui("打开所在目录"), () => { try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); } catch (Exception ex) { Notify(ex.Message); } });
         }
-        if (_prefsButton.Visibility != Visibility.Visible) yield return ("导出偏好…", () => _ = ExportPreferences());
-        yield return ("使用帮助     F1", ShowEditorHelp);
-        yield return ("键盘快捷键     Ctrl+/", () => _ = Help());
+        if (_prefsButton.Visibility != Visibility.Visible) yield return (Ui("导出偏好…"), () => _ = ExportPreferences());
+        yield return (LanguageLabel+"     ·     Language",SwitchLanguage);
+        yield return (Ui("使用帮助     F1"), ShowEditorHelp);
+        yield return (Ui("键盘快捷键     Ctrl+/"), () => _ = Help());
     }
 
     private async Task CloseEdit()
@@ -144,10 +146,10 @@ internal sealed partial class EditorWindow
         if (!Ready || _dialog || !await CanLeave()) return;
         PausePlayback();
         ++_revision; ReleasePlayer(); ResetThumbnails(); ClearPoster();
-        _session = null; _savedState = null; _project = null; _position = 0; _name = "新建剪辑";
+        _session = null; _savedState = null; _project = null; _projectSetup=null; _position = 0; _name = Ui("新建剪辑");
         _assets.Clear(); _tracks.Clear(); _importedMedia.Clear(); _clicks.Clear(); _paths.Clear(); _clipboardClip = null;
         _compareOriginal = false;
-        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy(Ui("对比"), 11, Sub, 600); }
         _compareBadge.Visibility = Visibility.Collapsed;
         _shelf = null; _tab = Inspector.Canvas; _folder = RecorderSettings.DefaultFolder();
         ResetConversation();
@@ -191,9 +193,9 @@ internal sealed partial class EditorWindow
         }
         var bottom = Put(_railBox, Rail(3, true), 0, 1);
         bottom.Margin = new Thickness(0, 0, 0, 5);
-        bottom.Children.Add(Glyph("\uE7C8", "打开录制条", StartRecorder, 17, 30, AccentBlue));
+        bottom.Children.Add(Glyph("\uE7C8", Ui("打开录制条"), StartRecorder, 17, 30, AccentBlue));
         Button panels = null!;
-        panels = Glyph("projects", "轨道与画布", () => Menu(panels, PanelMenu()), 17, 30);
+        panels = Glyph("projects", Ui("轨道与画布"), () => Menu(panels, PanelMenu()), 17, 30);
         bottom.Children.Add(panels);
         Put(_body, _bin, 1);
         _bin.Background = ColorOf(Chrome);
@@ -201,19 +203,19 @@ internal sealed partial class EditorWindow
         var head = Put(_bin, Matrix([-1, 0]));
         head.Padding = new Thickness(12, 0, 9, 0); head.BorderThickness = new Thickness(0, 0, 0, 1); head.BorderBrush = ColorOf(Faint);
         BuildShelfHeader(head);
-        Put(head, Glyph("sidebar", "收起侧栏", () => { _shelf = null; DrawInspector(); }, 15, 24), 1);
+        Put(head, Glyph("sidebar", Ui("收起侧栏"), () => { _shelf = null; DrawInspector(); }, 15, 24), 1);
         Put(_bin, _binBody, 0, 1);
     }
 
     private IEnumerable<(string Label, Action Run)> PanelMenu()
     {
-        yield return ("画布与场景", () => { _shelf = null; SwitchTab(Inspector.Canvas); });
-        yield return ("片段", () => SwitchTab(Inspector.Clip));
-        yield return ("画中画与配音", () => SwitchTab(Inspector.Layers));
-        yield return ("画面与时间", () => SwitchTab(Inspector.Effects));
-        yield return ("声音", () => SwitchTab(Inspector.Audio));
-        yield return ("标记", () => SwitchTab(Inspector.Marks));
-        yield return ("助手     Ctrl+K", () => SwitchTab(Inspector.Assistant));
+        yield return (Ui("画布与场景"), () => { _shelf = null; SwitchTab(Inspector.Canvas); });
+        yield return (Ui("片段"), () => SwitchTab(Inspector.Clip));
+        yield return (Ui("画中画与配音"), () => SwitchTab(Inspector.Layers));
+        yield return (Ui("画面与时间"), () => SwitchTab(Inspector.Effects));
+        yield return (Ui("声音"), () => SwitchTab(Inspector.Audio));
+        yield return (Ui("标记"), () => SwitchTab(Inspector.Marks));
+        yield return (Ui("助手     Ctrl+K"), () => SwitchTab(Inspector.Assistant));
     }
 
     private Inspector? _activePage;

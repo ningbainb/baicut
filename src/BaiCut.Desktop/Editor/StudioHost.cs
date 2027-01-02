@@ -19,7 +19,7 @@ internal sealed partial class EditorWindow
     internal void ShowStudio(bool deviceMode, StudioRequest initial, Action<string> openSaved)
     {
         if (!_studioOnly) throw new InvalidOperationException();
-        Title=initial.Phone ? "BaiCut · 手机采集" : deviceMode ? "BaiCut · 录制外接设备" : "BaiCut · 摄像头口播";
+        Title=initial.Phone ? Ui("BaiCut · 手机采集") : deviceMode ? Ui("BaiCut · 录制外接设备") : Ui("BaiCut · 摄像头口播");
         var work=Native.WorkArea(0);
         var dpi=Native.GetDpiForWindow(_hwnd)/96d;
         int width=Math.Min((int)(494*dpi), (int)(work.Width*.96));
@@ -37,7 +37,7 @@ internal sealed partial class EditorWindow
         loading.VerticalAlignment=VerticalAlignment.Center;
         loading.HorizontalAlignment=HorizontalAlignment.Center;
         loading.Children.Add(new ProgressRing{IsActive=true,Width=26,Height=26,Foreground=ColorOf(Blue)});
-        loading.Children.Add(Copy("正在读取输入设备…",13,Sub));
+        loading.Children.Add(Copy(Ui("正在读取输入设备…"),13,Sub));
         _root.Children.Add(loading);
 
         AppWindow.Closing+=(_,e)=>
@@ -66,7 +66,7 @@ internal sealed partial class EditorWindow
                 while (!_closed && !_leavingStudio)
                 {
                     if (!_root.IsLoaded || _root.XamlRoot==null)
-                        throw new InvalidOperationException("口播窗口尚未加载完成。");
+                        throw new InvalidOperationException(Ui("口播窗口尚未加载完成。"));
                     _studioNotice=null;
                     _studioResult=null;
                     await RecordCamera(deviceMode,initial);
@@ -98,7 +98,7 @@ internal sealed partial class EditorWindow
         page.Width=362;
         page.VerticalAlignment=VerticalAlignment.Center;
         page.Children.Add(detail);
-        return await StudioPage(page,"重新检测",()=>{})==ContentDialogResult.Primary;
+        return await StudioPage(page,Ui("重新检测"),()=>{})==ContentDialogResult.Primary;
     }
 
     private async Task<ContentDialogResult> StudioPage(FrameworkElement body, string action, Action ready)
@@ -116,7 +116,7 @@ internal sealed partial class EditorWindow
         Put(page,new Border{Background=ColorOf(Faint)},0,1);
         var row=Put(page,Matrix([-1,10,-1]),0,2);
         row.Width=404;
-        var back=Put(row,Word("取消","取消",()=>exit.TrySetResult(ContentDialogResult.None),0,height:36,fill:Well));
+        var back=Put(row,Word(Ui("取消"),Ui("取消"),()=>exit.TrySetResult(ContentDialogResult.None),0,height:36,fill:Well));
         var start=Put(row,Word(action,action,()=>exit.TrySetResult(ContentDialogResult.Primary),0,primary:true,height:36),2);
         start.IsEnabled=false;
         var attached=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,7 +128,7 @@ internal sealed partial class EditorWindow
             await Task.WhenAny(attached.Task,exit.Task);
             if(!exit.Task.IsCompleted && !_leavingStudio)
             {
-                if(!scroller.IsLoaded || scroller.XamlRoot==null)throw new InvalidOperationException("口播控件尚未加载。");
+                if(!scroller.IsLoaded || scroller.XamlRoot==null)throw new InvalidOperationException(Ui("口播控件尚未加载。"));
                 ready();
                 start.IsEnabled=Program.Inspect==null;
                 Program.Trace("Studio setup ready; attached root, no editor.");
@@ -146,17 +146,17 @@ internal sealed partial class EditorWindow
 
     private static string StudioError(Exception error,bool recording,bool device)
     {
-        string kind=device?"视频设备":"摄像头";
+        string kind=device?Ui("视频设备"):Ui("摄像头");
         string cause=error switch
         {
-            UnauthorizedAccessException when recording => "请检查 Windows 的相机和麦克风访问权限，以及保存目录的写入权限。",
-            UnauthorizedAccessException => "系统拒绝访问设备，请检查 Windows 隐私和安全性设置。",
-            IOException => "请检查保存目录和磁盘空间。"+error.Message,
+            UnauthorizedAccessException when recording => Ui("请检查 Windows 的相机和麦克风访问权限，以及保存目录的写入权限。"),
+            UnauthorizedAccessException => Ui("系统拒绝访问设备，请检查 Windows 隐私和安全性设置。"),
+            IOException => Ui("请检查保存目录和磁盘空间。")+error.Message,
             NotSupportedException => error.Message,
-            TimeoutException => "输入设备没有及时响应，请关闭占用设备的应用后重试。",
-            _ when error.Message.Contains("XamlRoot",StringComparison.OrdinalIgnoreCase) => "窗口未能完成初始化，请重开口播窗口。",
+            TimeoutException => Ui("输入设备没有及时响应，请关闭占用设备的应用后重试。"),
+            _ when error.Message.Contains("XamlRoot",StringComparison.OrdinalIgnoreCase) => Ui("窗口未能完成初始化，请重开口播窗口。"),
             _ => error.Message
         };
-        return (recording ? kind+"录制未完成。" : "无法打开"+kind+"设置。")+cause;
+        return (recording ? kind+Ui("录制未完成。") : Ui("无法打开")+kind+Ui("设置。"))+cause;
     }
 }

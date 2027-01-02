@@ -62,7 +62,7 @@ internal sealed partial class RecorderWindow
                 if (_closing) return;
                 if (_crop == null) { Dismiss(); return; }
                 var after = Native.DisplayBounds(source.Handle);
-                if (!after.Equals(screen)) throw new InvalidOperationException("显示器已变化，请重新框选。");
+                if (!after.Equals(screen)) throw new InvalidOperationException(Ui("显示器已变化，请重新框选。"));
             }
             ArmTarget(source,source.Open());
         }
@@ -91,7 +91,7 @@ internal sealed partial class RecorderWindow
         if (!_flow.Arm()) return;
         _prompt?.MarkTakeStart();
         _sheet = Sheet.None;
-        _sourceName = _crop is { } box ? $"区域 · {box.Width} × {box.Height}" : source.Name;
+        _sourceName = _crop is { } box ? UiF($"区域 · {box.Width} × {box.Height}") : source.Name;
         _choices = [];
         if (!source.Display && Program.Inspect == null) Native.SetForegroundWindow(source.Handle);
         if (_settings.Countdown == 0) { StartRecording(); return; }
@@ -107,7 +107,7 @@ internal sealed partial class RecorderWindow
         try
         {
             if(!identity.Matches(Identity(previous,_crop)) || Program.Inspect!=null && !IsFixture(previous))
-                throw new InvalidOperationException("录制对象已改变。请重新选择，上一条可在 BaiCut 回收站中找回。");
+                throw new InvalidOperationException(Ui("录制对象已改变。请重新选择，上一条可在 BaiCut 回收站中找回。"));
             // Validate the HWND/PID or display identity again. Reuse the original
             // GraphicsCaptureItem to avoid following a recycled window handle.
             _=previous.Open();
@@ -119,7 +119,7 @@ internal sealed partial class RecorderWindow
         catch(Exception)
         {
             _flow.Reset();_selection=null;_activeSource=null;_camera=false;
-            ShowError("原窗口或屏幕已不可用，未开始重录。可在「文件与画质」打开 BaiCut 回收站。");
+            ShowError(Ui("原窗口或屏幕已不可用，未开始重录。可在「文件与画质」打开 BaiCut 回收站。"));
         }
     }
 
@@ -155,7 +155,7 @@ internal sealed partial class RecorderWindow
             EnsureRecordingBar(true);
             ShowBubble();
             if (Program.Inspect == null && (_stopHotKey != DefaultStopKey || _pauseHotKey != DefaultPauseKey))
-                Toast($"暂停  {_pauseHotKey ?? "用按钮"}   ·   停止  {_stopHotKey ?? "用按钮"}");
+                Toast(UiF($"暂停  {_pauseHotKey ?? Ui("用按钮")}   ·   停止  {_stopHotKey ?? Ui("用按钮")}"));
         }
         if (Phase is RecorderPhase.Live or RecorderPhase.Paused)
         {
@@ -172,7 +172,7 @@ internal sealed partial class RecorderWindow
             {
                 EndBubble();
                 _stoppingCamera = _cameraTake.Stop(true);
-                Toast("摄像头已中断，屏幕仍在录制。");
+                Toast(Ui("摄像头已中断，屏幕仍在录制。"));
             }
             if (capture.Stopping) Stop();
         }
@@ -205,8 +205,8 @@ internal sealed partial class RecorderWindow
         {
             // Never silently hide the only visible way to stop a recording.
             // MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, default to cancel.
-            int answer=MessageBox(_hwnd,"Windows 暂时无法把录制条排除在画面外。继续后录制条可能会出现在视频里。\n\n是否保留录制条并继续？选“否”可改录单个窗口。",
-                "BaiCut · 屏幕录制",0x134);
+            int answer=MessageBox(_hwnd,Ui("Windows 暂时无法把录制条排除在画面外。继续后录制条可能会出现在视频里。\n\n是否保留录制条并继续？选“否”可改录单个窗口。"),
+                Ui("BaiCut · 屏幕录制"),0x134);
             if(_closing)return;
             if(answer!=6){_screenCapture=false; Reset();return;}
         }
@@ -214,14 +214,17 @@ internal sealed partial class RecorderWindow
         try
         {
             if(original==null || !originalId.Matches(Identity(original,_crop)))
-                throw new InvalidOperationException("录制对象已改变，请重新选择。");
+                throw new InvalidOperationException(Ui("录制对象已改变，请重新选择。"));
+            if(_settings.Codec==CaptureCodec.ProRes422&&!ProductionCapture.Available)
+                throw new InvalidOperationException(Ui("请安装完整的 ProRes 组件。"));
+            bool soundOn=CaptureSound(selected.IsDisplay);
             var sound = _phone ? PhoneInput.Sound(_phoneAudio,_microphone)
-                : (System:SystemOn, OnlyApplication:SystemOn && _settings.OnlyAppAudio, Microphone:_microphone);
+                : (System:soundOn, OnlyApplication:soundOn && _settings.OnlyAppAudio, Microphone:_microphone);
             var options = new RecordingOptions(_settings.Folder, _settings.Fps, _settings.Resolution,
                 !_phone && _settings.Cursor && !_settings.EditablePointer, sound.System, sound.Microphone)
             {
                 Codec=_settings.Codec,UseSystemGpu=_settings.UseSystemGpu,CompactWindow=_settings.CompactWindow,
-                Crop=_crop,KeepStems=SystemOn && _microphone,Title=_takeTitle,
+                Crop=_crop,KeepStems=sound.System && sound.Microphone,Title=_takeTitle,
                 Hidden=selected.IsDisplay?HiddenParts:DesktopParts.None,
                 SelectedApplicationOnly=sound.OnlyApplication,MicrophoneId=_audioEndpoint
             };
@@ -239,9 +242,9 @@ internal sealed partial class RecorderWindow
                     using var stream = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write);
                     using var output = new StreamWriter(stream, new System.Text.UTF8Encoding(true));
                     for (int i = 0; i < _markers.Count; i++)
-                        output.WriteLine($"{_markers[i]:hh\\:mm\\:ss\\.fff}  标记 {i + 1}");
+                        output.WriteLine(UiF($"{_markers[i]:hh\\:mm\\:ss\\.fff}  标记 {i + 1}"));
                 }
-                catch (Exception) { clip = clip with { Warning = "视频已保存，时间标记文件未写入。" }; }
+                catch (Exception) { clip = clip with { Warning = Ui("视频已保存，时间标记文件未写入。") }; }
             }
             if (Program.Inspect != null) Program.Trace($"Saved {clip.Duration.Ticks} {clip.Submitted} {clip.Dropped} {clip.Skipped}");
             if(clip.EndAction!=TakeEnd.Save)
@@ -286,14 +289,14 @@ internal sealed partial class RecorderWindow
                     _markers.Clear();
                     if(discarded.Warning!=null)
                     {
-                        ShowError("已移入 BaiCut 回收站，未继续录制。"+discarded.Warning);
+                        ShowError(Ui("已移入 BaiCut 回收站，未继续录制。")+discarded.Warning);
                     }
                     else if(discarded.EndAction==TakeEnd.Restart && original!=null)
                         Retake(original,selected,originalId,cameraWasEnabled);
                     else
                     {
                         _takeTitle="";
-                        Toast("本次录制已移入 BaiCut 回收站");
+                        Toast(Ui("本次录制已移入 BaiCut 回收站"));
                     }
                 }
                 else
@@ -351,13 +354,13 @@ internal sealed partial class RecorderWindow
 
     private static string Explain(Exception error) => error switch
     {
-        UnauthorizedAccessException => "无法访问录制目标或保存位置，请检查权限并重试。",
-        IOException => "无法写入文件，请检查保存目录和磁盘剩余空间。",
+        UnauthorizedAccessException => Ui("无法访问录制目标或保存位置，请检查权限并重试。"),
+        IOException => Ui("无法写入文件，请检查保存目录和磁盘剩余空间。"),
         NotSupportedException => error.Message,
         TimeoutException => error.Message,
-        ArgumentOutOfRangeException => "当前画面尺寸不可用，请先还原窗口。",
+        ArgumentOutOfRangeException => Ui("当前画面尺寸不可用，请先还原窗口。"),
         InvalidOperationException => error.Message,
-        _ => $"当前目标或编码器不可用，请还原窗口或将画质调整到 720p、30 帧后重试。错误码 0x{error.HResult:X8}"
+        _ => UiF($"当前目标或编码器不可用，请还原窗口或将画质调整到 720p、30 帧后重试。错误码 0x{error.HResult:X8}")
     };
 
     private void ShowError(string text)

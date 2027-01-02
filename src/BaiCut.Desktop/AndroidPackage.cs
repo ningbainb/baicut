@@ -62,12 +62,12 @@ internal static class AndroidPackage
     {
         archive.Position=0;
         if(archive.Length!=Length || Convert.ToHexString(await SHA256.HashDataAsync(archive,token))!=Digest)
-            throw new InvalidDataException("安卓组件校验未通过。");
+            throw new InvalidDataException(Ui("安卓组件校验未通过。"));
         archive.Position=0;
         using var zip=new ZipArchive(archive,ZipArchiveMode.Read,leaveOpen:true);
         string stage=Path.Combine(root,".android-"+Guid.NewGuid().ToString("N"));
         string target=Path.Combine(root,Folder);
-        if(Directory.Exists(target))throw new IOException("安卓组件目录已存在，请选择本机工具。");
+        if(Directory.Exists(target))throw new IOException(Ui("安卓组件目录已存在，请选择本机工具。"));
         Directory.CreateDirectory(stage);
         try
         {
@@ -98,12 +98,12 @@ internal static class AndroidPackage
         var dir=new DirectoryInfo(folder);
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
             dir.EnumerateFileSystemInfos().Any(f=>!Files.ContainsKey(f.Name) || f.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-            throw new InvalidDataException("安卓组件目录内含未知文件。");
+            throw new InvalidDataException(Ui("安卓组件目录内含未知文件。"));
         foreach(var (name,expected) in Files)
         {
             await using var input=new FileStream(Path.Combine(folder,name),FileMode.Open,FileAccess.Read,FileShare.Read,65536,true);
             if(Convert.ToHexString(await SHA256.HashDataAsync(input,token).ConfigureAwait(false))!=expected)
-                throw new InvalidDataException("安卓组件有改动，请重新获取官方版本。");
+                throw new InvalidDataException(Ui("安卓组件有改动，请重新获取官方版本。"));
         }
     }
 }

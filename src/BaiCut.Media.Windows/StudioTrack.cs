@@ -57,6 +57,7 @@ public sealed class StudioTrack
             if (props.Width == 0 || props.Height == 0) throw new InvalidDataException("图片格式不可用。");
             return new StudioTrack(file, kind, null, null, (int)props.Width, (int)props.Height);
         }
+        ProductionCapture.PrepareReader(path);
         var source = await MediaClip.CreateFromFileAsync(file);
         var video = source.GetVideoEncodingProperties();
         return new StudioTrack(file, kind, null, source, (int)video.Width, (int)video.Height);
@@ -68,13 +69,13 @@ public sealed class StudioTrack
         return PortraitStyle.Unframed(cut,size,_width,_height);
     }
 
-    private static void Reframe(MediaClip clip,LayerClip? layer,long delay)
+    private void Reframe(MediaClip clip,LayerClip? layer,long delay)
     {
-        if (layer?.Framing is not { Zoom: >100 } view) return;
-        var crop=view.Bounds;
+        if(layer==null||layer.Rotation==null&&layer.Framing is not { Zoom: >100 })return;
+        var crop=(layer.Framing??VideoFraming.Default).Bounds;
         var fixedView=new FollowTrack([],0,layer.Length,new PointerLook(LensMode.CursorOnly,Visible:false,Rings:false));
         clip.VideoEffectDefinitions.Add(EffectBridge.Create(fixedView,delay,cropLeft:crop.Left,cropTop:crop.Top,
-            cropRight:crop.Right,cropBottom:crop.Bottom));
+            cropRight:crop.Right,cropBottom:crop.Bottom,rotation:layer.Rotation,sourceWidth:_width,sourceHeight:_height));
     }
 
     public MediaComposition VideoOnly(LayerClip? layer=null)
@@ -144,7 +145,7 @@ public sealed class StudioTrack
                 clip.TrimTimeFromStart = offset;
                 if (clip.OriginalDuration > offset + duration) clip.TrimTimeFromEnd = clip.OriginalDuration - offset - duration;
                 clip.Volume = cut.Volume;
-                if (!audioOnly && cut.Portrait==null) Reframe(clip,cut,cut.Start);
+                if (!audioOnly && cut.Portrait==null) asset.Reframe(clip,cut,cut.Start);
             }
             var fit = asset.Frame(cut, size);
             bool masked=!audioOnly&&cut.Portrait!=null;

@@ -43,7 +43,7 @@ internal static partial class AppUpdates
     }
     internal static string LastChecked
     {
-        get{try{return File.Exists(LastCheck)?File.GetLastWriteTime(LastCheck).ToString("MM-dd HH:mm"):"尚未检查";}catch{return "未记录";}}
+        get{try{return File.Exists(LastCheck)?File.GetLastWriteTime(LastCheck).ToString("MM-dd HH:mm"):Ui("尚未检查");}catch{return Ui("未记录");}}
     }
     private static byte[] Publisher()
     {
@@ -59,7 +59,7 @@ internal static partial class AppUpdates
         var file=FileIn("sequence");
         long floor=0;
         if(File.Exists(file) && !long.TryParse(ReadSmall("sequence"),NumberStyles.None,CultureInfo.InvariantCulture,out floor))
-            throw new InvalidDataException("更新记录损坏，已暂停安装。");
+            throw new InvalidDataException(Ui("更新记录损坏，已暂停安装。"));
         long value=release.Verify(Publisher(),DateTimeOffset.UtcNow.ToUnixTimeSeconds(),floor);
         if(value<=floor)return;
         File.WriteAllText(file+".new",value.ToString(CultureInfo.InvariantCulture));
@@ -102,7 +102,7 @@ internal static partial class AppUpdates
     internal static async Task ConfirmRelease(BaiCutRelease release,CancellationToken stop)
     {
         var live=await Check(stop);
-        if(!release.SameArtifact(live))throw new InvalidDataException("版本已撤回或安装包发生变更。");
+        if(!release.SameArtifact(live))throw new InvalidDataException(Ui("版本已撤回或安装包发生变更。"));
     }
 
     // Only the recorder's explicit idle Quit participates. Never wait indefinitely,

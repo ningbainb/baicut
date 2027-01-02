@@ -14,7 +14,7 @@ internal sealed record SourceChoice(nint Handle, uint ProcessId, bool Display, s
         if (Display)
         {
             if (!Native.Displays().Any(x => x.Handle == Handle && x.Device == Device))
-                throw new InvalidOperationException("显示器已断开，请重新选择。");
+                throw new InvalidOperationException(Ui("显示器已断开，请重新选择。"));
             return RecordingTarget.Display(Handle, Name);
         }
         return RecordingTarget.Window(Handle, ProcessId, Name);
@@ -82,6 +82,64 @@ internal static class Native
     internal static bool RightButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 2 : 1) < 0;
     internal static bool PrimaryButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FocusData
+    {
+        internal int Size,Flags;
+        internal nint Active,Focus,Capture,Menu,Move,Caret;
+        internal Rect Bounds;
+    }
+
+    [DllImport("user32.dll")]private static extern bool GetGUIThreadInfo(uint tid,ref FocusData data);
+
+    // Optional visual typing indicator. Observe the insertion caret only in a
+    // known, visible, non-password edit control of the recorded foreground app.
+    // No input hooks, key identities or control text. Caret coords never leave
+    // this sampler. Custom controls with no verifiable caret are skipped.
+    internal sealed class TypingPulse(SourceChoice source,BaiCut.Core.FrameRect? crop)
+    {
+        private readonly StringBuilder _name=new(80);
+        private nint _seen;
+        private int _x,_y;
+        private long _last=-8100;
+        internal void Reset(){_seen=0;_x=_y=0;_last=-8100;}
+        internal bool Moved(long at)
+        {
+            if(at-_last<4050)return false;
+            _last=at;
+            var old=_seen;_seen=0;
+            var fg=GetForegroundWindow();
+            uint tid=GetWindowThreadProcessId(fg,out var pid);
+            if(tid==0||pid==Environment.ProcessId||fg==0||
+                (!source.Display&&(pid!=source.ProcessId||fg!=source.Handle))||
+                source.Display&&MonitorFromWindow(fg,0)!=source.Handle)return false;
+            var info=new FocusData{Size=Marshal.SizeOf<FocusData>()};
+            if(!GetGUIThreadInfo(tid,ref info)||info.Active!=fg||info.Focus==0||info.Focus!=info.Caret||
+                info.Capture!=0||info.Menu!=0||info.Move!=0||info.Bounds.Height<=0||
+                GetWindowThreadProcessId(info.Focus,out var owner)!=tid||owner!=pid)return false;
+            _name.Clear();
+            if(GetClassName(info.Focus,_name,_name.Capacity)==0||_name.ToString() is not
+               ("Edit" or "RichEditD2DPT" or "RICHEDIT50W" or "RichEdit20W" or "RICHEDIT" or "Scintilla"))return false;
+            long styles=GetWindowLongPtr(info.Focus,-16).ToInt64();
+            if((styles&0x10000000)==0||(styles&0x20)!=0||(styles&0x800)!=0)return false;
+            var pt=new PointInt32(info.Bounds.Left,info.Bounds.Top);
+            if(!ClientToScreen(info.Focus,ref pt)||!GetWindowRect(fg,out var win)||pt.X<win.Left||pt.X>=win.Right||
+               pt.Y<win.Top||pt.Y>=win.Bottom)return false;
+            if(source.Display)
+            {
+                var mon=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>()};
+                if(!GetMonitorInfo(source.Handle,ref mon))return false;
+                var rect=crop??new(0,0,mon.Monitor.Width,mon.Monitor.Height);
+                int u=pt.X-mon.Monitor.Left-rect.X,v=pt.Y-mon.Monitor.Top-rect.Y;
+                if(u<0||v<0||u>=rect.Width||v>=rect.Height)return false;
+            }
+            int stride=Math.Abs(pt.X-_x);
+            bool step=info.Focus==old&&pt.Y==_y&&stride>0&&stride<=info.Bounds.Height*3;
+            _seen=info.Focus;_x=pt.X;_y=pt.Y;
+            return step;
+        }
+    }
+
     internal static bool TryReadSafeShortcut(SourceChoice target, BaiCut.Core.FrameRect? crop, out BaiCut.Core.KeyboardActivity activity)
     {
         activity = 0;
@@ -134,7 +192,7 @@ internal static class Native
 
     internal static void RevealExisting()
     {
-        var window = FindWindow(null, AppStorage.Portable ? "BaiCut 便携版" : "BaiCut");
+        var window = FindWindow(null, AppStorage.Portable ? Ui("BaiCut 便携版") : "BaiCut");
         if (window == 0) return;
         ShowWindow(window, 9);
         SetForegroundWindow(window);
@@ -221,7 +279,7 @@ internal static class Native
     internal static Rect DisplayBounds(nint monitor)
     {
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException("显示器已断开。");
+        if (!GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException(Ui("显示器已断开。"));
         return info.Monitor;
     }
 
@@ -235,8 +293,8 @@ internal static class Native
             {
                 string id = info.Device.Split("DISPLAY").LastOrDefault() ?? "";
                 if (id.Length == 0 || !id.All(char.IsDigit)) id = (result.Count + 1).ToString();
-                string name = (info.Flags & 1) != 0 ? $"显示器 {id} · 主屏幕" : $"显示器 {id}";
-                result.Add(new(handle, 0, true, name, $"{info.Monitor.Width} × {info.Monitor.Height}  ·  整个屏幕", info.Device));
+                string name = (info.Flags & 1) != 0 ? UiF($"显示器 {id} · 主屏幕") : UiF($"显示器 {id}");
+                result.Add(new(handle, 0, true, name, UiF($"{info.Monitor.Width} × {info.Monitor.Height}  ·  整个屏幕"), info.Device));
             }
             return true;
         }, 0);

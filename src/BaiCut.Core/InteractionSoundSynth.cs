@@ -2,8 +2,8 @@ using System.Buffers.Binary;
 
 namespace BaiCut.Core;
 
-public enum InteractionCueKind { Click, MotionPush, MotionRelease }
-public readonly record struct InteractionCue(long Tick, InteractionCueKind Kind, double Gain = 1.0);
+public enum InteractionCueKind { Click, MotionPush, MotionRelease, Title, Typing }
+public readonly record struct InteractionCue(long Tick, InteractionCueKind Kind, double Gain = 1.0,int Voice=0);
 
 /// <summary>
 /// Pure-C# studio DSP synthesizer for interaction sounds (clicks and camera zoom sweeps).
@@ -19,11 +19,48 @@ public static class InteractionSoundSynth
     public static List<InteractionCue> CollectCues(
         EditSnapshot edit,
         Func<Guid, IReadOnlyList<PointerSample>?> pointerLookup,
-        Func<EditClip, IReadOnlyList<LensShot>?> shotLookup)
+        Func<EditClip, IReadOnlyList<LensShot>?> shotLookup,
+        Func<Guid,IReadOnlyList<KeyboardEvent>?>? keys=null)
     {
         var cues = new List<InteractionCue>();
         var sounds = edit.Sounds;
-        if (!sounds.Enabled || edit.Clips.Count == 0) return cues;
+        foreach(var layer in edit.Layers)
+        {
+            if(layer.Card?.Art is not {Sound:not TitleSound.None,Volume:>0} art)continue;
+            void Hit(double at,double gain)
+            {
+                long local=(long)Math.Round(at*90000)-layer.Offset;
+                if(local>=0&&local<layer.Length)
+                    cues.Add(new(layer.Start+local,InteractionCueKind.Title,art.Volume*.01*gain,(int)art.Sound));
+            }
+            switch(art.Sound)
+            {
+                case TitleSound.Type:for(int k=0;k<16;k++)Hit(.17+2.21*k/16,.56+.27*Math.Sin(7*k));break;
+                case TitleSound.Countdown:Hit(.02,.85);Hit(1.12,.85);Hit(2.22,.85);break;
+                case TitleSound.Tap:Hit(.16,.81);Hit(.54,.76);Hit(.92,.68);break;
+                case TitleSound.Spring:Hit(.035,.84);Hit(.24,.39);break;
+                case TitleSound.Flash:Hit(.14,.95);Hit(.222,.71);break;
+                default:Hit(.032,1);break;
+            }
+        }
+        if(sounds.Typing!=TypingVoice.Off&&sounds.TypingVolume>0&&keys!=null)
+        {
+            var windows=edit.Keys.Edits;
+            int at=0;
+            foreach(var k in KeyboardHintTrack.BuildTimelineEvents(edit,keys))
+            {
+                if(k.Activity!=KeyboardActivity.Typing)continue;
+                if(windows!=null)
+                {
+                    while(at<windows.Count&&windows[at].End<=k.Tick)at++;
+                    if(at>=windows.Count)break;
+                    if(windows[at].Muted||windows[at].Activity!=KeyboardActivity.Typing||windows[at].Start>k.Tick)continue;
+                }
+                cues.Add(new(k.Tick,InteractionCueKind.Typing,sounds.TypingVolume*.01,(int)sounds.Typing));
+            }
+        }
+        if(!sounds.ClickEnabled&&!sounds.MotionEnabled||edit.Clips.Count==0)
+        {cues.Sort((a,b)=>a.Tick.CompareTo(b.Tick));return cues;}
 
         // Walk consecutive runs matching EditorMedia.Consecutive so split seams don't double-trigger.
         var runs = new List<(EditClip Clip, long TimelineStart)>();
@@ -96,7 +133,7 @@ public static class InteractionSoundSynth
     public static byte[]? RenderWav(long durationTicks, IReadOnlyList<InteractionCue> cues, InteractionSoundLook look)
     {
         look.Validate();
-        if (!look.Enabled || durationTicks <= 0 || cues.Count == 0) return null;
+        if ((!look.Enabled&&!cues.Any(x=>x.Kind==InteractionCueKind.Title)) || durationTicks <= 0 || cues.Count == 0) return null;
 
         int totalFrames = (int)Math.Clamp((long)Math.Ceiling(durationTicks * SampleRate / TicksPerSecond), 1, SampleRate * 3600L * 2);
         var mixL = new float[totalFrames];
@@ -108,7 +145,9 @@ public static class InteractionSoundSynth
             int offset = (int)(cue.Tick * SampleRate / TicksPerSecond);
             if (offset >= totalFrames) continue;
 
-            if (cue.Kind == InteractionCueKind.Click && look.ClickEnabled && look.ClickVolume > 0)
+            if (cue.Kind is InteractionCueKind.Title or InteractionCueKind.Typing)
+                MixAccent(mixL,mixR,offset,cue,0);
+            else if (cue.Kind == InteractionCueKind.Click && look.ClickEnabled && look.ClickVolume > 0)
             {
                 float vol = (float)(look.ClickVolume / 100d * cue.Gain);
                 double pitch = PitchJitter(cue.Tick);
@@ -148,6 +187,46 @@ public static class InteractionSoundSynth
             MixClick(mixL, mixR, (int)(SampleRate * 0.58), cv, vol * 0.72f, 0.98);
         }
         return EncodeWav(mixL, mixR);
+    }
+
+    private static void MixAccent(float[] left,float[] right,int offset,InteractionCue cue,int origin)
+    {
+        var sound=cue.Kind==InteractionCueKind.Title?(TitleSound)cue.Voice:TitleSound.Type;
+        var typing=cue.Kind==InteractionCueKind.Typing?(TypingVoice)cue.Voice:TypingVoice.Typewriter;
+        double pitch=PitchJitter(cue.Tick);
+        var volume=(float)cue.Gain;
+        if(sound==TitleSound.Air)MixMotion(left,right,offset,MotionSoundVoice.Soft,true,volume,origin);
+        else if(sound==TitleSound.Type)
+        {
+            var click=typing switch {TypingVoice.Laptop=>ClickSoundVoice.Trackpad,TypingVoice.Soft=>ClickSoundVoice.Quiet,_=>ClickSoundVoice.Crisp};
+            MixClick(left,right,offset,click,volume,pitch*(typing==TypingVoice.Laptop?1.67:.89),origin);
+            if(typing is TypingVoice.Mechanical or TypingVoice.Typewriter)
+                MixClick(left,right,offset+(typing==TypingVoice.Mechanical?295:501),ClickSoundVoice.Trackpad,
+                    volume*.77f,pitch*(typing==TypingVoice.Mechanical?1.38:.88),origin);
+        }
+        else
+        {
+            var voice=sound switch{TitleSound.Stamp=>ClickSoundVoice.Trackpad,TitleSound.Tap=>ClickSoundVoice.Quiet,_=>ClickSoundVoice.Crisp};
+            MixClick(left,right,offset,voice,volume,pitch*(sound==TitleSound.Stamp?.78:1),origin);
+            if(sound is TitleSound.Spring or TitleSound.Countdown or TitleSound.Stamp or TitleSound.Film or TitleSound.Flash)
+            {
+                uint rng=12345;
+                int frames=sound is TitleSound.Film?6230:3990;
+                for(int k=0;k<frames&&offset+k<left.Length;k++)
+                {
+                    double t=k/(double)SampleRate;rng=unchecked(rng*1664525u+1013904223u);
+                    double sample=sound switch
+                    {
+                        TitleSound.Spring=>Math.Sin(Math.Tau*(210+85*Math.Sin(28*t))*t)*.45,
+                        TitleSound.Countdown=>Math.Sin(954*Math.Tau*t)*.32,
+                        TitleSound.Stamp=>Math.Sin(77*Math.Tau*t)*.61,
+                        _=>(rng/(double)uint.MaxValue-.5)*(sound==TitleSound.Flash?.48:.28)
+                    };
+                    float amplitude=(float)(Math.Min(1,k/18d)*Math.Exp(-t*24)*sample*volume);
+                    left[offset+k]+=amplitude;right[offset+k]+=amplitude;
+                }
+            }
+        }
     }
 
     private static double PitchJitter(long tick)
@@ -288,7 +367,8 @@ public static class InteractionSoundSynth
                 if (local >= count) break;
                 if (local < 0) throw new InvalidDataException("音效事件需按时间排列。");
                 next++;
-                if (cue.Kind == InteractionCueKind.Click && look.ClickEnabled)
+                if(cue.Kind is InteractionCueKind.Title or InteractionCueKind.Typing)MixAccent(left,right,local,cue,at);
+                else if (cue.Kind == InteractionCueKind.Click && look.ClickEnabled)
                     MixClick(left,right,local,look.ClickVoice,(float)(look.ClickVolume/100d*cue.Gain),PitchJitter(cue.Tick),at);
                 else if (cue.Kind != InteractionCueKind.Click && look.MotionEnabled)
                     MixMotion(left,right,local,look.MotionVoice,cue.Kind == InteractionCueKind.MotionPush,(float)(look.MotionVolume/100d*cue.Gain),at);

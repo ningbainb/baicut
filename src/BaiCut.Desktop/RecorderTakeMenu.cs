@@ -53,7 +53,7 @@ internal sealed partial class RecorderWindow
         if(part==DesktopParts.Files)_settings.HideDesktopFiles=!_settings.HideDesktopFiles;
         else if(part==DesktopParts.Taskbar)_settings.HideTaskbar=!_settings.HideTaskbar;
         if(_screenCapture)_session?.HideDesktop(HiddenParts);
-        if(!_settings.Save()){_sheet=Sheet.None;Toast("本次已更改，无法保存设置");return;}
+        if(!_settings.Save()){_sheet=Sheet.None;Toast(Ui("本次已更改，无法保存设置"));return;}
         Render(false);
     }
 
@@ -75,8 +75,8 @@ internal sealed partial class RecorderWindow
     {
         bool screen=_screenCapture;
         var panel=Row(290,(screen?300:212)+(_camera?38:0));
-        Place(panel,TextSlot("录制操作",180,23,12,Secondary,560),20,10);
-        Place(panel,Key(Icon("close",Secondary,13),23,23,"关闭",Dismiss,Well,Wash,12),252,10);
+        Place(panel,TextSlot(Ui("录制操作"),180,23,12,Secondary,560),20,10);
+        Place(panel,Key(Icon("close",Secondary,13),23,23,Ui("关闭"),Dismiss,Well,Wash,12),252,10);
         int y=39;
         void ActionRow(string caption,string icon,Action action,string? detail=null,bool danger=false,bool? selected=null)
         {
@@ -86,22 +86,22 @@ internal sealed partial class RecorderWindow
             if(detail!=null)Place(row,TextSlot(detail,103,36,11.5,Muted,500,HorizontalAlignment.Right),156,0);
             if(selected==true)Place(row,Icon("check",Accent,15),243,10);
             var key=Key(row,270,36,caption,action,null,danger?Ink(0xDC4141,25):Wash,8,false);
-            if(selected!=null)AutomationProperties.SetHelpText(key,selected==true?"已开启":"已关闭");
+            if(selected!=null)AutomationProperties.SetHelpText(key,selected==true?Ui("已开启"):Ui("已关闭"));
             Place(panel,key,10,y);y+=38;
         }
         void Rule(){Divider(panel,y+4);y+=12;}
-        ActionRow("添加录制标记","flag",AddMarker,_markerKey);
-        ActionRow("录制信息","info",ShowRecordingInfo,_camera?"摄像头 · 已开":$"{_settings.Fps} fps");
-        if(_camera)ActionRow(_bubble==null?"显示摄像头预览":"隐藏摄像头预览","camera",()=>SetCameraFloat(_bubble==null));
+        ActionRow(Ui("添加录制标记"),"flag",AddMarker,_markerKey);
+        ActionRow(Ui("录制信息"),"info",ShowRecordingInfo,_camera?Ui("摄像头 · 已开"):$"{_settings.Fps} fps");
+        if(_camera)ActionRow(_bubble==null?Ui("显示摄像头预览"):Ui("隐藏摄像头预览"),"camera",()=>SetCameraFloat(_bubble==null));
         Rule();
         if(screen)
         {
-            ActionRow("录制画面中隐藏桌面文件","",()=>FlipDesktop(DesktopParts.Files),selected:_settings.HideDesktopFiles);
-            ActionRow("录制画面中隐藏任务栏","",()=>FlipDesktop(DesktopParts.Taskbar),selected:_settings.HideTaskbar);
+            ActionRow(Ui("录制画面中隐藏桌面文件"),"",()=>FlipDesktop(DesktopParts.Files),selected:_settings.HideDesktopFiles);
+            ActionRow(Ui("录制画面中隐藏任务栏"),"",()=>FlipDesktop(DesktopParts.Taskbar),selected:_settings.HideTaskbar);
             Rule();
         }
-        ActionRow("重新录制…","redo",()=>AskToFinish(TakeEnd.Restart));
-        ActionRow("丢弃这次录制…","bin",()=>AskToFinish(TakeEnd.Discard),danger:true);
+        ActionRow(Ui("重新录制…"),"redo",()=>AskToFinish(TakeEnd.Restart));
+        ActionRow(Ui("丢弃这次录制…"),"bin",()=>AskToFinish(TakeEnd.Discard),danger:true);
         return panel;
     }
 
@@ -113,13 +113,13 @@ internal sealed partial class RecorderWindow
         var panel=Row(326,164);
         Place(panel,Box(34,34,11,restart?Wash:Ink(0xDE4848,23)),17,17);
         Place(panel,Icon(restart?"redo":"bin",restart?Accent:Danger,19),24.5,24.5);
-        Place(panel,TextSlot(restart?"停止当前录制并重新开始？":"将这次录制移到回收站？",251,34,15,TextInk,660),60,17);
-        var body=Label(restart?"这条素材会移入 BaiCut 回收站。随后使用原来的录制对象和设置开始新的一条。":
-            "这条素材会移入 BaiCut 回收站。可从「文件与画质」找回，其他录制不受影响。",12.5,Secondary,470,286);
+        Place(panel,TextSlot(restart?Ui("停止当前录制并重新开始？"):Ui("将这次录制移到回收站？"),251,34,15,TextInk,660),60,17);
+        var body=Label(restart?Ui("这条素材会移入 BaiCut 回收站。随后使用原来的录制对象和设置开始新的一条。"):
+            Ui("这条素材会移入 BaiCut 回收站。可从「文件与画质」找回，其他录制不受影响。"),12.5,Secondary,470,286);
         body.TextWrapping=TextWrapping.Wrap;body.TextLineBounds=TextLineBounds.Full;body.LineHeight=19;body.MaxLines=3;
         Place(panel,body,20,60);
-        string label=restart?"重新录制":"移到回收站";
-        Place(panel,Key(Label("取消",13,TextInk,570),84,34,"取消",Dismiss,Well,Wash,10,false),108,116);
+        string label=restart?Ui("重新录制"):Ui("移到回收站");
+        Place(panel,Key(Label(Ui("取消"),13,TextInk,570),84,34,Ui("取消"),Dismiss,Well,Wash,10,false),108,116);
         Place(panel,Key(Label(label,13,Ink(0xFFFFFF),620),106,34,label,()=>FinishTake(action,id),
             Ink(0xCD3A34),Ink(0xB72D28),10,false),200,116);
         return panel;
@@ -135,6 +135,6 @@ internal sealed partial class RecorderWindow
             Dismiss();
             Process.Start(new ProcessStartInfo(bin.FullName){UseShellExecute=true});
         }
-        catch(Exception){ShowError("无法打开 BaiCut 回收站，请检查保存目录。");}
+        catch(Exception){ShowError(Ui("无法打开 BaiCut 回收站，请检查保存目录。"));}
     }
 }

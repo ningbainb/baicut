@@ -56,11 +56,12 @@ internal sealed partial class EditorWindow
             var face = Tile(0x424B62, 5);
             face.Width = Math.Max(2, X(hint.End) - x - 1);
             face.Height = 22;
+            face.Opacity=hint.Hidden?.44:1;
             face.IsHitTestVisible = false;
             if (face.Width > 24)
             {
                 var (m, k) = KeyboardHintTrack.Labels(hint.Activity);
-                var name = Copy(face.Width > 10 + (m.Length + 3) * 6 ? $"{m}  {k}" : k, 10.8, White, 580);
+                var name = Copy(hint.Activity==KeyboardActivity.Typing?Ui(m):face.Width > 10 + (m.Length + 3) * 6 ? $"{m}  {k}" : k, 10.8, White, 580);
                 name.Margin = new Thickness(7, 0, 4, 0);
                 face.Child = name;
             }
@@ -128,7 +129,7 @@ internal sealed partial class EditorWindow
             hints.Insert(index + 1, old with { Start = at });
         }
         else { DrawTimeline(); return; }
-        if (hints.Count > 10000) { Notify("按键提示超过一万段，请先缩短工程。"); DrawTimeline(); return; }
+        if (hints.Count > 10000) { Notify(Ui("按键提示超过一万段，请先缩短工程。")); DrawTimeline(); return; }
         if (_session!.SetKeys(Edit.Keys with { Edits = hints.AsReadOnly() }))
             Changed(replacement?.Start ?? split ?? old.Start);
     }

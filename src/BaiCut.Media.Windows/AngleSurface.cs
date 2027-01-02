@@ -14,6 +14,7 @@ public sealed partial class AngleSurface : IDisposable
     public sealed record Feed(VideoAsset Source,LayerClip Layer,FrameRect Box,CaptureSize Canvas=default);
     private readonly PortraitClock? _portraitClock;
     private double _lastZoom=1;
+    private readonly bool _animated;
     public static bool Supported=>VideoSeekReader.Available;
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _context;
@@ -36,7 +37,7 @@ public sealed partial class AngleSurface : IDisposable
 
     public AngleSurface(IReadOnlyList<Feed> feeds,Action fallback,PortraitClock? portraitClock=null)
     {
-        _portraitClock=portraitClock;
+        _portraitClock=portraitClock;_animated=feeds.Any(f=>f.Layer.Portrait?.Moves?.Length>0);
         bool framed=feeds.Any(f=>f.Layer.Portrait!=null);
         _fallback=fallback;
         _device=GraphicsDevices.Open();
@@ -125,8 +126,8 @@ public sealed partial class AngleSurface : IDisposable
                     PresentGroup(tick,revision,rate);
                     // Camera images may arrive at 24 Hz. Reposition the last NV12
                     // sample at display cadence while the screen lens moves.
-                    if(_portraitClock!=null && _visible!=0 && rate>0 && until>1500 &&
-                        Math.Abs(_portraitClock.ZoomAt(tick+until)-_lastZoom)>.00001)
+                    if(_visible!=0 && rate>0 && until>1500 && (_animated||_portraitClock!=null &&
+                        Math.Abs(_portraitClock.ZoomAt(tick+until)-_lastZoom)>.00001))
                         until=1500;
                 }
                 else if(_queued) { _batch!.Submit(_context); _queued=false; }
@@ -212,12 +213,12 @@ public sealed partial class AngleSurface : IDisposable
         for(int i=0;i<_planes.Count;i++)
             if(_planes[i].Visible(tick,revision))mask|=1<<i;
         double zoom=mask==0?1:_portraitClock?.ZoomAt(tick)??1;
-        if(!_queued && mask==_visible && Math.Abs(_lastZoom-zoom)<.00001)return;
+        if(!_queued && (!_animated||mask==0) && mask==_visible && Math.Abs(_lastZoom-zoom)<.00001)return;
         _queued=false;
         if(_closed || revision!=Volatile.Read(ref _revision))return;
         _batch!.Begin(_group!.Image,clear:true);
         for(int i=0;i<_planes.Count;i++)
-            if((mask&(1<<i))!=0)_planes[i].Paint(_batch,_group.Box,zoom);
+            if((mask&(1<<i))!=0)_planes[i].Paint(_batch,_group.Box,zoom,tick);
         _batch.Submit(_context);
         if(_closed || revision!=Volatile.Read(ref _revision))return;
         // Give a continuous set one refresh to reach the compositor.
@@ -277,7 +278,7 @@ public sealed partial class AngleSurface : IDisposable
             for(int i=0;i<capacity;i++)_spare.Enqueue(_slots[i]=new Slot(size));
             try
             {
-                if(owner._batch!=null && (feed.Layer.Portrait!=null || asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6))
+                if(owner._batch!=null && (feed.Layer.Portrait!=null || feed.Layer.Rotation!=null || asset.Width<=feed.Box.Width*6 && asset.Height<=feed.Box.Height*6))
                     _planar=PlanarLayer.TryCreate(owner._device,new(asset.Width,asset.Height));
                 if(_planar==null)_yuv=owner._device.CreateTexture2D(new Texture2DDescription{
                     Width=(uint)asset.Width,Height=(uint)asset.Height,MipLevels=1,ArraySize=1,
@@ -293,18 +294,20 @@ public sealed partial class AngleSurface : IDisposable
             tick>=_feed.Layer.Start && tick<_feed.Layer.Start+_feed.Layer.Length &&
             EditSession.Time(tick-_feed.Layer.Start+_feed.Layer.Offset).Ticks<_end;
 
-        internal void Paint(OverlayBatch batch,FrameRect area,double zoom)
+        private System.Numerics.Vector4 Rotation=>_feed.Layer.Rotation?.SampleMatrix(_feed.Source.Width,_feed.Source.Height)??default;
+
+        internal void Paint(OverlayBatch batch,FrameRect area,double zoom,long tick)
         {
             if(_feed.Layer.Portrait is {} style)
             {
                 var layout=style.Layout(_feed.Layer,_feed.Canvas.Width,_feed.Canvas.Height,
-                    _feed.Source.Width,_feed.Source.Height,zoom);
-                batch.Portrait(_planar!.Luma,layout,_feed.Layer.Opacity*.01,_planar,area.X,area.Y,style.Background,_mask);
+                    _feed.Source.Width,_feed.Source.Height,zoom,tick);
+                batch.Portrait(_planar!.Luma,layout,_feed.Layer.Opacity*.01,_planar,area.X,area.Y,style.Background,_mask,Rotation);
                 return;
             }
             var b=_feed.Box;
             batch.Paint(_planar!.Luma,new(b.X-area.X,b.Y-area.Y,b.Width,b.Height),
-                _feed.Layer.Opacity/100d,planar:_planar);
+                _feed.Layer.Opacity/100d,planar:_planar,rotation:Rotation);
         }
 
         // Called under the shared clock lock. Don't construct a decoder or
@@ -471,7 +474,7 @@ public sealed partial class AngleSurface : IDisposable
                     if(Separate is { } targetPlane)
                     {
                         _owner._batch!.Begin(targetPlane.Image);
-                        _owner._batch.Paint(_planar.Luma,new(0,0,_feed.Box.Width,_feed.Box.Height),planar:_planar);
+                        _owner._batch.Paint(_planar.Luma,new(0,0,_feed.Box.Width,_feed.Box.Height),planar:_planar,rotation:Rotation);
                     }
                     _owner._queued=true;
                 }

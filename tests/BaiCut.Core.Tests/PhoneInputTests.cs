@@ -18,6 +18,16 @@ public class PhoneInputTests
         Assert.Equal(expected,PhoneInput.Receiver(executable));
 
     [Fact]
+    public void AppleReceiverUsesTheProcessAndSkipsItsOwnControlWindow()
+    {
+        Assert.Equal("AirPlay",PhoneInput.Receiver("uxplay-windows.exe"));
+        Assert.True(PhoneInput.AppleMirror("uxplay-windows","AirPlay Video Stream"));
+        Assert.False(PhoneInput.AppleMirror("uxplay-windows","uxplay-windows"));
+        Assert.False(PhoneInput.AppleMirror("editor","AirPlay Video Stream"));
+        Assert.True(PhoneInput.AppleMirror("uxplay","BaiCut"));
+    }
+
+    [Fact]
     public void SelectingAMirrorDoesNotExpandSoundOrCaptureScope()
     {
         var off=PhoneInput.Sound(false,false);

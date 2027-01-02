@@ -54,7 +54,7 @@ internal sealed partial class UpdateWindow : Window
         _owner=owner;
         _dark=dark;
         _block=block;
-        Title="BaiCut · 反馈与更新";
+        Title=Ui("BaiCut · 反馈与更新");
         BaiCutBrand.Apply(this);
         var screen=Native.WorkArea(WinRT.Interop.WindowNative.GetWindowHandle(owner));
         var dpi=Native.GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this))/96d;
@@ -151,7 +151,7 @@ internal sealed partial class UpdateWindow : Window
             b.Padding=new Thickness(_compact?10:18,4,_compact?10:18,4);
             b.MinHeight=30;b.CornerRadius=new(7);
             b.Content=Text(names[i],13,i==index,i==index?Ink:Dim);
-            AutomationProperties.SetItemStatus(b,i==index?"已选中":"未选中");
+            AutomationProperties.SetItemStatus(b,i==index?Ui("已选中"):Ui("未选中"));
             row.Children.Add(b);
         }
         return new Border{Background=Brush(_dark?0x35383eu:0xeaecefu),Padding=new(3),CornerRadius=new(10),Child=row,HorizontalAlignment=Left};
@@ -166,7 +166,7 @@ internal sealed partial class UpdateWindow : Window
         words.Children.Add(Text("BaiCut",_compact?18:22,true));
         if(!_compact)words.Children.Add(Text("Windows · x64",12,false,Dim));
         brand.Children.Add(words);brand.Margin=new Thickness(7,0,7,_compact?6:25);
-        var theme=Button(_dark?"浅色":"深色",()=>{_dark=!_dark;Draw();},link:true,glyph:_dark?"\uE706":"\uE708");
+        var theme=Button(_dark?Ui("浅色"):Ui("深色"),()=>{_dark=!_dark;Draw();},link:true,glyph:_dark?"\uE706":"\uE708");
         Place<FrameworkElement>(layout,_compact?Pair(brand,theme):brand);
         var nav=Stack(4,_compact);nav.VerticalAlignment=VerticalAlignment.Top;
         void Item(Page page,string name,string symbol,uint tint)
@@ -185,9 +185,9 @@ internal sealed partial class UpdateWindow : Window
             b.Content=row;
             nav.Children.Add(b);
         }
-        Item(Page.Feedback,"问题反馈","\uE939",0x1188ec);
-        Item(Page.History,"我的反馈","\uE715",0x6865db);
-        Item(Page.Update,"软件更新","\uE895",0x62788c);
+        Item(Page.Feedback,Ui("问题反馈"),"\uE939",0x1188ec);
+        Item(Page.History,Ui("我的反馈"),"\uE715",0x6865db);
+        Item(Page.Update,Ui("软件更新"),"\uE895",0x62788c);
         Place(layout,nav,0,1);
         if(!_compact)
         {
@@ -227,7 +227,7 @@ internal sealed partial class UpdateWindow : Window
         var main=Rows(0,1,0);
         Place(root,main,_compact?0:1,_compact?1:0);
         var head=Stack(8,true);
-        head.Children.Add(Text(_page switch{Page.History=>"我的反馈",Page.Detail=>"反馈详情",Page.Update=>"软件更新",Page.Preview=>"确认反馈",_=>"问题反馈"},22,true));
+        head.Children.Add(Text(_page switch{Page.History=>Ui("我的反馈"),Page.Detail=>Ui("反馈详情"),Page.Update=>Ui("软件更新"),Page.Preview=>Ui("确认反馈"),_=>Ui("问题反馈")},22,true));
         var title=Pair(head,HeaderAction());
         title.Margin=new(_pad,_compact?12:24,_pad,15);
         Place(main,title);

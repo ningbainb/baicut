@@ -26,7 +26,7 @@ internal sealed partial class RecorderWindow
         return new("record",new()
         {
             ["width"]=clip.Size.Width.ToString(),["height"]=clip.Size.Height.ToString(),
-            ["codec"]=clip.Encoding.Codec==CaptureCodec.Hevc?"HEVC":"H264",
+            ["codec"]=clip.Encoding.Label.Replace(".","",StringComparison.Ordinal),
             ["actualFps"]=((int)Math.Round(clip.Submitted*1000/Math.Max(duration,1))).ToString(),
             ["gapMs"]=((long)Math.Max(0,Math.Round(clip.MaxSourceGapMs))).ToString(),
             ["drops"]=clip.Dropped.ToString(),["durationMs"]=((long)Math.Max(0,duration)).ToString()
@@ -42,19 +42,19 @@ internal sealed partial class RecorderWindow
         }
         string format=$"{clip.Size.Width} × {clip.Size.Height}   ·   {clip.Encoding.Label}   ·   {Clock(clip.Duration.Ticks)}";
         var fps=clip.Submitted/Math.Max(.001,clip.Duration.TotalSeconds);
-        string start=clip.LongInterval is {} gap?Clock(gap.EndPts-gap.Interval):"无超过 50 ms 的间隔";
+        string start=clip.LongInterval is {} gap?Clock(gap.EndPts-gap.Interval):Ui("无超过 50 ms 的间隔");
         (string Key,string Value)[] rows=[
-            ("提交与平均帧率",$"{clip.Submitted:N0} 帧   ·   {fps:0.00} fps"),
-            ("节奏跳过 / 丢弃",$"{clip.Skipped:N0} / {clip.Dropped:N0} 帧"),
-            ("最长源间隔",$"{clip.MaxSourceGapMs:0.00} ms"),
-            ("超过 50 ms",$"{clip.SourceGaps:N0} 次"),
-            ("长间隔起点",start),
-            ("最长到达间隔",$"{clip.MaxArrivalGapMs:0.00} ms"),
-            ("转换 / 提交峰值",$"{clip.MaxConvertMs:0.00} / {clip.MaxWriteMs:0.00} ms"),
-            ("排队峰值",$"{clip.MaxBuffered:N0} 帧")];
-        string extra=$"接收 {clip.Received} 帧，池 / 队列 / 遮罩丢弃 {clip.PoolDrops} / {clip.QueueDrops} / {clip.MaskDrops} 帧";
+            (Ui("提交与平均帧率"),UiF($"{clip.Submitted:N0} 帧   ·   {fps:0.00} fps")),
+            (Ui("节奏跳过 / 丢弃"),UiF($"{clip.Skipped:N0} / {clip.Dropped:N0} 帧")),
+            (Ui("最长源间隔"),$"{clip.MaxSourceGapMs:0.00} ms"),
+            (Ui("超过 50 ms"),UiF($"{clip.SourceGaps:N0} 次")),
+            (Ui("长间隔起点"),start),
+            (Ui("最长到达间隔"),$"{clip.MaxArrivalGapMs:0.00} ms"),
+            (Ui("转换 / 提交峰值"),$"{clip.MaxConvertMs:0.00} / {clip.MaxWriteMs:0.00} ms"),
+            (Ui("排队峰值"),UiF($"{clip.MaxBuffered:N0} 帧"))];
+        string extra=UiF($"接收 {clip.Received} 帧，池 / 队列 / 遮罩丢弃 {clip.PoolDrops} / {clip.QueueDrops} / {clip.MaskDrops} 帧");
         if(clip.LongInterval is {} point)
-            extra+=$"\n最长源间隔结束时，交付延迟 {point.DelayMs:0.00} ms，等待锁 {point.LockWaitMs:0.00} ms，队列 {point.QueueDepth} 帧";
+            extra+=UiF($"\n最长源间隔结束时，交付延迟 {point.DelayMs:0.00} ms，等待锁 {point.LockWaitMs:0.00} ms，队列 {point.QueueDepth} 帧");
         return new(format,clip.Adapter,rows,extra);
     }
 
@@ -67,7 +67,7 @@ internal sealed partial class RecorderWindow
     private Canvas ReportCard(TakeMetrics data)
     {
         var card=Row(358,434);
-        TitleRow(card,"录制报告",()=>
+        TitleRow(card,Ui("录制报告"),()=>
         {
             _sheet=Phase==RecorderPhase.Review?Sheet.None:Sheet.Settings;
             Render(false);
@@ -83,22 +83,22 @@ internal sealed partial class RecorderWindow
             y+=27;
         }
         Divider(card,y+4);
-        Place(card,TextSlot("静止画面也可能产生长间隔。",318,20,11.5,Secondary),20,y+11);
-        Place(card,TextSlot("可到剪辑台「标记 → 检查长帧」定位回看。",318,20,11.5,Secondary),20,y+31);
-        var label=Label("复制性能数据",12.5,Accent,600);
-        Place(card,Key(Label("反馈这次录制",12.5,Accent,600),148,33,"反馈这次录制",OpenRecorderFeedback,Wash,Well,9,false),190,y+58);
-        Place(card,Key(label,160,33,"复制性能数据，不含路径和窗口标题",()=>
+        Place(card,TextSlot(Ui("静止画面也可能产生长间隔。"),318,20,11.5,Secondary),20,y+11);
+        Place(card,TextSlot(Ui("可到剪辑台「标记 → 检查长帧」定位回看。"),318,20,11.5,Secondary),20,y+31);
+        var label=Label(Ui("复制性能数据"),12.5,Accent,600);
+        Place(card,Key(Label(Ui("反馈这次录制"),12.5,Accent,600),148,33,Ui("反馈这次录制"),OpenRecorderFeedback,Wash,Well,9,false),190,y+58);
+        Place(card,Key(label,160,33,Ui("复制性能数据，不含路径和窗口标题"),()=>
         {
             try
             {
                 var package=new DataPackage();
-                package.SetText(string.Join("\n",new[]{"BaiCut · 录制报告",data.Format,data.Adapter}
+                package.SetText(string.Join("\n",new[]{Ui("BaiCut · 录制报告"),data.Format,data.Adapter}
                     .Concat(data.Rows.Select(r=>r.Key+"  "+r.Value)).Append(data.Details)));
                 Clipboard.SetContent(package);
                 Clipboard.Flush();
-                label.Text="已复制";
+                label.Text=Ui("已复制");
             }
-            catch(Exception){label.Text="复制失败，请重试";}
+            catch(Exception){label.Text=Ui("复制失败，请重试");}
         },Wash,Well,9,false),20,y+58);
         return card;
     }

@@ -48,7 +48,7 @@ internal sealed partial class RecorderWindow
         DispatcherQueue.TryEnqueue(()=>
         {
             if(!_closing && _promptBlocked)Toast(_screenCapture?
-                "无法排除提词器，讲稿已隐藏":"提词器暂时无法打开");
+                Ui("无法排除提词器，讲稿已隐藏"):Ui("提词器暂时无法打开"));
         });
     }
 
@@ -81,7 +81,7 @@ internal sealed partial class RecorderWindow
         {
             _owner=owner;
             _store=owner._script;
-            Title="BaiCut · 提词器";
+            Title=Ui("BaiCut · 提词器");
             BaiCutBrand.Apply(this);
             _handle=WinRT.Interop.WindowNative.GetWindowHandle(this);
             var presenter=OverlappedPresenter.Create();
@@ -111,12 +111,12 @@ internal sealed partial class RecorderWindow
                 AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,IsSpellCheckEnabled=false,IsTextPredictionEnabled=false,
                 Background=Empty,BorderBrush=Empty,BorderThickness=new(0),CornerRadius=new(0),
                 Padding=new(10,10,10,14),VerticalContentAlignment=VerticalAlignment.Top,IsTextScaleFactorEnabled=false,
-                PlaceholderText="写下或粘贴要讲的内容…"
+                PlaceholderText=Ui("写下或粘贴要讲的内容…")
             };
             foreach(var key in new[]{"TextControlBackground","TextControlBackgroundPointerOver","TextControlBackgroundFocused",
                 "TextControlBorderBrush","TextControlBorderBrushPointerOver","TextControlBorderBrushFocused"})
                 _text.Resources[key]=Empty;
-            AutomationProperties.SetName(_text,"提词器文稿");
+            AutomationProperties.SetName(_text,Ui("提词器文稿"));
             ScrollViewer.SetVerticalScrollBarVisibility(_text,ScrollBarVisibility.Disabled);
             ScrollViewer.SetHorizontalScrollBarVisibility(_text,ScrollBarVisibility.Disabled);
             _view=new ScrollViewer{Content=_text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
@@ -192,7 +192,7 @@ internal sealed partial class RecorderWindow
         private void UpdatePlay()
         {
             bool running=_scroll.Running;
-            string hint=running?"暂停滚动":"开始滚动";
+            string hint=running?Ui("暂停滚动"):Ui("开始滚动");
             _play.Content=_owner.Icon(running?"pause":"play",_owner.Inverse,14);
             AutomationProperties.SetName(_play,hint);
             ToolTipService.SetToolTip(_play,hint);
@@ -219,7 +219,7 @@ internal sealed partial class RecorderWindow
             var pad=new Slider{Minimum=55,Maximum=100,StepFrequency=1,SmallChange=1,LargeChange=5,
                 Value=Math.Round(Draft.Opacity*100),MinWidth=0,Width=58,Height=28,
                 Opacity=0,IsThumbToolTipEnabled=false};
-            AutomationProperties.SetName(pad,"提词器背景不透明度");
+            AutomationProperties.SetName(pad,Ui("提词器背景不透明度"));
             var track=Row(58,28);
             track.IsHitTestVisible=false;
             Place(track,Box(58,3,1.5,Ink(_dark?0xffffffu:0x181c24u,36)),0,12.5);
@@ -275,7 +275,7 @@ internal sealed partial class RecorderWindow
                 return stack;
             }
             var left=Group(HorizontalAlignment.Left);
-            _play=ui.Key(ui.Icon("play",ui.Inverse,14),26,26,"开始滚动",()=>
+            _play=ui.Key(ui.Icon("play",ui.Inverse,14),26,26,Ui("开始滚动"),()=>
             {
                 ManualScroll();
                 _resumeMemo=false;
@@ -285,7 +285,7 @@ internal sealed partial class RecorderWindow
             left.Children.Add(_play);
             UpdatePlay();
             _rate=ui.Label($"{Draft.Speed:0.##}×",12,ui.TextInk,600);
-            var speed=ui.Key(_rate,46,30,"滚动速度",()=>{});
+            var speed=ui.Key(_rate,46,30,Ui("滚动速度"),()=>{});
             var menu=new MenuFlyout{Placement=Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom};
             foreach(double rate in PrompterDraft.Rates)
             {
@@ -300,17 +300,17 @@ internal sealed partial class RecorderWindow
             }
             speed.Flyout=menu;
             left.Children.Add(speed);
-            _voiceButton=ui.Key(ui.Icon("mic",ui.Secondary,15),30,30,"开启语音跟行",ToggleVoice);
+            _voiceButton=ui.Key(ui.Icon("mic",ui.Secondary,15),30,30,Ui("开启语音跟行"),ToggleVoice);
             left.Children.Add(_voiceButton);
             UpdateVoiceButton();
             var right=Group(HorizontalAlignment.Right);
-            _smaller=ui.Key(ui.Label("A",13,ui.Secondary,600),30,30,"缩小提词器字号",()=>FontStep(-2));
-            _larger=ui.Key(ui.Label("A",19,ui.Secondary,580),30,30,"放大提词器字号",()=>FontStep(2));
+            _smaller=ui.Key(ui.Label("A",13,ui.Secondary,600),30,30,Ui("缩小提词器字号"),()=>FontStep(-2));
+            _larger=ui.Key(ui.Label("A",19,ui.Secondary,580),30,30,Ui("放大提词器字号"),()=>FontStep(2));
             right.Children.Add(_smaller);
             right.Children.Add(_larger);
             FontStep(0);
             right.Children.Add(OpacityControl());
-            right.Children.Add(ui.Key(ui.Icon("close",ui.Secondary,14),30,30,"收起提词器",ui.TogglePrompt));
+            right.Children.Add(ui.Key(ui.Icon("close",ui.Secondary,14),30,30,Ui("收起提词器"),ui.TogglePrompt));
         }
 
 #if BAICUT_DIAGNOSTICS

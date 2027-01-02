@@ -61,14 +61,14 @@ internal sealed partial class EditorWindow
                     foreach(var shot in part.Spatial)
                     {
                         long lo=Math.Max(part.Start,shot.Start),hi=Math.Min(part.Start+part.Length,shot.End);
-                        if(hi>lo)entries.Add(new(at+lo-part.Start,hi-lo,shot.SlowPush?"3D · 缓缓推进":"屏幕 3D","\uE809",i,Camera:shot));
+                        if(hi>lo)entries.Add(new(at+lo-part.Start,hi-lo,shot.SlowPush?Ui("3D · 缓缓推进"):Ui("屏幕 3D"),"\uE809",i,Camera:shot));
                     }
             }
         }
         foreach(var layer in state.Layers)
         {
             if(layer.AudioOnly!=audio)continue;
-            var name=layer.Card?.Title ?? (_tracks.TryGetValue(layer.MediaId,out var track) ? Path.GetFileName(track.Source):"媒体");
+            var name=layer.Card?.Title ?? (_tracks.TryGetValue(layer.MediaId,out var track) ? Path.GetFileName(track.Source):Ui("媒体"));
             string glyph=audio ? (layer.Volume<=0?"\uE74F":"\uE8D6") :
                 layer.Card!=null?"\uE945":layer.Kind==LayerType.Photo?"\uEB9F":"\uE714";
             entries.Add(new(layer.Start,layer.Length,name,glyph,Layer:layer.Id));
@@ -78,7 +78,7 @@ internal sealed partial class EditorWindow
         _indexedSide=side; _shelfEdit=state;
         column.Children.Add(Line());
         var header=Matrix([-1,0]);
-        Put(header,Copy(audio?"时间线上的音频":"时间线",11.5,Sub,550));
+        Put(header,Copy(audio?Ui("时间线上的音频"):Ui("时间线"),11.5,Sub,550));
         Put(header,Copy(entries.Count.ToString(),11.5,Sub,550),1);
         column.Children.Add(header);
         const int step=51;

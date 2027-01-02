@@ -22,7 +22,7 @@ internal sealed partial class RecorderWindow
         private void UpdateVoiceButton()
         {
             if(_voiceButton==null)return;
-            string name=!_voiceArmed?"开启语音跟行":_hearing?"关闭语音跟行":"关闭语音跟行（等待麦克风录制）";
+            string name=!_voiceArmed?Ui("开启语音跟行"):_hearing?Ui("关闭语音跟行"):Ui("关闭语音跟行（等待麦克风录制）");
             if(AutomationProperties.GetName(_voiceButton)!=name)
             {
                 _voiceButton.Content=_owner.Icon("mic",_voiceArmed?_owner.Accent:_owner.Secondary,15);
@@ -45,16 +45,16 @@ internal sealed partial class RecorderWindow
         private void ToggleVoice()
         {
             if(_voiceArmed){ManualScroll();return;}
-            if(string.IsNullOrWhiteSpace(_text.Text)){_owner.Toast("请先写下或粘贴讲稿");return;}
-            if(!_owner._microphone){_owner.Toast("先开启录制麦克风，提词器不会自行开启设备");return;}
-            if(!SpeechReader.Available){_owner.Toast("请在剪辑台的字幕设置准备本机语音模型");return;}
+            if(string.IsNullOrWhiteSpace(_text.Text)){_owner.Toast(Ui("请先写下或粘贴讲稿"));return;}
+            if(!_owner._microphone){_owner.Toast(Ui("先开启录制麦克风，提词器不会自行开启设备"));return;}
+            if(!SpeechReader.Available){_owner.Toast(Ui("请在剪辑台的字幕设置准备本机语音模型"));return;}
             _scroll.Pause();
             _resumeTimed=_resumeMemo=false;
             _resumeVoice=false;
             _startOffset=_readOffset=_cardMode?_script.Offset:_text.SelectionStart;
             _voiceArmed=true;
             SyncSpeech();
-            if(!_hearing)_owner.Toast("录制开始后按语音跟行，再点麦克风恢复手动");
+            if(!_hearing)_owner.Toast(Ui("录制开始后按语音跟行，再点麦克风恢复手动"));
         }
 
         internal void RestartReading()
@@ -135,7 +135,7 @@ internal sealed partial class RecorderWindow
             {
                 if(_speechStop!=lifetime || _shutdown)return;
                 ManualScroll();
-                _owner.Toast("语音跟行不可用，可以继续手动滚动");
+                _owner.Toast(Ui("语音跟行不可用，可以继续手动滚动"));
             }
             finally
             {

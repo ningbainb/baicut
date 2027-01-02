@@ -21,9 +21,9 @@ internal sealed partial class EditorWindow
 
     private void UpdateSaveLabel()
     {
-        _status.Text=_loading?"正在读取…":_session==null?"":Dirty?
-            _saveError??(_autoSave?"等待自动保存":"有未保存的更改"):
-            _project==null?"原片":_autoSaved?"已自动保存":"已保存";
+        _status.Text=_loading?Ui("正在读取…"):_session==null?"":Dirty?
+            _saveError??(_autoSave?Ui("等待自动保存"):Ui("有未保存的更改")):
+            _project==null?Ui("原片"):_autoSaved?Ui("已自动保存"):Ui("已保存");
     }
 
     private async Task<bool> AutoSaveNow()
@@ -36,9 +36,9 @@ internal sealed partial class EditorWindow
             if(!_closed)
             {
                 bool announce=_saveError==null;
-                _saveError="自动保存失败，请另存";
+                _saveError=Ui("自动保存失败，请另存");
                 UpdateSaveLabel();
-                if(announce && Program.Inspect==null)Notify("自动保存失败。"+error.Message);
+                if(announce && Program.Inspect==null)Notify(Ui("自动保存失败。")+error.Message);
             }
             return false;
         }
@@ -62,7 +62,7 @@ internal sealed partial class EditorWindow
                 using(process) running.Add(process.Id);
             return new DirectoryInfo(RecoveryFolder).GetFiles("*.baicut.json")
                 .Where(f => IsRecovery(f.FullName) && int.TryParse(f.Name.Split('-')[0],out var id) && !running.Contains(id) &&
-                    !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.Length is > 0 and <= 8*1024*1024)
+                    !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.Length is > 0 and <= MaxManifestBytes)
                 .OrderByDescending(f=>f.LastWriteTimeUtc).Take(5).ToArray();
         }
         catch(IOException) { return []; }
@@ -132,7 +132,7 @@ internal sealed partial class EditorWindow
         }
         catch(Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
-            if (!_closed && serial == _recoverySerial) Notify("自动保存草稿失败，请手动另存工程。");
+            if (!_closed && serial == _recoverySerial) Notify(Ui("自动保存草稿失败，请手动另存工程。"));
         }
         finally { RemoveRecovery(temp); }
     }

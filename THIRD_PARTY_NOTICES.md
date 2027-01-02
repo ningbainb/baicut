@@ -2,11 +2,17 @@
 
 BaiCut 自有源码以根目录 LICENSE 中的 MIT 许可证发布。项目灵感来自 macOS 上的 [DogSC](https://github.com/laogou717/dogsc)，参考与改写内容保留原作者的 MIT 声明，见 [third_party/dogsc/LICENSE](third_party/dogsc/LICENSE)。依赖、可选模型与外部工具分别遵循各自的许可。
 
-## 可选原画解码组件
+## 可替换的原画解码和录制组件
 
-含 `BaiCut.Avc.dll` 的版本使用 H.264 与 HEVC 原画预览解码器，基于 [FFmpeg 9.1](https://ffmpeg.org/) 的 libavcodec 与 libavutil。该独立动态库依照 LGPL 2.1 或更高版本提供。见[许可、修改内容与替换方法](third_party/ffmpeg/README.md)。对应源码包 `BaiCut-<版本>-avc-source.zip` 随程序提供，内含上游原始源码、适配代码、补丁与构建脚本。应用不要求系统安装此组件。
+含 `BaiCut.Avc.dll` 的版本使用 H.264、HEVC、ProRes 预览解码和 ProRes 422 MOV 录制，基于 [FFmpeg 9.1](https://ffmpeg.org/) 的 libavcodec、libavformat 与 libavutil。该独立动态库依照 LGPL 2.1 或更高版本提供。见[许可、修改内容与替换方法](third_party/ffmpeg/README.md)。对应源码包 `BaiCut-<版本>-avc-source.zip` 随程序提供，内含上游原始源码、适配代码、补丁与构建脚本。应用不要求系统安装此组件。
+
+## 可选手机接收器
+
+苹果设备镜像可按需获取独立的 [UxPlay Windows 2.0.0.1736](https://github.com/leapbtw/uxplay-windows/releases/tag/2.0.0.1736)，使用 [UxPlay](https://github.com/FDH2/UxPlay)。接收器、Bonjour 和相关依赖不随安装包、便携包或源码分发。下载由用户发起，程序校验上游压缩包和解压内容，另行启动。使用和再分发请参阅接收器及其依赖各自的许可。
 
 ## 设计参考
+
+Alpha 35 参考 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的标题与贴图目录、模板交换、键盘提示时序、旋转和响度策略、预渲染与导出准备、Agent 工具定义及本地化。部分标题示例、控件文案和英文翻译按其 MIT 许可改写。保留 [DogSC MIT 原文](third_party/dogsc/LICENSE)。矢量图层、提示音合成、D3D11 预览和 Windows 设备适配由 BaiCut 实现。
 
 官网示例《雪线之上》使用本项目制作的演示页面、合成指针轨迹及 AI 生成的雪山插画素材，由 BaiCut 导出无声成片。网站使用 BaiCut 的标志、字标与合成工程截图。网站演示素材未嵌入 Windows 应用。
 

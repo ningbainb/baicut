@@ -12,12 +12,46 @@ public static partial class EditorMedia
 {
     internal static Action<string>? ExportTrace { get; set; }
 
+    // One strictly ordered batch owns the device, decoders and composition
+    // textures. A new sink still starts each independently recoverable GOP.
+    // Nothing here is shared across jobs or held by the undo stack.
+    private sealed class PictureBatch : IDisposable
+    {
+        internal PreviewScene? Scene;
+        internal IReadOnlyList<KeyboardWindow>? Keys;
+        internal List<PreviewRun>? Runs;
+        internal ID3D11Device Device=null!;
+        internal ID3D11DeviceContext Context=null!;
+        internal ExportCanvas Canvas=null!;
+        internal Nv12Converter Convert=null!;
+        private bool _foundation;
+        internal void Open(CaptureCodec codec,EditSnapshot edit,PreviewScene scene,CaptureSize size,
+            IReadOnlyList<KeyboardWindow> keys,int fps)
+        {
+            if(Device!=null)return;
+            Vortice.MediaFoundation.MediaFactory.MFStartup().CheckError();
+            _foundation=true;
+            Device=GraphicsDevices.Open(codec);
+            Context=Device.ImmediateContext;
+            using var guard=Context.QueryInterface<ID3D11Multithread>();
+            guard.SetMultithreadProtected(true);
+            Canvas=new(Device,Context,edit,scene,size,keys,fps);
+            Convert=new(Device,Context,(uint)size.Width,(uint)size.Height,(uint)fps);
+        }
+        public void Dispose()
+        {
+            Convert?.Dispose();Canvas?.Dispose();
+            Context?.Dispose();Device?.Dispose();
+            if(_foundation)Vortice.MediaFoundation.MediaFactory.MFShutdown();
+        }
+    }
+
     // As in DogSC's DirectExportPipeline, the immutable edit decides the scene,
     // the output clock decides PTS, and each movie has its own reader. A driver
     // that cannot service this job falls back before any file is published.
     private static async Task<bool> DirectExport(EditSnapshot edit,IReadOnlyDictionary<Guid,VideoAsset> videos,
         IReadOnlyDictionary<Guid,StudioTrack>? tracks,CaptureSize size,ExportSettings request,string tmp,
-        IProgress<double>? progress,IProgress<string>? status,CancellationToken token)
+        IProgress<double>? progress,IProgress<string>? status,CancellationToken token,RenderSlice? slice=null,PictureBatch? batch=null)
     {
         if (request.Fps is not (30 or 60) || edit.Duration <= 0 || File.Exists(tmp)) return false;
         bool completed=false;
@@ -27,28 +61,38 @@ public static partial class EditorMedia
         try
         {
             tracks??=new Dictionary<Guid,StudioTrack>();
-            var scene=new PreviewScene(edit, tracks,size);
-            if (scene.Items.Any(x=>x.Video!=null && !LocalFrames.CanRead(x.Video)) ||
-                edit.Clips.Any(c=>!LocalFrames.CanRead(videos[c.SourceId]))) return false;
-            Phase("Scene");
-            await WarmLens(edit,videos,token);
-            var keys=edit.Keys.Enabled && edit.Keys.Opacity>0
-                ? KeyboardHintTrack.Resolve(edit,id=>videos.TryGetValue(id,out var a)?a.Keys:null) : [];
-            var sounds=await InteractionAudio.Soundtrack(edit,videos,token);
-            var audio=ExportMixer.Prepare(edit,videos,tracks,sounds);
-            Phase("Tracks");
-            var runs=new List<PreviewRun>();
-            long start=0;
-            foreach (var cut in Consecutive(edit))
+            var scene=batch?.Scene??new PreviewScene(edit,tracks,size);
+            if(batch?.Scene==null)
             {
-                token.ThrowIfCancellationRequested();
-                var asset=videos[cut.SourceId];
-                var rect=edit.Look.Frame(size,asset.Width,asset.Height);
-                var controls=asset.Effect(cut,start,edit.Look,LensFor(edit,videos,cut))?.Properties;
-                runs.Add(new(asset,start,cut.Start,start,controls,rect));
-                start+=cut.Length;
+                if(scene.Items.Any(x=>x.Video!=null&&!LocalFrames.CanRead(x.Video))||
+                    edit.Clips.Any(c=>!LocalFrames.CanRead(videos[c.SourceId])))return false;
+                Phase("Scene");
+                await WarmLens(edit,videos,token);
+            }
+            var keys=batch?.Keys??(edit.Keys.Enabled&&edit.Keys.Opacity>0
+                ?KeyboardHintTrack.Resolve(edit,id=>videos.TryGetValue(id,out var a)?a.Keys:null):[]);
+            var sounds=slice==null?await InteractionAudio.Soundtrack(edit,videos,token):null;
+            var audio=slice==null?ExportMixer.Prepare(edit,videos,tracks,sounds):[];
+            Phase("Tracks");
+            var runs=batch?.Runs??new List<PreviewRun>();
+            if(runs.Count==0)
+            {
+                long start=0;
+                foreach(var cut in Consecutive(edit))
+                {
+                    token.ThrowIfCancellationRequested();
+                    var asset=videos[cut.SourceId];
+                    var style=edit.Look.ForClip(cut);
+                    var rect=style.Frame(size,asset.Width,asset.Height,cut.Rotation);
+                    var controls=asset.Effect(cut,start,edit.Look,LensFor(edit,videos,cut))?.Properties;
+                    runs.Add(new(asset,start,cut.Start,start,controls,rect,style));
+                    start+=cut.Length;
+                }
+                if(batch!=null){batch.Scene=scene;batch.Runs=runs;batch.Keys=keys;}
             }
             var grid=new ExportGrid(edit.Duration,request.Fps);
+            long firstFrame=slice?.First??0,frameCount=slice?.Frames??grid.Frames;
+            long videoStart=slice?.Start??0,step=90000/request.Fps;
             var codec=request.Codec==ExportCodec.Hevc ? CaptureCodec.Hevc : CaptureCodec.H264;
 
             Phase("Timeline");
@@ -62,11 +106,11 @@ public static partial class EditorMedia
             void Render()
             {
                 Phase("Plan");
-                using var gpu=GraphicsDevices.Open(codec);
+                using var single=batch==null?new PictureBatch():null;
+                var pipeline=batch??single!;
+                pipeline.Open(codec,edit,scene,size,keys,request.Fps);
+                var gpu=pipeline.Device;
                 Phase("Adapter");
-                using var context=gpu.ImmediateContext;
-                using var guard=context.QueryInterface<ID3D11Multithread>();
-                guard.SetMultithreadProtected(true);
                 using var dxgi=gpu.QueryInterface<IDXGIDevice>();
                 using var board=dxgi.GetAdapter();
                 string adapter=board.Description.Description.Trim();
@@ -80,9 +124,9 @@ public static partial class EditorMedia
                     audio.Length>0, false,encoder,(pool,send,sendAudio)=>
                 {
                     Phase("Encoder");
-                    using var canvas=new ExportCanvas(gpu,context,edit,scene,size,keys,request.Fps);
-                    using var output=new Nv12Converter(gpu,context,(uint)size.Width,(uint)size.Height,(uint)request.Fps);
-                    using var mixer=new ExportMixer(audio);
+                    var canvas=pipeline.Canvas;
+                    var output=pipeline.Convert;
+                    using var mixer=new ExportMixer(audio,token);
                     int run=0,traced=-1;
                     long reportAt=0, emptied=0;
                     long leaseTicks=0,renderTicks=0,outputTicks=0,writeTicks=0,mixTicks=0;
@@ -97,7 +141,7 @@ public static partial class EditorMedia
                         return reserved;
                     }
                     Func<IMFSample> target=Reserve;
-                    for (long i=0;i<grid.Frames;i++)
+                    for (long i=firstFrame;i<firstFrame+frameCount;i++)
                     {
                         token.ThrowIfCancellationRequested();
                         pacer.Next(token);
@@ -122,8 +166,10 @@ public static partial class EditorMedia
                         reserved=null;
                         long b=time?Stopwatch.GetTimestamp():0;
                         if(!native)output.Convert(canvas.Image,sample);
-                        sample.SampleTime=EditSession.Time(frame.Start).Ticks;
-                        sample.SampleDuration=EditSession.Time(frame.End).Ticks-sample.SampleTime;
+                        sample.SampleTime=EditSession.Time(frame.Start-videoStart).Ticks;
+                        // Cache blocks have a constant grid. When muxing, the final
+                        // sample is trimmed to the project's exact duration again.
+                        sample.SampleDuration=EditSession.Time((slice==null?frame.End:frame.Start+step)-videoStart).Ticks-sample.SampleTime;
                         long c=time?Stopwatch.GetTimestamp():0;
                         send(sample);
                         long d=time?Stopwatch.GetTimestamp():0;
@@ -140,7 +186,7 @@ public static partial class EditorMedia
                         if(time && i==0)Phase("First sample");
                         if (Environment.TickCount64>=reportAt)
                         {
-                            progress?.Report((i+1)*99d/grid.Frames);
+                            progress?.Report((i+1-firstFrame)*99d/frameCount);
                             reportAt=Environment.TickCount64+75;
                         }
                     }
@@ -176,7 +222,7 @@ public static partial class EditorMedia
             var video=profile.Video;
             if (video==null || video.Width!=size.Width || video.Height!=size.Height ||
                 (profile.Audio!=null)!=(audio.Length>0) || video.FrameRate.Denominator==0 ||
-                Math.Abs((info.Duration-EditSession.Time(grid.End)).TotalSeconds)>Math.Max(.05,1.5/request.Fps))
+                Math.Abs((info.Duration-EditSession.Time(slice==null?grid.End:step*frameCount)).TotalSeconds)>Math.Max(.05,1.5/request.Fps))
                 throw new InvalidDataException("Unexpected encoded track format or duration.");
             Phase("Verified");
             progress?.Report(100);

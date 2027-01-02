@@ -79,10 +79,10 @@ internal sealed partial class EditorWindow
         var row=Rail(24);row.Margin=new Thickness(22,8,16,8);
         row.Children.Add(FolderArt(1,0));
         var words=Rail(6,true);words.VerticalAlignment=VerticalAlignment.Center;
-        words.Children.Add(Copy("创建第一个文件夹",15,Text,630));
-        words.Children.Add(Copy("选个颜色和贴纸，拖入项目就能归类。",12,Sub));
+        words.Children.Add(Copy(Ui("创建第一个文件夹"),15,Text,630));
+        words.Children.Add(Copy(Ui("选个颜色和贴纸，拖入项目就能归类。"),12,Sub));
         row.Children.Add(words);
-        var button=ActionKey(row,"新建文件夹",()=>_=EditCatalogGroup(),0,138,Chrome,13);
+        var button=ActionKey(row,Ui("新建文件夹"),()=>_=EditCatalogGroup(),0,138,Chrome,13);
         button.HorizontalContentAlignment=HorizontalAlignment.Left;
         return button;
     }
@@ -105,21 +105,21 @@ internal sealed partial class EditorWindow
         name.MaxWidth=rail ? 80:188;
         name.HorizontalAlignment=HorizontalAlignment.Center;
         content.Children.Add(name);
-        var count=Copy(rail ? $"{members.Length}" : $"{members.Length} 个项目",11.5,Sub);
+        var count=Copy(rail ? $"{members.Length}" : UiF($"{members.Length} 个项目"),11.5,Sub);
         count.HorizontalAlignment=HorizontalAlignment.Center;content.Children.Add(count);
         var key=ActionKey(content,g.Name,()=>Visit(LibraryPage.Folder,g.Id),rail ? 0:202,rail ? 47:157,selected?Tint:null,10);
         if(rail)key.HorizontalContentAlignment=HorizontalAlignment.Left;
         key.RightTapped+=(_,e)=>
         {
             e.Handled=true;
-            Menu(key,[("编辑文件夹",()=>_=EditCatalogGroup(g)),("移除文件夹…",()=>_=RemoveCatalogGroup(g))]);
+            Menu(key,[(Ui("编辑文件夹"),()=>_=EditCatalogGroup(g)),(Ui("移除文件夹…"),()=>_=RemoveCatalogGroup(g))]);
         };
         key.AllowDrop=true;
         key.DragOver+=(_,e)=>
         {
             if(_dragProjects==null)return;
             e.AcceptedOperation=DataPackageOperation.Move;e.Handled=true;
-            e.DragUIOverride.Caption="移到 "+g.Name;
+            e.DragUIOverride.Caption=Ui("移到 ")+g.Name;
             key.Background=ColorOf(Tint);
         };
         key.DragLeave+=(_,_)=>key.Background=selected ? ColorOf(Tint) : ColorOf(Chrome,0);
@@ -220,7 +220,7 @@ internal sealed partial class EditorWindow
             }
             OpenLibraryEntry(entry);
         }
-        var cover=Put(tile,ActionKey(frame,"打开 "+entry.Title,ActivateProject,0,rows?91:122),0,0);
+        var cover=Put(tile,ActionKey(frame,Ui("打开 ")+entry.Title,ActivateProject,0,rows?91:122),0,0);
         cover.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         cover.Padding=new Thickness(0);
         if(!rows)
@@ -248,15 +248,15 @@ internal sealed partial class EditorWindow
         var title=Copy(entry.Title,rows?15:13.5,Text,620);
         words.Children.Add(title);
         var date=new DateTime(entry.Modified,DateTimeKind.Utc).ToLocalTime();
-        words.Children.Add(Copy(date.ToString("yyyy/MM/dd  HH:mm")+(entry.ClipCount>0 ? $"    ·    {entry.ClipCount} 段":""),11.5,Sub));
+        words.Children.Add(Copy(date.ToString("yyyy/MM/dd  HH:mm")+(entry.ClipCount>0 ? UiF($"    ·    {entry.ClipCount} 段"):Ui("    ·    空项目")),11.5,Sub));
         if(rows)words.Children.Add(ProjectTrace(entry.Trace));
         Put(tile,words,rows ? 1:0,rows ? 0:1);
         var actions=Put(tile,Rail(1),rows?2:1,rows?0:1);
         actions.VerticalAlignment=VerticalAlignment.Center;
         actions.Children.Add(ActionKey(Symbol(entry.Star ? "\uE735":"\uE734",14,entry.Star ? 0xDB991Du:Sub),
-            entry.Star ? "取消收藏":"收藏项目",()=>ChangeCatalog(i=>i.Favorite([entry.Key],!entry.Star)),24,28));
+            entry.Star ? Ui("取消收藏"):Ui("收藏项目"),()=>ChangeCatalog(i=>i.Favorite([entry.Key],!entry.Star)),24,28));
         Button more=null!;
-        more=Tool("\uE712","项目操作",()=>Menu(more,CatalogActions(Selection())),14,25);
+        more=Tool("\uE712",Ui("项目操作"),()=>Menu(more,CatalogActions(Selection())),14,25);
         actions.Children.Add(more);
         tile.RightTapped+=(_,e)=>{e.Handled=true;Menu(more,CatalogActions(Selection()));};
         return tile;

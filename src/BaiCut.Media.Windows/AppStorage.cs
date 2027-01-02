@@ -7,7 +7,12 @@ public static class AppStorage
     private const string Inside = "@app/";
     public static bool Portable => PackageStorage.Portable;
     public static string Root => PackageStorage.Root;
+#if BAICUT_DIAGNOSTICS
+    public static string? DiagnosticHome {get;set;}
+    public static string Home => DiagnosticHome??PackageStorage.Data;
+#else
     public static string Home => PackageStorage.Data;
+#endif
 
     public static string StorePath(string path)
     {

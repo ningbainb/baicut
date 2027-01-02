@@ -8,7 +8,7 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private static readonly string[] OpeningNames=["聚拢","侧滑","轻 3D","升起","侧旋","入焦"];
+    private static string[] OpeningNames => UiOptions<string[]>(static () => [Ui("聚拢"),Ui("侧滑"),Ui("轻 3D"),Ui("升起"),Ui("侧旋"),Ui("入焦")]);
     private static readonly SpatialShot[] OpeningSamples=Enum.GetValues<OpeningCamera>().Select(preset=>
     {
         var model=new EditSession(Guid.NewGuid(),90000);
@@ -22,17 +22,17 @@ internal sealed partial class EditorWindow
         int duration=current==null ? 1200:(int)Math.Clamp((current.End-current.Start)/90,200,5000);
         var rhythm=current?.OpeningCurve??ElementCurve.Swift;
         var selected=current?.Opening;
-        column.Children.Add(SectionLabel("主画面入场"));
+        column.Children.Add(SectionLabel(Ui("主画面入场")));
         var gallery=Matrix([-1,5,-1,5,-1],[68,5,68]);
         void Apply(OpeningCamera? next)
         {
             if(!Ready || _opening || _dialog)return;
-            if(_clipLocked){Notify("请先解锁画面轨。");return;}
+            if(_clipLocked){Notify(Ui("请先解锁画面轨。"));return;}
             PausePlayback();
             if(!_session!.SetOpening(next,duration*90L,rhythm))
             {
                 if(next!=selected || current?.End-current?.Start!=duration*90L)
-                    Notify("未修改开场。请检查是否与已有 3D 镜头重叠。");
+                    Notify(Ui("未修改开场。请检查是否与已有 3D 镜头重叠。"));
                 return;
             }
             Changed(next==null ? 0:Math.Min(Edit.Duration-1,duration*30L));
@@ -61,16 +61,16 @@ internal sealed partial class EditorWindow
             var label=Copy(OpeningNames[i],11.5,preset==selected?Blue:Text,580);
             label.HorizontalAlignment=HorizontalAlignment.Center;
             face.Children.Add(label);
-            Put(gallery,ActionKey(face,"应用"+OpeningNames[i]+"开场",()=>Apply(preset),0,68,
+            Put(gallery,ActionKey(face,Ui("应用")+OpeningNames[i]+Ui("开场"),()=>Apply(preset),0,68,
                 preset==selected?Tint:Well,10),i%3*2,i/3*2);
         }
         column.Children.Add(gallery);
-        var curves=SelectBox("开场节奏",["平滑","轻快","柔和"],(int)rhythm);
+        var curves=SelectBox(Ui("开场节奏"),[Ui("平滑"),Ui("轻快"),Ui("柔和")],(int)rhythm);
         curves.SelectionChanged+=(_,_)=>{if(curves.SelectedIndex>=0){rhythm=(ElementCurve)curves.SelectedIndex;if(selected!=null)Apply(selected);}};
         column.Children.Add(curves);
-        column.Children.Add(Copy("镜头时长",12,Sub,550));
+        column.Children.Add(Copy(Ui("镜头时长"),12,Sub,550));
         Adjust(column,200,5000,duration,"ms",n=>{duration=n;if(selected!=null)Apply(selected);});
-        if(selected!=null)Pair(column,"播放开场","移除运镜",()=>{PausePlayback();Seek(0);Play();},()=>Apply(null));
+        if(selected!=null)Pair(column,Ui("播放开场"),Ui("移除运镜"),()=>{PausePlayback();Seek(0);Play();},()=>Apply(null));
         column.Children.Add(Line());
     }
 }

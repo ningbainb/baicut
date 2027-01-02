@@ -33,7 +33,7 @@ public static class InteractionAudio
     internal static async Task<string?> Soundtrack(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
         CancellationToken token)
     {
-        if (!edit.Sounds.Enabled) return null;
+        if (!edit.Sounds.Enabled&&!edit.Layers.Any(l=>l.Card?.Art is {Sound:not TitleSound.None,Volume:>0})) return null;
         var cues = await Task.Run(() => InteractionSoundSynth.CollectCues(
             edit,
             id => files.TryGetValue(id, out var a) ? a.Pointer?.Samples : null,
@@ -41,7 +41,7 @@ public static class InteractionAudio
             {
                 if (!files.TryGetValue(clip.SourceId, out var a) || a.Pointer is not { } ptr) return null;
                 return ptr.For(clip).Shots;
-            })).ConfigureAwait(false);
+            },id=>files.TryGetValue(id,out var source)?source.Keys:null),token).ConfigureAwait(false);
         if (cues.Count == 0) return null;
 
         string path = await Task.Run(() => PrepareMix(edit,cues,token),token).ConfigureAwait(false);
@@ -58,7 +58,7 @@ public static class InteractionAudio
         Span<byte> stamp = stackalloc byte[24];
         stamp.Clear();
         BinaryPrimitives.WriteInt64LittleEndian(stamp,edit.Duration);
-        stamp[8]=2;
+        stamp[8]=3;
         stamp[9]=(byte)mix.ClickVoice; stamp[10]=(byte)mix.MotionVoice;
         stamp[11]=(byte)mix.ClickVolume; stamp[12]=(byte)mix.MotionVolume;
         stamp[13]=(byte)(mix.ClickEnabled ? 1 : 0); stamp[14]=(byte)(mix.MotionEnabled ? 1 : 0);
@@ -68,7 +68,7 @@ public static class InteractionAudio
             BinaryPrimitives.WriteInt64LittleEndian(stamp,cue.Tick);
             BinaryPrimitives.WriteDoubleLittleEndian(stamp[8..],cue.Gain);
             stamp[16]=(byte)cue.Kind;
-            key.AppendData(stamp[..17]);
+            stamp[17]=(byte)cue.Voice;key.AppendData(stamp[..18]);
         }
         token.ThrowIfCancellationRequested();
         string hash = Convert.ToHexString(key.GetHashAndReset())[..32].ToLowerInvariant();
@@ -88,11 +88,13 @@ public static class InteractionAudio
         finally { try { File.Delete(tmp); } catch(IOException) { } }
     }
 
-    public static void Audition(bool isMotion, int voice, int volume)
+    public static void Audition(bool isMotion, int voice, int volume,bool typing=false)
     {
         StopAudition();
         if (volume <= 0) return;
-        byte[] wav = InteractionSoundSynth.RenderAuditionWav(isMotion, voice, volume);
+        byte[] wav =typing?InteractionSoundSynth.RenderWav(90000,
+            new long[]{3700,18100,23600,30200,52400,61100}.Select(t=>new InteractionCue(t,InteractionCueKind.Typing,volume/100d,voice+1)).ToArray(),
+            new(){Typing=(TypingVoice)(voice+1),TypingVolume=volume})!:InteractionSoundSynth.RenderAuditionWav(isMotion, voice, volume);
         MemoryStream? stream = null;
         WaveFileReader? reader = null;
         WasapiOut? output = null;

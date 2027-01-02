@@ -13,17 +13,26 @@ internal sealed class ScreenOptics : IDisposable
 {
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _immediate, _deferred;
-    private readonly ID3D11Texture2D _intermediate;
-    private readonly ID3D11ShaderResourceView _image;
+    private ID3D11Texture2D? _intermediate;
+    private ID3D11ShaderResourceView? _image;
+    private IDXGISurface? _surface;
     private readonly ID3D11VertexShader _vs;
     private readonly ID3D11PixelShader _ps;
     private readonly ID3D11SamplerState _sampler;
     private readonly ID3D11Buffer _constants;
     private readonly uint _width, _height;
-    public IDXGISurface Surface { get; }
+    // Only materialize the Direct2D pass for pointer/crop/color work.
+    // A rotation or a lens alone can sample the source texture directly.
+    private ID3D11Texture2D Intermediate=>_intermediate??=_device.CreateTexture2D(new Texture2DDescription
+    {
+        Width = _width, Height = _height, Format = Format.B8G8R8A8_UNorm,
+        MipLevels = 1, ArraySize = 1, SampleDescription = new SampleDescription(1,0),
+        BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget
+    });
+    public IDXGISurface Surface=>_surface??=Intermediate.QueryInterface<IDXGISurface>();
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Uniforms(Vector4 Frame, Vector4 Style, Vector4 Center, CameraProjection Camera);
+    private readonly record struct Uniforms(Vector4 Frame, Vector4 Style, Vector4 Center, CameraProjection Camera,Vector4 Rotation);
 
     internal static byte[] Load(string stage)
     {
@@ -52,31 +61,25 @@ internal sealed class ScreenOptics : IDisposable
             _ps = _device.CreatePixelShader(Pixel.Value);
             _sampler = _device.CreateSamplerState(SamplerDescription.LinearClamp);
             _constants = _device.CreateBuffer((uint)Marshal.SizeOf<Uniforms>(), BindFlags.ConstantBuffer);
-            _intermediate = _device.CreateTexture2D(new Texture2DDescription
-            {
-                Width = _width, Height = _height, Format = Format.B8G8R8A8_UNorm,
-                MipLevels = 1, ArraySize = 1, SampleDescription = new SampleDescription(1, 0),
-                BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget
-            });
-            _image = _device.CreateShaderResourceView(_intermediate);
-            Surface = _intermediate.QueryInterface<IDXGISurface>();
         }
         catch { Dispose(); throw; }
     }
 
-    internal void Apply(ID3D11Texture2D output, LensFinish lens, long ticks, float zoom, Vector2 focus, Vector2 origin, CameraProjection projection = default)
+    internal void Apply(ID3D11Texture2D output, LensFinish lens, long ticks, float zoom, Vector2 focus, Vector2 origin, CameraProjection projection = default,Vector4 rotation=default,ID3D11Texture2D? source=null)
     {
         using var target = _device.CreateRenderTargetView(output);
         var data = new Uniforms(new(_width, _height, (float)(ticks / 90000d), zoom),
             new(lens.Strength==0 ? 0 : (int)lens.Style, lens.Strength * .01f, lens.Scanlines * .01f, projection.Enabled),
-            new(focus.X * _width, focus.Y * _height, origin.X * _width, origin.Y * _height), projection);
+            new(focus.X * _width, focus.Y * _height, origin.X * _width, origin.Y * _height), projection,rotation);
         _deferred.UpdateSubresource(in data, _constants);
         _deferred.OMSetRenderTargets(target);
         _deferred.RSSetViewport(0, 0, _width, _height);
         _deferred.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         _deferred.VSSetShader(_vs);
         _deferred.PSSetShader(_ps);
-        _deferred.PSSetShaderResource(0, _image);
+        // Do not hold onto a texture borrowed from Media Foundation.
+        using var direct=source!=null?_device.CreateShaderResourceView(source):null;
+        _deferred.PSSetShaderResource(0,direct??(_image??=_device.CreateShaderResourceView(Intermediate)));
         _deferred.PSSetConstantBuffer(0, _constants);
         _deferred.PSSetSampler(0, _sampler);
         _deferred.Draw(3, 0);
@@ -100,7 +103,7 @@ internal sealed class ScreenOptics : IDisposable
         };
         using var tile = device.CreateTexture2D(desc);
         using var shader = new ScreenOptics(tile);
-        context.UpdateSubresource<byte>(bgra.AsSpan(), shader._intermediate, 0, w*4, 0);
+        context.UpdateSubresource<byte>(bgra.AsSpan(), shader.Intermediate, 0, w*4, 0);
         desc.Height = h*15;
         desc.BindFlags = BindFlags.None;
         desc.Usage = ResourceUsage.Staging;
@@ -129,7 +132,7 @@ internal sealed class ScreenOptics : IDisposable
 
     public void Dispose()
     {
-        Surface?.Dispose();
+        _surface?.Dispose();
         _image?.Dispose(); _intermediate?.Dispose();
         _constants?.Dispose(); _sampler?.Dispose();
         _ps?.Dispose(); _vs?.Dispose();

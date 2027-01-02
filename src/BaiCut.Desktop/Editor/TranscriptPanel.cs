@@ -9,7 +9,7 @@ namespace BaiCut.Desktop;
 internal sealed partial class EditorWindow
 {
     private readonly Grid _transcript = Matrix(rows: [0, 0, 0, -1, 0]);
-    private readonly TextBox _query = InlineText("", "查找字幕");
+    private readonly TextBox _query = InlineText("", Ui("查找字幕"));
     private readonly ListView _lines = new() { SelectionMode = ListViewSelectionMode.Single, FontSize = 12 };
     private readonly Border _voiceInfo = Tile(Tint, 8);
     private CaptionTrack? _indexed;
@@ -22,13 +22,13 @@ internal sealed partial class EditorWindow
         _dialogueView.Child = _cuePicture;
         var buttons = Put(_transcript, Matrix([-1, 6, 27]));
         buttons.Margin = new Thickness(10, 10, 10, 4);
-        Put(buttons, Labeled("plus", "在播放头添加", "在播放头添加字幕", InsertDialogue, 0, 26, Text, Well, 13, 11.5));
+        Put(buttons, Labeled("plus", Ui("在播放头添加"), Ui("在播放头添加字幕"), InsertDialogue, 0, 26, Text, Well, 13, 11.5));
         Button menu = null!;
-        menu = Put(buttons, Glyph("\uE712", "字幕选项", () => Menu(menu, CaptionMenu()), 13, 26, Text, Well), 2);
+        menu = Put(buttons, Glyph("\uE712", Ui("字幕选项"), () => Menu(menu, CaptionMenu()), 13, 26, Text, Well), 2);
         var style = Matrix([-1, 0]); style.Width = 184;
-        Put(style, Copy("全部字幕的样式", 12.5, Text, 650));
+        Put(style, Copy(Ui("全部字幕的样式"), 12.5, Text, 650));
         Put(style, Mark("right", 13, Sub), 1);
-        Put(_transcript, ActionKey(style, "编辑全部字幕的样式", () => { _allStyles = true; SwitchTab(Inspector.Captions); }, 0, 37), 0, 1)
+        Put(_transcript, ActionKey(style, Ui("编辑全部字幕的样式"), () => { _allStyles = true; SwitchTab(Inspector.Captions); }, 0, 37), 0, 1)
             .Margin = new Thickness(7, 4, 7, 7);
         Put(_transcript, _query, 0, 2).Margin = new Thickness(10, 0, 10, 6);
         _query.Visibility = Visibility.Collapsed;
@@ -57,20 +57,20 @@ internal sealed partial class EditorWindow
 
     private IEnumerable<(string Label, Action Action)> CaptionMenu()
     {
-        yield return ("自动识别字幕…", () => _ = Recognize());
-        yield return ("按语音校准字幕", () => _ = AlignVoice());
-        yield return ("生成英文第二语言", () => _ = TranslateAll("英语"));
-        yield return ("翻译为简体中文", () => _ = TranslateAll("简体中文"));
-        yield return ("查找字幕", () =>
+        yield return (Ui("自动识别字幕…"), () => _ = Recognize());
+        yield return (Ui("按语音校准字幕"), () => _ = AlignVoice());
+        yield return (Ui("生成英文第二语言"), () => _ = TranslateAll(Ui("英语")));
+        yield return (Ui("翻译为简体中文"), () => _ = TranslateAll(Ui("简体中文")));
+        yield return (Ui("查找字幕"), () =>
         {
             _query.Visibility = _query.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
             if (_query.Visibility == Visibility.Visible) _query.Focus(FocusState.Programmatic); else _query.Text = "";
         }
         );
-        yield return ("导入 SRT", () => _ = ImportSrt());
-        yield return ("导出 SRT", () => _ = ExportSrt());
-        yield return ("智能去停顿和重录", () => _ = SmartCut());
-        yield return ("识别偏好…", () => _ = EditorPreferences());
+        yield return (Ui("导入 SRT"), () => _ = ImportSrt());
+        yield return (Ui("导出 SRT"), () => _ = ExportSrt());
+        yield return (Ui("智能去停顿和重录"), () => _ = SmartCut());
+        yield return (Ui("识别偏好…"), () => _ = EditorPreferences());
     }
 
     private void RefreshTranscript()
@@ -122,17 +122,17 @@ internal sealed partial class EditorWindow
         {
             var group = Rail(5, true); group.Padding = new Thickness(8);
             group.Children.Add(_voiceText); group.Children.Add(_voiceProgress);
-            group.Children.Add(Word("停止识别", "停止本机识别", () => _voiceStop?.Cancel(), 0, fill: Paper));
+            group.Children.Add(Word(Ui("停止识别"), Ui("停止本机识别"), () => _voiceStop?.Cancel(), 0, fill: Paper));
             _voiceInfo.Child = group;
             return;
         }
         var controls = Matrix([-1, 4, 30]);
         if (!SpeechReader.Available)
-            Put(controls, Labeled("\uE896", "获取语音模型 · 181 MB", "按需下载或导入本地 Whisper 语音模型", () => _ = EnsureSpeechModelAsync(), 0, 29, Blue, Tint, 14, 11.2));
+            Put(controls, Labeled("\uE896", Ui("获取语音模型 · 181 MB"), Ui("按需下载或导入本地 Whisper 语音模型"), () => _ = EnsureSpeechModelAsync(), 0, 29, Blue, Tint, 14, 11.2));
         else
-            Put(controls, Labeled("\uE720", _session != null && Edit.Dialogue.Cues.Count > 0 ? "重新识别" : "自动识别字幕",
-                "自动识别字幕", () => _ = Recognize(), 0, 29, Blue, Tint, 14, 11.5));
-        Put(controls, Glyph("sliders", "识别语言与精度", () => _ = EditorPreferences(), 14, 28, Blue, Tint), 2);
+            Put(controls, Labeled("\uE720", _session != null && Edit.Dialogue.Cues.Count > 0 ? Ui("重新识别") : Ui("自动识别字幕"),
+                Ui("自动识别字幕"), () => _ = Recognize(), 0, 29, Blue, Tint, 14, 11.5));
+        Put(controls, Glyph("sliders", Ui("识别语言与精度"), () => _ = EditorPreferences(), 14, 28, Blue, Tint), 2);
         _voiceInfo.Child = controls;
     }
 
@@ -170,8 +170,10 @@ internal sealed partial class EditorWindow
         _binBody.Children.Add(scroll);
         if (shelf == Inspector.Titles)
         {
-            column.Children.Add(Labeled("sparkle", "添加文字动效", "使用步骤卡", () => AddCard(Templates[0]), 0, 30, Blue, Tint));
-            column.Children.Add(Labeled("plus", "添加标题", "从播放头开始添加两秒标题", () => AddTitle("新标题"), 0, 29, Text, Well));
+            Pair(column,Ui("动态标题"),Ui("贴图"),()=>OpenStudio(),()=>OpenStudio(1));
+            Pair(column,Ui("标题工坊"),Ui("我的模板"),()=>_=Workshop(null,null),()=>OpenStudio(2));
+            column.Children.Add(Labeled("sparkle", Ui("添加文字动效"), Ui("使用步骤卡"), () => AddCard(Templates[0]), 0, 30, Blue, Tint));
+            column.Children.Add(Labeled("plus", Ui("添加标题"), Ui("从播放头开始添加两秒标题"), () => AddTitle(Ui("新标题")), 0, 29, Text, Well));
             var titles=Matrix([-1,7,-1],[54,7,54]);
             for(int i=0;i<TitleSamples.Length;i++)
             {
@@ -182,7 +184,7 @@ internal sealed partial class EditorWindow
                 preview.FontFamily=new FontFamily(look.Family+", Microsoft YaHei UI");
                 var fitted=new Viewbox{Child=preview,Stretch=Stretch.Uniform,MaxHeight=24,
                     MaxWidth=110,Margin=new Thickness(6,0,6,0)};
-                var button=Put(titles,ActionKey(fitted,"点按添加"+label+"标题，或拖到时间线",
+                var button=Put(titles,ActionKey(fitted,Ui("点按添加")+label+Ui("标题，或拖到时间线"),
                     ()=>AddTitle(sample,face),0,54,Well),i%2*2,i/2*2);
                 button.CanDrag=true;
                 button.DragStarting+=(_,e)=>
@@ -194,31 +196,31 @@ internal sealed partial class EditorWindow
                 button.DropCompleted+=(_,_)=>_dragTitle=null;
             }
             column.Children.Add(titles);
-            column.Children.Add(Labeled("plus","添加贴图","选择图片或视频",()=>_ = ImportTrack(false),0,30,Text,Well));
-            column.Children.Add(Labeled("\uE7B3","柔化或突出","编辑局部效果",()=>
+            column.Children.Add(Labeled("plus",Ui("添加贴图"),Ui("选择图片或视频"),()=>_ = ImportTrack(false),0,30,Text,Well));
+            column.Children.Add(Labeled("\uE7B3",Ui("柔化或突出"),Ui("编辑局部效果"),()=>
             {
-                if(!Ready){Notify("请先添加主画面。");return;}
+                if(!Ready){Notify(Ui("请先添加主画面。"));return;}
                 _maskMode=true; _editSpatial=false; SwitchTab(Inspector.Effects);
             },0,30,Text,Well));
         }
         else
         {
-            column.Children.Add(Labeled("plus", "添加本地配乐", "添加音频", () => _ = ImportTrack(true), 0, 30, Text, Well));
-            column.Children.Add(Labeled("\uE720", "录制旁白", "录制旁白，启用麦克风", () => _ = BeginTake(false), 0, 30, Text, Well));
-            column.Children.Add(Tip("从播放头位置加入素材，可裁剪、移位和单独调音。"));
+            column.Children.Add(Labeled("plus", Ui("添加本地配乐"), Ui("添加音频"), () => _ = ImportTrack(true), 0, 30, Text, Well));
+            column.Children.Add(Labeled("\uE720", Ui("录制旁白"), Ui("录制旁白，启用麦克风"), () => _ = BeginTake(false), 0, 30, Text, Well));
+            column.Children.Add(Tip(Ui("从播放头位置加入素材，可裁剪、移位和单独调音。")));
         }
         if(Ready) BuildShelfRows(scroll,column,shelf);
     }
 
-    private static readonly (string Name,string Sample,TitleFace Face)[] TitleSamples=[
-        ("醒目","STUDIO",TitleFace.Bold),("疏排","片名",TitleFace.Spaced),
-        ("章节","01  /  开场",TitleFace.Chapter),("衬线","尾声",TitleFace.Serif)];
+    private static (string Name,string Sample,TitleFace Face)[] TitleSamples => UiOptions<(string Name,string Sample,TitleFace Face)[]>(static () => [
+        (Ui("醒目"),"STUDIO",TitleFace.Bold),(Ui("疏排"),Ui("片名"),TitleFace.Spaced),
+        (Ui("章节"),Ui("01  /  开场"),TitleFace.Chapter),(Ui("衬线"),Ui("尾声"),TitleFace.Serif)]);
     private (string Text,TitleFace Face)? _dragTitle;
 
     private void AddTitle(string title,TitleFace face=TitleFace.Bold,long? at=null)
     {
-        if (!Ready) { Notify("请先添加主画面。"); return; }
-        if(_clipLocked){Notify("请先解锁画面轨。");return;}
+        if (!Ready) { Notify(Ui("请先添加主画面。")); return; }
+        if(_clipLocked){Notify(Ui("请先解锁画面轨。"));return;}
         PausePlayback();
         long start=Math.Clamp(at??_position,0,Edit.Duration-1);
         if (_session!.TitleRange(start, Math.Min(Edit.Duration,start+180000),title,face))

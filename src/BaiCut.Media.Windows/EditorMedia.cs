@@ -40,6 +40,9 @@ public sealed class VideoAsset
     public int Width { get; }
     public int Height { get; }
     public double Fps { get; }
+    // Generated title plates are lightweight, but must not lower an edit's
+    // output resolution when they happen to occupy the first frame.
+    public CaptureSize? TitleCanvas {get;private init;}
     public long Duration { get; }
     // This immutable fact used to cross the WinRT boundary for every visible
     // cut on every timeline scroll, even for hundreds of copies of one asset.
@@ -62,15 +65,18 @@ public sealed class VideoAsset
     }
 
     internal static VideoAsset ForPreview(VideoAsset original,string path,MediaClip clip)
-        => new(original.Id,path,clip) { Pointer=original.Pointer,Keys=original.Keys };
+        => new(original.Id,path,clip) { Pointer=original.Pointer,Keys=original.Keys,TitleCanvas=original.TitleCanvas };
 
-    public static async Task<VideoAsset> Load(string path, Guid? id = null)
+    public static async Task<VideoAsset> Load(string path, Guid? id = null,CaptureSize? titleCanvas=null)
     {
+        if(titleCanvas is {} c&&(c.Width is <2 or >16384||c.Height is <2 or >16384))
+            throw new InvalidDataException("无效的标题画布尺寸。");
+        ProductionCapture.PrepareReader(path);
         var input = await StorageFile.GetFileFromPathAsync(System.IO.Path.GetFullPath(path));
         var source = await MediaClip.CreateFromFileAsync(input);
         var track = await PointerSource.Load(input.Path);
         var keys = await LoadKeysAsync(input.Path);
-        return new(id ?? Guid.NewGuid(), input.Path, source) { Pointer = track, Keys = keys };
+        return new(id ?? Guid.NewGuid(), input.Path, source) { Pointer = track, Keys = keys,TitleCanvas=titleCanvas };
     }
 
     private static async Task<IReadOnlyList<KeyboardEvent>> LoadKeysAsync(string path)
@@ -80,7 +86,7 @@ public sealed class VideoAsset
         {
             if (!File.Exists(file)) return [];
             var info = new FileInfo(file);
-            if (info.Length == 0 || info.Length > 1024 * 1024 || info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)) return [];
+            if (info.Length == 0 || info.Length > 5 * 1024 * 1024 || info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)) return [];
             var items = JsonSerializer.Deserialize<KeyboardEvent[]>(await File.ReadAllTextAsync(file).ConfigureAwait(false), JsonSerializerOptions.Web);
             return items is { Length: > 0 } ? items.Where(k => k.Tick >= 0 && Enum.IsDefined(k.Activity)).OrderBy(k => k.Tick).ToArray() : [];
         }
@@ -104,7 +110,7 @@ public sealed class VideoAsset
         CanvasLook look,FollowTrack? prepared)
     {
         look = look.ForClip(edit);
-        if (edit.Regions != null || edit.Spatial != null || edit.Pointer != null || look.GpuFx)
+        if (edit.Rotation!=null || edit.Textures!=null || edit.Regions != null || edit.Spatial != null || edit.Pointer != null || look.GpuFx)
         {
             FollowTrack plan;
             if (edit.Pointer is { } settings)
@@ -119,7 +125,7 @@ public sealed class VideoAsset
             }
             return EffectBridge.Create(plan, timelineStart,
                 look.Exposure, look.Contrast, look.Saturation, look.Depth, look.FocusAngle,
-                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background, edit.Regions);
+                look.CropLeft, look.CropTop, look.CropRight, look.CropBottom, look.Finish, edit.Spatial, edit.Start, look.Background, edit.Regions, edit.Rotation,Width,Height,edit.Textures);
         }
         return null;
     }
@@ -144,8 +150,13 @@ public static partial class EditorMedia
 
     public static CaptureSize Size(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files, int resolution)
     {
-        var source = files[edit.Clips[0].SourceId];
-        return edit.Look.Output(source.Width, source.Height, resolution);
+        var clip=edit.Clips[0];
+        if(files[clip.SourceId].TitleCanvas!=null)
+            clip=edit.Clips.FirstOrDefault(c=>files[c.SourceId].TitleCanvas==null)??clip;
+        var source=files[clip.SourceId];
+        var natural=source.TitleCanvas??new CaptureSize(source.Width,source.Height);
+        return clip.Rotation?.SwapsAxes==true
+            ?edit.Look.Output(natural.Height,natural.Width,resolution):edit.Look.Output(natural.Width,natural.Height,resolution);
     }
 
     // Only the live preview composition is mutable. The exporter builds its
@@ -180,13 +191,13 @@ public static partial class EditorMedia
         for (int i = index - 1; i >= 0; i--)
         {
             var prior = state.Clips[i];
-            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !prior.SameRegions(part) || !prior.SameSpatial(part) || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
+            if (prior.SourceId != part.SourceId || prior.Volume != part.Volume || !prior.SameRegions(part) || !prior.SameSpatial(part) || prior.Rotation!=part.Rotation || prior.Layout!=part.Layout || prior.Finish != part.Finish || !PointerLook.Same(prior.Pointer, part.Pointer) || prior.Start + prior.Length != part.Start) break;
             part = prior with { Length = prior.Length + part.Length };
         }
         for (int i = index + 1; i < state.Clips.Count; i++)
         {
             var next = state.Clips[i];
-            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !part.SameRegions(next) || !part.SameSpatial(next) || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
+            if (part.SourceId != next.SourceId || part.Volume != next.Volume || !part.SameRegions(next) || !part.SameSpatial(next) || part.Rotation!=next.Rotation || part.Layout!=next.Layout || part.Finish != next.Finish || !PointerLook.Same(part.Pointer, next.Pointer) || part.Start + part.Length != next.Start) break;
             part = part with { Length = part.Length + next.Length };
         }
         return part;
@@ -234,7 +245,7 @@ public static partial class EditorMedia
         var prior = edit.Clips[0];
         foreach (var cut in edit.Clips.Skip(1))
         {
-            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.SameRegions(cut) && prior.SameSpatial(cut) && prior.Finish == cut.Finish && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
+            if (prior.SourceId == cut.SourceId && prior.Volume == cut.Volume && prior.SameRegions(cut) && prior.SameSpatial(cut) && prior.Finish == cut.Finish && prior.Layout==cut.Layout && prior.Rotation==cut.Rotation && PointerLook.Same(prior.Pointer, cut.Pointer) && prior.Start + prior.Length == cut.Start)
                 prior = prior with { Length = prior.Length + cut.Length };
             else { yield return prior; prior = cut; }
         }
@@ -271,25 +282,31 @@ public static partial class EditorMedia
         bool overlay = edit.Look.Decorated || edit.Look.Padding > 0 ||
             (!flatten && preview==null && edit.Clips.Any(clip => clip.Pointer != null)) || edit.Clips.Any(clip =>
         {
+            if(clip.Layout!=null || clip.Rotation?.SwapsAxes==true)return true;
             var a = files[clip.SourceId];
             return Math.Abs((double)a.Width / a.Height - (double)size.Width / size.Height) > .002;
         });
         if (!overlay) return Plain(edit, files,true,preview);
         var sequence = new MediaComposition();
         var layer = new MediaOverlayLayer();
-        var decoration = edit.Look.Decorated ? new MediaOverlayLayer() : null;
-        var decorations = new List<(FrameRect Frame, TimeSpan Start, TimeSpan Duration)>();
+        var decoration = edit.Look.Decorated||edit.Clips.Any(c=>c.Layout!=null) ? new MediaOverlayLayer() : null;
+        var decorations = new List<(FrameRect Frame, TimeSpan Start, TimeSpan Duration, CanvasLook Style)>();
+        var backgrounds = new List<(int Index,TimeSpan Duration)>();
         long from=0;
         TimeSpan delay = TimeSpan.Zero;
         foreach (var cut in Consecutive(edit))
         {
             var source = files[cut.SourceId];
             var clip = source.Extract(cut, timelineStart: EditSession.Ticks(delay), look: edit.Look, prepared: LensFor(edit,files,cut));
-            var rect = edit.Look.Frame(size, source.Width, source.Height);
+            var style=edit.Look.ForClip(cut);
+            var rect = style.Frame(size, source.Width, source.Height,cut.Rotation);
+            if(backgrounds.Count>0&&backgrounds[^1].Index==style.Background)
+                backgrounds[^1]=(style.Background,backgrounds[^1].Duration+clip.TrimmedDuration);
+            else backgrounds.Add((style.Background,clip.TrimmedDuration));
             if(preview!=null)
             {
                 var fx=clip.VideoEffectDefinitions;
-                preview.Add(new(source,from,cut.Start,EditSession.Ticks(delay),fx.Count==1?fx[0].Properties:null,previewSize is { } target ? edit.Look.Frame(target,source.Width,source.Height):rect));
+                preview.Add(new(source,from,cut.Start,EditSession.Ticks(delay),fx.Count==1?fx[0].Properties:null,previewSize is { } target ? style.Frame(target,source.Width,source.Height,cut.Rotation):rect,style));
                 from+=cut.Length;
             }
             var track = new MediaOverlay(clip, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 1)
@@ -298,24 +315,25 @@ public static partial class EditorMedia
                 Delay = delay
             };
             layer.Overlays.Add(track);
-            if (decoration != null)
+            if (decoration != null && style.Decorated)
             {
-                if (decorations.Count > 0 && decorations[^1].Frame == rect)
+                if (decorations.Count > 0 && decorations[^1].Frame == rect && decorations[^1].Style==style &&
+                    decorations[^1].Start+decorations[^1].Duration==delay)
                 {
                     var previous = decorations[^1];
-                    decorations[^1] = (rect, previous.Start, previous.Duration + clip.TrimmedDuration);
+                    decorations[^1] = (rect, previous.Start, previous.Duration + clip.TrimmedDuration,style);
                 }
-                else decorations.Add((rect, delay, clip.TrimmedDuration));
+                else decorations.Add((rect, delay, clip.TrimmedDuration,style));
             }
             delay += clip.TrimmedDuration;
         }
-        sequence.Clips.Add(await Backdrop(size, edit.Look.Background, delay));
+        foreach(var bg in backgrounds)sequence.Clips.Add(await Backdrop(size,bg.Index,bg.Duration));
         sequence.OverlayLayers.Add(layer);
-        if (decoration != null)
+        if (decoration != null && decorations.Count>0)
         {
-            foreach (var (frame, start, duration) in decorations)
+            foreach (var (frame, start, duration,style) in decorations)
             {
-                var file = await FrameDecoration.Get(edit.Look, size, frame);
+                var file = await FrameDecoration.Get(style, size, frame);
                 var overlayClip = await MediaClip.CreateFromImageFileAsync(file, duration);
                 decoration.Overlays.Add(new MediaOverlay(overlayClip, new Rect(0, 0, size.Width, size.Height), 1)
                 { Delay = start, AudioEnabled = false });
@@ -375,7 +393,7 @@ public static partial class EditorMedia
     public static async Task<string> Export(EditSnapshot edit, IReadOnlyDictionary<Guid, VideoAsset> files,
         int resolution, int fps, string directory, string title, IProgress<double>? progress, CancellationToken token,
         IReadOnlyDictionary<Guid, StudioTrack>? tracks = null, ExportCodec codec = ExportCodec.H264,bool accelerate=true,IProgress<string>? status=null,bool vendor=false,
-        Func<Task>? beforeEncoding=null)
+        Func<Task>? beforeEncoding=null,RenderOptions? cache=null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
         token.ThrowIfCancellationRequested();
@@ -433,7 +451,9 @@ public static partial class EditorMedia
                 {
                     if(beforeEncoding!=null && RecordingActive)await beforeEncoding();
                     token.ThrowIfCancellationRequested();
-                    encoded=await DirectExport(edit,files,tracks,size,request,tmp,progress,status,token);
+                    if(cache!=null && edit.Duration>=2*RenderSlice.Span && !RecordingActive)
+                        encoded=await ExportPrepared(edit,files,tracks,size,request,tmp,progress,status,token,cache);
+                    if(!encoded)encoded=await DirectExport(edit,files,tracks,size,request,tmp,progress,status,token);
                 }
                 if (!encoded && vendor && ClipRenderer.VendorToolsAvailable && !RecordingActive)
                 {
@@ -463,6 +483,8 @@ public static partial class EditorMedia
         await StudioTrack.Attach(sequence, edit, size, tracks, codec == ExportCodec.Audio,
             portraitClock:codec==ExportCodec.Audio?null:PortraitTiming(edit,files));
         bool hasSfx = await InteractionAudio.AttachAsync(sequence, edit, files, token);
+        if(edit.Sounds.Adaptive)
+            await AudioCalibration.Attach(sequence,edit,files,tracks,token);
         bool audio = hasSfx || edit.Clips.Any(c => files[c.SourceId].HasAudio) ||
             edit.Layers.Any(c => tracks != null && tracks.TryGetValue(c.MediaId, out var t) && t.HasAudio);
         var profile = codec == ExportCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);

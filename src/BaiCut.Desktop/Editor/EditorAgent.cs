@@ -42,7 +42,7 @@ internal sealed partial class EditorWindow
     {
         _turnClock.Restart();
         _lastEventTick = Environment.TickCount64;
-        _liveActivity = new(AgentActivityKind.Thinking, "正在思考");
+        _liveActivity = new(AgentActivityKind.Thinking, Ui("正在思考"));
         EnsureActivityTimer();
         _activityTimer!.Start();
         UpdateLiveActivityText();
@@ -66,10 +66,10 @@ internal sealed partial class EditorWindow
     private void UpdateLiveActivityText()
     {
         if (_closed || !Working) return;
-        string title = _liveActivity?.Title ?? "正在思考";
+        string title = _liveActivity?.Title ?? Ui("正在思考");
         long idleMs = Environment.TickCount64 - _lastEventTick;
         if ((_liveActivity == null || _liveActivity.Kind == AgentActivityKind.Thinking) && idleMs >= 15_000)
-            title = "等待 AI 响应";
+            title = Ui("等待 AI 响应");
         string elapsed = ElapsedText(_turnClock.Elapsed);
         _taskStatus.Text = $"{title}  ·  {elapsed}";
         string summary = _liveActivity?.Summary ?? "";
@@ -80,7 +80,7 @@ internal sealed partial class EditorWindow
     private static string ElapsedText(TimeSpan elapsed)
     {
         int s = Math.Max(1, (int)Math.Round(elapsed.TotalSeconds));
-        return s < 60 ? $"{s} 秒" : $"{s / 60} 分 {s % 60} 秒";
+        return s < 60 ? UiF($"{s} 秒") : UiF($"{s / 60} 分 {s % 60} 秒");
     }
 
     private void CleanupSnapshots()
@@ -133,16 +133,43 @@ internal sealed partial class EditorWindow
         return new CanvasSnapshotResult(pngPath, (int)decoder.PixelWidth, (int)decoder.PixelHeight);
     }
 
-    private ToolTurn StartTools(bool allowFrameRead = false)
+    private ToolTurn StartTools(bool allowFrameRead = false,Guid? connection=null)
     {
         var source = _session!;
         var files = new Dictionary<Guid, VideoAsset>(_assets);
         var events = new Dictionary<Guid, MotionPoint[]>(_clicks);
         var layers = new Dictionary<Guid,StudioTrack>(_tracks);
         var folder = _folder;
+        var owner=connection??_inlineSession;
+        bool titlesApproved=false;
         var tools = new StudioTools(new(source), _position, new(_gapMs, Math.Min(260, _gapMs - 80)))
         {
             HasSound = HasSound(Edit),
+            Workspace=(name,p,ct)=>WorkspaceTool(owner,name,p,ct),
+            Video=(state,name,p,ct)=>AgentVideo(owner,state,name,p,files,layers,ct),
+            MyTitles=async ct=>
+            {
+                if(!titlesApproved)await ConfirmMediaAsync(Ui("读取我的模板"),Ui("允许本轮助手读取个人模板名称和文字图层？不会传送本地图片与声音。"),ct);
+                titlesApproved=true;
+                return (await Task.Run(TitleLibrary.Entries,ct)).Select(x=>new AgentTitle(x.Id.ToString("N"),
+                    x.Info.Name,x.Info.Digest,x.Info.Duration)).ToArray();
+            },
+            OpenTitle=(id,ct)=>Task.Run(()=>TitleLibrary.Read(id),ct),
+            SaveTitle=async (design,ct)=>
+            {
+                await ConfirmMediaAsync(Ui("保存助手模板"),Ui("将「")+design.Name+Ui("」作为新模板保存到「我的模板」？"),ct);
+                var bytes=await Task.Run(()=>design.Encode(),ct);
+                var id=await Task.Run(()=>TitleLibrary.SaveData(bytes),ct);
+                var info=TitlePackage.ReadIndex(bytes);
+                return new(id.ToString("N"),info.Name,info.Digest,info.Duration);
+            },
+            ExtractTitleAudio=async (sound,ct)=>
+            {
+                var path=Path.Combine(ProjectMediaFolder(folder),"音效-"+Guid.NewGuid().ToString("N")+"."+sound.Extension);
+                await using(var target=File.Open(path,FileMode.CreateNew,FileAccess.Write))await target.WriteAsync(sound.Audio,ct);
+                var asset=await StudioTrack.Load(path,LayerType.Audio);
+                Guid key=Guid.NewGuid();layers.Add(key,asset);return new(key,LayerType.Audio,asset.Duration);
+            },
             LockVideo = _clipLocked,
             LockCaptions = _cueLocked,
             PointerAvailable = id => files.TryGetValue(id, out var asset) && asset.Pointer?.HasPath == true,
@@ -156,7 +183,7 @@ internal sealed partial class EditorWindow
             },
             AcquireMedia = async (method,p,ct) =>
             {
-                if (layers.Count >= 120) throw new InvalidOperationException("工程已达到素材数量上限。");
+                if (layers.Count >= 120) throw new InvalidOperationException(Ui("工程已达到素材数量上限。"));
                 var track = await AcquireTrackAsync(method,p,folder,ct);
                 var key = Guid.NewGuid();
                 layers[key] = track;
@@ -164,9 +191,9 @@ internal sealed partial class EditorWindow
             },
             ExportAudio = async (state,ct) =>
             {
-                await ConfirmMediaAsync("导出工程音频", $"把当前方案的混音保存到本机？不会将音频发送给助手。\n{folder}",ct);
-                var result = await EditorMedia.Export(state,files,720,30,folder,_name+" 混音",null,ct,layers,ExportCodec.Audio);
-                Notify("已导出 " + Path.GetFileName(result));
+                await ConfirmMediaAsync(Ui("导出工程音频"), UiF($"把当前方案的混音保存到本机？不会将音频发送给助手。\n{folder}"),ct);
+                var result = await EditorMedia.Export(state,files,720,30,folder,_name+Ui(" 混音"),null,ct,layers,ExportCodec.Audio);
+                Notify(Ui("已导出 ") + Path.GetFileName(result));
             },
             LayerMedia = () => layers.Select(kv => new StudioLayerAsset(kv.Key, kv.Value.Kind, kv.Value.Duration)).ToArray(),
             Clicks = s => s.Clips.SelectMany((c, i) => (events.GetValueOrDefault(c.SourceId) ?? [])
@@ -177,7 +204,7 @@ internal sealed partial class EditorWindow
             Analyze = async (state, words, token) =>
             {
                 if (words && !SpeechReader.Available)
-                    throw new InvalidOperationException("未安装本机语音模型（约 181 MB）。请先在左侧「字幕」中按需下载或导入 ggml-small-q5_1.bin 后再试。");
+                    throw new InvalidOperationException(Ui("未安装本机语音模型（约 181 MB）。请先在左侧「字幕」中按需下载或导入 ggml-small-q5_1.bin 后再试。"));
                 var monitor = new Progress<SpeechProgress>(p => { if (!token.IsCancellationRequested) ChatProgress(p.Step, p.Fraction); });
                 var result = await AnalyzeSpeech(state, words, false, monitor, token, files);
                 return new(result.Evidence, result.Cues) { Words = result.Words };
@@ -191,7 +218,7 @@ internal sealed partial class EditorWindow
                     _ => ClipEffect.PushIn
                 };
                 var path = await ClipRenderer.Render(files[clip.SourceId], clip, new(fx, x, y, value), folder,
-                    new Progress<double>(p => { if (!token.IsCancellationRequested) ChatProgress("处理镜头", p / 100); }), token);
+                    new Progress<double>(p => { if (!token.IsCancellationRequested) ChatProgress(Ui("处理镜头"), p / 100); }), token);
                 var asset = await VideoAsset.Load(path);
                 files[asset.Id] = asset;
                 return new(asset.Id, asset.Duration);
@@ -219,7 +246,7 @@ internal sealed partial class EditorWindow
                 token.ThrowIfCancellationRequested();
                 if (!Ready || _session != turn.Source || turn.Tools.Draft.Basis != Edit ||
                     _cueLocked != turn.Tools.LockCaptions || _clipLocked != turn.Tools.LockVideo)
-                    throw new InvalidOperationException("工程或轨道锁已变更，请重新开始一轮操作。");
+                    throw new InvalidOperationException(Ui("工程或轨道锁已变更，请重新开始一轮操作。"));
                 ReviewToolPosition(turn.Tools.Draft.State,name,args);
                 queue.TrySetResult(await turn.Tools.Call(name, args, token));
             }
@@ -252,7 +279,7 @@ internal sealed partial class EditorWindow
         _turnPreview = null;
         _cueId = null;
         _lastAI = Edit;
-        _chatEntries.Add(new("result", $"已应用 · {Stamp(Edit.Duration, true)}", Changes: changes, Steps: steps));
+        _chatEntries.Add(new("result", UiF($"已应用 · {Stamp(Edit.Duration, true)}"), Changes: changes, Steps: steps));
         SaveConversation();
         Changed(Math.Min(_position, Edit.Duration - 1));
         return true;
@@ -267,7 +294,7 @@ internal sealed partial class EditorWindow
         {
             PausePlayback();
             if (preview && !await WatchDraft(turn.Tools.Draft.State, turn.Files, turn.Tracks, stop.Token)) return;
-            if (!CommitTurn(turn)) Notify("时间线已更新，未应用旧方案。");
+            if (!CommitTurn(turn)) Notify(Ui("时间线已更新，未应用旧方案。"));
         }
         catch (Exception e) { Notify(e.Message); }
         finally { EndTurnTimer(); _assistantStop = null; EndReviewSpan(); if (!_closed) { RefreshChat(); DrawInspector(); } }
@@ -278,7 +305,7 @@ internal sealed partial class EditorWindow
         if (!await MaySend(options, Edit.Dialogue.Cues.Count)) throw new OperationCanceledException();
         var turn = StartTools(_allowFrameRead && options.Engine != Engine.Compatible);
         token.ThrowIfCancellationRequested();
-        SetLiveActivity(new(AgentActivityKind.Thinking, "连接 " + ModelClient.Name(options.Engine) + "…"));
+        SetLiveActivity(new(AgentActivityKind.Thinking, Ui("连接 ") + ModelClient.Name(options.Engine) + "…"));
         var history = _chatEntries
             .Where(x => x.Role is "user" or "assistant")
             .SkipLast(1)
@@ -304,59 +331,28 @@ internal sealed partial class EditorWindow
             }),
             imagePaths);
         token.ThrowIfCancellationRequested();
-        if (!Ready || turn.Source != _session || turn.Tools.Draft.Basis != Edit) throw new InvalidOperationException("时间线已更新，已保留你的改动。");
+        if (!Ready || turn.Source != _session || turn.Tools.Draft.Basis != Edit) throw new InvalidOperationException(Ui("时间线已更新，已保留你的改动。"));
         string metaFinal = $"{CodexCatalog.Label(options)} · {ElapsedText(_turnClock.Elapsed)}";
         if (!string.IsNullOrWhiteSpace(result))
             _chatEntries.Add(new("assistant", result[..Math.Min(result.Length, 10000)], Meta: metaFinal));
         else if (!streamedBlock && !turn.Tools.Draft.Changed)
-            _chatEntries.Add(new("assistant", "本轮没有修改时间线。", Meta: metaFinal));
+            _chatEntries.Add(new("assistant", Ui("本轮没有修改时间线。"), Meta: metaFinal));
         if (!turn.Tools.Draft.Changed)
         {
             AcceptLibrary(turn);
-            if (streamedBlock) _chatEntries.Add(new("activity", "本轮未改动时间线。"));
+            if (streamedBlock) _chatEntries.Add(new("activity", Ui("本轮未改动时间线。")));
             SaveConversation();
             return;
         }
         if (options.ReviewFirst)
         {
             _turnPreview = turn;
-            _chatEntries.Add(new("activity", "本轮修改已就绪，请在右侧预览或应用。"));
+            _chatEntries.Add(new("activity", Ui("本轮修改已就绪，请在右侧预览或应用。")));
             SaveConversation();
             return;
         }
-        if (!CommitTurn(turn)) throw new InvalidOperationException("原工程已更改，请重新开始。");
+        if (!CommitTurn(turn)) throw new InvalidOperationException(Ui("原工程已更改，请重新开始。"));
     }
 
-    private async Task OpenEndpoint()
-    {
-        if (Working || _dialog || !Ready) return;
-        PausePlayback(); DropPlan(); _runs.Clear();
-        using var stop = _assistantStop = new CancellationTokenSource();
-        var turn = StartTools();
-        _dialog = true;
-        try
-        {
-            await using var bridge = new EditorBridge((name, args, token) => DispatchTool(turn, name, args, token), stop.Token);
-            var config = AssistantLanguage.Serialize(new { mcpServers = new { baicut = new { type = "stdio", command = Environment.ProcessPath, args = new[] { "--baicut-mcp", bridge.Id } } } });
-            var panel = Rail(12, true); panel.Width = 398;
-            panel.Children.Add(Tip("将配置复制给你信任的本机 MCP 客户端。它可以读取当前工程的字幕、时间线、点击与语音转写，并在副本上剪辑。外部助手可能把文字发给其服务商。"));
-            var json = new TextBox { Text = config, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 12, MaxHeight = 135 }; panel.Children.Add(json);
-            Button copy = null!;
-            copy = Word("复制连接配置", "仅对这个窗口和本轮生效", () =>
-            {
-                var data = new DataPackage(); data.SetText(config); Clipboard.SetContent(data); copy.Content = Copy("已复制", 12, Text);
-            }, 0, fill: Well);
-            panel.Children.Add(copy);
-            panel.Children.Add(Tip("保持此窗口打开直到助手完成。关闭后连接立即失效。点“查看结果”可先预览再应用。"));
-            var box = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "连接外部助手", Content = panel, PrimaryButtonText = "查看结果", CloseButtonText = "断开并放弃" };
-            using var reg = stop.Token.Register(() => DispatcherQueue.TryEnqueue(box.Hide));
-            var result = await box.ShowAsync();
-            if (result != ContentDialogResult.Primary) return;
-            stop.Cancel();
-            if (turn.Tools.Draft.Changed) { _turnPreview = turn; SwitchTab(Inspector.Assistant); }
-            else Notify("外部助手没有修改时间线。");
-        }
-        catch (Exception ex) { Notify(ex.Message); }
-        finally { _dialog = false; _assistantStop = null; EndReviewSpan(); if (!_closed) { RefreshChat(); DrawInspector(); } }
-    }
+    private Task OpenEndpoint()=>ConfigureWorkspace();
 }

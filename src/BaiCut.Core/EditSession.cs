@@ -22,6 +22,8 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     long Offset = 0, double Volume = 1, int Scale = 28, int Left = 94, int Top = 92, int Opacity = 100)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClipRotation? Rotation {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MainTrackStyle? MainStyle { get; init; }
     public MotionCard? Card { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -36,6 +38,7 @@ public sealed record LayerClip(Guid Id, LayerType Kind, long Start, long Length,
     internal void Validate()
     {
         if ((Kind == LayerType.Motion) != (Card != null) || Card != null && Volume != 0) throw new InvalidDataException("动效图层类型无效。");
+        if(Rotation!=null&&Kind!=LayerType.Video)throw new InvalidDataException("旋转需要视频图层。");
         if (MainStyle!=null && Kind!=LayerType.Video) throw new InvalidDataException("片段样式只能随视频保存。");
         if(Portrait!=null && Kind!=LayerType.Video)throw new InvalidDataException("人像框仅适用于视频图层。");
         Portrait?.Validate();
@@ -75,7 +78,11 @@ public enum TitleFace { Label, Bold, Spaced, Chapter, Serif }
 public sealed record ClipText(string Value, int Placement = 2, int Color = 0, int Size = 0, TitleFace Face=TitleFace.Label);
 public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, double Volume = 1, ClipText? Caption = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClipLayout? Layout {get;init;}
     // Retained when an inset is moved to the main timeline. Not an active crop on the main track.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClipRotation? Rotation {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public InsetPlacement? Inset { get; init; }
     public PointerLook? Pointer { get; init; }
@@ -90,8 +97,12 @@ public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, d
         Spatial?.Any(s=>s.Curve!=null || s.SlowPush || s.LeadOffset!=0 || s.ReturnOffset!=0)==true;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasMask => Regions?.Any(r=>r.Kind!=RegionKind.Spotlight && r.Start<Start+Length && r.End>Start)==true;
-    public bool SameRegions(EditClip other) => ReferenceEquals(Regions,other.Regions) ||
-        Regions!=null && other.Regions!=null && Regions.AsSpan().SequenceEqual(other.Regions);
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LensRange[]? Textures {get;init;}
+    public bool SameTextures(EditClip other)=>ReferenceEquals(Textures,other.Textures)||
+        Textures!=null&&other.Textures!=null&&Textures.AsSpan().SequenceEqual(other.Textures);
+    public bool SameRegions(EditClip other) => SameTextures(other)&&(ReferenceEquals(Regions,other.Regions) ||
+        Regions!=null && other.Regions!=null && Regions.AsSpan().SequenceEqual(other.Regions));
     public bool SameSpatial(EditClip other) => ReferenceEquals(Spatial, other.Spatial) ||
         Spatial != null && other.Spatial != null && Spatial.AsSpan().SequenceEqual(other.Spatial);
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -101,6 +112,10 @@ public enum FrameStyle { None = 0, WindowLight = 1, WindowDark = 2, BrowserLight
 
 public readonly record struct CanvasLook(int Aspect, int Padding, int Background, int Radius = 0, int Shadow = 0, bool Chrome = false, int FrameKind = 0, int Vignette = 0, string? FrameText = null, int Exposure = 0, int Contrast = 0, int Saturation = 0, int Depth = 0, int FocusAngle = 0, double CropLeft = 0, double CropTop = 0, double CropRight = 0, double CropBottom = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RatioWidth {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RatioHeight {get;init;}
     public FrameStyle EffectiveFrame => FrameKind != 0 ? (FrameStyle)FrameKind : (Chrome ? FrameStyle.WindowLight : FrameStyle.None);
     public bool Decorated => Radius != 0 || Shadow != 0 || Chrome || FrameKind != 0 || Vignette != 0;
     public bool ColorGraded => Exposure != 0 || Contrast != 0 || Saturation != 0;
@@ -108,7 +123,13 @@ public readonly record struct CanvasLook(int Aspect, int Padding, int Background
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LensFinish? Finish { get; init; }
     public bool GpuFx => ColorGraded || Depth > 0 || HasCrop || Finish is { Style: not LensMaterial.None, Strength: > 0 };
-    public CanvasLook ForClip(EditClip clip) => clip.Finish == null ? this : this with { Finish = clip.Finish };
+    public CanvasLook ForClip(EditClip clip)
+    {
+        var value=clip.Layout?.Apply(this)??this;
+        return clip.Finish==null?value:value with {Finish=clip.Finish};
+    }
+    public FrameRect Frame(CaptureSize output,int width,int height,ClipRotation? rotation)=>
+        rotation?.SwapsAxes==true?Frame(output,height,width):Frame(output,width,height);
     public CaptureSize Output(int width, int height, int limit)
     {
         if (limit is not (720 or 1080 or 1440 or 2160)) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -120,8 +141,19 @@ public readonly record struct CanvasLook(int Aspect, int Padding, int Background
             2 => new(limit, longer),
             3 => new(limit, limit),
             4 => new(limit * 4 / 3, limit),
+            5 => new(limit,limit*4/3),
+            6 => new(longer,((int)Math.Round(longer/2.39/2))*2),
+            7 => new(((int)Math.Round(longer/2.39/2))*2,longer),
+            8 => CustomOutput(longer,limit),
             _ => throw new ArgumentOutOfRangeException(nameof(Aspect))
         };
+    }
+
+    private CaptureSize CustomOutput(int longest,int shortEdge)
+    {
+        double w=RatioWidth>0?RatioWidth:16,h=RatioHeight>0?RatioHeight:9;
+        double k=Math.Min(shortEdge/Math.Min(w,h),longest/Math.Max(w,h));
+        return new(Math.Max(2,(int)Math.Round(w*k/2)*2),Math.Max(2,(int)Math.Round(h*k/2)*2));
     }
 
     public FrameRect Frame(CaptureSize output, int width, int height)
@@ -161,7 +193,8 @@ public sealed class EditSnapshot
         foreach (var layer in tracks) layer.Validate();
         if (tracks.Select(x => x.Id).Distinct().Count() != tracks.Length || tracks.Length > 2048) throw new InvalidDataException("图层数量或编号无效。");
         Layers = Array.AsReadOnly(tracks);
-        if (look.Aspect is < 0 or > 4 || look.Background is < 0 or > 7 || look.Padding is < 0 or > 30 ||
+        if (look.Aspect is < 0 or > 8 || look.RatioWidth is <0 or >16384 || look.RatioHeight is <0 or >16384 ||
+            look.Aspect==8&&look.RatioWidth>0&&look.RatioHeight>0&&(look.RatioWidth/(double)look.RatioHeight is <.1 or >10) || look.Background is < 0 or > 7 || look.Padding is < 0 or > 30 ||
             look.Radius is < 0 or > 12 || look.Shadow is < 0 or > 100 || look.FrameKind is < 0 or > 6 || look.Vignette is < 0 or > 100 ||
             look.FrameText is { Length: > 120 } || look.FrameText?.Contains('\0') == true ||
             look.Exposure is < -50 or > 50 || look.Contrast is < -50 or > 50 || look.Saturation is < -100 or > 100 ||
@@ -173,7 +206,7 @@ public sealed class EditSnapshot
         look.Finish?.Validate();
         foreach (var clip in array)
         {
-            clip.Inset?.Validate(); clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
+            LensRange.Validate(clip.Textures);clip.Layout?.Validate();clip.Inset?.Validate(); clip.Finish?.Validate(); SpatialShot.Validate(clip.Spatial);
             if(clip.Regions is not { } effects) continue;
             if(effects.Length>1024)throw new InvalidDataException("单段局部效果数量过多。");
             foreach(var region in effects)
@@ -220,6 +253,11 @@ public sealed class EditSnapshot
     private bool SameMediaAs(EditSnapshot other, bool video)
     {
         if (Duration != other.Duration || Sounds != other.Sounds) return false;
+        if(Sounds.Typing!=TypingVoice.Off&&!ReferenceEquals(Keys.Edits,other.Keys.Edits))return false;
+        static IEnumerable<(long,long,long,TitleSound,int)> TitleSounds(IReadOnlyList<LayerClip> layers)
+            =>layers.Where(l=>l.Card?.Art is {Sound:not TitleSound.None,Volume:>0})
+                .Select(l=>(l.Start,l.Offset,l.Length,l.Card!.Art!.Sound,l.Card.Art.Volume));
+        if(!TitleSounds(Layers).SequenceEqual(TitleSounds(other.Layers)))return false;
         if (video)
         {
             if (!LayerLanes.PlaybackRuns(Layers).SequenceEqual(LayerLanes.PlaybackRuns(other.Layers))) return false;
@@ -237,7 +275,7 @@ public sealed class EditSnapshot
         {
             var a = Clips[i];
             var b = other.Clips[j];
-            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (!a.SameRegions(b) || !a.SameSpatial(b) || a.Finish != b.Finish || !PointerLook.Same(a.Pointer, b.Pointer)) ||
+            if (a.SourceId != b.SourceId || a.Volume != b.Volume || video && (!a.SameRegions(b) || !a.SameSpatial(b) || a.Finish != b.Finish || a.Rotation != b.Rotation || a.Layout!=b.Layout || !PointerLook.Same(a.Pointer, b.Pointer)) ||
                 a.Start - At(i) != b.Start - other.At(j)) return false;
             long endA = At(i) + a.Length, endB = other.At(j) + b.Length;
             position = Math.Min(endA, endB);
@@ -327,7 +365,7 @@ public sealed partial class EditSession
             lookup ??= _ => null;
             var merged = KeyboardHintTrack.Resolve(target, lookup).ToList();
             merged.AddRange(KeyboardHintTrack.Resolve(incoming, lookup).Select(w =>
-                new KeyboardWindow(checked(offset + w.Start), checked(offset + w.End), w.Activity)));
+                w with{Start=checked(offset+w.Start),End=checked(offset+w.End)}));
             if (keys.Scale == 0) keys = new KeyboardHintLook(Enabled: incoming.Keys.Enabled);
             keys = keys with { Edits = merged.AsReadOnly() };
         }
@@ -448,7 +486,7 @@ public sealed partial class EditSession
         var a = Current.Clips[index];
         var b = Current.Clips[index + 1];
         return a.SourceId == b.SourceId && a.Start + a.Length == b.Start &&
-            a.Volume==b.Volume && a.Caption==b.Caption && a.Inset==b.Inset && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
+            a.Volume==b.Volume && a.Rotation==b.Rotation && a.Layout==b.Layout && a.Caption==b.Caption && a.Inset==b.Inset && a.Finish==b.Finish && a.SameSpatial(b) && a.SameRegions(b) &&
             PointerLook.Same(a.Pointer,b.Pointer);
     }
 
@@ -464,9 +502,9 @@ public sealed partial class EditSession
     }
 
     public bool PasteAttributesRange(EditClip source, int from, int to, bool volume, bool pointer, bool caption,
-        Func<Guid, bool>? canApplyPointer = null)
+        Func<Guid, bool>? canApplyPointer = null,ClipLayout? layout=null,LayerClip? camera=null,bool rotation=false)
     {
-        if (!volume && !pointer && !caption) return false;
+        if (!volume && !pointer && !caption && layout==null && camera==null && !rotation)return false;
         int lo = Math.Clamp(Math.Min(from, to), 0, Current.Clips.Count - 1);
         int hi = Math.Clamp(Math.Max(from, to), 0, Current.Clips.Count - 1);
         var clips = Current.Clips.ToArray();
@@ -475,6 +513,8 @@ public sealed partial class EditSession
         {
             var cur = clips[i];
             var next = cur;
+            if(layout!=null)next=next with{Layout=layout};
+            if(rotation)next=next with{Rotation=source.Rotation};
             if (volume) next = next with { Volume = source.Volume };
             if (pointer && (source.Pointer == null || source.Pointer.Mode == LensMode.Fixed || canApplyPointer == null || canApplyPointer(cur.SourceId)))
                 next = next with { Pointer = source.Pointer };
@@ -482,8 +522,31 @@ public sealed partial class EditSession
                 next = next with { Caption = style with { Value = existing.Value } };
             if (next != cur) { clips[i] = next; changed = true; }
         }
-        return changed && Apply(clips, Selected);
+        var layers=Current.Layers.ToList();
+        if(camera is {Kind:LayerType.Video})
+        {
+            long begin=Current.At(lo),end=Current.At(hi)+clips[hi].Length;
+            var items=new List<LayerClip>();
+            foreach(var layer in layers)
+            {
+                long last=layer.Start+layer.Length;
+                if(layer.Kind!=LayerType.Video||last<=begin||layer.Start>=end){items.Add(layer);continue;}
+                var copy=layer with{Scale=camera.Scale,Opacity=camera.Opacity,Left=camera.Left,Top=camera.Top,
+                    Portrait=camera.Portrait,Framing=camera.Framing,Rotation=camera.Rotation};
+                if(copy==layer){items.Add(layer);continue;}
+                changed=true;
+                long start=Math.Max(layer.Start,begin),stop=Math.Min(last,end);
+                if(layer.Start<start)items.Add(layer with{Id=Guid.NewGuid(),SharedSource=layer.MediaId,Length=start-layer.Start});
+                items.Add(copy with{Start=start,Offset=layer.Offset+start-layer.Start,Length=stop-start});
+                if(stop<last)items.Add(layer with{Id=Guid.NewGuid(),SharedSource=layer.MediaId,Start=stop,Length=last-stop,Offset=layer.Offset+stop-layer.Start});
+            }
+            if(items.Count>2048)return false;
+            layers=items;
+        }
+        return changed && Apply(clips, Selected,layers:layers);
     }
+
+    public bool ResetLayout()=>Selection.Layout!=null && Replace(Selection with{Layout=null});
 
     public bool SlideBoundary(int right, long cursor)
     {
@@ -580,6 +643,22 @@ public sealed partial class EditSession
         layers.Add(new(mic, LayerType.Mic, at, Selection.Length, Selection.Start, Selection.Volume));
         layers.Add(new(system, LayerType.SystemSound, at, Selection.Length, Selection.Start, Selection.Volume));
         return Apply(clips, Selected, layers: layers);
+    }
+
+    public bool SplitLayer(Guid id,long point,out Guid right)
+    {
+        right=Guid.Empty;
+        var layers=Current.Layers.ToList();
+        int index=layers.FindIndex(x=>x.Id==id);
+        if(index<0||layers.Count>=2048)return false;
+        var item=layers[index];
+        long split=point-item.Start;
+        if(split<Minimum||split>item.Length-Minimum)return false;
+        right=Guid.NewGuid();
+        layers[index]=item with{Length=split};
+        layers.Insert(index+1,item with{Id=right,SharedSource=item.MediaId,Start=point,
+            Offset=item.Offset+split,Length=item.Length-split});
+        return Apply(Current.Clips,Selected,layers:layers);
     }
 
     public bool SetLayer(LayerClip layer)

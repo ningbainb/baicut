@@ -38,7 +38,7 @@ internal sealed partial class EditorWindow
 
         void Attach(PanelHandle handle, int col, double min, double max)
         {
-            ToolTipService.SetToolTip(handle,"拖动调整大小，双击恢复默认");
+            ToolTipService.SetToolTip(handle,Ui("拖动调整大小，双击恢复默认"));
             uint? pointer = null;
             double origin = 0, size = 0;
             void Set(double? value)

@@ -6,7 +6,7 @@ using Windows.Foundation.Collections;
 
 namespace BaiCut.Media.Windows;
 
-public sealed record PreviewRun(VideoAsset Source,long From,long SourceStart,long EffectTime,IPropertySet? Controls,FrameRect? Frame=null)
+public sealed record PreviewRun(VideoAsset Source,long From,long SourceStart,long EffectTime,IPropertySet? Controls,FrameRect? Frame=null,CanvasLook? Layout=null)
 {
     private readonly FollowTrack? _lens=Controls!=null && Controls.TryGetValue("camera",out var camera)?camera as FollowTrack:null;
     internal double ZoomAt(long tick)=>_lens?.ScaleAt(tick-From)??1;

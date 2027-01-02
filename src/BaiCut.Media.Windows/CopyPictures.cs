@@ -50,7 +50,7 @@ public static partial class EditorMedia
                     int videoStream=writer.AddStream(native);
                     writer.SetInputMediaType(videoStream,native,null);
                     int audioStream=audio?SessionAudio.AddStream(writer,true):-1;
-                    using var mixer=new ExportMixer(plan);
+                    using var mixer=new ExportMixer(plan,token);
                     Action<IMFSample> sound=sample=>writer.WriteSample(audioStream,sample);
                     writer.BeginWriting();
                     status?.Report(audio?"原画快剪 · 仅重混音频":"原画快剪 · 视频免重编码");

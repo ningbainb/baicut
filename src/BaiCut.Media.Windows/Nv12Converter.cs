@@ -74,13 +74,16 @@ internal sealed class Nv12Converter : IDisposable
         return true;
     }
 
-    internal void Convert(ID3D11Texture2D source, IMFSample sample,DesktopMask.Plan? mask=null)
+    internal void Convert(ID3D11Texture2D source, IMFSample sample,DesktopMask.Plan? mask=null,bool directRgb=false)
     {
         using var buffer = sample.GetBufferByIndex(0);
         using var dxgi = buffer.QueryInterface<IMFDXGIBuffer>();
         using var destination = new ID3D11Texture2D(dxgi.GetResource(typeof(ID3D11Texture2D).GUID));
         uint slice=destination.Description.ArraySize>1?dxgi.SubresourceIndex:0;
-        Convert(source,destination,slice);
+        if(directRgb&&destination.Description.Format==source.Description.Format&&
+           destination.Description.Width==source.Description.Width&&destination.Description.Height==source.Description.Height)
+            _copy.CopySubresourceRegion(destination,slice,0,0,0,source,0);
+        else Convert(source,destination,slice);
         mask?.Paint(_copy,destination,slice);
         using var plane = buffer.QueryInterface<IMF2DBuffer>();
         buffer.CurrentLength = plane.ContiguousLength;

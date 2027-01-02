@@ -10,7 +10,7 @@ namespace BaiCut.Media.Windows;
 // Read and mix only the next block. No uncompressed movie-length audio cache.
 internal sealed class ExportMixer : IDisposable
 {
-    internal sealed record SpanInfo(string Path, long Begin, long End, long Offset, double Volume);
+    internal sealed record SpanInfo(string Path, long Begin, long End, long Offset, double Volume,LayerType? Role=null,bool Level=false);
     private const int Rate = 48_000;
     private const int Block = 2048;
     private readonly SpanInfo[] _plan;
@@ -25,11 +25,11 @@ internal sealed class ExportMixer : IDisposable
         IReadOnlyDictionary<Guid,StudioTrack> tracks, string? sfx)
     {
         var result = new List<SpanInfo>();
-        void Add(string path, long start, long duration, long offset, double volume)
+        void Add(string path, long start, long duration, long offset, double volume,LayerType? role=null)
         {
             if (duration <= 0 || start >= edit.Duration) return;
             long begin = ExportGrid.AudioAt(start), end = ExportGrid.AudioAt(Math.Min(edit.Duration, start + duration));
-            if (end > begin) result.Add(new(path, begin, end, ExportGrid.AudioAt(offset), volume));
+            if (end > begin) result.Add(new(path, begin, end, ExportGrid.AudioAt(offset),volume,role,edit.Sounds.Adaptive));
         }
         for (int i = 0; i < edit.Clips.Count; i++)
         {
@@ -45,20 +45,68 @@ internal sealed class ExportMixer : IDisposable
                 length+=next.Length;
                 ++i;
             }
-            Add(video.Path,begin,length,clip.Start,clip.Volume);
+            Add(video.Path,begin,length,clip.Start,clip.Volume,LayerType.Video);
         }
         foreach (var layer in LayerLanes.PlaybackRuns(edit.Layers))
         {
             if (layer.Card != null || layer.Kind == LayerType.Photo) continue;
             var track = tracks[layer.MediaId];
             if (track.HasAudio)
-                Add(track.Source, layer.Start, Math.Min(layer.Length,track.Duration-layer.Offset),layer.Offset,layer.Volume);
+                Add(track.Source, layer.Start, Math.Min(layer.Length,track.Duration-layer.Offset),layer.Offset,layer.Volume,layer.Kind);
         }
         if (sfx != null) Add(sfx, 0, edit.Duration, 0, 1);
         return result.OrderBy(x=>x.Begin).ToArray();
     }
 
-    public ExportMixer(SpanInfo[] plan) => _plan = plan;
+    private readonly bool _level;
+    public ExportMixer(SpanInfo[] plan,CancellationToken token=default)
+    {
+        _level=plan.Any(s=>s.Level);
+        _plan=_level?AudioCalibration.Adjust(plan,token):plan;
+    }
+
+    internal void Seek(long frame)
+    {
+        Dispose();_next=0;_written=frame;
+    }
+
+    internal void Read(Span<short> output,CancellationToken token)
+    {
+        if(output.Length>_pcm.Length||(output.Length&1)!=0)throw new ArgumentException("Invalid audio block.");
+        int count=output.Length/2;
+        Fill(count,token);
+        _pcm.AsSpan(0,output.Length).CopyTo(output);
+        _written+=count;
+    }
+
+    private void Fill(int count,CancellationToken token)
+    {
+        var mix = _mix.AsSpan(0, count * 2);
+        mix.Clear();
+        while (_next < _plan.Length && _plan[_next].Begin < _written + count)
+        {
+            var span = _plan[_next++];
+            if (span.Volume<=0 || span.End<=_written)continue;
+            if(span.Begin<_written)span=span with{Begin=_written,Offset=span.Offset+_written-span.Begin};
+            if (!_lead.TryGetValue(span.Path,out int delay))
+                _lead[span.Path]=delay=Mp4Movie.AudioLead(span.Path);
+            _active.Add(new Reader(span,delay));
+        }
+        for (int n = _active.Count - 1; n >= 0; n--)
+        {
+            var track = _active[n];
+            long start = Math.Max(_written, track.Source.Begin);
+            long stop = Math.Min(_written + count, track.Source.End);
+            if (stop > start) track.Mix(start, mix.Slice((int)(start-_written)*2, (int)(stop-start)*2), token);
+            if (track.Source.End <= _written + count)
+            {
+                track.Dispose();
+                _active.RemoveAt(n);
+            }
+        }
+        for (int i = 0; i < mix.Length; ++i)
+            _pcm[i] = (short)Math.Clamp(MathF.Round(_level?32767*LoudnessMeter.Limit(mix[i]/32767):mix[i]), short.MinValue, short.MaxValue);
+    }
 
     public void Through(long time, Action<IMFSample> send, CancellationToken token)
     {
@@ -67,30 +115,7 @@ internal sealed class ExportMixer : IDisposable
         {
             token.ThrowIfCancellationRequested();
             int count = (int)Math.Min(Block, end - _written);
-            var mix = _mix.AsSpan(0, count * 2);
-            mix.Clear();
-            while (_next < _plan.Length && _plan[_next].Begin < _written + count)
-            {
-                var span = _plan[_next++];
-                if (span.Volume <= 0) continue;
-                if (!_lead.TryGetValue(span.Path,out int delay))
-                    _lead[span.Path]=delay=Mp4Movie.AudioLead(span.Path);
-                _active.Add(new Reader(span,delay));
-            }
-            for (int n = _active.Count - 1; n >= 0; n--)
-            {
-                var track = _active[n];
-                long start = Math.Max(_written, track.Source.Begin);
-                long stop = Math.Min(_written + count, track.Source.End);
-                if (stop > start) track.Mix(start, mix.Slice((int)(start-_written)*2, (int)(stop-start)*2), token);
-                if (track.Source.End <= _written + count)
-                {
-                    track.Dispose();
-                    _active.RemoveAt(n);
-                }
-            }
-            for (int i = 0; i < mix.Length; ++i)
-                _pcm[i] = (short)Math.Clamp(MathF.Round(mix[i]), short.MinValue, short.MaxValue);
+            Fill(count,token);
             using var sample = SessionAudio.MakeSample(_pcm, count, _written);
             send(sample);
             _written += count;
@@ -105,6 +130,7 @@ internal sealed class ExportMixer : IDisposable
         private short[] _current = [];
         private long _start, _end;
         private bool _eof, _first=true;
+        public bool Finished=>_eof;
         private int _lead;
 
         public Reader(SpanInfo source,int? lead=null)

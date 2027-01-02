@@ -91,10 +91,22 @@ public static partial class CaptionRenderer
     }
 
     private const long CardStep = 3000;
+    public static CaptureSize ArtSize(LayerClip item,CaptureSize frame)
+    {
+        var aspect=item.Card!.Art!.Aspect;
+        if(aspect==0)aspect=frame.Width/(double)frame.Height;
+        double width=Math.Min(frame.Width*item.Scale/100d,frame.Height*aspect);
+        return new(Math.Max(2,(int)Math.Round(width)),Math.Max(2,(int)Math.Round(width/aspect)));
+    }
+
     public static CaptionPose CardPose(LayerClip item, long time, CaptureSize frame)
     {
         int w = Math.Max(4, (int)Math.Round(frame.Width * item.Scale * .005) * 2);
         int h = Math.Max(2, (int)Math.Round(w * .347 / 2) * 2);
+        if(item.Card!.Art!=null)
+        {
+            var dimensions=ArtSize(item,frame);w=dimensions.Width;h=dimensions.Height;
+        }
         double x = frame.Width * item.Left / 100d, y = frame.Height * item.Top / 100d;
         if(item.Animation!=null)
         {
@@ -121,6 +133,14 @@ public static partial class CaptionRenderer
         {
             if (item.Card is not { } card || item.Start >= state.Duration || item.Opacity <= 0) continue;
             token.ThrowIfCancellationRequested();
+            if(card.Art!=null)
+            {
+                var tileLayer=new MediaOverlayLayer(EffectBridge.Portrait(new(item,size.Width,size.Height,null)));
+                var timed=MediaClip.CreateFromColor(global::Windows.UI.Color.FromArgb(0,0,0,0),EditSession.Time(Math.Min(item.Length,state.Duration-item.Start)));
+                tileLayer.Overlays.Add(new MediaOverlay(timed,new Rect(0,0,2,2),1){Delay=EditSession.Time(item.Start),AudioEnabled=false});
+                sequence.OverlayLayers.Add(tileLayer);
+                continue;
+            }
             var frame = await Task.Run(() => DrawCard(card, Math.Max(600, size.Width * item.Scale / 100)), token);
             var path = Path.Combine(Path.GetTempPath(), "BaiCut-" + Guid.NewGuid().ToString("N") + ".png");
             using (var stream = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))

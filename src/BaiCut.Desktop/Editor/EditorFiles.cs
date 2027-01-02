@@ -14,16 +14,26 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private sealed record FileRef(Guid Id, string Path, long Length, bool WithCursor = false);
+    private sealed record FileRef(Guid Id, string Path, long Length, bool WithCursor = false)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public CaptureSize? TitleCanvas {get;init;}
+    }
     private sealed record LibraryItem(Guid Id,string Path,LayerType Kind);
     private readonly HashSet<Guid> _importedMedia = [];
     private sealed record ProjectFile(int Schema, string Name, FileRef[] Assets, EditClip[] Clips, CanvasLook Canvas,
         EditorMark[] Marks, long Position, int Selected, LayerReference[]? Layers = null, CaptionCue[]? Dialogue = null,
-        SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null, LibraryItem[]? Library = null);
+        SubtitleLook? Typography = null, bool SubtitlesVisible = true, InteractionSoundLook? Sounds = null, KeyboardHintLook? Keys = null, LibraryItem[]? Library = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ProjectSetup? Setup {get;init;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string[]? Pictures {get;init;}
+    }
     private CancellationTokenSource? _exportCancel;
     private sealed class ExportStage(Action<string> show) : IProgress<string>
     {
-        private string _name = "准备合成";
+        private string _name = Ui("准备合成");
         private readonly IProgress<string> _ui = new Progress<string>(show);
         public string Name => Volatile.Read(ref _name);
         public void Report(string value)
@@ -55,7 +65,7 @@ internal sealed partial class EditorWindow
         {
             var picker = new EditorPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
-            foreach (var ext in Formats) picker.FileTypeFilter.Add(ext);
+            foreach (var ext in Formats.Concat(Photos)) picker.FileTypeFilter.Add(ext);
             picker.FileTypeFilter.Add(".json");
             files = await picker.PickMultipleFilesAsync();
         }
@@ -70,12 +80,13 @@ internal sealed partial class EditorWindow
     {
         if (_loading || _closed || _dialog || files.Length == 0) return;
         bool project = files.Length == 1 && files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
-        if (!project && files.Any(file => !Formats.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)))
+        bool firstMedia=!project&&EmptyProject;
+        if (!project && files.Any(file => !Photos.Contains(Path.GetExtension(file),StringComparer.OrdinalIgnoreCase)&&!Formats.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)))
         {
-            Notify("请选择 MP4 等视频文件，或单独打开一个 BaiCut 工程。"); return;
+            Notify(Ui("请选择视频、图片，或单独打开一个 BaiCut 工程。")); return;
         }
         bool merge = project && appendProject && _session != null;
-        if (merge && (_clipLocked || _cueLocked || Working)) { Notify("请先结束助手操作并解锁画面轨与字幕轨。"); return; }
+        if (merge && (_clipLocked || _cueLocked || Working)) { Notify(Ui("请先结束助手操作并解锁画面轨与字幕轨。")); return; }
         if (!merge && (project || !append) && !await CanLeave()) return;
         PausePlayback();
         _loading = true;
@@ -96,19 +107,35 @@ internal sealed partial class EditorWindow
             else
             {
                 var incoming = new List<VideoAsset>();
-                if ((append ? _assets.Count : 0) + files.Length > 512) throw new InvalidDataException("单个工程最多 512 份视频素材。");
+                if ((append ? _assets.Count : 0) + files.Length > 512) throw new InvalidDataException(Ui("单个工程最多 512 份视频素材。"));
+                var generated=new List<string>();
+                try
+                {
                 foreach (var path in files)
                 {
+                    if(Photos.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase))
+                    {
+                        var dir=firstMedia||append&&_project!=null?ProjectMediaFolder(Path.GetDirectoryName(_project!)!):
+                            Path.Combine(RecorderSettings.DefaultFolder(),Ui("图片片段"));
+                        var still=await StillMaker.MakeAsync(path,dir,_thumbCancel.Token);
+                        incoming.Add(still);generated.Add(still.Path);continue;
+                    }
                     var existing = _assets.Values.Concat(incoming).FirstOrDefault(a => string.Equals(a.Path, path, StringComparison.OrdinalIgnoreCase));
                     incoming.Add(existing ?? await VideoAsset.Load(path));
                     if (_closed) return;
                 }
-                if (!append || _session == null)
+                }
+                catch
+                {
+                    foreach(var file in generated)try{File.Delete(file);}catch(IOException){ }
+                    throw;
+                }
+                if(!firstMedia&&(!append || _session == null))
                 {
                     ResetConversation();
-                    ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _project = null; _session = null; _position = 0;
+                    StopRender();ResetThumbnails(); _assets.Clear(); _clicks.Clear(); _paths.Clear(); _tracks.Clear(); _importedMedia.Clear(); _project = null; _projectSetup=null; _session = null; _position = 0;
                     _compareOriginal = false;
-                    if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+                    if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy(Ui("对比"), 11, Sub, 600); }
                     _compareBadge.Visibility = Visibility.Collapsed;
                     _name = Path.GetFileNameWithoutExtension(incoming[0].Path);
                     _folder = Path.GetDirectoryName(incoming[0].Path)!;
@@ -123,9 +150,10 @@ internal sealed partial class EditorWindow
                     if(fresh)ReadFocus(source);
                     if (_session == null)
                     {
-                        _session = new EditSession(source.Id, source.Duration, source.Pointer?.Default,marks);
+                        _session = firstMedia?_projectSetup!.Value.Begin(source.Id,source.Duration,source.Pointer?.Default,marks):
+                            new EditSession(source.Id, source.Duration, source.Pointer?.Default,marks);
                         if (source.Pointer?.HasPath == true) _tab = Inspector.Pointer;
-                        _savedState=_autoSave && Program.Inspect==null?null:_session.Current;
+                        _savedState=firstMedia||_autoSave && Program.Inspect==null?null:_session.Current;
                         _autoSaved=false;
                     }
                     else
@@ -139,8 +167,16 @@ internal sealed partial class EditorWindow
             if (_closed) return;
             CloseCatalog();
             _loading = false;
+            if(EmptyProject)
+            {
+                UpdateEditor();RefreshShelf();RefreshChat();return;
+            }
+            if(firstMedia&&_autoSave&&Program.Inspect==null)
+            {
+                try{await SaveSnapshot(null,true);}catch(Exception ex){Notify(Ui("首次自动保存失败。")+ex.Message);}
+            }
             if(!merge) LoadProjectConversation();
-            else Notify("已追加工程，保留当前工程的画布、字幕样式和声音设置。");
+            else Notify(Ui("已追加工程，保留当前工程的画布、字幕样式和声音设置。"));
             UpdateEditor();
             RefreshChat();
             FollowCursor();
@@ -157,7 +193,7 @@ internal sealed partial class EditorWindow
         catch (Exception ex)
         {
             Program.Trace(ex.ToString());
-            Notify("打开失败。" + ex.Message);
+            Notify(Ui("打开失败。") + ex.Message);
         }
         finally
         {
@@ -167,7 +203,8 @@ internal sealed partial class EditorWindow
 
     private async Task ReadCameraTrack(VideoAsset source, long at)
     {
-        string video = Path.ChangeExtension(source.Path, ".camera.mp4");
+        string video=Path.ChangeExtension(source.Path,".camera.mov");
+        if(!File.Exists(video))video=Path.ChangeExtension(source.Path,".camera.mp4");
         string json = Path.ChangeExtension(source.Path, ".camera.json");
         try
         {
@@ -186,7 +223,7 @@ internal sealed partial class EditorWindow
             _chosenLayer = id;
             _tab = Inspector.Layers;
         }
-        catch (Exception) { Notify("摄像头文件无法叠加，已打开录屏。"); }
+        catch (Exception) { Notify(Ui("摄像头文件无法叠加，已打开录屏。")); }
     }
 
     private List<EditorMark> ReadMarkers(VideoAsset asset)
@@ -227,19 +264,19 @@ internal sealed partial class EditorWindow
                 _dialog = true;
                 var picker = new FileSavePicker { SuggestedFileName = SafeName(_name) + ".baicut", SuggestedStartLocation = PickerLocationId.VideosLibrary };
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
-                picker.FileTypeChoices.Add("BaiCut 剪辑工程", new List<string> { ".json" });
+                picker.FileTypeChoices.Add(Ui("BaiCut 剪辑工程"), new List<string> { ".json" });
                 var file = await picker.PickSaveFileAsync();
                 if (file == null) return false;
                 path = file.Path;
-                if (IsDogProject(path)) throw new InvalidDataException("请另选目录保存，保留原始 Mac 工程。");
-                if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("请选择 JSON 工程文件。");
+                if (IsDogProject(path)) throw new InvalidDataException(Ui("请另选目录保存，保留原始 Mac 工程。"));
+                if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException(Ui("请选择 JSON 工程文件。"));
             }
             _dialog = true;
             await Persist(path);
-            Notify("工程已保存，原视频请留在原位。");
+            Notify(Ui("工程已保存，原视频请留在原位。"));
             return true;
         }
-        catch (Exception ex) { Notify("无法保存工程。" + ex.Message); return false; }
+        catch (Exception ex) { Notify(Ui("无法保存工程。") + ex.Message); return false; }
         finally { _dialog = false; }
     }
 
@@ -247,7 +284,7 @@ internal sealed partial class EditorWindow
 
     private async Task Persist(string path)
     {
-        if(!await SaveSnapshot(path,false))throw new IOException("工程在保存期间发生变化，请重试。");
+        if(!await SaveSnapshot(path,false))throw new IOException(Ui("工程在保存期间发生变化，请重试。"));
     }
 
     // Manual save, autosave and a final flush all commit through this gate.
@@ -271,7 +308,7 @@ internal sealed partial class EditorWindow
             int previous=same?_schema:0;
             DateTime expected=_lastWrite;
             var file=DescribeProject(folder,Math.Max(1,previous));
-            if(automatic)_status.Text="正在自动保存…";
+            if(automatic)_status.Text=Ui("正在自动保存…");
             try
             {
                 await Task.Run(()=>
@@ -280,6 +317,9 @@ internal sealed partial class EditorWindow
                     var bytes=EncodeProject(file);
                     using var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
                     output.Write(bytes);
+#if BAICUT_DIAGNOSTICS
+                    _beforeProjectFlush?.Invoke();
+#endif
                     output.Flush(true);
                 });
                 if(_closed || !ReferenceEquals(_session,owner) || _loading)return false;
@@ -288,7 +328,7 @@ internal sealed partial class EditorWindow
                 {
                     var info=new FileInfo(path);
                     if(!info.Exists || info.LastWriteTimeUtc!=expected || info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))
-                        throw new IOException("工程已移动或被其他窗口修改，请按 Ctrl+Shift+S 另存。");
+                        throw new IOException(Ui("工程已移动或被其他窗口修改，请按 Ctrl+Shift+S 另存。"));
                     string? backup=previous!=0 && previous<file.Schema?
                         Path.Combine(folder,Path.GetFileNameWithoutExtension(path)+$".v{previous}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json"):null;
                     File.Replace(tmp,path,backup);
@@ -332,7 +372,7 @@ internal sealed partial class EditorWindow
         var ids=new Dictionary<Guid,Guid>();
         Guid Next(Guid old)
         {
-            if(old==Guid.Empty) throw new InvalidDataException("工程包含空的素材编号。");
+            if(old==Guid.Empty) throw new InvalidDataException(Ui("工程包含空的素材编号。"));
             if(!ids.TryGetValue(old,out var next)) ids[old]=next=Guid.NewGuid();
             return next;
         }
@@ -351,14 +391,19 @@ internal sealed partial class EditorWindow
     private async Task LoadProject(string path,bool append=false)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.Length > 8 * 1024 * 1024) throw new InvalidDataException("无法读取此工程。");
-        var p = JsonSerializer.Deserialize<ProjectFile>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web);
-        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
-            throw new InvalidDataException("工程版本不兼容或内容无效。");
+        var p = await Task.Run(()=>ReadManifest(path));
+        if(p is {Schema:17,Assets.Length:0,Clips.Length:0,Marks.Length:0,Name.Length:>0 and <=85})
+        {
+            if(append)throw new InvalidDataException(Ui("空项目没有可追加的内容。"));
+            OpenBlank(p,info);return;
+        }
+        p?.Setup?.Validate();
+        if (p is not { Schema: 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17, Assets.Length: > 0 and <= 512, Clips.Length: > 0 and <= 10000, Marks.Length: <= 20000, Name.Length: > 0 })
+            throw new InvalidDataException(Ui("工程版本不兼容或内容无效。"));
         if(append)
         {
             if(_assets.Count+p.Assets.Length>512 || _marks.Count+p.Marks.Length>20000 ||
-                _importedMedia.Count+(p.Library?.Length??0)>120) throw new InvalidDataException("合并后的素材或标记过多。");
+                _importedMedia.Count+(p.Library?.Length??0)>120) throw new InvalidDataException(Ui("合并后的素材或标记过多。"));
             p=NewIdentities(p);
         }
         var assets = new Dictionary<Guid, VideoAsset>();
@@ -367,20 +412,20 @@ internal sealed partial class EditorWindow
             var origin = Path.GetFullPath(file.Path, info.DirectoryName!);
             if (origin.StartsWith(@"\\", StringComparison.Ordinal) ||
                 !Formats.Contains(Path.GetExtension(origin), StringComparer.OrdinalIgnoreCase) || !File.Exists(origin))
-                throw new InvalidDataException("请还原原始视频文件 " + Path.GetFileName(origin));
-            var source = await VideoAsset.Load(origin, file.Id);
-            if (file.WithCursor && source.Pointer?.HasPath != true) throw new InvalidDataException("请还原与 " + Path.GetFileName(origin) + " 同名的 .cursor.json 文件，原工程未更改。");
-            if (Math.Abs(source.Duration - file.Length) > 3000) throw new InvalidDataException("原视频时长已改变。");
+                throw new InvalidDataException(Ui("请还原原始视频文件 ") + Path.GetFileName(origin));
+            var source = await VideoAsset.Load(origin,file.Id,p.Schema>=17?file.TitleCanvas:null);
+            if (file.WithCursor && source.Pointer?.HasPath != true) throw new InvalidDataException(Ui("请还原与 ") + Path.GetFileName(origin) + Ui(" 同名的 .cursor.json 文件，原工程未更改。"));
+            if (Math.Abs(source.Duration - file.Length) > 3000) throw new InvalidDataException(Ui("原视频时长已改变。"));
             assets.Add(file.Id, source);
         }
         foreach (var item in p.Clips)
         {
             if (item.Pointer is not { Mode: not LensMode.Fixed } || !assets.TryGetValue(item.SourceId, out var src)) continue;
             if (src.Pointer == null || !src.Pointer.HasPath && (item.Pointer.Visible || item.Pointer.Mode == LensMode.Continuous))
-                throw new InvalidDataException("工程引用的指针轨迹缺失。请还原视频旁边的 .cursor.json 或 .focus.json，原工程未更改。");
+                throw new InvalidDataException(Ui("工程引用的指针轨迹缺失。请还原视频旁边的 .cursor.json 或 .focus.json，原工程未更改。"));
         }
         var layers = p.Layers ?? [];
-        if (layers.Length > 2048 || layers.Select(x => x.Layer.MediaId).Distinct().Count() > 120) throw new InvalidDataException("工程图层过多。");
+        if (layers.Length > 2048 || layers.Select(x => x.Layer.MediaId).Distinct().Count() > 120) throw new InvalidDataException(Ui("工程图层过多。"));
         var session = new EditSession(assets.ToDictionary(x => x.Key, x => x.Value.Duration), p.Clips, p.Canvas, layers.Select(x => x.Layer),
             new CaptionTrack(p.Dialogue ?? [], p.Typography, p.SubtitlesVisible), p.Sounds ?? default, p.Keys ?? default,
             p.Marks.Where(m=>m!=null && assets.ContainsKey(m.SourceId)));
@@ -391,27 +436,27 @@ internal sealed partial class EditorWindow
             string local = Path.GetFullPath(item.Path, info.DirectoryName!);
             var allowed = item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
             if (local.StartsWith(@"\\", StringComparison.Ordinal) || !allowed.Contains(Path.GetExtension(local), StringComparer.OrdinalIgnoreCase) || !File.Exists(local))
-                throw new InvalidDataException("请还原叠加素材 " + Path.GetFileName(local));
+                throw new InvalidDataException(Ui("请还原叠加素材 ") + Path.GetFileName(local));
             if (extra.TryGetValue(item.Layer.MediaId, out var prior))
             {
                 if (prior.Kind != item.Layer.Kind || !string.Equals(prior.Source, local, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("工程图层引用不一致。");
+                    throw new InvalidDataException(Ui("工程图层引用不一致。"));
             }
             else extra.Add(item.Layer.MediaId, await StudioTrack.Load(local, item.Layer.Kind));
         }
         var bin = p.Library ?? [];
         if (bin.Length>120 || bin.Any(a=>a.Id==Guid.Empty) || bin.Select(a=>a.Id).Distinct().Count()!=bin.Length)
-            throw new InvalidDataException("工程素材库无效。");
+            throw new InvalidDataException(Ui("工程素材库无效。"));
         foreach (var item in bin)
         {
             string local=Path.GetFullPath(item.Path,info.DirectoryName!);
             var extensions=item.Kind switch { LayerType.Photo=>Photos, LayerType.Audio=>Sounds, LayerType.Video=>Formats, _=>[] };
             if (local.StartsWith(@"\\",StringComparison.Ordinal) || !extensions.Contains(Path.GetExtension(local),StringComparer.OrdinalIgnoreCase)
-                || !File.Exists(local)) throw new InvalidDataException("请还原素材 " + Path.GetFileName(local));
+                || !File.Exists(local)) throw new InvalidDataException(Ui("请还原素材 ") + Path.GetFileName(local));
             if (extra.TryGetValue(item.Id,out var loaded))
             {
                 if (loaded.Kind!=item.Kind || !StringComparer.OrdinalIgnoreCase.Equals(local,loaded.Source))
-                    throw new InvalidDataException("素材库与时间线引用不一致。");
+                    throw new InvalidDataException(Ui("素材库与时间线引用不一致。"));
             }
             else extra.Add(item.Id,await StudioTrack.Load(local,item.Kind));
         }
@@ -419,8 +464,8 @@ internal sealed partial class EditorWindow
         {
             long boundary=Edit.Duration;
             if (Edit.Layers.Select(x=>x.MediaId).Distinct().Count()+layers.Select(x=>x.Layer.MediaId).Distinct().Count()>120)
-                throw new InvalidDataException("两份工程的叠加素材合计超过 120 份。");
-            if(!_session.AppendProject(session, id => assets.TryGetValue(id, out var fresh) ? fresh.Keys : _assets.TryGetValue(id, out var original) ? original.Keys : null)) throw new InvalidOperationException("工程已变化，追加已取消。");
+                throw new InvalidDataException(Ui("两份工程的叠加素材合计超过 120 份。"));
+            if(!_session.AppendProject(session, id => assets.TryGetValue(id, out var fresh) ? fresh.Keys : _assets.TryGetValue(id, out var original) ? original.Keys : null)) throw new InvalidOperationException(Ui("工程已变化，追加已取消。"));
             foreach(var item in bin) _importedMedia.Add(item.Id);
             foreach(var pair in extra) _tracks.Add(pair.Key,pair.Value);
             foreach(var pair in assets) { _assets.Add(pair.Key,pair.Value); ReadFocus(pair.Value); }
@@ -436,7 +481,7 @@ internal sealed partial class EditorWindow
         _clicks.Clear(); _paths.Clear();
         foreach (var entry in assets) { _assets.Add(entry.Key, entry.Value); ReadFocus(entry.Value); }
         _compareOriginal = false;
-        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy("对比", 11, Sub, 600); }
+        if (_compareKey != null) { _compareKey.Background = ColorOf(Chrome); _compareKey.Content = Copy(Ui("对比"), 11, Sub, 600); }
         _compareBadge.Visibility = Visibility.Collapsed;
         ResetConversation();
         _session = session;
@@ -444,7 +489,7 @@ internal sealed partial class EditorWindow
         _savedState = session.Current;
         _metadataChange = false;
         _project = info.FullName;
-        _schema = p.Schema;
+        _schema = p.Schema;_projectSetup=p.Setup;
         _lastWrite = info.LastWriteTimeUtc;
         _position = Math.Clamp(p.Position, 0, session.Current.Duration);
         _name = p.Name;
@@ -458,7 +503,7 @@ internal sealed partial class EditorWindow
             _restoreSource = info.FullName;
             _project = null; _savedState = null;
             _folder = Path.GetDirectoryName(assets.Values.First().Path)!;
-            Notify("已恢复未保存的剪辑，请另存工程。");
+            Notify(Ui("已恢复未保存的剪辑，请另存工程。"));
         }
         else SaveRecent(_project);
     }
@@ -481,11 +526,11 @@ internal sealed partial class EditorWindow
             response = await new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "保存剪辑更改？",
-                Content = "工程只记录剪辑步骤和视频位置，不会改动原片。",
-                PrimaryButtonText = "保存",
-                SecondaryButtonText = "不保存",
-                CloseButtonText = "取消",
+                Title = Ui("保存剪辑更改？"),
+                Content = Ui("工程只记录剪辑步骤和视频位置，不会改动原片。"),
+                PrimaryButtonText = Ui("保存"),
+                SecondaryButtonText = Ui("不保存"),
+                CloseButtonText = Ui("取消"),
                 DefaultButton = ContentDialogButton.Primary
             }.ShowAsync();
         }
@@ -503,10 +548,10 @@ internal sealed partial class EditorWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "项目名称",
+                Title = Ui("项目名称"),
                 Content = input,
-                PrimaryButtonText = "确定",
-                CloseButtonText = "取消",
+                PrimaryButtonText = Ui("确定"),
+                CloseButtonText = Ui("取消"),
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
@@ -527,20 +572,20 @@ internal sealed partial class EditorWindow
             var panel = Rail(10, true);
             panel.Width = 355;
             var original = _session!;
-            var choices = Enumerable.Range(1, Edit.Clips.Count).Select(i => "第 " + i + " 段").ToArray();
-            var title = new TextBox { Header = "文件名", Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
+            var choices = Enumerable.Range(1, Edit.Clips.Count).Select(i => Ui("第 ") + i + Ui(" 段")).ToArray();
+            var title = new TextBox { Header = Ui("文件名"), Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
             panel.Children.Add(title);
-            var codec = new ComboBox { Header = "格式", ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", "M4A  ·  仅音频" }, SelectedIndex = _exportKind, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var codec = new ComboBox { Header = Ui("格式"), ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", Ui("M4A  ·  仅音频") }, SelectedIndex = _exportKind, HorizontalAlignment = HorizontalAlignment.Stretch };
             panel.Children.Add(codec);
             var ranges = Matrix([-1, 12, -1]);
             var (rFrom, rTo) = SelectedRange();
-            var from = Put(ranges, new ComboBox { Header = "起始片段", ItemsSource = choices, SelectedIndex = selection ? rFrom : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
-            var to = Put(ranges, new ComboBox { Header = "结束片段", ItemsSource = choices, SelectedIndex = selection ? rTo : Edit.Clips.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var from = Put(ranges, new ComboBox { Header = Ui("起始片段"), ItemsSource = choices, SelectedIndex = selection ? rFrom : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
+            var to = Put(ranges, new ComboBox { Header = Ui("结束片段"), ItemsSource = choices, SelectedIndex = selection ? rTo : Edit.Clips.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
             var work=WorkRange;
             CheckBox? exact=null;
             if(work is {} span)
             {
-                exact=new CheckBox {Content=$"导出所标区间   {Stamp(span.Start,true)}  —  {Stamp(span.End,true)}",IsChecked=selection};
+                exact=new CheckBox {Content=UiF($"导出所标区间   {Stamp(span.Start,true)}  —  {Stamp(span.End,true)}"),IsChecked=selection};
                 panel.Children.Add(exact);
                 ranges.Visibility=selection?Visibility.Collapsed:Visibility.Visible;
             }
@@ -548,8 +593,8 @@ internal sealed partial class EditorWindow
             EditSnapshot Range() => exact?.IsChecked==true && work is {} marked ? original.Range(marked)
                 : original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
             var row = Matrix([-1, 12, -1]);
-            var resolution = Put(row, new ComboBox { Header = "分辨率上限", ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
-            var fps = Put(row, new ComboBox { Header = "帧率", ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = _exportRate > 0 ? _exportRate - 1 : _assets.Values.First().Fps > 40 ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var resolution = Put(row, new ComboBox { Header = Ui("分辨率上限"), ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
+            var fps = Put(row, new ComboBox { Header = Ui("帧率"), ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = OutputRate==60?1:0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
             panel.Children.Add(row);
             int[] limits = [720, 1080, 1440, 2160];
             var spec = Copy("", 12, Sub);
@@ -560,7 +605,7 @@ internal sealed partial class EditorWindow
                 var range = Range();
                 var size = EditorMedia.Size(range, _assets, limits[resolution.SelectedIndex]);
                 row.Visibility = codec.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
-                spec.Text = codec.SelectedIndex == 2 ? $"{Stamp(range.Duration, true)}  ·  AAC 音频" :
+                spec.Text = codec.SelectedIndex == 2 ? UiF($"{Stamp(range.Duration, true)}  ·  AAC 音频") :
                     $"{size.Width} × {size.Height}    ·    {Stamp(range.Duration, true)}    ·    {codec.SelectedItem}";
             }
             if(exact!=null)exact.Click+=(_,_)=>{ranges.Visibility=exact.IsChecked==true?Visibility.Collapsed:Visibility.Visible;Describe();};
@@ -570,11 +615,11 @@ internal sealed partial class EditorWindow
             from.SelectionChanged += (_, _) => { if (from.SelectedIndex > to.SelectedIndex) to.SelectedIndex = from.SelectedIndex; Describe(); };
             to.SelectionChanged += (_, _) => { if (to.SelectedIndex < from.SelectedIndex) from.SelectedIndex = to.SelectedIndex; Describe(); };
             panel.Children.Add(spec);
-            var acceleration=new CheckBox{Content="自动加速 · 原画直出与高性能显卡优先",IsChecked=true};
+            var acceleration=new CheckBox{Content=Ui("自动加速 · 原画直出与高性能显卡优先"),IsChecked=true};
             panel.Children.Add(acceleration);
-            var vendor=new CheckBox{Content="单片快剪失败时允许调用本机 FFmpeg",IsChecked=false};
+            var vendor=new CheckBox{Content=Ui("单片快剪失败时允许调用本机 FFmpeg"),IsChecked=false};
             panel.Children.Add(vendor);
-            var hint=Copy("内置 GPU 合成支持画中画和字幕，无需另装工具。原画直出保留源文件元数据。关闭自动加速可重新编码。",11.5,Sub);
+            var hint=Copy(Ui("内置 GPU 合成支持画中画和字幕，无需另装工具。原画直出保留源文件元数据。关闭自动加速可重新编码。"),11.5,Sub);
             hint.TextWrapping=TextWrapping.Wrap;panel.Children.Add(hint);
             void SetAccelerationVisibility()
             {
@@ -587,7 +632,7 @@ internal sealed partial class EditorWindow
             SetAccelerationVisibility();
             var folder = Copy(_folder, 12, Sub);
             folder.MaxWidth = 335;
-            panel.Children.Add(Word("更改保存目录", "选择导出文件夹", async () =>
+            panel.Children.Add(Word(Ui("更改保存目录"), Ui("选择导出文件夹"), async () =>
             {
                 try
                 {
@@ -603,20 +648,21 @@ internal sealed partial class EditorWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "导出视频",
+                Title = Ui("导出视频"),
                 Content = new ScrollViewer{MaxHeight=Math.Max(238,_root.ActualHeight-204),Content=panel},
-                PrimaryButtonText = "开始导出",
-                CloseButtonText = "取消",
+                PrimaryButtonText = Ui("开始导出"),
+                CloseButtonText = Ui("取消"),
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            StopRender();
             if (_autoSave && Dirty) await AutoSaveNow();
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };
-            var report = Copy("正在准备视频…", 13, Sub);
+            var report = Copy(Ui("正在准备视频…"), 13, Sub);
             report.TextWrapping = TextWrapping.Wrap; report.MaxWidth=320;
             var content = Rail(16, true);
             content.Children.Add(report); content.Children.Add(progress);
-            var running = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "正在导出", Content = content, CloseButtonText = "取消导出" };
+            var running = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("正在导出"), Content = content, CloseButtonText = Ui("取消导出") };
             using var exportSignal=AppUpdates.BeginExport();
             using var cancel = _exportCancel = new CancellationTokenSource();
             // Avoid a second 4K seek graph and background indexing behind a modal.
@@ -624,7 +670,7 @@ internal sealed partial class EditorWindow
             bool done = false;
             running.Closing += (_, args) =>
             {
-                if (!done) { args.Cancel = true; cancel.Cancel(); report.Text = "正在取消…"; }
+                if (!done) { args.Cancel = true; cancel.Cancel(); report.Text = Ui("正在取消…"); }
             };
             var visible = running.ShowAsync();
             string output;
@@ -634,14 +680,14 @@ internal sealed partial class EditorWindow
             {
                 timer.Stop();
                 bool now = false;
-                var skip = Word("立即并行导出", "录制和导出同时使用显卡时可能卡顿", () => now = true, 126);
+                var skip = Word(Ui("立即并行导出"), Ui("录制和导出同时使用显卡时可能卡顿"), () => now = true, 126);
                 content.Children.Add(skip);
                 progress.IsIndeterminate = true;
                 try
                 {
                     while (!now && EditorMedia.RecordingActive)
                     {
-                        report.Text = "录制中，结束后自动导出。可选择立即并行。";
+                        report.Text = Ui("录制中，结束后自动导出。可选择立即并行。");
                         await Task.Delay(450, cancel.Token);
                     }
                 }
@@ -664,7 +710,7 @@ internal sealed partial class EditorWindow
                     if (!done && !cancel.IsCancellationRequested) { progress.Value = Math.Clamp(percent, 0, 100); report.Text = $"{stage.Name}   {percent:F0}%"; }
                 });
                 output = await EditorMedia.Export(range, _assets, limits[resolution.SelectedIndex], fps.SelectedIndex == 0 ? 30 : 60,
-                    _folder, title.Text, monitor, cancel.Token, _tracks, (ExportCodec)codec.SelectedIndex,acceleration.IsChecked==true,stage,vendor.IsChecked==true,HoldForRecorder);
+                    _folder, title.Text, monitor, cancel.Token, _tracks, (ExportCodec)codec.SelectedIndex,acceleration.IsChecked==true,stage,vendor.IsChecked==true,HoldForRecorder,_useSegments?CacheSettings:null);
                 timer.Stop();
             }
             finally
@@ -676,7 +722,7 @@ internal sealed partial class EditorWindow
             }
             double elapsed = Math.Max(.001, timer.Elapsed.TotalSeconds);
             double duration = EditSession.Time(range.Duration).TotalSeconds;
-            var summary = $"{stage.Name}  ·  {elapsed:0.00} 秒  ·  {duration / elapsed:0.##}× 实时";
+            var summary = UiF($"{stage.Name}  ·  {elapsed:0.00} 秒  ·  {duration / elapsed:0.##}× 实时");
             var info = Rail(8, true);
             var name = Copy(Path.GetFileName(output), 14, Text);
             name.TextWrapping = TextWrapping.Wrap;
@@ -686,21 +732,21 @@ internal sealed partial class EditorWindow
             info.Children.Add(timing);
             // Keep the clipboard report useful for a different machine without
             // including a title, personal path, subtitles or a media sample.
-            var tools = !ClipRenderer.VendorToolsAvailable ? "未检出" : vendor.IsChecked == true ? "允许" : "关闭";
+            var tools = !ClipRenderer.VendorToolsAvailable ? Ui("未检出") : vendor.IsChecked == true ? Ui("允许") : Ui("关闭");
             string diagnostic = $"BaiCut · {spec.Text} · {fps.SelectedItem}\n{summary}\n" +
-                $"主轨 {range.Clips.Count} 段 · 叠加 {range.Layers.Count} 段 · 字幕 {range.Dialogue.Cues.Count} 条\n" +
-                $"自动加速 {(acceleration.IsChecked == true ? "开" : "关")} · FFmpeg 显卡编码 {tools}";
+                UiF($"主轨 {range.Clips.Count} 段 · 叠加 {range.Layers.Count} 段 · 字幕 {range.Dialogue.Cues.Count} 条\n") +
+                UiF($"自动加速 {(acceleration.IsChecked == true ? Ui("开") : Ui("关"))} · FFmpeg 显卡编码 {tools}");
             Button copy = null!;
-            copy = Word("复制性能信息", "只复制导出参数和计时，不含文件名或路径", () =>
+            copy = Word(Ui("复制性能信息"), Ui("只复制导出参数和计时，不含文件名或路径"), () =>
             {
                 try
                 {
                     var data = new DataPackage();
                     data.SetText(diagnostic);
                     Clipboard.SetContent(data);
-                    copy.Content = Copy("已复制", 12, Text);
+                    copy.Content = Copy(Ui("已复制"), 12, Text);
                 }
-                catch (Exception) { copy.Content = Copy("剪贴板忙，请重试", 12, Text); }
+                catch (Exception) { copy.Content = Copy(Ui("剪贴板忙，请重试"), 12, Text); }
             }, 146, height: 32, fill: Well);
             var metrics=new Dictionary<string,string>{
                 ["stage"]="export",["durationMs"]=((long)(duration*1000)).ToString(),
@@ -726,33 +772,33 @@ internal sealed partial class EditorWindow
             ContentDialog? completed=null;
             var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
             if(codec.SelectedIndex!=2)buttons.Children.Add(copy);
-            buttons.Children.Add(Word("反馈此问题","反馈本次导出",()=>{feedback=true;completed?.Hide();},122,height:32,fill:Well));
+            buttons.Children.Add(Word(Ui("反馈此问题"),Ui("反馈本次导出"),()=>{feedback=true;completed?.Hide();},122,height:32,fill:Well));
             info.Children.Add(buttons);
             completed = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
-                Title = "导出完成",
+                Title = Ui("导出完成"),
                 Content = info,
-                PrimaryButtonText = "播放视频",
-                SecondaryButtonText = "在文件夹中显示",
-                CloseButtonText = "完成"
+                PrimaryButtonText = Ui("播放视频"),
+                SecondaryButtonText = Ui("在文件夹中显示"),
+                CloseButtonText = Ui("完成")
             };
             var result=await completed.ShowAsync();
             if(feedback){_dialog=false;OpenFeedback();return;}
             if (result == ContentDialogResult.Primary) Process.Start(new ProcessStartInfo(output) { UseShellExecute = true });
             else if (result == ContentDialogResult.Secondary) Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", output } });
         }
-        catch (OperationCanceledException) { Notify("已取消导出。"); }
+        catch (OperationCanceledException) { Notify(Ui("已取消导出。")); }
         catch (Exception ex)
         {
             _exportContext=FeedbackContext.Error("export","export",ex.HResult);
-            Notify("导出失败。"+ex.Message+" 可在剪辑设置中反馈。");
+            Notify(Ui("导出失败。")+ex.Message+Ui(" 可在剪辑设置中反馈。"));
             if(!_closed&&Program.Inspect==null)
             {
                 try{
-                    var failed=new ContentDialog{XamlRoot=_root.XamlRoot,Title="导出失败",
-                        Content="原片和工程保留。可以查看错误代码、反馈此问题，或稍后重试。",
-                        PrimaryButtonText="反馈此问题",CloseButtonText="关闭"};
+                    var failed=new ContentDialog{XamlRoot=_root.XamlRoot,Title=Ui("导出失败"),
+                        Content=Ui("原片和工程保留。可以查看错误代码、反馈此问题，或稍后重试。"),
+                        PrimaryButtonText=Ui("反馈此问题"),CloseButtonText=Ui("关闭")};
                     if(await failed.ShowAsync()==ContentDialogResult.Primary){_dialog=false;OpenFeedback();}
                 }catch(Exception){ /* The owner may already have closed. */ }
             }

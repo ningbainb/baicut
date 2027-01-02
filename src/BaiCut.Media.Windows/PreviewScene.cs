@@ -38,7 +38,7 @@ public sealed class PreviewScene
                 // Keep the plane at the largest required sampling density during zoom.
                 var f=style.Layout(clip,size.Width,size.Height,video.Width,video.Height,style.DuringZoom>100?2:1);
                 int Pixels(double wanted,int bound)=>Math.Min(bound,Math.Max(2,((int)Math.Ceiling(wanted)+1)&~1));
-                rect=new(0,0,Pixels(f.Width/Math.Abs(f.USize),video.Width),Pixels(f.Height/f.VSize,video.Height));
+                rect=style.Moves?.Length>0?new(0,0,video.Width,video.Height):new(0,0,Pixels(f.Width/Math.Abs(f.USize),video.Width),Pixels(f.Height/f.VSize,video.Height));
             }
             int plane=-1;
             if(video!=null)
@@ -254,19 +254,26 @@ public sealed partial class PausedVideo
         return bytes;
     }
 
+    private CanvasLook? _currentBackdrop;
     private bool Composite(PreviewScene scene,PreviewRun run,long tick,ID3D11Texture2D? primary,Func<bool> cancelled)
     {
         int w=_size.Width,h=_size.Height;
         var bounds=new FrameRect(0,0,w,h);
         var rect=run.Frame??bounds;
+        var look=run.Layout??scene.Look;
+        if(_currentBackdrop!=look)
+        {
+            _currentBackdrop=look;_gradient?.Dispose();_gradient=null;
+            _decoration?.Dispose();_decoration=null;_decoratedFrame=default;
+        }
         if(rect!=bounds && _gradient==null)
         {
-            var colors=EditorMedia.Swatches[scene.Look.Background];
+            var colors=EditorMedia.Swatches[look.Background];
             _gradient=OverlayBatch.Upload(_gpu,_context,EditorMedia.Ramp(w,h,colors.Start,colors.End),bounds);
         }
-        if(scene.Look.Decorated && _decoratedFrame!=rect)
+        if(look.Decorated && _decoratedFrame!=rect)
         {
-            var path=FrameDecoration.Get(scene.Look,_size,rect).GetAwaiter().GetResult().Path;
+            var path=FrameDecoration.Get(look,_size,rect).GetAwaiter().GetResult().Path;
             _decoration?.Dispose();_decoration=null;
             _decoration=OverlayBatch.Upload(_gpu,_context,Pixels(path,w,h).GetAwaiter().GetResult(),bounds);
             _decoratedFrame=rect;
@@ -292,11 +299,11 @@ public sealed partial class PausedVideo
                 if(item.Clip.Portrait!=null)zoom??=run.ZoomAt(tick);
                 if(slot>=0 && _overlays[slot]!.Planar is { } planar)
                 {
-                    _draw.Video(_context,planar.Luma,item,_size,zoom??1,planar);
+                    _draw.Video(_context,planar.Luma,item,_size,zoom??1,planar,tick:tick);
                     continue;
                 }
                 using var view=_gpu.CreateShaderResourceView(slot<0?_picture:_overlays[slot]!.Image);
-                _draw.Video(_context,view,item,_size,zoom??1);
+                _draw.Video(_context,view,item,_size,zoom??1,tick:tick);
             }
             else
             {

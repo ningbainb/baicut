@@ -30,13 +30,13 @@ internal sealed partial class EditorWindow
             }
             return first;
         }
-        if (info.Length>16*1024*1024) throw new InvalidDataException("项目库索引过大。");
+        if (info.Length>16*1024*1024) throw new InvalidDataException(Ui("项目库索引过大。"));
         var index=JsonSerializer.Deserialize<ProjectIndex>(File.ReadAllBytes(info.FullName),CatalogJson);
         if (index?.Entries==null || index.Groups==null || !Enum.IsDefined(index.Order) ||
             index.Groups.Any(g=>g==null || g.Name==null || g.Tint is <0 or >7 || g.Badge is <0 or >7) ||
             index.Entries.Any(e=>e==null || string.IsNullOrWhiteSpace(e.Key) || e.Title==null || e.Trace==null ||
                 e.Modified<0 || e.Modified>DateTime.MaxValue.Ticks || e.Opened<0 || e.Opened>DateTime.MaxValue.Ticks || e.Duration<0))
-            throw new InvalidDataException("项目库索引无效，请从文件菜单打开原工程。");
+            throw new InvalidDataException(Ui("项目库索引无效，请从文件菜单打开原工程。"));
         return index;
     }
 
@@ -53,7 +53,7 @@ internal sealed partial class EditorWindow
         try
         {
             var bytes=JsonSerializer.SerializeToUtf8Bytes(index,CatalogJson);
-            if(bytes.Length>16*1024*1024)throw new InvalidDataException("项目库索引过大。");
+            if(bytes.Length>16*1024*1024)throw new InvalidDataException(Ui("项目库索引过大。"));
             using (var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) file.Write(bytes);
             File.Move(temp, ProjectListPath, true);
         }
@@ -98,6 +98,6 @@ internal sealed partial class EditorWindow
                 index.Remember(entry);
             });
         }
-        catch (Exception ex) { Notify("工程已保留，项目库更新失败。"+ex.Message); }
+        catch (Exception ex) { Notify(Ui("工程已保留，项目库更新失败。")+ex.Message); }
     }
 }

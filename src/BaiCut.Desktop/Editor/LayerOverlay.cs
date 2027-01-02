@@ -80,7 +80,7 @@ internal sealed partial class EditorWindow
         var hint = Tile(0x141720, 5);
         hint.Background = ColorOf(0x141720, 200);
         hint.Padding = new Thickness(6, 2, 6, 2);
-        hint.Child = Copy(target.Kind==LayerType.Video ? "拖动移动 · 双击取景" : "拖动移动 · 拖拽右下角缩放", 10, White, 560);
+        hint.Child = Copy(target.Kind==LayerType.Video ? Ui("拖动移动 · 双击取景") : Ui("拖动移动 · 拖拽右下角缩放"), 10, White, 560);
         hint.IsHitTestVisible = false;
         void PlaceHint()
         {

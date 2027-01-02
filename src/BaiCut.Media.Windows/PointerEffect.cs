@@ -55,7 +55,7 @@ internal static class EffectBridge
     }
     public static VideoEffectDefinition Create(FollowTrack plan, long timelineStart, int exposure = 0, int contrast = 0, int saturation = 0,
         int depth = 0, int focusAngle = 0, double cropLeft = 0, double cropTop = 0, double cropRight = 0, double cropBottom = 0, LensFinish? finish = null,
-        SpatialShot[]? spatial = null, long sourceStart = 0, int background = 0, ScreenRegion[]? regions = null)
+        SpatialShot[]? spatial = null, long sourceStart = 0, int background = 0, ScreenRegion[]? regions = null,ClipRotation? rotation=null,int sourceWidth=0,int sourceHeight=0,LensRange[]? ranges=null)
     {
         _ = Initialized.Value;
         var properties = new PropertySet
@@ -74,11 +74,20 @@ internal static class EffectBridge
             ["strength"] = finish?.Strength ?? 0, ["scanlines"] = finish?.Scanlines ?? 0,
             ["cropBottom"] = cropBottom
         };
+        if(rotation is {} r)
+        {
+            var sample=r.SampleMatrix(Math.Max(1,sourceWidth),Math.Max(1,sourceHeight));
+            properties["rotateA"]=sample.X;properties["rotateB"]=sample.Y;
+            properties["rotateC"]=sample.Z;properties["rotateD"]=sample.W;
+        }
+        if(ranges is {Length:>0})properties["textures"]=new TextureClock(ranges,sourceStart);
         if (regions is {Length:>0}) properties["regions"]=new RegionPlan(regions,sourceStart);
         if (spatial != null) properties["spatial"] = new SpatialPlan(spatial,sourceStart,background);
         return new VideoEffectDefinition(ClassName, properties);
     }
 }
+
+internal sealed record TextureClock(LensRange[] Items,long First);
 
 internal sealed class SpatialPlan(SpatialShot[] shots, long sourceStart, int background)
 {
@@ -108,8 +117,10 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
     private PlaybackBudget? _playbackBudget;
     private ScreenOptics? _optics;
     private LensFinish _finish;
+    private TextureClock? _textureClock;
     private SpatialPlan? _spatial;
     private long _timelineStart;
+    private Vector4 _rotation;
     private int _exposure, _contrast, _saturation, _depth, _focusAngle;
     private double _cropLeft, _cropTop, _cropRight, _cropBottom;
     private bool _colorGraded => _exposure != 0 || _contrast != 0 || _saturation != 0;
@@ -123,6 +134,9 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         _camera = properties["camera"] as FollowTrack ?? throw new InvalidDataException("缺少鼠标跟随数据。");
         _timelineStart = (long)properties["timelineStart"];
         _playbackBudget=properties.TryGetValue("playbackBudget",out var budget)?budget as PlaybackBudget:null;
+        _rotation=properties.TryGetValue("rotateA",out var ax)?
+            new((float)ax,(float)properties["rotateB"],(float)properties["rotateC"],(float)properties["rotateD"]):default;
+        _textureClock=properties.TryGetValue("textures",out var textures)?textures as TextureClock:null;
         _regionPlan=properties.TryGetValue("regions",out var regions) ? regions as RegionPlan : null;
         _spatial = properties.TryGetValue("spatial", out var plan) ? plan as SpatialPlan : null;
         _finish = new((LensMaterial)(int)properties["optics"], (int)properties["strength"], (int)properties["scanlines"]);
@@ -234,14 +248,33 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         var dc = _dc ?? throw new InvalidOperationException("未初始化 GPU。");
         var stack = _spatial?.Shots;
         var pose = view.At(t - _timelineStart,stack);
-        using var input = source.QueryInterface<IDXGISurface>();
         long local = t - _timelineStart;
         long sourceTick = local + (_spatial?.SourceStart ?? 0);
         var focus = pose.Visible ? new Vector2((float)pose.CursorX, (float)pose.CursorY) : new Vector2(.5f);
         var spatial = stack==null ? null : SpatialShot.Sample(stack,sourceTick,
             (float)output.Description.Width/output.Description.Height,focus,view);
-        bool stylize = spatial != null || _finish is { Style: not LensMaterial.None, Strength: > 0 };
-        if (stylize) _optics ??= new ScreenOptics(output);
+        var finish=_textureClock is {} ranges?LensRange.At(ranges.Items,ranges.First+local,_finish):_finish;
+        bool stylize = _rotation!=default || spatial != null || finish is { Style: not LensMaterial.None, Strength: > 0 };
+        if(stylize)
+        {
+            _optics??=new ScreenOptics(output);
+            if(!pose.Visible&&pose.Ring<0&&pose.Scale==1&&pose.Left==0&&pose.Top==0&&_regionPlan==null&&
+                !_colorGraded&&_depth==0&&_cropLeft==0&&_cropTop==0&&_cropRight==0&&_cropBottom==0&&
+                source.NativePointer!=output.NativePointer)
+            {
+                var src=source.Description;var dst=output.Description;
+                if(src.Width==dst.Width&&src.Height==dst.Height&&src.Format==Format.B8G8R8A8_UNorm&&
+                    src.ArraySize==1&&src.MipLevels==1&&src.SampleDescription.Count==1&&
+                    (src.BindFlags&Vortice.Direct3D11.BindFlags.ShaderResource)!=0)
+                {
+                    var lens=spatial==null?default:CameraProjection.At(stack!,spatial.Value,_spatial!.Background,
+                        sourceTick,local,view,focus,dst.Width,dst.Height);
+                    _optics.Apply(output,finish,t,1,focus,Vector2.Zero,lens,_rotation,source);
+                    return;
+                }
+            }
+        }
+        using var input = source.QueryInterface<IDXGISurface>();
         using var target = stylize ? null : output.QueryInterface<IDXGISurface>();
         using var original = dc.CreateBitmapFromDxgiSurface(input, new BitmapProperties1(FormatBgra));
         var picture = _regionPlan==null ? original :
@@ -313,7 +346,7 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
             var origin = new Vector2((float)(-pose.Left * pose.Scale), (float)(-pose.Top * pose.Scale));
             var projection = spatial == null ? default : CameraProjection.At(stack!,spatial.Value, _spatial!.Background,
                 sourceTick, local, view, focus, w, h);
-            _optics!.Apply(output, _finish, t, (float)pose.Scale, focus, origin, projection);
+            _optics!.Apply(output, finish, t, (float)pose.Scale, focus, origin, projection,_rotation);
         }
     }
 

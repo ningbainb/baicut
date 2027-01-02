@@ -36,10 +36,10 @@ internal sealed partial class EditorWindow
                 if(take.Action!=TakeEnd.Save)
                 {
                     try {await Task.Run(()=>TakeArchive.ArchiveCamera(take.Path));}
-                    catch(Exception){Notify("无法移入 BaiCut 回收站，原片保留在保存目录。");return;}
+                    catch(Exception){Notify(Ui("无法移入 BaiCut 回收站，原片保留在保存目录。"));return;}
                     if(take.Action==TakeEnd.Discard)
                     {
-                        Notify("本次录制已移入 BaiCut 回收站。");
+                        Notify(Ui("本次录制已移入 BaiCut 回收站。"));
                         if(_closed)return;
                         // Discard returns to the original cue, with both devices off.
                         // A retake below instead keeps the exact original endpoints.
@@ -51,21 +51,21 @@ internal sealed partial class EditorWindow
                     var current=await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
                     if(!current.Any(x=>x.Id==video) || input!=null &&
                         !(await DeviceInformation.FindAllAsync(DeviceClass.AudioCapture)).Any(x=>x.Id==input))
-                    {Notify("设备已断开，未重录。上一条已放入 BaiCut 回收站。");return;}
+                    {Notify(Ui("设备已断开，未重录。上一条已放入 BaiCut 回收站。"));return;}
                     continue;
                 }
                 result=take.Path;
                 if(!string.IsNullOrEmpty(request.Title))
                 {
                     try {result=await Task.Run(()=>TakeArchive.NameCamera(take.Path,request.Title));}
-                    catch(Exception){Notify("自定义名称不可用，已保留录制原名。");}
+                    catch(Exception){Notify(Ui("自定义名称不可用，已保留录制原名。"));}
                 }
                 if(!_closed && request.Beauty)
                     result=await FinishPortrait(result,request.Codec);
                 break;
             }
         }
-        catch (OperationCanceledException) { Notify("已取消摄像头录制。"); }
+        catch (OperationCanceledException) { Notify(Ui("已取消摄像头录制。")); }
         catch (Exception ex)
         {
             Program.Trace(ex.ToString());
@@ -81,7 +81,7 @@ internal sealed partial class EditorWindow
     {
         var view = Rail(10, true);
         view.Width = 404;
-        var label = Copy("正在开启摄像头…", 13, 0xB5353C, 600);
+        var label = Copy(Ui("正在开启摄像头…"), 13, 0xB5353C, 600);
         var top = Matrix([-1],[30,224]);
         Put(top,label);
         var preview=Put(top,new MediaPlayerElement { AreTransportControlsEnabled=false,Width=396,Height=222,IsHitTestVisible=false,Stretch=Microsoft.UI.Xaml.Media.Stretch.Uniform },0,1);
@@ -98,12 +98,12 @@ internal sealed partial class EditorWindow
                 visible:deviceMode || store.Draft.StudioOpen,start:anchor);
             if(!deviceMode)read.VisibilityChanged+=on=>store.Change(store.Draft with {CameraEnabled=on});
         }
-        var pause=Word("暂停录制","暂停录制",()=>{},0,fill:Paper);
+        var pause=Word(Ui("暂停录制"),Ui("暂停录制"),()=>{},0,fill:Paper);
         pause.IsEnabled=false;
         view.Children.Add(pause);
         var dialog=new ContentDialog
         {
-            XamlRoot=_root.XamlRoot,Title=deviceMode?"外接设备":"摄像头口播",CloseButtonText="停止并保存",
+            XamlRoot=_root.XamlRoot,Title=deviceMode?Ui("外接设备"):Ui("摄像头口播"),CloseButtonText=Ui("停止并保存"),
             Content=new ScrollViewer{Content=view,MaxHeight=Math.Max(220,_root.ActualHeight-208),
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}
         };
@@ -138,7 +138,7 @@ internal sealed partial class EditorWindow
                     paused=!paused;
                     if(paused)elapsed.Stop();else elapsed.Start();
                     read?.RecordingPaused(paused);
-                    string caption=paused?"继续录制":"暂停录制";
+                    string caption=paused?Ui("继续录制"):Ui("暂停录制");
                     pause.Content=Copy(caption,12.5,Text,580);
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause,caption);
                     ToolTipService.SetToolTip(pause,caption);
@@ -164,7 +164,7 @@ internal sealed partial class EditorWindow
                 timer.Clock.Tick += (_, _) =>
                 {
                     if (stopped) return;
-                    label.Text = (paused?"Ⅱ 已暂停   ":deviceMode ? "● 设备   " : input!=null ? "● 摄像头与麦克风  " : "● 摄像头  ") + Stamp(EditSession.Ticks(elapsed.Elapsed));
+                    label.Text = (paused?Ui("Ⅱ 已暂停   "):deviceMode ? Ui("● 设备   ") : input!=null ? Ui("● 摄像头与麦克风  ") : Ui("● 摄像头  ")) + Stamp(EditSession.Ticks(elapsed.Elapsed));
                     if (camera.Failure != null) { dialog.Hide(); return; }
                 };
                 timer.Clock.Start();
@@ -178,9 +178,10 @@ internal sealed partial class EditorWindow
             if(read!=null)await read.Released;
             if(camera.Failure!=null)
             {
-                Notify("摄像头录制中断，请核对已保存的内容。");
+                Notify(Ui("摄像头录制中断，请核对已保存的内容。"));
                 return (path,TakeEnd.Save);
             }
+            if(camera.DroppedFrames>0)Notify(UiF($"摄像头队列丢弃 {camera.DroppedFrames} 帧。"));
             return (path,outcome);
         }
         finally
@@ -204,10 +205,10 @@ internal sealed partial class EditorWindow
             bar.Visibility=Visibility.Collapsed;
             confirm.Children.Clear();
             bool restart=action==TakeEnd.Restart;
-            var warning=Copy(restart?"当前片段会移入 BaiCut 回收站，再用原设备重新录制。":"当前片段会移入保存目录下的 BaiCut 回收站。",12,Sub);
+            var warning=Copy(restart?Ui("当前片段会移入 BaiCut 回收站，再用原设备重新录制。"):Ui("当前片段会移入保存目录下的 BaiCut 回收站。"),12,Sub);
             warning.TextWrapping=TextWrapping.Wrap;
             confirm.Children.Add(warning);
-            Pair(confirm,"取消",restart?"确认重录":"移到回收站",()=>
+            Pair(confirm,Ui("取消"),restart?Ui("确认重录"):Ui("移到回收站"),()=>
             {
                 confirm.Visibility=Visibility.Collapsed;bar.Visibility=Visibility.Visible;
             },()=>
@@ -219,8 +220,8 @@ internal sealed partial class EditorWindow
             });
             confirm.Visibility=Visibility.Visible;
         }
-        Put(bar,Word("重新录制…","使用原设备重新录制",()=>Ask(TakeEnd.Restart),0,"\uE72C",fill:Paper)).IsEnabled=false;
-        Put(bar,Word("丢弃这次录制…","将当前片段移入回收站",()=>Ask(TakeEnd.Discard),0,"\uE74D",fill:Paper),2).IsEnabled=false;
+        Put(bar,Word(Ui("重新录制…"),Ui("使用原设备重新录制"),()=>Ask(TakeEnd.Restart),0,"\uE72C",fill:Paper)).IsEnabled=false;
+        Put(bar,Word(Ui("丢弃这次录制…"),Ui("将当前片段移入回收站"),()=>Ask(TakeEnd.Discard),0,"\uE74D",fill:Paper),2).IsEnabled=false;
         bar.IsHitTestVisible=false;bar.Opacity=.45;
         view.Children.Add(bar);
         view.Children.Add(confirm);
@@ -232,7 +233,7 @@ internal sealed partial class EditorWindow
         using var stop = new CancellationTokenSource();
         _exportCancel = stop;
         var meter = new ProgressBar { Width = 320, Minimum = 0, Maximum = 100, Foreground = ColorOf(Blue) };
-        var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = "处理口播镜头", Content = meter, CloseButtonText = "使用原片" };
+        var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("处理口播镜头"), Content = meter, CloseButtonText = Ui("使用原片") };
         bool done = false;
         dialog.Closing += (_, _) => { if (!done) stop.Cancel(); };
         try
@@ -248,7 +249,7 @@ internal sealed partial class EditorWindow
             finally { done = true; dialog.Hide(); await shown; }
         }
         catch (OperationCanceledException) { return original; }
-        catch (Exception ex) { Notify("口播已录制，效果处理失败，已保留原片。" + ex.Message); return original; }
+        catch (Exception ex) { Notify(Ui("口播已录制，效果处理失败，已保留原片。") + ex.Message); return original; }
         finally { _exportCancel = null; }
     }
 

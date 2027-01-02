@@ -21,13 +21,13 @@ internal sealed class RegionPicker : IDisposable
     {
         _screen = screen;
         _callback = Message;
-        _window = CreateWindowEx(0x00080088, "STATIC", "BaiCut · 框选范围", 0x80000100,
+        _window = CreateWindowEx(0x00080088, "STATIC", Ui("BaiCut · 框选范围"), 0x80000100,
             screen.Left, screen.Top, screen.Width, screen.Height, 0, 0, 0, 0);
-        if (_window == 0) throw new InvalidOperationException("启动区域选择失败。");
+        if (_window == 0) throw new InvalidOperationException(Ui("启动区域选择失败。"));
         if (!Native.SetWindowSubclass(_window, _callback, 7, 0) || !SetLayeredWindowAttributes(_window, 0xff00ff, 145, 3))
         {
             DestroyWindow(_window);
-            throw new InvalidOperationException("不能显示区域选择器。");
+            throw new InvalidOperationException(Ui("不能显示区域选择器。"));
         }
     }
 
@@ -101,12 +101,12 @@ internal sealed class RegionPicker : IDisposable
             Fill(0, 0, _screen.Width, _screen.Height, 0x28180D);
             double scale = Native.GetDpiForWindow(_window) / 96d;
             int line = (int)Math.Ceiling(2 * scale);
-            string message = _small ? "请框选至少 64 × 64 像素，按 Esc 取消" : "按住鼠标拖出录制区域    ·    松开确认    ·    Esc 取消";
+            string message = _small ? Ui("请框选至少 64 × 64 像素，按 Esc 取消") : Ui("按住鼠标拖出录制区域    ·    松开确认    ·    Esc 取消");
             if (_selection is { } r)
             {
                 Fill(r.X - line, r.Y - line, r.Width + line * 2, r.Height + line * 2, 0xffffff);
                 Fill(r.X, r.Y, r.Width, r.Height, 0xff00ff);
-                message = $"{r.Width} × {r.Height}    ·    松开确认    ·    Esc 取消";
+                message = UiF($"{r.Width} × {r.Height}    ·    松开确认    ·    Esc 取消");
             }
             int width = Math.Min(_screen.Width, (int)(460 * scale)), h = (int)(40 * scale);
             int left = (_screen.Width - width) / 2, top = (int)(26 * scale);

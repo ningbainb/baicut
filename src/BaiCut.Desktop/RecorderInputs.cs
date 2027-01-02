@@ -22,6 +22,10 @@ internal sealed partial class RecorderWindow
     // user changes the capture source. The larger scope requires a new click.
     private bool SystemOn=>_phone?_phoneAudio:_settings.SystemAudio && (!_settings.OnlyAppAudio || !_settings.Screen);
 
+    // A target selected by MCP can differ from the mode currently on the bar.
+    // Neither a disabled input nor app-only consent may become desktop audio.
+    private bool CaptureSound(bool display)=>SystemOn&&(!display||!_settings.OnlyAppAudio);
+
     private async void OpenInput(InputSource source)
     {
         if(Phase is not (RecorderPhase.Idle or RecorderPhase.Picking))return;
@@ -39,7 +43,7 @@ internal sealed partial class RecorderWindow
             // Enumeration alone never opens a disabled input. The visible
             // panel can preview only the input the user has turned on.
             var rows=Program.Inspect!=null?
-                new[]{("fake-primary",source==InputSource.Camera?"演示摄像头":"演示麦克风"),("fake-other","USB 设备")}:
+                new[]{("fake-primary",source==InputSource.Camera?Ui("演示摄像头"):Ui("演示麦克风")),("fake-other",Ui("USB 设备"))}:
                 (await DeviceInformation.FindAllAsync(source==InputSource.Camera?DeviceClass.VideoCapture:DeviceClass.AudioCapture))
                     .Where(x=>x.IsEnabled).Select(x=>(x.Id,x.Name)).ToArray();
             if(revision==_inputRevision)_devices=rows;
@@ -53,7 +57,7 @@ internal sealed partial class RecorderWindow
     private Canvas InputCard()
     {
         bool camera=_input==InputSource.Camera,sound=_input==InputSource.System;
-        string label=sound?"系统声音":camera?"摄像头":_studioMode==2?"设备声音":"麦克风";
+        string label=sound?Ui("系统声音"):camera?Ui("摄像头"):_studioMode==2?Ui("设备声音"):Ui("麦克风");
         bool enabled=sound?SystemOn:camera?_camera:_microphone;
         int rows=sound?(_settings.Screen?1:2):1+Math.Max(_devices.Length,1);
         var selected=camera?_videoEndpoint:_audioEndpoint;
@@ -86,10 +90,10 @@ internal sealed partial class RecorderWindow
         }
         if(sound)
         {
-            Option("全部系统声音",enabled && !_settings.OnlyAppAudio,()=>{_settings.OnlyAppAudio=false;Set(true);});
+            Option(Ui("全部系统声音"),enabled && !_settings.OnlyAppAudio,()=>{_settings.OnlyAppAudio=false;Set(true);});
             if(!_settings.Screen)
-                Option("仅录所选窗口的应用",enabled && _settings.OnlyAppAudio,()=>{_settings.OnlyAppAudio=true;Set(true);});
-            var tip=Label(_settings.Screen?"录制默认播放设备上的声音。":"仅录所选应用时，包含它的子进程。其他应用和独立进程的声音不会自动加入。",11.5,Secondary,450,250);
+                Option(Ui("仅录所选窗口的应用"),enabled && _settings.OnlyAppAudio,()=>{_settings.OnlyAppAudio=true;Set(true);});
+            var tip=Label(_settings.Screen?Ui("录制默认播放设备上的声音。"):Ui("仅录所选应用时，包含它的子进程。其他应用和独立进程的声音不会自动加入。"),11.5,Secondary,450,250);
             tip.TextWrapping=TextWrapping.Wrap;
             tip.TextLineBounds=TextLineBounds.Full;
             tip.LineHeight=16;tip.MaxLines=2;
@@ -102,12 +106,12 @@ internal sealed partial class RecorderWindow
                 if(camera)_videoEndpoint=next;else _audioEndpoint=next;
                 Set(true);
             }
-            Option("使用系统默认设备",enabled && selected==null,()=>Select(null));
+            Option(Ui("使用系统默认设备"),enabled && selected==null,()=>Select(null));
             foreach(var device in _devices)
                 Option(device.Label,enabled && selected==device.Id,()=>Select(device.Id));
             if(_devices.Length==0)
             {
-                Place(card,TextSlot(_loadingDevices?"正在查找设备…":"未发现设备，请检查连接或系统权限",254,34,12,Secondary),20,y);
+                Place(card,TextSlot(_loadingDevices?Ui("正在查找设备…"):Ui("未发现设备，请检查连接或系统权限"),254,34,12,Secondary),20,y);
                 y+=38;
             }
             if(camera)
@@ -117,21 +121,21 @@ internal sealed partial class RecorderWindow
                     Place(card,_preview.Show(true,selected,254,_inputMirror,container:card,background:_settings.CameraBackground,preferRate:_settings.PreferCameraRate),18,y+4);
                     y+=151;
                     Place(card,Icon("mirror",Secondary,16),20,y+11);
-                    Place(card,TextSlot("镜像",180,38,13),46,y);
-                    Place(card,Toggle("摄像头镜像",_inputMirror,()=>{_inputMirror=!_inputMirror;Render(false);}),233,y+9);
+                    Place(card,TextSlot(Ui("镜像"),180,38,13),46,y);
+                    Place(card,Toggle(Ui("摄像头镜像"),_inputMirror,()=>{_inputMirror=!_inputMirror;Render(false);}),233,y+9);
                     y+=39;
-                    Place(card,TextSlot("录制时悬浮预览",202,36,13),20,y);
-                    Place(card,Toggle("录制时悬浮预览",_settings.PreviewCamera,()=>SetCameraFloat(!_settings.PreviewCamera)),233,y+8);
-                    Segment(card,y+39,"外观",76,["圆形","圆角","原比例"],_settings.CameraShape,n=>_settings.CameraShape=n);
-                    Segment(card,y+79,"AI 背景",76,["原景","抠图","虚化"],(int)_settings.CameraBackground,
+                    Place(card,TextSlot(Ui("录制时悬浮预览"),202,36,13),20,y);
+                    Place(card,Toggle(Ui("录制时悬浮预览"),_settings.PreviewCamera,()=>SetCameraFloat(!_settings.PreviewCamera)),233,y+8);
+                    Segment(card,y+39,Ui("外观"),76,[Ui("圆形"),Ui("圆角"),Ui("原比例")],_settings.CameraShape,n=>_settings.CameraShape=n);
+                    Segment(card,y+79,Ui("AI 背景"),76,[Ui("原景"),Ui("抠图"),Ui("虚化")],(int)_settings.CameraBackground,
                         n=>_settings.CameraBackground=(PortraitBackground)n);
-                    Segment(card,y+119,"低光",76,["帧率优先","随设备"],_settings.PreferCameraRate?0:1,
+                    Segment(card,y+119,Ui("低光"),76,[Ui("帧率优先"),Ui("随设备")],_settings.PreferCameraRate?0:1,
                         n=>_settings.PreferCameraRate=n==0);
                     y+=162;
                 }
                 Divider(card,y+3);
-                Segment(card,y+14,"采集分辨率",110,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);
-                Place(card,Key(Label("单独录制摄像头…",12.5,Accent,580),250,31,"单独录制摄像头",
+                Segment(card,y+14,Ui("采集分辨率"),110,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);
+                Place(card,Key(Label(Ui("单独录制摄像头…"),12.5,Accent,580),250,31,Ui("单独录制摄像头"),
                     ()=>OpenEditor(null,1),Wash,Well,9,false),20,y+56);
             }
             else
@@ -141,7 +145,7 @@ internal sealed partial class RecorderWindow
                     Place(card,_preview.Show(false,selected,250,container:card),20,y+6);
                     y+=52;
                 }
-                string note=missing?"已选设备断开，请重新选择。":preview?"只显示音量，关闭面板即停止预览。":"开启麦克风后，在这里检查输入电平。";
+                string note=missing?Ui("已选设备断开，请重新选择。"):preview?Ui("只显示音量，关闭面板即停止预览。"):Ui("开启麦克风后，在这里检查输入电平。");
                 Place(card,TextSlot(note,253,24,11.5,Secondary),20,y+1);
             }
         }

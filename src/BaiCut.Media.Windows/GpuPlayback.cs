@@ -6,7 +6,7 @@ using Windows.Foundation.Collections;
 
 namespace BaiCut.Media.Windows;
 
-// Silent, single-run UHD only. Keep decoding, colour conversion, optics and
+// Single-run UHD. Audio, when present, is a separate PCM stream. Keep decoding, colour conversion, optics and
 // presentation on the same device. The UI never waits for a packet or fence.
 public sealed class GpuPlayback : IDisposable
 {
@@ -27,9 +27,9 @@ public sealed class GpuPlayback : IDisposable
     public event Action? Ended,SeekCompleted;
     public event Action<string>? Failed;
 
-    public static GpuPlayback Open(VideoAsset source,IPropertySet? controls)
+    public static GpuPlayback Open(VideoAsset source,IPropertySet? controls,bool pairedAudio=false)
     {
-        if(source.HasAudio || source.Width*(long)source.Height<=2560*1440 || source.Fps is <1 or >120 ||
+        if((source.HasAudio&&!pairedAudio) || source.Width*(long)source.Height<=2560*1440 || source.Fps is <1 or >120 ||
             !VideoSeekReader.Available || !LocalFrames.CanRead(source))
             throw new NotSupportedException("Use the system player.");
         return new(source,controls);
@@ -88,6 +88,28 @@ public sealed class GpuPlayback : IDisposable
                 _seeking=true;
                 _wake.Set();
             }
+        }
+    }
+
+    // Audio owns wall time. Ignore tiny quantization differences so an
+    // occasional UI clock sample cannot add jitter to the high-res pacer.
+    public void Synchronize(TimeSpan sound)
+    {
+        lock(_gate)
+        {
+            if(!_playing||_closed||_seeking||_origin==0)return;
+            long delta=sound.Ticks-Now();
+            if(Math.Abs(delta)<90000)return;
+            long at=Math.Clamp(sound.Ticks,0,_reader.MovieEnd-1);
+            if(delta< -500000 || delta>1500000)
+            {
+                _start=at;_origin=0;_seeking=true;_generation++;
+            }
+            else
+            {
+                _start=at;_origin=Stopwatch.GetTimestamp();
+            }
+            _wake.Set();
         }
     }
 

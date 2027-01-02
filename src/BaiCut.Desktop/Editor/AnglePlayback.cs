@@ -48,6 +48,7 @@ internal sealed partial class EditorWindow
                 if(l.Portrait is {} style)
                 {
                     var b=style.Layout(l,size.Width,size.Height,media.Width,media.Height,style.DuringZoom>100?2:1).Bounds;
+                    if(style.Moves?.Length>0)b=new(0,0,size.Width,size.Height);
                     int x=Math.Max(0,b.X),y=Math.Max(0,b.Y);
                     extent=new(x,y,Math.Min(b.X+b.Width,size.Width)-x,Math.Min(b.Y+b.Height,size.Height)-y);
                 }

@@ -9,7 +9,7 @@ namespace BaiCut.Media.Windows;
 
 /// <summary>
 /// Renders DogSC-style translucent dark rounded keyboard shortcut pills via Win32 GDI.
-/// Bottom-right anchored, automatically shifting upward when a bottom subtitle is active.
+/// Same top-right inset, easing and 30 typing poses as DogSC's keyboard hint rasterizer.
 /// </summary>
 public static class KeyboardHintRenderer
 {
@@ -54,10 +54,10 @@ public static class KeyboardHintRenderer
         foreach (var win in windows)
         {
             token.ThrowIfCancellationRequested();
+            if(win.Hidden)continue;
             if (!cache.TryGetValue(win.Activity, out var path))
             {
-                var (mods, key) = KeyboardHintTrack.Labels(win.Activity);
-                var frame = DrawPill(mods, key, look, size);
+                var frame = DrawPill(win.Activity,look,size);
                 path = Path.Combine(folder, $".key-{Guid.NewGuid():N}.png");
                 tempAssets.Add(path);
                 using (var fs = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
@@ -70,32 +70,34 @@ public static class KeyboardHintRenderer
                 cache[win.Activity] = path;
             }
             var (m2, k2) = KeyboardHintTrack.Labels(win.Activity);
-            int pillH = Math.Max(14, (int)Math.Round(Math.Min(size.Height * 0.074, size.Width * 0.094) * Math.Clamp(look.Scale, 50, 160) / 100d));
-            bool hasSubtitle = edit.Dialogue.Visible && edit.Dialogue.Cues.Any(c => c.Start < win.End && c.End > win.Start);
             var img = await MediaClip.CreateFromImageFileAsync(await StorageFile.GetFileFromPathAsync(path), EditSession.Time(win.End - win.Start));
-            var dims = MeasurePill(m2, k2, pillH);
-            int x = (int)Math.Max(8, size.Width - size.Width * 0.04 - dims.Width);
-            int y = (int)Math.Max(8, size.Height - size.Height * (hasSubtitle ? 0.19 : 0.05) - pillH);
-            layer.Overlays.Add(new MediaOverlay(img, new Rect(x, y, dims.Width, pillH), look.Opacity / 100d)
+            var dims = MeasurePill(m2,k2,Height(look,size));
+            var box=KeyboardHintTrack.Placement(size,dims.Width,dims.Height,1);
+            layer.Overlays.Add(new MediaOverlay(img, new Rect(box.X,box.Y,box.Width,box.Height),look.Opacity/100d)
             {
                 Delay = EditSession.Time(win.Start),
                 AudioEnabled = false
             });
         }
-        sequence.OverlayLayers.Add(layer);
+        if(layer.Overlays.Count>0)sequence.OverlayLayers.Add(layer);
     }
 
     internal static (int Width, int Height) MeasurePill(string mods, string key, int h)
     {
-        int est = (int)Math.Ceiling(Math.Max(h * 1.6, (mods.Length + key.Length + 1) * h * 0.36 + h * 1.15));
+        int est = (int)Math.Ceiling(key.Length==0?h*3.34:Math.Max(h * 1.6, (mods.Length + key.Length + 1) * h * 0.34 + h * 1.05));
         return ((est + 1) & ~1, (h + 1) & ~1);
     }
 
-    internal static CaptionFrame DrawPill(string mods, string key, KeyboardHintLook look, CaptureSize size)
+    public static int Height(KeyboardHintLook look,CaptureSize size)=>
+        (Math.Clamp((int)Math.Round(Math.Min(size.Height*.074,size.Width*.094)*Math.Clamp(look.Scale,50,160)/100d),14,480)+1)&~1;
+
+    public static CaptionFrame DrawPill(KeyboardActivity activity,KeyboardHintLook look,CaptureSize size,int pose=0,bool premultiply=false)
     {
-        int h = Math.Max(16, (int)Math.Round(Math.Min(size.Height * 0.074, size.Width * 0.094) * Math.Clamp(look.Scale, 50, 160) / 100d));
-        h = (h + 1) & ~1;
-        int fontPx = Math.Max(9, (int)Math.Round(h * 0.48));
+        var (mods,key)=KeyboardHintTrack.Labels(activity);
+        bool typing=activity==KeyboardActivity.Typing;
+        if(typing&&look.EnglishTyping)mods="Typing";
+        int h=Height(look,size);
+        int fontPx=Math.Max(7,(int)Math.Round(h*(typing?.39:.48)));
         var (w, _) = MeasurePill(mods, key, h);
         var bgra = new byte[checked(w * h * 4)];
         double radius = h * 0.5;
@@ -144,7 +146,7 @@ public static class KeyboardHintRenderer
                 if (dib != 0 && bits != 0)
                 {
                     oldDib = SelectObject(dc, dib);
-                    font = CreateFont(-fontPx, 0, 0, 0, 620, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI");
+                    font = CreateFont(-fontPx, 0, 0, 0, 620, 0, 0, 0, 1, 0, 0, 4, 0, typing&&!look.EnglishTyping?"Microsoft YaHei UI":"Segoe UI");
                     if (font != 0)
                     {
                         oldFont = SelectObject(dc, font);
@@ -153,7 +155,7 @@ public static class KeyboardHintRenderer
                         SetTextColor(dc, 0x00FFFFFF);
                         SetBkMode(dc, 1);
                         string label = string.IsNullOrEmpty(key) ? mods : $"{mods}  |  {key}";
-                        var rect = new RectI { Left = 4, Top = 0, Right = w - 4, Bottom = h };
+                        var rect = new RectI { Left = typing?(int)(h*.84):4, Top = 0, Right = w - 4, Bottom = h };
                         DrawText(dc, label, label.Length, ref rect, 0x0001 | 0x0004 | 0x0020 | 0x0800);
                         Marshal.Copy(bits, maskBuf, 0, maskBuf.Length);
                         for (int i = 0; i < bgra.Length; i += 4)
@@ -178,6 +180,44 @@ public static class KeyboardHintRenderer
                 DeleteDC(dc);
             }
         }
+        if(typing)Keyboard(bgra,w,h,pose);
+        if(premultiply)
+            for(int i=0;i<bgra.Length;i+=4)
+                for(int c=0;c<3;c++)bgra[i+c]=(byte)((bgra[i+c]*bgra[i+3]+127)/255);
         return new CaptionFrame(new FrameRect(0, 0, w, h), bgra);
+    }
+
+    // Only the four keys and the space bar move. Coordinates and timing
+    // follow KeyboardHintRasterizer.drawTyping in DogSC (MIT).
+    private static void Keyboard(byte[] pixels,int stride,int height,int pose)
+    {
+        double u=height/24d,cx=height*.825,cy=height*.5;
+        Span<double> press=stackalloc double[5];
+        for(int j=0;j<press.Length;j++)
+        {
+            double t=Math.Max(0,Math.Cos(Math.Tau*(pose/30d-j/5d)));
+            press[j]=t*t;
+        }
+        for(int y=(int)(height*.16);y<height*.84;y++)
+        for(int x=(int)(height*.37);x<height*1.27;x++)
+        {
+            double a=(x+.5-cx)/u,b=(y+.5-cy)/u;
+            double dx=Math.Abs(a)-5.7,dy=Math.Abs(b)-3.2;
+            double d=Math.Min(Math.Max(dx,dy),0)+Math.Sqrt(Math.Pow(Math.Max(dx,0),2)+Math.Pow(Math.Max(dy,0),2))-2.3;
+            double ink=Math.Clamp((.8-Math.Abs(d))*u+.5,0,1);
+            for(int k=0;k<4;k++)
+            {
+                double tx=a+5.1-k*3.4,ty=b+2.18-1.45*press[k];
+                double cover=(.92+.24*press[k]-Math.Sqrt(tx*tx+ty*ty))*u+.5;
+                ink=Math.Max(ink,Math.Clamp(cover,0,1)*(.59+.41*press[k]));
+            }
+            double gap=Math.Max(0,Math.Abs(a)-4),lift=b-1.9-.76*press[4];
+            ink=Math.Max(ink,Math.Clamp((.8-Math.Sqrt(gap*gap+lift*lift))*u+.5,0,1));
+            if(ink<=0)continue;
+            int at=(y*stride+x)*4;
+            double back=pixels[at+3]/255d*(1-ink),alpha=back+ink;
+            for(int c=0;c<3;c++)pixels[at+c]=(byte)Math.Round((pixels[at+c]*back+255*ink)/alpha);
+            pixels[at+3]=(byte)Math.Round(alpha*255);
+        }
     }
 }

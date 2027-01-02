@@ -28,7 +28,7 @@ internal static class GraphicsDevices
                     {
                         var desc=adapter.Description1;
                         if((desc.Flags&(AdapterFlags.Software|AdapterFlags.Remote))!=0)continue;
-                        if(encode is { } codec && !SupportsEncoder(desc,codec))continue;
+                        if(encode is { } codec && codec!=CaptureCodec.ProRes422 && !SupportsEncoder(desc,codec))continue;
                         if(D3D11.D3D11CreateDevice(adapter,DriverType.Unknown,Video,[FeatureLevel.Level_11_0],out var device).Success && device!=null)
                             return device;
                     }

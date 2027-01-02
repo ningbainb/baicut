@@ -588,6 +588,6 @@ public class ToolTests
             pauses = new[] { new { id = 2, keep = 0.08 } }
         }));
         Assert.True(cutRes.GetProperty("changed").GetBoolean());
-        Assert.Equal(46, StudioTools.Catalog.Count);
+        Assert.Equal(63, StudioTools.Catalog.Count);
     }
 }

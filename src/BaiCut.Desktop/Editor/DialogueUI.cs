@@ -92,7 +92,7 @@ internal sealed partial class EditorWindow
     {
         if (!Ready || _cueLocked || !_session!.SetDialogue(track)) return;
         _loadedEdit = _loadedEdit != null && Edit.SamePlaybackAs(_loadedEdit) ? Edit : _loadedEdit;
-        _status.Text = "有未保存的更改"; _saveKey.Visibility = Visibility.Visible;
+        _status.Text = Ui("有未保存的更改"); _saveKey.Visibility = Visibility.Visible;
         Enable(_undoKey, true); Enable(_redoKey, false);
         if (repaint) { DrawTimeline(); RefreshTranscript(); }
         DialogueUI(true);
@@ -100,7 +100,7 @@ internal sealed partial class EditorWindow
 
     private void InsertDialogue()
     {
-        if (!Ready || _cueLocked) { Notify("请先打开视频并解锁字幕轨。"); return; }
+        if (!Ready || _cueLocked) { Notify(Ui("请先打开视频并解锁字幕轨。")); return; }
         var track = Edit.Dialogue;
         var at = track.At(_position);
         long start = _position;
@@ -111,8 +111,8 @@ internal sealed partial class EditorWindow
         }
         int next = track.Next(start);
         long end = Math.Min(start + 180000, next == track.Cues.Count ? Edit.Duration : track.Cues[next].Start);
-        if (end - start < 4500) { Notify("请在字幕空隙或句子中间定位播放头。"); return; }
-        var cue = new CaptionCue(Guid.NewGuid(), start, end, "新字幕");
+        if (end - start < 4500) { Notify(Ui("请在字幕空隙或句子中间定位播放头。")); return; }
+        var cue = new CaptionCue(Guid.NewGuid(), start, end, Ui("新字幕"));
         _cueId = cue.Id;
         CommitDialogue(track.With(cue));
         SelectCue(cue);
@@ -153,11 +153,11 @@ internal sealed partial class EditorWindow
         var cue = CurrentCue;
         if (cue != null)
         {
-            Section(panel, "文字");
-            var primary = _primaryCue = InlineText(cue.Text, "输入字幕");
+            Section(panel, Ui("文字"));
+            var primary = _primaryCue = InlineText(cue.Text, Ui("输入字幕"));
             panel.Children.Add(primary);
-            Section(panel, "第二语言");
-            var second = InlineText(cue.Secondary, "输入译文或使用助手翻译");
+            Section(panel, Ui("第二语言"));
+            var second = InlineText(cue.Secondary, Ui("输入译文或使用助手翻译"));
             panel.Children.Add(second);
             var timing = Copy($"{Stamp(cue.Start, true)} – {Stamp(cue.End, true)}", 10.5, Sub);
             panel.Children.Add(timing);
@@ -170,21 +170,21 @@ internal sealed partial class EditorWindow
                 {
                     var actions = Matrix([-1, 5, 76]);
                     Button pick = null!;
-                    pick = Put(actions, Word("按词定位    ﹀", "按真实识别时间定位到词", () => Menu(pick, words.Select(w =>
+                    pick = Put(actions, Word(Ui("按词定位    ﹀"), Ui("按真实识别时间定位到词"), () => Menu(pick, words.Select(w =>
                         (Stamp(w.Start, true) + "   " + w.Text.Trim(), (Action)(() => { PausePlayback(); Seek(w.Start); FollowCursor(true); })))), 0, height: 25, fill: Well));
-                    Put(actions, Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well), 2);
+                    Put(actions, Word(Ui("按语音校准"), Ui("按真实语音边界收紧首尾静音"), () => _ = AlignVoice(), 0, height: 25, fill: Well), 2);
                     panel.Children.Add(actions);
                 }
                 else
                 {
-                    panel.Children.Add(Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well));
+                    panel.Children.Add(Word(Ui("按语音校准"), Ui("按真实语音边界收紧首尾静音"), () => _ = AlignVoice(), 0, height: 25, fill: Well));
                 }
             }
             else
             {
-                panel.Children.Add(Word("按语音校准", "按真实语音边界收紧首尾静音", () => _ = AlignVoice(), 0, height: 25, fill: Well));
+                panel.Children.Add(Word(Ui("按语音校准"), Ui("按真实语音边界收紧首尾静音"), () => _ = AlignVoice(), 0, height: 25, fill: Well));
             }
-            Pair(panel, "拆分字幕", "合并下句", () => SplitCueAtPlayhead(cue), () => MergeCueWithNext(cue));
+            Pair(panel, Ui("拆分字幕"), Ui("合并下句"), () => SplitCueAtPlayhead(cue), () => MergeCueWithNext(cue));
             var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(270); timer.IsRepeating = false;
             bool changed = false;
             void Commit()
@@ -209,20 +209,20 @@ internal sealed partial class EditorWindow
         }
         else
         {
-            panel.Children.Add(Labeled("\uE720", "自动识别字幕", "用本机模型识别当前工程的语音", () => _ = Recognize(), 0, 34, White, Blue));
-            panel.Children.Add(Tip("在本机分析音轨，识别后可逐句调整起止位置和译文。"));
-            Pair(panel, "导入 SRT", "手动添加", () => _ = ImportSrt(), InsertDialogue);
+            panel.Children.Add(Labeled("\uE720", Ui("自动识别字幕"), Ui("用本机模型识别当前工程的语音"), () => _ = Recognize(), 0, 34, White, Blue));
+            panel.Children.Add(Tip(Ui("在本机分析音轨，识别后可逐句调整起止位置和译文。")));
+            Pair(panel, Ui("导入 SRT"), Ui("手动添加"), () => _ = ImportSrt(), InsertDialogue);
             panel.Children.Add(Line());
         }
         var menu = Matrix([0, -1, 0]); menu.Width = 197;
         Put(menu, Mark("subtitle", 15));
-        Put(menu, Copy("全部字幕的样式", 12, Text, 630), 1).Margin = new Thickness(6, 0, 0, 0);
+        Put(menu, Copy(Ui("全部字幕的样式"), 12, Text, 630), 1).Margin = new Thickness(6, 0, 0, 0);
         Put(menu, Mark(_allStyles ? "down" : "right", 12, Sub), 2);
-        panel.Children.Add(ActionKey(menu, "全部字幕的样式", () => { _allStyles = !_allStyles; DrawInspector(); }, 0, 25));
+        panel.Children.Add(ActionKey(menu, Ui("全部字幕的样式"), () => { _allStyles = !_allStyles; DrawInspector(); }, 0, 25));
         if (_allStyles) SubtitleStyles(panel);
         if (cue == null) return;
         panel.Children.Add(Line());
-        var erase = Labeled("trash", "删除字幕", "只移除字幕，保留原画面与声音", () => DeleteCue(cue), 89, 27, 0xBF3527, null, 14, 11.5);
+        var erase = Labeled("trash", Ui("删除字幕"), Ui("只移除字幕，保留原画面与声音"), () => DeleteCue(cue), 89, 27, 0xBF3527, null, 14, 11.5);
         erase.HorizontalAlignment = HorizontalAlignment.Right; panel.Children.Add(erase);
     }
 
@@ -231,7 +231,7 @@ internal sealed partial class EditorWindow
         if (!Ready || _cueLocked) return;
         if (_position <= cue.Start + 4500 || _position >= cue.End - 4500)
         {
-            Notify("请先把播放头移到这句字幕内部再拆分。"); return;
+            Notify(Ui("请先把播放头移到这句字幕内部再拆分。")); return;
         }
         double ratio = (double)(_position - cue.Start) / Math.Max(1, cue.Length);
         static (string A, string B) Cut(string text, double r)
@@ -261,7 +261,7 @@ internal sealed partial class EditorWindow
         if (!Ready || _cueLocked) return;
         var list = Edit.Dialogue.Cues.ToList();
         int i = list.FindIndex(x => x.Id == cue.Id);
-        if (i < 0 || i + 1 >= list.Count) { Notify("没有下一句可合并。"); return; }
+        if (i < 0 || i + 1 >= list.Count) { Notify(Ui("没有下一句可合并。")); return; }
         var next = list[i + 1];
         string sep = (cue.Text.Length > 0 && char.IsAsciiLetterOrDigit(cue.Text[^1])) ? " " : "";
         string sec = string.Join(" ", new[] { cue.Secondary.Trim(), next.Secondary.Trim() }.Where(s => s.Length > 0));
@@ -289,18 +289,18 @@ internal sealed partial class EditorWindow
         }
         var fonts = Matrix([-1, 5, 26]);
         Button selector = null!;
-        selector = Put(fonts, Word(look.Font == "Microsoft YaHei UI" ? "系统默认" : look.Font, "选择字幕字体", () => Menu(selector,
+        selector = Put(fonts, Word(look.Font == "Microsoft YaHei UI" ? Ui("系统默认") : look.Font, Ui("选择字幕字体"), () => Menu(selector,
             new[] { "Microsoft YaHei UI", "DengXian", "SimSun", "KaiTi", "Segoe UI", "Arial", "Consolas" }.Select(x =>
-                (x == "Microsoft YaHei UI" ? "系统默认" : x, (Action)(() => Set(look with { Font = x }, true))))), 0, height: 23, fill: Well));
-        Put(fonts, ActionKey(Copy("B", 13, Text, 730), "加粗", () => Set(look with { Bold = !look.Bold }, true), 24, 23, look.Bold ? Tint : Well, 6), 2);
+                (x == "Microsoft YaHei UI" ? Ui("系统默认") : x, (Action)(() => Set(look with { Font = x }, true))))), 0, height: 23, fill: Well));
+        Put(fonts, ActionKey(Copy("B", 13, Text, 730), Ui("加粗"), () => Set(look with { Bold = !look.Bold }, true), 24, 23, look.Bold ? Tint : Well, 6), 2);
         panel.Children.Add(fonts);
         var tones = Matrix([60, -1]);
-        Put(tones, Copy("文字颜色", 11.5, Sub, 530));
+        Put(tones, Copy(Ui("文字颜色"), 11.5, Sub, 530));
         var swatch = Rail(8);
         var sample = Tile(look.Color, 4); sample.Width = 15; sample.Height = 15; sample.BorderThickness = new Thickness(1); sample.BorderBrush = ColorOf(Faint);
         swatch.Children.Add(sample); swatch.Children.Add(Copy($"#{look.Color:X6}", 12, Text));
         Button hue = null!;
-        hue = Put(tones, ActionKey(swatch, "字幕颜色", () => Menu(hue, new uint[] { 0xFFFFFF, 0xFFDA67, 0xFF9F6B, 0x8CF1CF, 0x85CBFF, 0x191B25 }
+        hue = Put(tones, ActionKey(swatch, Ui("字幕颜色"), () => Menu(hue, new uint[] { 0xFFFFFF, 0xFFDA67, 0xFF9F6B, 0x8CF1CF, 0x85CBFF, 0x191B25 }
             .Select(c => ($"#{c:X6}", (Action)(() => Set(look with { Color = c }, true))))), 0, 23, Well), 1);
         panel.Children.Add(tones);
         void Setting(string label, int min, int max, int value, int defaultVal, Action<int> update)
@@ -317,11 +317,11 @@ internal sealed partial class EditorWindow
             slider.DoubleTapped += (_, _) => { timer.Stop(); slider.Value = defaultVal; pct.Text = defaultVal + "%"; update(defaultVal); };
             panel.Children.Add(row);
         }
-        Setting("字号", 2, 10, look.FontPercent, 4, v => Set(look with { FontPercent = v }));
-        Setting("底框", 0, 100, look.BoxOpacity, 81, v => Set(look with { BoxOpacity = v }));
-        Setting("距底部", 0, 75, look.Bottom, 8, v => Set(look with { Bottom = v }));
+        Setting(Ui("字号"), 2, 10, look.FontPercent, 4, v => Set(look with { FontPercent = v }));
+        Setting(Ui("底框"), 0, 100, look.BoxOpacity, 81, v => Set(look with { BoxOpacity = v }));
+        Setting(Ui("距底部"), 0, 75, look.Bottom, 8, v => Set(look with { Bottom = v }));
         var motion = Matrix([-1, -1, -1, -1, -1]); motion.Padding = new Thickness(2); motion.CornerRadius = new CornerRadius(8); motion.Background = ColorOf(Well);
-        var names = new[] { "无", "淡入", "上浮", "弹出", "打字" };
+        var names = new[] { Ui("无"), Ui("淡入"), Ui("上浮"), Ui("弹出"), Ui("打字") };
         for (int i = 0; i < names.Length; i++)
         {
             int n = i; bool active = (int)look.Motion == n;
@@ -333,11 +333,11 @@ internal sealed partial class EditorWindow
         }
         panel.Children.Add(motion);
         var toggle = Matrix([-1, 32]);
-        Put(toggle, Copy("显示第二语言", 11.5, Sub, 560));
+        Put(toggle, Copy(Ui("显示第二语言"), 11.5, Sub, 560));
         var knob = Tile(White, 7); knob.Width = knob.Height = 12; knob.Margin = new Thickness(2);
         knob.HorizontalAlignment = look.ShowSecondary ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         var rail = Tile(look.ShowSecondary ? Blue : 0xB0B5BEu, 9); rail.Width = 29; rail.Height = 16; rail.Child = knob;
-        Put(toggle, ActionKey(rail, "显示第二语言", () => Set(look with { ShowSecondary = !look.ShowSecondary }, true), 32, 21), 1);
+        Put(toggle, ActionKey(rail, Ui("显示第二语言"), () => Set(look with { ShowSecondary = !look.ShowSecondary }, true), 32, 21), 1);
         panel.Children.Add(toggle);
     }
 }

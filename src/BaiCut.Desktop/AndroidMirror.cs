@@ -66,7 +66,7 @@ internal static class AndroidMirror
     private static async Task<ProcessStartInfo> Prepare(string path,bool scan,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if(!Complete(path))throw new InvalidDataException("请选择含 adb.exe 和 scrcpy-server 的完整目录。");
+        if(!Complete(path))throw new InvalidDataException(Ui("请选择含 adb.exe 和 scrcpy-server 的完整目录。"));
         var folder=Path.GetDirectoryName(path)!;
         if(Path.GetFullPath(path).Equals(Path.GetFullPath(AndroidPackage.Installed),StringComparison.OrdinalIgnoreCase))
             await AndroidPackage.VerifyAsync(folder,token).ConfigureAwait(false);
@@ -88,12 +88,12 @@ internal static class AndroidMirror
         info.ArgumentList.Add("devices");
         info.ArgumentList.Add("-l");
         token.ThrowIfCancellationRequested();
-        using var query=Process.Start(info)??throw new InvalidOperationException("ADB 无法启动。");
+        using var query=Process.Start(info)??throw new InvalidOperationException(Ui("ADB 无法启动。"));
         var output=query.StandardOutput.ReadToEndAsync(token);
         var errors=query.StandardError.ReadToEndAsync(token);
         await query.WaitForExitAsync(token).ConfigureAwait(false);
         await Task.WhenAll(output,errors).WaitAsync(token).ConfigureAwait(false);
-        if(query.ExitCode!=0 || output.Result.Length>65536)throw new InvalidOperationException("ADB 连接未就绪，请检查驱动和端口。");
+        if(query.ExitCode!=0 || output.Result.Length>65536)throw new InvalidOperationException(Ui("ADB 连接未就绪，请检查驱动和端口。"));
         return PhoneInput.UsbDevices(output.Result);
     }
 
@@ -102,7 +102,7 @@ internal static class AndroidMirror
         var start=await Prepare(path,false,token).ConfigureAwait(false);
         foreach(var argument in PhoneInput.UsbArguments(serial,audio,fps))start.ArgumentList.Add(argument);
         token.ThrowIfCancellationRequested();
-        using var process=Process.Start(start)??throw new InvalidOperationException("USB 投屏未启动。");
+        using var process=Process.Start(start)??throw new InvalidOperationException(Ui("USB 投屏未启动。"));
         // Only the launched process may supply this window. Other matching
         // receiver names remain manual choices in the regular mirror list.
         try
@@ -125,7 +125,7 @@ internal static class AndroidMirror
             if(!process.HasExited)process.CloseMainWindow();
             throw;
         }
-        if(!process.HasExited)throw new TimeoutException("投屏尚未就绪，请到投屏窗口页刷新。");
-        throw new InvalidOperationException("投屏已退出，请检查 USB 授权和工具版本。");
+        if(!process.HasExited)throw new TimeoutException(Ui("投屏尚未就绪，请到投屏窗口页刷新。"));
+        throw new InvalidOperationException(Ui("投屏已退出，请检查 USB 授权和工具版本。"));
     }
 }

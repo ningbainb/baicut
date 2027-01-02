@@ -10,6 +10,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--camera-movie",var cameraFolder])
+            return CameraMovieChecks.Run(Path.GetFullPath(cameraFolder)).GetAwaiter().GetResult();
         if(args is ["--portrait-motion",var sequence])
             return PortraitMotionChecks.Run(Path.GetFullPath(sequence));
         if(args is ["--packet-export",var muxFolder,"hevc" or "h264"])
@@ -18,11 +20,11 @@ internal static class Program
             return ExportChecks.Layers(Path.GetFullPath(path),size,variant).GetAwaiter().GetResult();
         if(args is ["--compare-export",var folder])return ExportChecks.Run(Path.GetFullPath(folder)).GetAwaiter().GetResult();
         if(args is ["--verify-live-preview","camera" or "microphone"])return InputChecks.Run(args[1]);
-        if (args.Length is 3 or 4 && args[0] is "--endurance" or "--endurance-hevc" && int.TryParse(args[1], out int duration))
+        if (args.Length is 3 or 4 && args[0] is "--endurance" or "--endurance-hevc" or "--prores" && int.TryParse(args[1], out int duration))
         {
             int lines=1080;
             if(args.Length==4 && !int.TryParse(args[3],out lines))return 2;
-            return EnduranceChecks.Run(Path.GetFullPath(args[2]),duration,args[0]=="--endurance-hevc",lines);
+            return EnduranceChecks.Run(Path.GetFullPath(args[2]),duration,args[0]=="--endurance-hevc",lines,args[0]=="--prores");
         }
         if (args.Length == 2 && args[0] == "--follow")
         {

@@ -126,7 +126,7 @@ internal sealed partial class EditorWindow
         _pointerMode=mode;
         if(mode!=3)ClearGroup();
         Modes(); HighlightSelection();
-        if(mode==3)Notify("拖框跨轨选择，拖动选中项整组移动。Ctrl 单击可增减，Esc 退出。");
+        if(mode==3)Notify(Ui("拖框跨轨选择，拖动选中项整组移动。Ctrl 单击可增减，Esc 退出。"));
     }
 
     private bool StartGroup(Point p)
@@ -193,13 +193,13 @@ internal sealed partial class EditorWindow
             if(!GroupEditable(false))return;
             if(!_session!.MoveSelection(_group,_groupDelta))
             {
-                Notify("未移动。请检查字幕是否重叠，或片段是否超出时间线。");
+                Notify(Ui("未移动。请检查字幕是否重叠，或片段是否超出时间线。"));
                 return;
             }
             _groupState=Edit;
             Changed(_groupSpan.Start+_groupDelta);
         }
-        if(GroupActive)Notify($"已选 {_group.Count} 项   ·   拖动整组移动，Esc 取消选择");
+        if(GroupActive)Notify(UiF($"已选 {_group.Count} 项   ·   拖动整组移动，Esc 取消选择"));
     }
 
     private bool GroupEditable(bool delete)
@@ -207,7 +207,7 @@ internal sealed partial class EditorWindow
         if(!GroupActive)return false;
         if(_group.Primary.Count!=0 && _clipLocked || _cueLocked &&
             (_group.Captions.Count!=0 || delete && _group.Primary.Count!=0 && Edit.Dialogue.Cues.Count!=0))
-        {Notify("所选内容中有锁定的轨道。");return false;}
+        {Notify(Ui("所选内容中有锁定的轨道。"));return false;}
         return true;
     }
 
@@ -215,9 +215,9 @@ internal sealed partial class EditorWindow
     {
         if(!GroupEditable(true))return;
         int count=_group.Count;
-        if(!_session!.DeleteSelection(_group)){Notify("请至少保留一个主轨片段。");return;}
+        if(!_session!.DeleteSelection(_group)){Notify(Ui("请至少保留一个主轨片段。"));return;}
         Changed(Math.Min(_position,Edit.Duration-1));
-        Notify($"已删除 {count} 项   ·   Ctrl+Z 撤销");
+        Notify(UiF($"已删除 {count} 项   ·   Ctrl+Z 撤销"));
     }
 
     private void DismissGesture()
@@ -240,7 +240,7 @@ internal sealed partial class EditorWindow
             _dropGuide=Pin(_timeline,new Border
             {
                 Background=ColorOf(Blue,242),CornerRadius=new CornerRadius(6),Padding=new Thickness(10,4,10,4),
-                Child=Copy(insert?"松开插入主轨":"松开移到画中画",12,White,600),IsHitTestVisible=false
+                Child=Copy(insert?Ui("松开插入主轨"):Ui("松开移到画中画"),12,White,600),IsHitTestVisible=false
             },p.X,p.Y);
         }
         _dropGuide.Visibility=Visibility.Visible;

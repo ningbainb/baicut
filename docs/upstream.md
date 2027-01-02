@@ -1,5 +1,33 @@
 # DogSC 迁移评估
 
+## Alpha 35 对照 DogSC 0.4.5
+
+参考版本固定在 [648c2d7](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)，提交标题为 `chore(release): prepare DogSC v0.4.5 (30)`。保留[上游许可](../third_party/dogsc/LICENSE)。下表链接固定提交，便于后续代理按行为继续对照。具体平台差异见[十五项功能表](mac-parity.md)。
+
+| 原始文件 | 本轮对照点 |
+| --- | --- |
+| [EditorTimelinePreview.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelinePreview.swift) | 选段预渲染 |
+| [EditorExportPreparation.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Export/EditorExportPreparation.swift) | 导出复用 |
+| [TitleScene.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Library/TitleScene.swift) | 动态标题 |
+| [TitleWorkshop.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Titles/TitleWorkshop.swift) | 个人模板 |
+| [StickerCatalog.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Library/StickerCatalog.swift) | 动态贴图 |
+| [HTMLMotionEditing.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/HTMLMotionEditing.swift) | HTML 动效 |
+| [AgentToolCatalog.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCAgentProtocol/AgentToolCatalog.swift) | AI 剪辑范围 |
+| [AgentTitleCatalog.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCAgentProtocol/AgentTitleCatalog.swift) | AI 创作标题 |
+| [MediaRotation.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/MediaRotation.swift) | 旋转与调平 |
+| [AudioLoudnessAnalyzer.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/MediaEngine/AudioLoudnessAnalyzer.swift) | 声音响度自适应 |
+| [EditorEffectTransfer.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Shell/EditorEffectTransfer.swift) | 批量粘贴属性 |
+| [ProjectCreation.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/ProjectLibrary/ProjectCreation.swift) | 项目起步 |
+| [KeyboardHintTiming.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/KeyboardHintTiming.swift) | 录屏键盘提示 |
+| [RecorderConfigurationViews.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderConfigurationViews.swift) | 手机和专业录制 |
+| [AppLocalization.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/App/AppLocalization.swift) | 界面语言 |
+| [CameraMotion.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/RecorderCore/CameraMotion.swift) | 画中画进入全屏、定位和回落 |
+| [Localizable.strings](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Resources/en.lproj/Localizable.strings) | 英文控件文案，按 Windows 快捷键和可用宽度调整 |
+
+Windows 保留 WinUI 3、D3D11、WGC、Media Foundation 和本机 MCP。模板用原生图层重绘，程序生成音效，字体按本机回退。Windows 读取可映射的 Mac v28 工程与 v1 标题，保存成独立工程或模板。用原目录的只读副本验证迁移，不向 Mac 工程回写。Apple 设备通过用户选定的投屏窗口或采集卡取景。内置 ProRes 编解码由独立的 LGPL 动态库提供，详见[组件说明](../third_party/ffmpeg/README.md)。
+
+下一次迁移时对比上述文件与 `RecorderCore/KeyboardHints.swift`、`DogSCApp/Editor/Titles/TitleDesign.swift`，重点检查工程字段、动画时钟和工具参数。先跑 `eng/test-authoring.ps1 -CameraCodec`，再用双方应用复核真实模板和镜像设备。
+
 ## Alpha 32 采集与播放
 
 参考 [CameraCaptureDeviceConfigurator](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CameraCaptureDeviceConfigurator.swift) 在会话边界管理设备格式的设计，以及 [CameraRecorder](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/CameraRecorder.swift) 的预览过期帧处理。Windows 端使用曝光优先级与有界预览队列。GPU 帧接口由 BaiCut 按 Windows SDK 的公开定义实现。

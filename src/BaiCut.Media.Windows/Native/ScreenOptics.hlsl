@@ -14,6 +14,7 @@ cbuffer ScreenConstants : register(b0)
     float4 inverseTilt, centerDepth, pivotLight;
     float4 flow0, flow1, flow2;
     float4 backgroundA, backgroundB;
+    float4 rotation;
 };
 Texture2D<float4> inputFrame : register(t0);
 SamplerState linearClamp : register(s0);
@@ -29,7 +30,9 @@ float noise(float2 xy)
 }
 float3 readPixel(float2 pixel)
 {
-    return inputFrame.SampleLevel(linearClamp, pixel / size, 0).rgb;
+    float2 uv=pixel/size;
+    if(any(rotation))uv=.5+float2(dot(rotation.xy,uv-.5),dot(rotation.zw,uv-.5));
+    return inputFrame.SampleLevel(linearClamp,uv,0).rgb;
 }
 float4 ScreenLook(float2 pos)
 {

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
@@ -13,8 +14,10 @@ internal sealed partial class EditorWindow
 {
     private readonly Grid _picture = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _compareBadge = Tile(0x141720, 6);
-    private readonly Border _keyHintView = Tile(0x141922, 14);
-    private readonly TextBlock _keyHintText = Copy("", 12, White, 620);
+    private readonly Image _keyHintView=new(){HorizontalAlignment=HorizontalAlignment.Left,
+        VerticalAlignment=VerticalAlignment.Top,Stretch=Stretch.Fill};
+    private readonly Dictionary<(KeyboardActivity,int),WriteableBitmap> _keySprites=[];
+    private (int Height,int Fill,bool English) _keyAppearance;
     private EditSnapshot? _keyCacheEdit;
     private IReadOnlyList<KeyboardWindow> _keyWindows = [];
     private bool _bakedCanvas, _compareOriginal;
@@ -23,7 +26,7 @@ internal sealed partial class EditorWindow
     private readonly Grid _playIcon = new() { Width = 18, Height = 18, IsHitTestVisible = false };
     private readonly FontIcon _soundIcon = Symbol("\uE767", 15);
     private readonly TextBlock _rateText = Copy("1×", 12.5, Text, 600);
-    private readonly TextBlock _aspectText = Copy("原始", 12, AccentBlue, 550);
+    private readonly TextBlock _aspectText = Copy(Ui("原始"), 12, AccentBlue, 550);
     private readonly Image _still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private readonly Viewbox _layerPoster = new() { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private PreviewTransport? _player;
@@ -74,8 +77,8 @@ internal sealed partial class EditorWindow
     private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
     private long _sentAt;
     private CaptureSize _previewPixels, _playbackPixels;
-    private static readonly string[] Ratios = ["原始", "16:9", "9:16", "1:1", "4:3"];
-    private bool Playing => _player?.Playing==true;
+    private static string[] Ratios => UiOptions<string[]>(static () => [Ui("原始"), "16:9", "9:16", "1:1", "4:3", "3:4", "2.39:1", "1:2.39", Ui("自定义")]);
+    private bool Playing => _reviewing||_player?.Playing==true;
 
     private void BuildStage()
     {
@@ -99,6 +102,7 @@ internal sealed partial class EditorWindow
         frame.Children.Add(_editPlane);
         PrepareAim();
         frame.Children.Add(_aim);
+        frame.Children.Add(_replayView);
         _canvas.Child = frame;
         _canvas.Tapped += (_, e) =>
         {
@@ -143,23 +147,23 @@ internal sealed partial class EditorWindow
                 mi.Click += (_, _) => { flyout.Hide(); run(); };
                 flyout.Items.Add(mi);
             }
-            Item(Playing ? "暂停    空格" : "播放    空格", TogglePlay);
-            Item("背景与布局设置", () => SwitchTab(Inspector.Design));
-            Item("切换三分构图参考线", () =>
+            Item(Playing ? Ui("暂停    空格") : Ui("播放    空格"), TogglePlay);
+            Item(Ui("背景与布局设置"), () => SwitchTab(Inspector.Design));
+            Item(Ui("切换三分构图参考线"), () =>
             {
                 _gridLines.Visibility = _gridLines.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 if (_gridKey != null) _gridKey.Content = Mark("grid", 16, _gridLines.Visibility == Visibility.Visible ? Blue : Sub);
             });
-            Item(_focusMode ? "退出专注预览    Esc" : "专注预览    F", FocusPreview);
+            Item(_focusMode ? Ui("退出专注预览    Esc") : Ui("专注预览    F"), FocusPreview);
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Item("导出视频    Ctrl+E", () => _ = ExportDialog());
+            Item(Ui("导出视频    Ctrl+E"), () => _ = ExportDialog());
             flyout.ShowAt(_canvas, e.GetPosition(_canvas));
             e.Handled = true;
         };
         _canvas.Visibility = Visibility.Collapsed;
         _gridLines.IsHitTestVisible = false;
         frame.Children.Add(_gridLines);
-        _compareBadge.Child = Copy("原画对比", 11, White, 600);
+        _compareBadge.Child = Copy(Ui("原画对比"), 11, White, 600);
         _compareBadge.Padding = new Thickness(8, 3, 8, 3);
         _compareBadge.HorizontalAlignment = HorizontalAlignment.Left;
         _compareBadge.VerticalAlignment = VerticalAlignment.Top;
@@ -168,14 +172,6 @@ internal sealed partial class EditorWindow
         _compareBadge.IsHitTestVisible = false;
         _compareBadge.Visibility = Visibility.Collapsed;
         frame.Children.Add(_compareBadge);
-        _keyHintView.Child = _keyHintText;
-        _keyHintView.Padding = new Thickness(12, 4, 12, 4);
-        _keyHintView.BorderBrush = ColorOf(White, 122);
-        _keyHintView.BorderThickness = new Thickness(1);
-        _keyHintView.HorizontalAlignment = HorizontalAlignment.Right;
-        _keyHintView.VerticalAlignment = VerticalAlignment.Bottom;
-        _keyHintView.Margin = new Thickness(0, 0, 18, 18);
-        _keyHintView.IsHitTestVisible = true;
         _keyHintView.Tapped += (_, e) => { e.Handled = true; _ = EditHintTimesAsync(); };
         _keyHintView.Visibility = Visibility.Collapsed;
         frame.Children.Add(_keyHintView);
@@ -183,7 +179,7 @@ internal sealed partial class EditorWindow
         _welcome = Welcome();
         _stage.Children.Add(_welcome);
         _stage.Children.Add(_busy);
-        _proxyLabel.Child=Copy("正在准备流畅预览   ·   按空格可立即播放原片",11.5,Sub,520);
+        _proxyLabel.Child=Copy(Ui("正在准备流畅预览   ·   按空格可立即播放原片"),11.5,Sub,520);
         _proxyLabel.Padding=new Thickness(13,6,13,6);
         _proxyLabel.HorizontalAlignment=HorizontalAlignment.Center;
         _proxyLabel.VerticalAlignment=VerticalAlignment.Bottom;
@@ -218,23 +214,24 @@ internal sealed partial class EditorWindow
         tile.HorizontalAlignment = HorizontalAlignment.Center;
         tile.Child = Symbol("\uE8B9", 25, AccentBlue);
         call.Children.Add(tile);
-        var headline = Copy("拖入视频开始剪辑", 19, Text, 620);
+        var headline = _dropTitle = Copy(Ui("拖入视频或图片开始剪辑"), 19, Text, 620);
         headline.HorizontalAlignment = HorizontalAlignment.Center;
         call.Children.Add(headline);
-        var hint = Copy("打开视频文件，或继续上次保存的工程", 12, Sub);
+        var hint = _dropInfo = Copy(Ui("打开文件，或继续上次保存的工程"), 12, Sub);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         call.Children.Add(hint);
         var actions = Rail(10);
         actions.HorizontalAlignment = HorizontalAlignment.Center;
         actions.Margin = new Thickness(0, 8, 0, 0);
-        actions.Children.Add(Word("打开文件", "打开视频或工程", () => _ = ChooseFiles(false), 115, "\uE8B7", true, 36));
-        actions.Children.Add(Word("录制屏幕", "打开录制条", StartRecorder, 110, "\uE7C8", false, 36, White));
+        actions.Children.Add(Word(Ui("新建项目"),Ui("选择比例和帧率"),()=>_=CreateBlank(),106,"\uE710",false,36,White));
+        actions.Children.Add(Word(Ui("打开文件"), Ui("打开图片、视频或工程"), () => _ = ChooseFiles(false), 115, "\uE8B7", true, 36));
+        actions.Children.Add(Word(Ui("录制屏幕"), Ui("打开录制条"), StartRecorder, 110, "\uE7C8", false, 36, White));
         call.Children.Add(actions);
-        call.Children.Add(Word("导入 Mac 工程", "导入 .dogscproject 文件夹并保留原件", () => _ = PickDogProject(), 190, "\uE8B5", false, 31, Tint));
+        call.Children.Add(Word(Ui("导入 Mac 工程"), Ui("导入 .dogscproject 文件夹并保留原件"), () => _ = PickDogProject(), 190, "\uE8B5", false, 31, Tint));
         if (InterruptedEdits().FirstOrDefault() is { } draft)
         {
-            var recover = Word("恢复未保存的剪辑    " + draft.LastWriteTime.ToString("MM/dd HH:mm"),
-                "恢复本机草稿并另存", () => _ = ImportMany([draft.FullName]), 264, "\uE777", false, 35, Tint);
+            var recover = Word(Ui("恢复未保存的剪辑    ") + draft.LastWriteTime.ToString("MM/dd HH:mm"),
+                Ui("恢复本机草稿并另存"), () => _ = ImportMany([draft.FullName]), 264, "\uE777", false, 35, Tint);
             call.Children.Add(recover);
         }
         empty.Children.Add(call);
@@ -244,6 +241,7 @@ internal sealed partial class EditorWindow
     private void UpdateSound()
     {
         _soundIcon.Glyph = (_mute || _master == 0) ? "\uE74F" : "\uE767";
+        if(_reviewPlayer!=null){_reviewPlayer.IsMuted=_mute||Program.EditorCheck!=null;_reviewPlayer.Volume=_master;}
         if (_player?.Media is not { } media) return;
         media.IsMuted = _mute || Program.EditorCheck != null;
         media.Volume = _master;
@@ -256,7 +254,7 @@ internal sealed partial class EditorWindow
         if (_compareKey != null)
         {
             _compareKey.Background = ColorOf(_compareOriginal ? Tint : Chrome);
-            _compareKey.Content = Copy("对比", 11, _compareOriginal ? AccentBlue : Sub, 600);
+            _compareKey.Content = Copy(Ui("对比"), 11, _compareOriginal ? AccentBlue : Sub, 600);
         }
         _compareBadge.Visibility = _compareOriginal ? Visibility.Visible : Visibility.Collapsed;
         _captionView.Visibility = _compareOriginal ? Visibility.Collapsed : Visibility.Visible;
@@ -275,7 +273,7 @@ internal sealed partial class EditorWindow
         double scale = Math.Min(_stage.ActualWidth / size.Width, _stage.ActualHeight / size.Height);
         _canvas.Width = Math.Max(1, Math.Floor(size.Width * scale));
         _canvas.Height = Math.Max(1, Math.Floor(size.Height * scale));
-        _aspectText.Text = Edit.Look.Aspect == 0 ? "适应" : Ratios[Edit.Look.Aspect];
+        _aspectText.Text = Edit.Look.Aspect == 0 ? Ui("适应") : Ratios[Edit.Look.Aspect];
         if (_compareOriginal)
         {
             _picture.Width = _canvas.Width;
@@ -301,6 +299,7 @@ internal sealed partial class EditorWindow
 
     private void ReleasePlayer()
     {
+        ForgetReview();
         _clock.Stop();
         _resumeFrameAt=null;
         if(_originalFrames!=null)_originalFrames.PlaybackBusy=false;
@@ -381,6 +380,7 @@ internal sealed partial class EditorWindow
             if (_closed || generation != _revision) return;
             _bakedCanvas = !_compareOriginal && (state.Look.Decorated || state.Layers.Any(layer => layer.Card == null && !layer.AudioOnly) || state.Clips.Any(c =>
             {
+                if(c.Layout!=null||c.Rotation?.SwapsAxes==true)return true;
                 var item = sources[c.SourceId];
                 return Math.Abs((double)item.Width / item.Height - (double)first.Width / first.Height) > .002;
             }));
@@ -412,12 +412,13 @@ internal sealed partial class EditorWindow
             _loadedEdit = state;
             // A full continuous run needs no sample re-scheduling. Keep effects on
             // the GPU and keep the composition ready for accurate export/posters.
-            _directPreview = !_directUnavailable && (!_bakedCanvas || separate!=null) &&
+            bool directVideo = !_directUnavailable && (!_bakedCanvas || separate!=null) &&
                 size.Width == first.Width && size.Height == first.Height &&
                 state.Duration == first.Duration && state.Clips[0].Start == 0 &&
-                state.Clips[0].Volume == 1 && sequence.Clips.Count == 1 &&
-                sequence.BackgroundAudioTracks.Count == 0 && sequence.OverlayLayers.Count == 0 &&
+                sequence.Clips.Count == 1 && sequence.OverlayLayers.Count == 0 &&
                 Path.GetExtension(first.Path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+            _directPreview=directVideo&&state.Clips[0].Volume==1&&sequence.BackgroundAudioTracks.Count==0&&
+                (!state.Sounds.Adaptive||_compareOriginal);
             if(runs.Any(r=>PausedVideo.Supports(r.Source) && (!_conversions.TryGetValue(r.Source.Id,out var pending) || pending.IsCompleted)))
             {
                 _previewRuns=runs;
@@ -425,20 +426,32 @@ internal sealed partial class EditorWindow
                 if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,runs,size,_previewScene);
             }
             GpuPlayback? gpu=null;
-            if(_directPreview && _quality==2160 && !first.HasAudio && (long)first.Width*first.Height>2560*1440 &&
+            PreviewSound? sound=null;
+            if(directVideo && _quality==2160 && !_compareOriginal && (long)first.Width*first.Height>2560*1440 &&
                 !_systemPlayback.Contains(first.Id) && sequence.Clips[0].VideoEffectDefinitions.Count<=1)
             {
                 var controls=sequence.Clips[0].VideoEffectDefinitions.FirstOrDefault()?.Properties;
-                try{gpu=await Task.Run(()=>GpuPlayback.Open(first,controls));}
+                try
+                {
+                    sound=await PreviewSound.Create(state,sources,extra,_thumbCancel.Token);
+                    gpu=await Task.Run(()=>GpuPlayback.Open(first,controls,sound!=null));
+                    _directPreview=true;
+                }
                 catch(Exception ex)
                 {
+                    sound?.Dispose();sound=null;
                     _systemPlayback.Add(first.Id);
                     Program.Trace("System video selected "+ex.Message);
                 }
-                if(_closed || generation!=_revision){gpu?.Dispose();return;}
+                if(_closed || generation!=_revision){gpu?.Dispose();sound?.Dispose();return;}
             }
-            var player=_player=new PreviewTransport(gpu){IsLoopingEnabled=_loop && WorkRange==null};
-            if(gpu!=null)Program.Trace("Direct D3D11 decoder");
+            if(gpu==null && !_compareOriginal && state.Sounds.Adaptive)
+            {
+                await AudioCalibration.Attach(sequence,state,sources,extra,_thumbCancel.Token);
+                if(_closed||generation!=_revision)return;
+            }
+            var player=_player=new PreviewTransport(gpu,sound){IsLoopingEnabled=_loop && WorkRange==null};
+            if(gpu!=null)Program.Trace(sound==null?"Direct D3D11 decoder":"Direct D3D11 decoder + PCM");
             else if (_directPreview)
             {
                 var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
@@ -454,10 +467,10 @@ internal sealed partial class EditorWindow
             else
             {
                 var stream = sequence.GeneratePreviewMediaStreamSource(playback.Width, playback.Height);
-                if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
+                if (stream == null) throw new InvalidOperationException(Ui("不能创建预览，请尝试导入 H.264 MP4。"));
                 _media = MediaSource.CreateFromMediaStreamSource(stream);
             }
-            if(player.Media!=null)_video.SetMediaPlayer(player.Media);
+            if(gpu==null)_video.SetMediaPlayer(player.Media);
             UpdateSound();
             player.SeekCompleted += () => DispatcherQueue.TryEnqueue(() =>
             {
@@ -522,7 +535,7 @@ internal sealed partial class EditorWindow
                         return;
                     }
                     if (_take != null) _ = FinishTake(true);
-                    Notify("预览失败，请检查系统解码器。" + msg);
+                    Notify(Ui("预览失败，请检查系统解码器。") + msg);
                 });
             };
             if(separate!=null)
@@ -589,7 +602,7 @@ internal sealed partial class EditorWindow
                 await RebuildPreview(play);
                 return;
             }
-            if (generation == _revision) { _opening = false; Notify("无法加载视频预览。" + ex.Message); Program.Trace(ex.ToString()); }
+            if (generation == _revision) { _opening = false; Notify(Ui("无法加载视频预览。") + ex.Message); Program.Trace(ex.ToString()); }
         }
     }
 
@@ -653,13 +666,14 @@ internal sealed partial class EditorWindow
                     Opacity = opacity
                 }, rect.X, rect.Y);
             }
-            var mainRect = state.Look.Frame(size, source.Width, source.Height);
             var lens = EditorMedia.RunAt(state, at);
-            if (lens.Regions != null || lens.Spatial != null || lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
+            var look=state.Look.ForClip(lens);
+            var mainRect = look.Frame(size, source.Width, source.Height,lens.Rotation);
+            if (lens.Rotation!=null || lens.Textures!=null || lens.Regions != null || lens.Spatial != null || lens.Pointer != null || state.Look.ForClip(lens).GpuFx) await AddFrame(source.Original(lens, state.Look, EditorMedia.LensFor(state,assets,lens)), point.Ticks - lens.Start, mainRect);
             else await AddFrame(source.Original(), point.Ticks, mainRect);
-            if (state.Look.Decorated)
+            if (look.Decorated)
             {
-                var frame = await FrameDecoration.Get(state.Look, size, mainRect);
+                var frame = await FrameDecoration.Get(look, size, mainRect);
                 await AddFrame(null, 0, new(0, 0, size.Width, size.Height), 1, frame.Path);
             }
             foreach (var layer in state.Layers)
@@ -672,9 +686,9 @@ internal sealed partial class EditorWindow
                 if (tick >= track.Duration) continue;
                 if(layer.Portrait is {} style)
                 {
-                    var pose=style.Layout(layer,size.Width,size.Height,track.Width,track.Height,_portraitClock?.ZoomAt(at)??1);
+                    var pose=style.Layout(layer,size.Width,size.Height,track.Width,track.Height,_portraitClock?.ZoomAt(at)??1,at);
                     var pixels=new CaptureSize(1920,1080).Fit(track.Width,track.Height,false);
-                    await AddFrame(track.VideoOnly(),tick,pixels,layer.Opacity*.01,aperture:pose,treatment:style);
+                    await AddFrame(track.VideoOnly(),tick,pixels,layer.Opacity*.01*pose.Alpha,aperture:pose,treatment:style);
                     continue;
                 }
                 var motion=layer.Animation?.At(layer,at,size,rect);
@@ -725,6 +739,7 @@ internal sealed partial class EditorWindow
 
     private void Play()
     {
+        YieldBackgroundRender();
         if(_awaitingUhd && _session!=null){ _bypassProxyWait=true; _=RebuildPreview(true);return; }
         if(!_opening && _session!=null && _bakedCanvas && _quality==2160 && _playbackPixels!=_previewPixels &&
            Math.Max(_playbackPixels.Width,_playbackPixels.Height)<Math.Max(_canvas.Width,_canvas.Height)*(_stage.XamlRoot?.RasterizationScale??1)-2 &&
@@ -735,6 +750,8 @@ internal sealed partial class EditorWindow
             _position=span.Start;
         else if (_position >= Edit.Duration - 100) _position = 0;
         if (_seeking) { _seekSerial++; _seeking = false; }
+        if(_reviewPlayer!=null&&_renderRevision==Edit&&!_compareOriginal&&_take==null&&
+            !_loop&&_position>=_preparedSpan.Start&&_position<_preparedSpan.End){StartReview();return;}
         // Even one UHD angle uses a large hardware decode pool. Keep all
         // speculative readers out of the playback path, regardless of layout.
         if(_originalFrames!=null)_originalFrames.PlaybackBusy=true;
@@ -766,6 +783,7 @@ internal sealed partial class EditorWindow
     private long _resumeDeadline;
     private void PausePlayback()
     {
+        if(_reviewing){StopReview();return;}
         bool freeze=_clock.IsRunning && !_seeking && !_hoverPending && _resumeFrameAt==null &&
             _originalFrames is {ShortGop:false} && _seekPresenter?.Displayed==false;
         _resumeFrameAt=null;
@@ -790,6 +808,7 @@ internal sealed partial class EditorWindow
 
     private void PlaybackTick()
     {
+        if(_reviewing){ReviewTick();return;}
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
         long tick=Math.Clamp(EditSession.Ticks(_player.Position),0,Edit.Duration);
 #if BAICUT_DIAGNOSTICS
@@ -810,7 +829,7 @@ internal sealed partial class EditorWindow
         PositionUI();
         if (_take != null)
         {
-            _takeTimer.Text = (_takeCamera ? "正在录制摄像头  " : "正在录制旁白  ") + Stamp(_position - _takeAt, true);
+            _takeTimer.Text = (_takeCamera ? Ui("正在录制摄像头  ") : Ui("正在录制旁白  ")) + Stamp(_position - _takeAt, true);
             if (_take.Failure != null) { Notify(_take.Failure); _ = FinishTake(true); }
         }
         FollowCursor();
@@ -827,6 +846,8 @@ internal sealed partial class EditorWindow
 
     private void Seek(long target)
     {
+        YieldBackgroundRender();
+        if(_reviewing)StopReview();
         if (_session == null || _closed) return;
         _resumeFrameAt=null;
         _position = Math.Clamp(target, 0, Edit.Duration);
@@ -957,7 +978,7 @@ internal sealed partial class EditorWindow
 
     private void UpdateKeyHintUI()
     {
-        if (_session == null || _compareOriginal || !Edit.Keys.Enabled || Edit.Keys.Opacity <= 0)
+        if (_session == null || _compareOriginal || _reviewing || !Edit.Keys.Enabled || Edit.Keys.Opacity <= 0)
         {
             _keyHintView.Visibility = Visibility.Collapsed;
             return;
@@ -968,13 +989,30 @@ internal sealed partial class EditorWindow
             _keyHintView.Visibility = Visibility.Collapsed;
             return;
         }
-        double scale = Math.Clamp(Edit.Keys.Scale == 0 ? 100 : Edit.Keys.Scale, 50, 160) / 100d;
-        _keyHintText.Text = string.IsNullOrEmpty(hint.KeyText) ? hint.ModifierText : $"{hint.ModifierText}  |  {hint.KeyText}";
-        _keyHintText.FontSize = Math.Max(10, Math.Round(13 * scale));
-        _keyHintView.Background = ColorOf(0x141922, (byte)Math.Clamp(Math.Round((Edit.Keys.BackgroundOpacity == 0 ? 81 : Edit.Keys.BackgroundOpacity) / 100d * 255), 0, 255));
-        _keyHintView.Opacity = hint.Visibility * (Math.Clamp(Edit.Keys.Opacity, 0, 100) / 100d);
-        bool hasSub = Edit.Dialogue.Visible && Edit.Dialogue.At(DisplayTime) != null;
-        _keyHintView.Margin = new Thickness(0, 0, 18, hasSub ? Math.Max(54, _canvas.ActualHeight * 0.19) : 18);
+        double dpi=_canvas.XamlRoot?.RasterizationScale??1;
+        int width=(int)Math.Round(_canvas.ActualWidth*dpi),height=(int)Math.Round(_canvas.ActualHeight*dpi);
+        if(width<=0||height<=0)return;
+        var canvas=new CaptureSize(width,height);
+        var look=Edit.Keys;
+        int px=KeyboardHintRenderer.Height(look,canvas);
+        var style=(px,look.BackgroundOpacity,look.EnglishTyping);
+        if(_keyAppearance!=style){_keySprites.Clear();_keyAppearance=style;}
+        var frame=(hint.Activity,hint.TypingPose);
+        if(!_keySprites.TryGetValue(frame,out var image))
+        {
+            var art=KeyboardHintRenderer.DrawPill(hint.Activity,look,canvas,hint.TypingPose,true);
+            image=new WriteableBitmap(art.Box.Width,art.Box.Height);
+            using(var bytes=image.PixelBuffer.AsStream())bytes.Write(art.Bgra);
+            image.Invalidate();
+            if(_keySprites.Count>=Math.Min(40,Math.Max(1,12*1024*1024/art.Bgra.Length)))
+                _keySprites.Remove(_keySprites.First().Key);
+            _keySprites[frame]=image;
+        }
+        var box=KeyboardHintTrack.Placement(canvas,image.PixelWidth,image.PixelHeight,hint.Visibility);
+        if(_keyHintView.Source!=image)_keyHintView.Source=image;
+        _keyHintView.Width=box.Width/dpi;_keyHintView.Height=box.Height/dpi;
+        _keyHintView.Margin=new Thickness(box.X/dpi,box.Y/dpi,0,0);
+        _keyHintView.Opacity=hint.Visibility*look.Opacity/100d;
         _keyHintView.Visibility = Visibility.Visible;
     }
 }

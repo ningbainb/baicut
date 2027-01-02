@@ -1,5 +1,29 @@
 # Windows 与 DogSC 的功能对照
 
+## Alpha 35 本机体验
+
+按 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的可操作流程复核这一轮 15 项。下表记录本地开发版，后文旧版对照保留作历史记录。另见[操作说明](guide.md#alpha-35-本机体验--图层与运镜)、[参考文件](upstream.md)和[验收记录](release-check.md#alpha-35-本机体验)。
+
+| 功能 | Windows 入口与行为 | 兼容范围 |
+| --- | --- | --- |
+| [选段预渲染](../src/BaiCut.Desktop/Editor/RenderPreparation.cs) | 右键片段、选区或区间标记，可准备、停止、看绿线、回看和局部清理。 | 按 4 秒分段准备，回看使用连续就绪区间。 |
+| [导出复用](../src/BaiCut.Media.Windows/RenderCache.cs) | 默认保留完成的画面分段。相同设置下重算变更段，用当前混音重新封装。 | 接电闲时预渲染可关。资源不足、编码器不匹配或超配额时走常规导出。 |
+| [动态标题](../src/BaiCut.Core/TitleCatalog.cs) | 32 款原生动效，支持悬停预览、分组、搜索、拖放、独立插入、叠加和音效。 | 按 Windows 字体与动画重绘，音效由本机合成。 |
+| [个人模板](../src/BaiCut.Desktop/Editor/TitleWorkshop.cs) | 标题工坊最多 32 个图层。模板可改编、归档、按组合保存和批量交换。 | 仅支持可映射的 .dogsctitle v1 内容，未在 Mac 实机双向验证全库。 |
+| [动态贴图](../src/BaiCut.Desktop/Editor/TitleStage.cs) | 119 款矢量贴图，含 27 款笔迹动效，支持拖动箭头端点、调弧度与框线。 | 动画和笔触按本机渲染，未打包上游美术资源。 |
+| [HTML 动效](../src/BaiCut.Core/MotionStyles.cs) | 导入、编辑和导出 HTML 或 .dmhtml。可读图层、颜色、动画、参数与时长。 | 解析声明式子集，不执行 JavaScript，不加载外部资源。 |
+| [AI 剪辑范围](../src/BaiCut.Desktop/Editor/AgentWorkspace.cs) | 可独立启动、列出和新建工程，准备和控制录制，发起、查询和取消视频导出。 | 只支持受授权的本机连接。录制和输出单独确认，外部模型与账号由用户配置。 |
+| [AI 创作标题](../src/BaiCut.Intelligence/StudioDesign.cs) | 助手可找素材、读结构、设计和放置标题或贴图，经确认保存新模板。 | 模板媒体不随工具回复传出，个人模板按本轮授权。 |
+| [旋转与调平](../src/BaiCut.Core/ClipRotation.cs) | 主画面与叠加视频独立转向、调平和复位，保留原素材。 | 90° 步进加 ±45° 调平，自动覆盖裁切。 |
+| [声音响度自适应](../src/BaiCut.Media.Windows/AudioCalibration.cs) | 预览和导出共用分轨校正。保留静音、手动音量与背景音乐。 | 估算原片前 30 秒，晚出现的低音量解说可能需手调。 |
+| [批量粘贴属性](../src/BaiCut.Desktop/Editor/Inspector.cs) | 支持音量、跟随与运镜、标题样式、背景与样机、旋转和人像取景。 | 连续多选、一次撤销，保留标题文本。 |
+| [项目起步](../src/BaiCut.Desktop/Editor/NewProject.cs) | 可保存空项目，先选比例、帧率、位置，再导入视频或图片。 | 图片先生成静帧源片。新功能使用工程格式 17。 |
+| [录屏键盘提示](../src/BaiCut.Core/KeyboardHints.cs) | 可选输入状态胶囊、四种音效、逐段隐藏或静音，中英文提示可保存在项目里。 | 按兼容编辑框光标节奏推断。默认关，不采集输入文字。 |
+| [手机和专业录制](../src/BaiCut.Desktop/RecorderApple.cs) | 新增 iPhone / iPad AirPlay 接收器入口与 MOV ProRes 422 录制。保留 Android USB、投屏和采集卡。 | Apple 镜像依赖外部接收器或采集卡。ProRes 为 CPU 编码，8 位源输入。 |
+| [界面语言](../src/BaiCut.Desktop/UiText.cs) | 录制条、项目库和剪辑台可切换中文与英文，记住选择。 | 项目文本不变。系统、设备和部分底层报错仍沿用原语言。 |
+
+另外支持分段人像运镜、区间镜头质感、连续镜头缓存、鼠标和键盘轨、声轨增益、主片调平和部分 Mac v28 工程迁移。[配套检查](../eng/test-authoring.ps1)用合成工程核对了导入、修改、撤销、整理和重开。设备联动、页面脚本、字体替换、全平台导出一致性不在该检查的覆盖范围。
+
 **Alpha 33 本机体验**　BaiCut 独立优化了[远景和边缘](guide.md#alpha-33-本机体验--远景和边缘)，保留原有取景、鼠标联动和工程格式。另见[本机评测](release-check.md#alpha-33-本机体验)。
 
 **Alpha 32 本机体验**　继续沿用同一套取景和运镜，针对 Windows 设备的自动曝光优先级、4K 播放回调和 AI 轮廓采样做优化。参见[摄像头帧率](guide.md#alpha-32-本机体验--摄像头帧率)和[本机验证](release-check.md#alpha-32-本机体验)。

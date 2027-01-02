@@ -4,25 +4,25 @@ using Windows.Storage;
 
 namespace BaiCut.Media.Windows;
 
-// User initiated, only BaiCut's per-take partial MP4s in the chosen folder.
+// User initiated, only BaiCut's per-take partial MP4/MOV files in the chosen folder.
 // Never rename a source, follow a reparse point, or claim a file still in use.
 public static partial class RecordingRecovery
 {
-    [GeneratedRegex(@"^\.BaiCut (?<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2})-(?<id>[a-f0-9]{32})\.partial\.mp4$",RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\.BaiCut (?<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2})-(?<id>[a-f0-9]{32})\.partial\.(?:mp4|mov)$",RegexOptions.CultureInvariant)]
     private static partial Regex PartialFile();
 
     public static async Task<string?> LatestAsync(string folder,CancellationToken token)
     {
         var directory=new DirectoryInfo(Path.GetFullPath(folder));
         if(!directory.Exists)return null;
-        var candidates=directory.EnumerateFiles(".BaiCut *.partial.mp4",SearchOption.TopDirectoryOnly)
+        var candidates=directory.EnumerateFiles(".BaiCut *.partial.*",SearchOption.TopDirectoryOnly)
             .Where(f=>PartialFile().IsMatch(f.Name) && !f.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint) && f.Length>128)
             .OrderByDescending(f=>f.LastWriteTimeUtc).Take(16);
         foreach(var item in candidates)
         {
             token.ThrowIfCancellationRequested();
             var key=PartialFile().Match(item.Name);
-            string name="BaiCut 找回 "+key.Groups["stamp"].Value+" "+key.Groups["id"].Value[..8]+".mp4";
+            string name="BaiCut 找回 "+key.Groups["stamp"].Value+" "+key.Groups["id"].Value[..8]+item.Extension;
             string target=Path.Combine(directory.FullName,name);
             if(File.Exists(target))continue;
             FileStream input;
@@ -32,6 +32,7 @@ public static partial class RecordingRecovery
             {
                 try
                 {
+                    ProductionCapture.PrepareReader(item.FullName);
                     var clip=await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(item.FullName));
                     var props=clip.GetVideoEncodingProperties();
                     if(clip.OriginalDuration.Ticks<=0 || props.Width==0 || props.Height==0)continue;

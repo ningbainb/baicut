@@ -234,3 +234,5 @@ API int bc_avc_copy(BCReader *r, uint8_t *dst, int capacity, int64_t pts)
     av_frame_unref(f);
     return 1;
 }
+
+#include "ProRes.inc"

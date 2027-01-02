@@ -86,9 +86,10 @@ internal sealed partial class EditorWindow
                 _cardViews.Add(item.Id,view);
             }
             var pose = CaptionRenderer.CardPose(item, DisplayTime, size);
-            if (view.Child == null) view.Child = new Image { Source = CardPreview(card), Stretch = Stretch.Fill, IsHitTestVisible = false };
+            if (card.Art==null && view.Child == null) view.Child = new Image { Source = CardPreview(card), Stretch = Stretch.Fill, IsHitTestVisible = false };
             view.Width = pose.Box.Width * sx;
             view.Height = pose.Box.Height * sy;
+            if(card.Art!=null)PresentArt(view,item);
             view.Opacity = pose.Opacity;
             Canvas.SetLeft(view, pose.Box.X * sx); Canvas.SetTop(view, pose.Box.Y * sy);
             view.Visibility = Visibility.Visible; view.IsHitTestVisible = !live;
@@ -118,6 +119,7 @@ internal sealed partial class EditorWindow
     private void CardToolbar(LayerClip item, Border view)
     {
         var card = item.Card!;
+        if(card.Art!=null){ArtToolbar(item,view);return;}
         var buttons = Rail(1);
         var toolbar = _toolbar = Tile(Chrome, 9);
         toolbar.Width = 146; toolbar.Height = 29; toolbar.Child = buttons;
@@ -128,23 +130,24 @@ internal sealed partial class EditorWindow
         toolbar.Tapped += (_, e) => e.Handled = true;
         _editPlane.Children.Add(toolbar);
         PlaceToolbar(view);
-        buttons.Children.Add(Glyph("\uE70F", "直接改字", () => EditOnCanvas(item, view), 11, 23, Sub));
-        buttons.Children.Add(ActionKey(Copy("B", 13, Text, 710), "加粗", () => Modify(item with { Card = card with { Bold = !card.Bold } }), 23, 22, card.Bold ? Well : Chrome, 5));
+        buttons.Children.Add(Glyph("\uE70F", Ui("直接改字"), () => EditOnCanvas(item, view), 11, 23, Sub));
+        buttons.Children.Add(ActionKey(Copy("B", 13, Text, 710), Ui("加粗"), () => Modify(item with { Card = card with { Bold = !card.Bold } }), 23, 22, card.Bold ? Well : Chrome, 5));
         Button type = null!;
-        type = Word("字体", "选择字体", () => FontMenu(type, item), 36, height: 22);
+        type = Word(Ui("字体"), Ui("选择字体"), () => FontMenu(type, item), 36, height: 22);
         buttons.Children.Add(type);
         var shade = Tile(card.Ink, 4); shade.Width = shade.Height = 12;
         Button hue = null!;
-        hue = ActionKey(shade, "文字颜色", () => ColorMenu(hue, color => Modify(item with { Card = card with { Ink = color } })), 23, 23);
+        hue = ActionKey(shade, Ui("文字颜色"), () => ColorMenu(hue, color => Modify(item with { Card = card with { Ink = color } })), 23, 23);
         buttons.Children.Add(hue);
-        buttons.Children.Add(Glyph(card.HideDetail ? "eyeOff" : "eye", "显示或隐藏说明", () => Modify(item with { Card = card with { HideDetail = !card.HideDetail } }), 14, 22, Sub));
+        buttons.Children.Add(Glyph(card.HideDetail ? "eyeOff" : "eye", Ui("显示或隐藏说明"), () => Modify(item with { Card = card with { HideDetail = !card.HideDetail } }), 14, 22, Sub));
     }
 
     private void EditOnCanvas(LayerClip item, Border view)
     {
+        if(item.Card?.Art!=null){_=Workshop(item.Card,item);return;}
         if (_cardEditing || _tab != Inspector.Motion || CurrentCard != item) return;
         _cardEditing = true;
-        var field = InlineText(item.Card!.Title, "步骤标题");
+        var field = InlineText(item.Card!.Title, Ui("步骤标题"));
         field.MaxLength = 64; field.Width = Math.Min(Math.Max(122, view.Width * .77), _canvas.Width);
         field.BorderBrush = ColorOf(Blue); field.BorderThickness = new Thickness(1);
         field.FontWeight = new Windows.UI.Text.FontWeight { Weight = 690 };
@@ -198,6 +201,8 @@ internal sealed partial class EditorWindow
             Canvas.SetLeft(view, Math.Clamp(left + dx, 0, Math.Max(0, _canvas.Width - view.Width)));
             Canvas.SetTop(view, Math.Clamp(top + dy, 0, Math.Max(0, _canvas.Height - view.Height)));
             PlaceToolbar(view);
+            if(item.Card?.Art!=null)foreach(var handle in _editPlane.Children)
+                if(handle!=_toolbar)handle.Visibility=Visibility.Collapsed;
             e.Handled = true;
         };
         view.PointerReleased += (_, e) =>

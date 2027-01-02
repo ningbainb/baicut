@@ -18,7 +18,7 @@ internal sealed partial class EditorWindow
             var path=AppStorage.RestorePath(item.Key);
             if(!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\",StringComparison.Ordinal) || !File.Exists(path))
             {
-                Notify("原项目已移动或暂不可用。请用「打开项目」重新选择。");return;
+                Notify(Ui("原项目已移动或暂不可用。请用「打开项目」重新选择。"));return;
             }
             if(!append && string.Equals(_project,path,StringComparison.OrdinalIgnoreCase)){CloseCatalog();return;}
             _=ImportMany([path],append,append);
@@ -34,30 +34,30 @@ internal sealed partial class EditorWindow
         if(selected.Length==1)
         {
             var item=selected[0];
-            yield return ("打开项目",()=>OpenLibraryEntry(item));
-            if(Ready)yield return ("追加到当前工程",()=>OpenLibraryEntry(item,true));
-            yield return ("在资源管理器中显示",()=>
+            yield return (Ui("打开项目"),()=>OpenLibraryEntry(item));
+            if(Ready)yield return (Ui("追加到当前工程"),()=>OpenLibraryEntry(item,true));
+            yield return (Ui("在资源管理器中显示"),()=>
             {
                 try
                 {
                     var dir=Path.GetDirectoryName(AppStorage.RestorePath(item.Key));
-                    if(string.IsNullOrEmpty(dir) || !Directory.Exists(dir))throw new DirectoryNotFoundException("项目所在目录不可用。");
+                    if(string.IsNullOrEmpty(dir) || !Directory.Exists(dir))throw new DirectoryNotFoundException(Ui("项目所在目录不可用。"));
                     Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});
                 }
                 catch(Exception e){Notify(e.Message);}
             });
         }
         bool star=!selected.All(i=>i.Star);
-        yield return (star?"加入收藏":"取消收藏",()=>ChangeCatalog(i=>i.Favorite(keys,star)));
+        yield return (star?Ui("加入收藏"):Ui("取消收藏"),()=>ChangeCatalog(i=>i.Favorite(keys,star)));
         foreach(var folder in _catalog.Groups)
-            yield return ("移到「"+folder.Name+"」",()=>ChangeCatalog(i=>i.File(keys,folder.Id)));
-        if(selected.Any(i=>i.Group!=null))yield return ("移出文件夹",()=>ChangeCatalog(i=>i.File(keys,null)));
-        if(_catalogSelection.Count>0)yield return ("取消选择",()=>{_catalogSelection.Clear();DrawCatalog();});
-        yield return ("从项目库移除…",()=>_=ConfirmRemoval($"从列表移除 {keys.Length} 个项目？",i=>i.Forget(keys)));
+            yield return (Ui("移到「")+folder.Name+"」",()=>ChangeCatalog(i=>i.File(keys,folder.Id)));
+        if(selected.Any(i=>i.Group!=null))yield return (Ui("移出文件夹"),()=>ChangeCatalog(i=>i.File(keys,null)));
+        if(_catalogSelection.Count>0)yield return (Ui("取消选择"),()=>{_catalogSelection.Clear();DrawCatalog();});
+        yield return (Ui("从项目库移除…"),()=>_=ConfirmRemoval(UiF($"从列表移除 {keys.Length} 个项目？"),i=>i.Forget(keys)));
     }
 
     private Task RemoveCatalogGroup(ProjectGroup g) =>
-        ConfirmRemoval("移除文件夹？项目会保留在「全部项目」。",i=>i.RemoveGroup(g.Id));
+        ConfirmRemoval(Ui("移除文件夹？项目会保留在「全部项目」。"),i=>i.RemoveGroup(g.Id));
 
     private async Task ConfirmRemoval(string title, Action<ProjectIndex> change)
     {
@@ -66,7 +66,7 @@ internal sealed partial class EditorWindow
         try
         {
             var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=title,
-                Content="只更新列表，磁盘上的工程和原片都会保留。",PrimaryButtonText="移除",CloseButtonText="取消"};
+                Content=Ui("只更新列表，磁盘上的工程和原片都会保留。"),PrimaryButtonText=Ui("移除"),CloseButtonText=Ui("取消")};
             if(await dialog.ShowAsync()==ContentDialogResult.Primary)ChangeCatalog(change);
         }
         finally { _dialog=false; }
@@ -82,7 +82,7 @@ internal sealed partial class EditorWindow
             var body=Rail(12,true);body.Width=340;
             var art=new Grid { Height=120 };
             body.Children.Add(art);
-            var title=new TextBox {Text=existing?.Name??"",PlaceholderText="文件夹名称",MaxLength=60};
+            var title=new TextBox {Text=existing?.Name??"",PlaceholderText=Ui("文件夹名称"),MaxLength=60};
             body.Children.Add(title);
             var colors=Matrix(Enumerable.Repeat(-1d,8).ToArray());
             var icons=Matrix(Enumerable.Repeat(-1d,8).ToArray());
@@ -98,19 +98,19 @@ internal sealed partial class EditorWindow
                     var dot=Tile(FolderTints[n].Main,13);
                     dot.Width=dot.Height=26;
                     if(n==tone) dot.Child=Symbol("\uE73E",13,0xFFFFFF);
-                    Put(colors,ActionKey(dot,"颜色 "+(i+1),()=>{tone=n;Refresh();},36,34),i);
+                    Put(colors,ActionKey(dot,Ui("颜色 ")+(i+1),()=>{tone=n;Refresh();},36,34),i);
                     Put(icons,ActionKey(Symbol(FolderIcons[n],17,n==badge ? Blue:Sub),
-                        "贴纸 "+(i+1),()=>{badge=n;Refresh();},35,34,n==badge ? Tint:Paper),i);
+                        Ui("贴纸 ")+(i+1),()=>{badge=n;Refresh();},35,34,n==badge ? Tint:Paper),i);
                 }
             }
             Refresh();
-            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=existing==null?"新建文件夹":"编辑文件夹",
-                Content=body,PrimaryButtonText=existing==null?"创建":"保存",CloseButtonText="取消",DefaultButton=ContentDialogButton.Primary};
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=existing==null?Ui("新建文件夹"):Ui("编辑文件夹"),
+                Content=body,PrimaryButtonText=existing==null?Ui("创建"):Ui("保存"),CloseButtonText=Ui("取消"),DefaultButton=ContentDialogButton.Primary};
             dialog.PrimaryButtonClick+=(_,e)=>
             {
-                if(string.IsNullOrWhiteSpace(title.Text)){error.Text="请填写文件夹名称。";e.Cancel=true;}
+                if(string.IsNullOrWhiteSpace(title.Text)){error.Text=Ui("请填写文件夹名称。");e.Cancel=true;}
                 else if(_catalog.Groups.Any(f=>f.Id!=existing?.Id && string.Equals(f.Name,title.Text.Trim(),StringComparison.OrdinalIgnoreCase)))
-                {error.Text="已有同名文件夹。";e.Cancel=true;}
+                {error.Text=Ui("已有同名文件夹。");e.Cancel=true;}
             };
             if(await dialog.ShowAsync()==ContentDialogResult.Primary)
             {
@@ -126,11 +126,11 @@ internal sealed partial class EditorWindow
         if(_dialog || _closed || _loading || _exportCancel!=null)return;
         if(inset && (!phone || !Ready || _take!=null || Working || _clipLocked ||
            Edit.Layers.Count>=2048 || Edit.Layers.Select(l=>l.MediaId).Distinct().Count()>=120))
-        {Notify("请先解锁画面轨，确认当前工程可继续添加画中画。");return;}
+        {Notify(Ui("请先解锁画面轨，确认当前工程可继续添加画中画。"));return;}
         var owner=_session;
         long at=_position;
         if(append && (_clipLocked || _cueLocked || Working))
-        { Notify("请先结束助手操作并解锁画面轨与字幕轨。"); return; }
+        { Notify(Ui("请先结束助手操作并解锁画面轨与字幕轨。")); return; }
         _dialog=true;
         PausePlayback();
         string? result=null;
@@ -149,20 +149,20 @@ internal sealed partial class EditorWindow
                 else selected=await picker.PickMultipleFilesAsync();
             }
             if(selected==null || selected.Count==0 || _closed)return;
-            if(selected.Count+(append?_assets.Count:0)>512){Notify("单个项目最多支持 512 个素材。");return;}
+            if(selected.Count+(append?_assets.Count:0)>512){Notify(Ui("单个项目最多支持 512 个素材。"));return;}
             phone|=selected.Any(NeedsLocalCopy);
             if(phone && selected.Any(f=>!Formats.Contains(Path.GetExtension(f.Name),StringComparer.OrdinalIgnoreCase)))
-            { Notify("手机导入只支持视频。请先把工程及相关素材复制到电脑。");return; }
+            { Notify(Ui("手机导入只支持视频。请先把工程及相关素材复制到电脑。"));return; }
             string[] paths=selected.Select(f=>phone?f.Name:f.Path).ToArray();
             var body=Rail(12,true); body.Width=380;
-            var title=new TextBox { Header="项目名称",Text=SafeName(Path.GetFileNameWithoutExtension(paths[0])),MaxLength=85 };
-            var target=Path.Combine(RecorderSettings.DefaultFolder(),"项目");
+            var title=new TextBox { Header=Ui("项目名称"),Text=SafeName(Path.GetFileNameWithoutExtension(paths[0])),MaxLength=85 };
+            var target=Path.Combine(RecorderSettings.DefaultFolder(),Ui("项目"));
             var place=Copy(target,11.5,Sub);
-            var summary=Copy(paths.Length==1 ? Path.GetFileName(paths[0]) : $"已选 {paths.Length} 个视频",12,Sub);
-            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=phone?"从手机复制视频":"新建项目",Content=body,
-                PrimaryButtonText=inset?"复制为画中画":phone?(append?"复制并追加":"复制并打开"):"创建",CloseButtonText="取消"};
+            var summary=Copy(paths.Length==1 ? Path.GetFileName(paths[0]) : UiF($"已选 {paths.Length} 个视频"),12,Sub);
+            var dialog=new ContentDialog {XamlRoot=_root.XamlRoot,Title=phone?Ui("从手机复制视频"):Ui("新建项目"),Content=body,
+                PrimaryButtonText=inset?Ui("复制为画中画"):phone?(append?Ui("复制并追加"):Ui("复制并打开")):Ui("创建"),CloseButtonText=Ui("取消")};
             body.Children.Add(title);body.Children.Add(summary);body.Children.Add(Line());
-            body.Children.Add(Word("选择存放位置","创建全新的项目文件夹",async ()=>
+            body.Children.Add(Word(Ui("选择存放位置"),Ui("创建全新的项目文件夹"),async ()=>
             {
                 try
                 {
@@ -170,20 +170,20 @@ internal sealed partial class EditorWindow
                     WinRT.Interop.InitializeWithWindow.Initialize(choose,_hwnd); choose.FileTypeFilter.Add("*");
                     var chosen=await choose.PickSingleFolderAsync();
                     if(chosen==null)return;
-                    if(!Path.IsPathFullyQualified(chosen.Path)){summary.Text="请在电脑上选择存放项目的文件夹。";return;}
+                    if(!Path.IsPathFullyQualified(chosen.Path)){summary.Text=Ui("请在电脑上选择存放项目的文件夹。");return;}
                     target=chosen.Path;place.Text=target;
                 }
                 catch(Exception ex) {summary.Text=ex.Message;}
             },0,"\uE8B7",fill:Paper));
             body.Children.Add(place);
             body.Children.Add(Tip(phone
-                ? "仅复制所选视频，保留手机原片。完成前请保持连接并解锁手机。"+(inset?"在播放头处添加画中画，默认静音，可手动打开或用原声对齐。":append?"复制后会追加到当前时间线。":"")
-                : "将视频、指针轨迹和关联分轨复制到独立文件夹，原始素材会保留。"));
+                ? Ui("仅复制所选视频，保留手机原片。完成前请保持连接并解锁手机。")+(inset?Ui("在播放头处添加画中画，默认静音，可手动打开或用原声对齐。"):append?Ui("复制后会追加到当前时间线。"):"")
+                : Ui("将视频、指针轨迹和关联分轨复制到独立文件夹，原始素材会保留。")));
             if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
-            var status=Copy(phone?"正在复制所选视频，请保持连接…":"正在读取视频…",13);
+            var status=Copy(phone?Ui("正在复制所选视频，请保持连接…"):Ui("正在读取视频…"),13);
             var progress=new ProgressBar {Minimum=0,Maximum=1,Height=5,IsIndeterminate=phone};
             var busy=Rail(14,true);busy.Children.Add(status);busy.Children.Add(progress);
-            var copying=new ContentDialog {Title="正在创建项目",XamlRoot=_root.XamlRoot,Content=busy,CloseButtonText="取消"};
+            var copying=new ContentDialog {Title=Ui("正在创建项目"),XamlRoot=_root.XamlRoot,Content=busy,CloseButtonText=Ui("取消")};
             using var cancel=_exportCancel=new CancellationTokenSource();
             copying.CloseButtonClick+=(_,_)=>cancel.Cancel();
             var showing=copying.ShowAsync();
@@ -194,7 +194,7 @@ internal sealed partial class EditorWindow
                 {
                     progress.IsIndeterminate=false;
                     progress.Value=v;
-                    status.Text=phone?$"已复制    {Math.Round(v*paths.Length)} / {paths.Length}":$"复制素材    {v:P0}";
+                    status.Text=phone?UiF($"已复制    {Math.Round(v*paths.Length)} / {paths.Length}"):UiF($"复制素材    {v:P0}");
                 });
                 (string Manifest,long Length) output;
                 if(phone)
@@ -218,19 +218,19 @@ internal sealed partial class EditorWindow
             }
             finally {copying.Hide();await showing;}
         }
-        catch(OperationCanceledException){Notify("已取消创建。");}
-        catch(Exception e){Notify("创建项目时遇到问题。"+e.Message);}
+        catch(OperationCanceledException){Notify(Ui("已取消创建。"));}
+        catch(Exception e){Notify(Ui("创建项目时遇到问题。")+e.Message);}
         finally{_dialog=false;_exportCancel=null;}
         if(result==null || _closed)return;
         if(!inset){await ImportMany([result],append,appendProject:append);return;}
-        if(!Ready || _session!=owner || _clipLocked || Working){Notify("工程已变化。手机副本已保存在项目库。");return;}
+        if(!Ready || _session!=owner || _clipLocked || Working){Notify(Ui("工程已变化。手机副本已保存在项目库。"));return;}
         _dialog=true;
         try
         {
             await AddLayer(result,LayerType.Video,at,muted:true);
-            Notify("已添加静音画中画。右键视频可按声音对齐。");
+            Notify(Ui("已添加静音画中画。右键视频可按声音对齐。"));
         }
-        catch(Exception e){Notify("视频副本已保存。添加画中画失败。"+e.Message);}
+        catch(Exception e){Notify(Ui("视频副本已保存。添加画中画失败。")+e.Message);}
         finally{_dialog=false;}
     }
 

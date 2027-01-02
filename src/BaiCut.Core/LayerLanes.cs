@@ -45,7 +45,7 @@ public sealed class LayerLanes
                run.Animation==null && next.Animation==null && run.Start+length==next.Start &&
                (run.Kind==LayerType.Photo || run.Offset+length==next.Offset) && run.Volume==next.Volume &&
                run.Scale==next.Scale && run.Top==next.Top && run.Left==next.Left && run.Opacity==next.Opacity &&
-               run.Framing==next.Framing && run.Portrait==next.Portrait)
+               run.Rotation==next.Rotation && run.Framing==next.Framing && run.Portrait==next.Portrait)
             {
                 length+=next.Length;
                 continue;

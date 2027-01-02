@@ -105,7 +105,7 @@ internal sealed partial class FirstLaunchIntroduction : Window
             Content = scene.View, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             UseSystemFocusVisuals = false
         };
-        AutomationProperties.SetName(skip, "baicut 开场，点按或按 Esc 跳过");
+        AutomationProperties.SetName(skip, Ui("baicut 开场，点按或按 Esc 跳过"));
         skip.Click += (_, _) => Finish();
         skip.PreviewKeyDown += (_, e) =>
         {

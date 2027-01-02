@@ -1,0 +1,146 @@
+{
+  "version": "0.1.0-alpha.35",
+  "date": "2027-01-02",
+  "os": "Windows 11 x64",
+  "cpu": "AMD Ryzen 7 6800H",
+  "adapter": "AMD Radeon(TM) Graphics",
+  "scope": "Local synthetic media, one run per configuration. Intervals are application submissions. No cold random seek latency, real devices or external GPU in this run.",
+  "screen": {
+    "probe": {
+      "capture": {
+        "adapter": "AMD Radeon(TM) Graphics",
+        "width": 1920,
+        "height": 1080,
+        "framesReceived": 1798,
+        "samplesSubmitted": 1798,
+        "poolDrops": 0,
+        "queueDrops": 0,
+        "timestampRejects": 0,
+        "intervalP95Ms": 16.696,
+        "intervalP99Ms": 16.699,
+        "longestIntervalMs": 16.703
+      },
+      "displayHz": 120,
+      "sourcePresents": 1850,
+      "wallSeconds": 31.122,
+      "processCpuPercent": 0.97,
+      "peakWorkingSetMiB": 186.7
+    },
+    "decodedFrames": 1798,
+    "codec": "h264",
+    "targetFps": 60,
+    "bitrateMbps": 23.98,
+    "markerTravelPixels": 61,
+    "framesWithoutMarker": 0,
+    "durationSeconds": 30,
+    "decodedFps": 59.93,
+    "fileBytes": 89929273
+  },
+  "proRes422": {
+    "codec": "ProRes 422",
+    "width": 1920,
+    "height": 1080,
+    "audio": true,
+    "received": 151,
+    "submitted": 151,
+    "dropped": 0,
+    "poolDrops": 0,
+    "queueDrops": 0,
+    "maxBuffered": 1,
+    "captureSeconds": 5.025301,
+    "maxArrivalGapMs": 34.85,
+    "maxSourceGapMs": 41.73,
+    "maxConvertMs": 2.71,
+    "maxWriteMs": 13.67,
+    "averageCpu": 5.041,
+    "peakWorkingMiB": 347.16,
+    "peakPrivateMiB": 306.87
+  },
+  "playback": {
+    "source": "H.264 3840x2160 60 fps, 1800s, synthetic moving cursor and picture in picture",
+    "durationMs": 45082.84,
+    "present": {
+      "count": 2706,
+      "gaps": 0,
+      "repeats": 0,
+      "p95": 17.03,
+      "p99": 17.17,
+      "max": 27.31,
+      "over50": 0
+    },
+    "cameraFps": 30.05,
+    "cameraMaxIntervalMs": 42.45,
+    "cpuPercent": 3.61,
+    "memory": [
+      {
+        "elapsedSeconds": 10,
+        "workingSetMiB": 475,
+        "privateMiB": 428,
+        "managedMiB": 12,
+        "peakWorkingSetMiB": 627
+      },
+      {
+        "elapsedSeconds": 20,
+        "workingSetMiB": 476,
+        "privateMiB": 430,
+        "managedMiB": 13,
+        "peakWorkingSetMiB": 627
+      },
+      {
+        "elapsedSeconds": 30,
+        "workingSetMiB": 468,
+        "privateMiB": 420,
+        "managedMiB": 14,
+        "peakWorkingSetMiB": 627
+      },
+      {
+        "elapsedSeconds": 40,
+        "workingSetMiB": 470,
+        "privateMiB": 422,
+        "managedMiB": 15,
+        "peakWorkingSetMiB": 627
+      },
+      {
+        "elapsedSeconds": 45,
+        "workingSetMiB": 470,
+        "privateMiB": 421,
+        "managedMiB": 15,
+        "peakWorkingSetMiB": 627
+      }
+    ]
+  },
+  "export": {
+    "project": "10s, 2160x3840 H.264 30 fps, AAC, rotation, inset, captions, titles, adaptive gain, 0 of 3 segments reused",
+    "runs": [
+      {
+        "revision": "base",
+        "elapsedMs": 10523,
+        "processCpuMs": 5203,
+        "peakWorkingSetMiB": 1168,
+        "peakPagedMemoryMiB": 1155
+      },
+      {
+        "revision": "batch",
+        "elapsedMs": 8132,
+        "processCpuMs": 4781,
+        "peakWorkingSetMiB": 1154,
+        "peakPagedMemoryMiB": 1173
+      },
+      {
+        "revision": "direct",
+        "elapsedMs": 8068,
+        "processCpuMs": 4188,
+        "peakWorkingSetMiB": 1123,
+        "peakPagedMemoryMiB": 1145
+      }
+    ],
+    "comparison": {
+      "pair": [
+        "base",
+        "direct"
+      ],
+      "decodedFrames": 300,
+      "perFrameMinimumSsim": 1
+    }
+  }
+}

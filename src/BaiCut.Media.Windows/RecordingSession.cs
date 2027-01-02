@@ -31,6 +31,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
     public void HideDesktop(DesktopParts flags)=>Volatile.Read(ref _mask)?.Change(flags);
     private SessionAudio? _audio;
     public string? GraphicsAdapter {get;private set;}
+    private readonly bool _pro=options.Codec==CaptureCodec.ProRes422;
     private readonly bool _hevc=options.Codec==CaptureCodec.Hevc;
     internal int EarlyMisses, Polls, PolledFrames, LatePolls;
     internal FrameGapLog Gaps { get; }=new(options.GapHistory,options.GapThreshold);
@@ -93,9 +94,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         string directory = Path.GetFullPath(options.Directory);
         Directory.CreateDirectory(directory);
         string name = $"BaiCut {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
-        string partial = Path.Combine(directory, $".{name}-{Guid.NewGuid():N}.partial.mp4");
-        if (Stopping) throw new OperationCanceledException();
         var encoding=CaptureEncoding.Plan(options.Codec,target.IsDisplay,options.CompactWindow);
+        string partial=Path.Combine(directory,$".{name}-{Guid.NewGuid():N}.partial"+encoding.Extension);
+        if (Stopping) throw new OperationCanceledException();
         int reserve=RecordingBudget.ReserveMiB(encoding.Bitrate((uint)size.Width,(uint)size.Height,(uint)options.Fps));
         CheckSpace(directory,reserve+4);
         var previousPriority = Thread.CurrentThread.Priority;
@@ -117,7 +118,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             using var audio = new SessionAudio(_clock, options, Warn, target.ProcessId);
             Volatile.Write(ref _audio,audio);
             var surface=options.SyntheticDesktop ?? (target.IsDisplay?new DesktopSurfaces(target.Monitor):null);
-            using var mask=surface==null?null:new DesktopMask(surface,new(initial.Width,initial.Height),size,options.Crop,device,context,Warn,Stop);
+            using var mask=surface==null?null:new DesktopMask(surface,new(initial.Width,initial.Height),size,options.Crop,device,context,Warn,Stop,_pro);
             mask?.Prepare(options.Hidden);
             Volatile.Write(ref _mask,mask);
             using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(
@@ -153,7 +154,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             for (int index = 0; ; index++)
             {
                 string filename = index == 0 ? name : $"{name} ({index})";
-                string path = Path.Combine(output, filename + ".mp4");
+                string path = Path.Combine(output, filename + encoding.Extension);
                 if(index>9999)throw new IOException("同名录制太多，请修改文件名。");
                 try
                 {
@@ -195,7 +196,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         }
     }
 
-    private static void CheckSpace(string directory, int megabytes)
+    internal static void CheckSpace(string directory, int megabytes)
     {
         string? root = Path.GetPathRoot(directory);
         if (root is null || root.StartsWith(@"\\", StringComparison.Ordinal)) return;
@@ -381,7 +382,7 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
         private Nv12Converter? _converter;
         private bool _finished;
         private readonly RecordingBudget _budget=RecordingBudget.For(canvas.Width,canvas.Height);
-        public readonly BlockingCollection<IMFSample> Ready = new(RecordingBudget.For(canvas.Width,canvas.Height).Queue);
+        public readonly BlockingCollection<IMFSample> Ready = new(owner._pro?3:RecordingBudget.For(canvas.Width,canvas.Height).Queue);
         private bool Offer(IMFSample frame)
         {
             if(!Ready.TryAdd(frame))return false;
@@ -511,9 +512,9 @@ public sealed class RecordingSession(RecordingTarget target, RecordingOptions op
             try
             {
                 using var texture = CaptureInterop.GetTexture(frame.Surface);
-                _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop);
+                _converter ??= new Nv12Converter(device, context, (uint)_size.Width, (uint)_size.Height, (uint)fps, canvas, crop,owner._pro?ColorSpaceType.RgbFullG22NoneP709:null);
                 long c0 = Stopwatch.GetTimestamp();
-                _converter.Convert(texture, sample,plan);
+                _converter.Convert(texture,sample,plan,owner._pro&&crop==null);
                 long cdt = Stopwatch.GetTimestamp() - c0;
                 if (cdt > MaxConvertTicks) MaxConvertTicks = cdt;
                 if(cdt>Stopwatch.Frequency/fps) SlowConversions++;

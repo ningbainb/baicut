@@ -14,14 +14,14 @@ internal sealed partial class EditorWindow
     {
         var row=Matrix([-1,-1,-1]);
         row.ColumnSpacing=3;
-        string[] labels=["原背景","AI 抠图","背景虚化"];
+        string[] labels=[Ui("原背景"),Ui("AI 抠图"),Ui("背景虚化")];
         for(int i=0;i<labels.Length;i++)
         {
             var mode=(PortraitBackground)i;
             bool on=mode==current;
             var key=ActionKey(Copy(labels[i],12,on?Blue:Text,on?(ushort)640:(ushort)500),
-                "人像背景 · "+labels[i],()=>{if(!on)select(mode);},0,32,on?Tint:Well,8);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(key,on?"已选择":"未选择");
+                Ui("人像背景 · ")+labels[i],()=>{if(!on)select(mode);},0,32,on?Tint:Well,8);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(key,on?Ui("已选择"):Ui("未选择"));
             Put(row,key,i);
         }
         return row;

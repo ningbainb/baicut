@@ -46,7 +46,7 @@ internal sealed partial class EditorWindow
         { Point(0); Point(draft.Duration-1); }
         if(high<0) return;
         _reviewSpan=(low,high);
-        _reviewLabel.Text="正在查看   " + Stamp(low,true) + (high-low>900 ? "  –  " + Stamp(high,true) : "");
+        _reviewLabel.Text=Ui("正在查看   ") + Stamp(low,true) + (high-low>900 ? "  –  " + Stamp(high,true) : "");
         _reviewLabel.Visibility=Visibility.Visible;
         DrawReviewSpan();
     }

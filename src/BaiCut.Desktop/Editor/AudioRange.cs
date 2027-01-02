@@ -20,7 +20,7 @@ internal sealed partial class EditorWindow
         if(entry.Value==null)return;
         long duration=entry.Value.Duration, start=Math.Clamp(_position,0,Edit.Duration-1);
         long minimum=Math.Min(duration,3000);
-        if(duration<1 || Edit.Duration-start<minimum) { Notify("请将播放头移到音频起点。");return; }
+        if(duration<1 || Edit.Duration-start<minimum) { Notify(Ui("请将播放头移到音频起点。"));return; }
         PausePlayback();
         InteractionAudio.StopAudition();
         _dialog=true;
@@ -55,19 +55,19 @@ internal sealed partial class EditorWindow
             var seek=Copy("",11.5,Text,620);
             var actions=Matrix([94,10,-1,90]);
             Button play=null!;
-            play=Word("试听","播放或暂停所选音频",Toggle,94,fill:Tint);
+            play=Word(Ui("试听"),Ui("播放或暂停所选音频"),Toggle,94,fill:Tint);
             Put(actions,play);Put(actions,seek,2);
-            Put(actions,Word("重新选择","从音频开头重新选段",()=>{ Pause(); a=0;b=Math.Min(duration,Edit.Duration-start);Set(0); },90,fill:Well),3);
+            Put(actions,Word(Ui("重新选择"),Ui("从音频开头重新选段"),()=>{ Pause(); a=0;b=Math.Min(duration,Edit.Duration-start);Set(0); },90,fill:Well),3);
             body.Children.Add(wave);body.Children.Add(time);body.Children.Add(actions);
-            body.Children.Add(Tip("拖动两端选段，点击波形定位。试听暂停后可从原处继续。选段将加入播放头所在位置。"));
-            var dialog=new ContentDialog {Title="音频选段",XamlRoot=_root.XamlRoot,Content=body,
-                PrimaryButtonText="加入时间线",CloseButtonText="取消"};
+            body.Children.Add(Tip(Ui("拖动两端选段，点击波形定位。试听暂停后可从原处继续。选段将加入播放头所在位置。")));
+            var dialog=new ContentDialog {Title=Ui("音频选段"),XamlRoot=_root.XamlRoot,Content=body,
+                PrimaryButtonText=Ui("加入时间线"),CloseButtonText=Ui("取消")};
             void Display()
             {
                 Canvas.SetLeft(head,XPos(a)-4); Canvas.SetLeft(tail,XPos(b)-5);
                 Canvas.SetLeft(region,XPos(a)); region.Width=Math.Max(1,XPos(b)-XPos(a));
                 Canvas.SetLeft(cursor,XPos(now));
-                time.Text=$"{Stamp(a,true)}   –   {Stamp(b,true)}        选中 {Stamp(b-a,true)}";
+                time.Text=UiF($"{Stamp(a,true)}   –   {Stamp(b,true)}        选中 {Stamp(b-a,true)}");
                 seek.Text=Stamp(now,true)+"  /  "+Stamp(duration,true);
             }
             void Set(long ticks)
@@ -79,13 +79,13 @@ internal sealed partial class EditorWindow
             void Pause()
             {
                 timer.Stop(); player.Pause();
-                play.Content=Copy("试听",12.5,Blue,580);
+                play.Content=Copy(Ui("试听"),12.5,Blue,580);
             }
             void Toggle()
             {
                 if(timer.IsRunning) { Pause(); return; }
                 if(now<a || now>=b-900) Set(a);
-                player.Play();timer.Start();play.Content=Copy("暂停",12.5,Blue,580);
+                player.Play();timer.Start();play.Content=Copy(Ui("暂停"),12.5,Blue,580);
             }
             timer.Tick+=(_,_)=>{
                 now=Math.Clamp(EditSession.Ticks(player.PlaybackSession.Position),a,b);
@@ -109,7 +109,7 @@ internal sealed partial class EditorWindow
                 }
                 else now=Math.Clamp(t,a,b);
                 dialog.IsPrimaryButtonEnabled=b-a<=room;
-                dialog.PrimaryButtonText=b-a<=room ? "加入时间线" : "选段超过剩余时长";
+                dialog.PrimaryButtonText=b-a<=room ? Ui("加入时间线") : Ui("选段超过剩余时长");
                 Display();
             }
             wave.PointerPressed+=(_,e)=>{
@@ -155,7 +155,7 @@ internal sealed partial class EditorWindow
                     }
                     line.Points=points;
                 }
-                catch (Exception) { if(!stop.IsCancellationRequested) time.Text="无法读取波形，仍可选段。"; }
+                catch (Exception) { if(!stop.IsCancellationRequested) time.Text=Ui("无法读取波形，仍可选段。"); }
             }
             Display(); _=LoadPeaks();
             var result=await dialog.ShowAsync();
@@ -164,7 +164,7 @@ internal sealed partial class EditorWindow
             var layer=new LayerClip(Guid.NewGuid(),entry.Value.Kind,start,b-a,a,.75){SharedSource=entry.Key};
             if(_session!.SetLayer(layer)){_chosenLayer=layer.Id;_tab=Inspector.Layers;Changed(start);}
         }
-        catch(Exception ex){Notify("无法添加音频。"+ex.Message);}
+        catch(Exception ex){Notify(Ui("无法添加音频。")+ex.Message);}
         finally {stop.Cancel();timer.Stop();_dialog=false;}
     }
 }

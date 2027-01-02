@@ -1,12 +1,15 @@
 namespace BaiCut.Core;
 
-public enum KeyboardActivity { Copy = 1, Cut = 2, Paste = 3, Undo = 4, Redo = 5, SelectAll = 6, Find = 7, Save = 8 }
+public enum KeyboardActivity { Copy = 1, Cut = 2, Paste = 3, Undo = 4, Redo = 5, SelectAll = 6, Find = 7, Save = 8, Typing = 9 }
 public readonly record struct KeyboardEvent(long Tick, KeyboardActivity Activity);
 public readonly record struct KeyboardHintLook(bool Enabled = false, int Scale = 100, int Opacity = 100, int BackgroundOpacity = 81)
 {
     // Null follows the original sidecars. An empty list deliberately suppresses every hint.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<KeyboardWindow>? Edits { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EnglishTyping {get;init;}
 
     public KeyboardHintLook Slice(params (long Begin, long End)[] spans)
     {
@@ -20,7 +23,7 @@ public readonly record struct KeyboardHintLook(bool Enabled = false, int Scale =
             {
                 if (hint.Start >= end) break;
                 long a = Math.Max(hint.Start, begin), b = Math.Min(hint.End, end);
-                if (a < b) output.Add(new(cursor + (a - begin), cursor + (b - begin), hint.Activity));
+                if (a < b) output.Add(hint with{Start=cursor+a-begin,End=cursor+b-begin});
             }
             cursor += end - begin;
         }
@@ -42,12 +45,21 @@ public readonly record struct KeyboardHintLook(bool Enabled = false, int Scale =
         }
     }
 }
-public readonly record struct KeyboardWindow(long Start, long End, KeyboardActivity Activity);
-public readonly record struct ActiveKeyboardHint(KeyboardActivity Activity, string ModifierText, string KeyText, double Visibility);
+public readonly record struct KeyboardWindow(long Start, long End, KeyboardActivity Activity)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Muted {get;init;}
+}
+public readonly record struct ActiveKeyboardHint(KeyboardActivity Activity, string ModifierText, string KeyText, double Visibility)
+{
+    public int TypingPose {get;init;}
+}
 
 /// <summary>
 /// Faithful pure-C# port of DogSC KeyboardHints.swift.
-/// Never stores characters, typed text, or passwords — only anonymous modifier shortcuts.
+/// Never stores characters, typed text, or passwords — only anonymous input activity and modifier shortcuts.
 /// </summary>
 public static class KeyboardHintTrack
 {
@@ -65,6 +77,7 @@ public static class KeyboardHintTrack
         KeyboardActivity.SelectAll => ("Ctrl", "A"),
         KeyboardActivity.Find => ("Ctrl", "F"),
         KeyboardActivity.Save => ("Ctrl", "S"),
+        KeyboardActivity.Typing => ("正在输入", ""),
         _ => ("Ctrl", "")
     };
 
@@ -93,14 +106,20 @@ public static class KeyboardHintTrack
     public static List<KeyboardWindow> BuildWindows(IReadOnlyList<KeyboardEvent> events, long duration)
     {
         var windows = new List<KeyboardWindow>();
+        long prior=0;
         if (duration <= 0 || events.Count == 0) return windows;
         foreach (var ev in events)
         {
             if (ev.Tick < 0 || ev.Tick >= duration) continue;
-            long end = Math.Min(duration, ev.Tick + HoldTicks);
+            long end = Math.Min(duration,ev.Tick+(ev.Activity==KeyboardActivity.Typing?112500:HoldTicks));
+            long gap=ev.Tick-prior;prior=ev.Tick;
             if (windows.Count > 0)
             {
                 var prev = windows[^1];
+                if (prev.Activity==KeyboardActivity.Typing&&ev.Activity==prev.Activity&&gap<=162000)
+                {
+                    windows[^1]=prev with{End=Math.Max(prev.End,end)};continue;
+                }
                 if (ev.Tick <= prev.Start)
                 {
                     windows[^1] = new KeyboardWindow(prev.Start, Math.Max(prev.End, end), ev.Activity);
@@ -123,15 +142,27 @@ public static class KeyboardHintTrack
             if (windows[mid].Start <= tick) lo = mid + 1; else hi = mid;
         }
         if (lo == 0) return null;
-        var win = windows[lo - 1];
-        if (tick >= win.End) return null;
+        return Evaluate(windows[lo-1],tick);
+    }
+
+    public static ActiveKeyboardHint? Evaluate(KeyboardWindow win,long tick)
+    {
+        if(win.Hidden||tick<win.Start||tick>=win.End)return null;
         double span = win.End - win.Start;
         double enter = (tick - win.Start) / Math.Min(EnterTicks, span * 0.62);
         double leave = (win.End - tick) / Math.Min(LeaveTicks, span * 0.32);
         double eased = Math.Min(EaseOutCubic(enter), 1.0 - EaseOutCubic(1.0 - leave));
         if (eased <= 0.005) return null;
         var (mods, key) = Labels(win.Activity);
-        return new ActiveKeyboardHint(win.Activity, mods, key, Math.Clamp(eased, 0, 1));
+        return new ActiveKeyboardHint(win.Activity,mods,key,Math.Clamp(eased,0,1)){TypingPose=win.Activity==KeyboardActivity.Typing?(int)((tick-win.Start)/3000%30):0};
+    }
+
+    public static FrameRect Placement(CaptureSize canvas,int width,int height,double visibility)
+    {
+        double offset=1-Math.Clamp(visibility,0,1),scale=1-.06*offset;
+        int x=(int)Math.Round(canvas.Width*.96-width+offset*(.44*height+width*.03));
+        int y=(int)Math.Round(canvas.Height*.05+offset*.03*height);
+        return new(Math.Max(0,x),y,Math.Max(1,(int)Math.Round(width*scale)),Math.Max(1,(int)Math.Round(height*scale)));
     }
 
     private static double EaseOutCubic(double t)

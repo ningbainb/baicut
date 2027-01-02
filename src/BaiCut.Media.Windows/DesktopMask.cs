@@ -26,6 +26,7 @@ internal sealed class DesktopMask : IDisposable
     private readonly ID3D11DeviceContext _context;
     private readonly Action<string> _warn;
     private readonly Action _stop;
+    private readonly bool _rgb;
     private readonly AutoResetEvent _wake=new(false);
     private readonly Lock _control=new();
     private volatile bool _done;
@@ -37,9 +38,9 @@ internal sealed class DesktopMask : IDisposable
     private readonly TaskCompletionSource _ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal DesktopMask(IDesktopSurfaces source,CaptureSize screen,CaptureSize output,FrameRect? crop,
-        ID3D11Device device,ID3D11DeviceContext context,Action<string> warn,Action stop)
+        ID3D11Device device,ID3D11DeviceContext context,Action<string> warn,Action stop,bool rgb=false)
     {
-        _source=source;_screen=screen;_output=output;_crop=crop;
+        _rgb=rgb;_source=source;_screen=screen;_output=output;_crop=crop;
         _device=device;_context=context;_warn=warn;_stop=stop;
     }
 
@@ -106,6 +107,16 @@ internal sealed class DesktopMask : IDisposable
                         SampleDescription=new SampleDescription(1,0),Usage=ResourceUsage.Default,BindFlags=BindFlags.None
                     });
                     _context.UpdateSubresource<byte>(bytes.AsSpan(),_texture,0,(uint)_output.Width,0);
+                    if(_rgb)
+                    {
+                        using var yuv=_texture;
+                        var desc=yuv.Description;
+                        desc.Format=Format.B8G8R8A8_UNorm;desc.BindFlags=BindFlags.RenderTarget;
+                        _texture=_device.CreateTexture2D(desc);
+                        using var converter=new Nv12Converter(_device,_context,desc.Width,desc.Height,30,
+                            decode:ColorSpaceType.YcbcrStudioG22LeftP709);
+                        converter.Convert(yuv,_texture);
+                    }
                 }
                 next.Clear();
                 _source.Read(next);

@@ -25,7 +25,12 @@ internal static class HardwareVideo
         bool audio, bool strict, CaptureEncoding encoding, Func<IMFVideoSampleAllocatorEx, Action<IMFSample>, Action<IMFSample>?, T> pump, bool export = false, Action<string>? describeEncoder = null)
     {
         MFStartup().CheckError();
-        try { return RecordCore(device, width, height, fps, destination, audio, strict, encoding, pump, export, describeEncoder); }
+        try
+        {
+            if(encoding.Codec==CaptureCodec.ProRes422)
+                return ProductionCapture.Write(device,width,height,fps,destination,audio,pump);
+            return RecordCore(device,width,height,fps,destination,audio,strict,encoding,pump,export,describeEncoder);
+        }
         finally { MFShutdown().CheckError(); }
     }
 
@@ -45,7 +50,7 @@ internal static class HardwareVideo
         SetVideoType(output,hevc?VideoFormatGuids.Hevc:VideoFormatGuids.H264,width,height,fps);
         // eAVEncH265VProfile_Main_420_8 / eAVEncH264VProfile_High
         output.Set(Keys.Mpeg2Profile,hevc?1u:100u).CheckError();
-        uint bitrate = export ? (uint)Math.Clamp((long)width * height * fps / 9, 1_500_000L, 56_000_000L)
+        uint bitrate = export ? RenderSlice.Bitrate(width,height,fps)
             : encoding.Bitrate(width,height,fps);
         output.Set(Keys.AvgBitrate,bitrate).CheckError();
         using var input = MFCreateMediaType();
@@ -135,7 +140,7 @@ internal static class HardwareVideo
         return "Windows 编码";
     }
 
-    private static void SetVideoType(IMFMediaType type, Guid subtype, uint width, uint height, uint fps)
+    internal static void SetVideoType(IMFMediaType type, Guid subtype, uint width, uint height, uint fps)
     {
         type.Set(Keys.MajorType, MediaTypeGuids.Video).CheckError();
         type.Set(Keys.Subtype, subtype).CheckError();

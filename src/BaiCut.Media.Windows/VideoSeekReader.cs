@@ -9,8 +9,8 @@ using Keys = Vortice.MediaFoundation.MediaTypeAttributeKeys;
 namespace BaiCut.Media.Windows;
 
 // Optional fast path for exact seeks into long GOP AVC and HEVC. Simple local MP4s use
-// validated sample tables. MF handles other layouts and ranges. No FFmpeg file,
-// URL, network or device entry point is linked into the companion library.
+// validated sample tables. MF handles other layouts and ranges. The separate MOV
+// writer only opens local capture outputs. No network or device protocols.
 internal sealed class VideoSeekReader : IOriginalRangeReader
 {
     private const string Library="BaiCut.Avc.dll";

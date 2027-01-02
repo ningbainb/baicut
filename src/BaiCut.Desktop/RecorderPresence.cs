@@ -42,7 +42,7 @@ internal sealed partial class RecorderWindow
         {
             helper.Suspend();
             _promptBlocked=true;
-            DispatcherQueue.TryEnqueue(()=>{if(InCapture && _promptBlocked)Toast("提词器已隐藏，无法确认排除捕获");});
+            DispatcherQueue.TryEnqueue(()=>{if(InCapture && _promptBlocked)Toast(Ui("提词器已隐藏，无法确认排除捕获"));});
         }
         bool minimized=Native.IsIconic(_hwnd);
         bool hidden=!Native.IsWindowVisible(_hwnd);

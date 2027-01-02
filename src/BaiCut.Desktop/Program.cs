@@ -11,6 +11,7 @@ internal static class Program
     internal static bool Editing { get; private set; }
     internal static bool UpdateProbe { get; private set; }
     internal static int StudioMode { get; private set; }
+    internal static Guid? ControlSession {get;private set;}
     internal static string? EditorPath { get; private set; }
     internal static string? EditorCheck { get; private set; }
     internal static uint FixturePid { get; private set; }
@@ -40,6 +41,9 @@ internal static class Program
             args = ["--editor", Path.Combine(Path.GetFullPath(dropped), "project.json")];
         if (args is ["--editor",var folder] && folder.EndsWith(".dogscproject", StringComparison.OrdinalIgnoreCase) && Directory.Exists(folder))
             args = ["--editor", Path.Combine(Path.GetFullPath(folder), "project.json")];
+        if(args is ["--baicut-mcp"])return Intelligence.EditorBridge.Launcher(Environment.ProcessPath!).GetAwaiter().GetResult();
+        if(args is ["--agent-window",var session]&&Guid.TryParseExact(session,"N",out var control))
+        {Editing=true;ControlSession=control;}
         if (args is ["--baicut-mcp", var channel]) return Intelligence.EditorBridge.Stdio(channel).GetAwaiter().GetResult();
         if (args is ["--baicut-inference"]) return Intelligence.LocalLanguageModel.Worker().GetAwaiter().GetResult();
         if (args.Length == 0 && BaiCut.Media.Windows.AppStorage.Portable &&
@@ -140,7 +144,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(Inspect, "failure.txt"), error.ToString());
             return;
         }
-        MessageBox(0, $"无法继续运行 BaiCut。\n{error.Message}\n错误码 0x{error.HResult:X8}", "BaiCut", 0x10);
+        MessageBox(0, UiF($"无法继续运行 BaiCut。\n{error.Message}\n错误码 0x{error.HResult:X8}"), "BaiCut", 0x10);
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -167,7 +171,7 @@ public sealed partial class RecorderApp : Application
 
     private void OpenEditor(string? path)
     {
-        var editor = new EditorWindow();
+        var editor = UiText.CreateEditor();
         editor.ShowEditor(path);
         _editor = editor;
     }
@@ -177,6 +181,7 @@ public sealed partial class RecorderApp : Application
         try
         {
             Program.Trace("Launch");
+            UiText.Reload();
             if (Program.Editing)
             {
                 if (Program.StudioMode != 0)

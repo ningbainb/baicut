@@ -5,18 +5,20 @@ using System.Text.Json;
 namespace BaiCut.Intelligence;
 
 // One process-local edit turn owns one unpredictable pipe; no TCP listener, file path or shared registry.
-public sealed class EditorBridge : IAsyncDisposable
+public sealed partial class EditorBridge : IAsyncDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly CancellationTokenSource _stop;
     private readonly Task _accept;
     private readonly Func<string, JsonElement, CancellationToken, Task<object>> _invoke;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    public string Id { get; } = Guid.NewGuid().ToString("N");
+    public string Id { get; }
+    public Action? Disconnected {get;init;}
     private const int Limit = 2 * 1024 * 1024;
 
-    public EditorBridge(Func<string, JsonElement, CancellationToken, Task<object>> invoke, CancellationToken token)
+    public EditorBridge(Func<string, JsonElement, CancellationToken, Task<object>> invoke, CancellationToken token,Guid? session=null)
     {
+        Id=(session??Guid.NewGuid()).ToString("N");
         _invoke = invoke;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         _accept = Task.Run(() => Listen(_stop.Token));
@@ -56,6 +58,7 @@ public sealed class EditorBridge : IAsyncDisposable
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidDataException or ArgumentException or ObjectDisposedException) { }
+        finally{Disconnected?.Invoke();}
     }
 
     private static async Task<string?> Read(StreamReader input, CancellationToken token)
@@ -97,7 +100,7 @@ public sealed class EditorBridge : IAsyncDisposable
                         protocolVersion = version,
                         capabilities = new { tools = new { listChanged = false } },
                         serverInfo = new { name = "baicut", version = "0.1.0" },
-                        instructions = "Read project_summary and timeline_get first. Use the latest revision for writes. All times are seconds."
+                        instructions = "Start with app_status. Use app_launch for a new session, then project_summary and timeline_get. Use the latest revision for writes. All times are seconds. Ask before recording or exporting."
                     };
                     break;
                 case "ping": value = new { }; break;

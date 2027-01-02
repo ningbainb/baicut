@@ -15,7 +15,7 @@ internal sealed partial class EditorWindow
         IReadOnlyList<StorageFile> selection,string parent,IProgress<double>? progress,CancellationToken token)
     {
         StorageFile[] files=[..selection];
-        if(files.Length is <1 or >512)throw new InvalidDataException("请选择 1 至 512 个视频。");
+        if(files.Length is <1 or >512)throw new InvalidDataException(Ui("请选择 1 至 512 个视频。"));
         return Task.Run(async ()=>
         {
             var assets=new List<FileRef>(files.Length);
@@ -23,7 +23,7 @@ internal sealed partial class EditorWindow
             string manifest=await PublishProject(parent,SafeName(title),async stage=>
             {
                 var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var folder=Directory.CreateDirectory(Path.Combine(stage,"素材","画面"));
+                var folder=Directory.CreateDirectory(Path.Combine(stage,Ui("素材"),Ui("画面")));
                 var dest=await StorageFolder.GetFolderFromPathAsync(folder.FullName).AsTask(token);
                 foreach(var file in files)
                 {
@@ -34,7 +34,7 @@ internal sealed partial class EditorWindow
                     token.ThrowIfCancellationRequested();
                     var size=new FileInfo(copy.Path).Length;
                     if(size<=0 || before.Size>0 && (ulong)size!=before.Size)
-                        throw new IOException($"「{leaf}」复制不完整，请检查手机连接。");
+                        throw new IOException(UiF($"「{leaf}」复制不完整，请检查手机连接。"));
                     var asset=await VideoAsset.Load(copy.Path);
                     assets.Add(new(asset.Id,Path.GetRelativePath(stage,copy.Path),asset.Duration));
                     clips.Add(new(Guid.NewGuid(),asset.Id,0,asset.Duration));

@@ -66,6 +66,20 @@ internal sealed class Mp4PacketSource : IDisposable
         finally{input?.Dispose();}
     }
 
+    internal static Mp4PacketSource OpenCache(string path,CaptureSize size)
+    {
+        var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
+        try
+        {
+            var box=Mp4Movie.Locate(file)??throw new InvalidDataException("Missing movie header.");
+            using var data=new DecodeBuffer(box.Bytes);
+            file.Position=box.Start+box.Header;
+            file.ReadExactly(data.Bytes);
+            return new(file,Mp4SampleTable.Parse(data.Bytes,box.DataStart,box.DataEnd,size.Width,size.Height));
+        }
+        catch{file.Dispose();throw;}
+    }
+
     internal bool Read(int sample,bool key,out nint data,out int length,out long stamp,out long end)
     {
         var frame=Table.Frame(sample);

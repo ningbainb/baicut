@@ -30,7 +30,7 @@ internal sealed partial class EditorWindow
         bool preferRate=!deviceMode&&RecorderSettings.Load().PreferCameraRate;
         var cameras = await Sources(DeviceClass.VideoCapture);
         if (_closed || _leavingStudio) return null;
-        if (cameras.Length == 0) { Notify(deviceMode ? "未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。" : "未检测到摄像头。"); return null; }
+        if (cameras.Length == 0) { Notify(deviceMode ? Ui("未找到视频采集卡或摄像头。也可以选择投屏软件的窗口。") : Ui("未检测到摄像头。")); return null; }
         var inputs = await Sources(DeviceClass.AudioCapture);
         if (_closed || _leavingStudio) return null;
         _studioNotice=null;
@@ -38,28 +38,31 @@ internal sealed partial class EditorWindow
         int audioIndex=Array.FindIndex(inputs,x=>x.Id==request.Input);
         if(((request.Phone || request.Camera!=null) && cameraIndex<0) || (request.Audio && request.Input!=null && audioIndex<0))
         {
-            Notify("已选设备不在线，请重新检测或在录制条选择其他设备。");
+            Notify(Ui("已选设备不在线，请重新检测或在录制条选择其他设备。"));
             return null;
         }
-        var choose = SelectBox(deviceMode ? "视频输入 · 摄像头或 UVC 采集卡" : "摄像头", cameras.Select(x => x.Name).ToArray(),Math.Max(0,cameraIndex));
+        var choose = SelectBox(deviceMode ? Ui("视频输入 · 摄像头或 UVC 采集卡") : Ui("摄像头"), cameras.Select(x => x.Name).ToArray(),Math.Max(0,cameraIndex));
         if(request.Phone) choose.IsEnabled=false;
-        var resolution = SelectBox("录制清晰度", ["720p", "1080p"],request.FullHd?1:0);
-        var channels = SelectBox("音频输入", [request.Phone?"请选择采集卡的声音输入":"默认麦克风", .. inputs.Select(x => x.Name)],audioIndex+1);
-        var format=SelectBox("编码格式",["H.264","HEVC"],request.Codec==CaptureCodec.Hevc?1:0);
+        var resolution = SelectBox(Ui("录制清晰度"), ["720p", "1080p"],request.FullHd?1:0);
+        var channels = SelectBox(Ui("音频输入"), [request.Phone?Ui("请选择采集卡的声音输入"):Ui("默认麦克风"), .. inputs.Select(x => x.Name)],audioIndex+1);
+        bool professional=ProductionCapture.Available;
+        if(!professional&&request.Codec==CaptureCodec.ProRes422){Notify(Ui("请安装完整的 ProRes 组件。"));return null;}
+        var format=SelectBox(Ui("编码格式"),professional?["H.264","HEVC","ProRes 422 · MOV"]:["H.264","HEVC"],
+            Enum.IsDefined(request.Codec)?(int)request.Codec:0);
         var store=new PrompterStore(DispatcherQueue);
-        store.SaveFailed+=()=>{if(!_closed)Notify("提词器文稿未保存，请检查数据目录。");};
+        store.SaveFailed+=()=>{if(!_closed)Notify(Ui("提词器文稿未保存，请检查数据目录。"));};
         var cameraPreview=new InputPreview();
         var levelPreview=new InputPreview();
-        var show=new CheckBox{Content="开启预览",IsChecked=false};
-        var usePrompt=new CheckBox{Content="提词器",IsChecked=!deviceMode && store.Draft.StudioOpen,
+        var show=new CheckBox{Content=Ui("开启预览"),IsChecked=false};
+        var usePrompt=new CheckBox{Content=Ui("提词器"),IsChecked=!deviceMode && store.Draft.StudioOpen,
             Visibility=deviceMode?Visibility.Collapsed:Visibility.Visible};
-        var microphone=new CheckBox{Content=deviceMode?"录制设备声音":"麦克风",IsChecked=request.Audio};
-        var mirror=new CheckBox{Content="镜像",IsChecked=!deviceMode && request.Mirror,
+        var microphone=new CheckBox{Content=deviceMode?Ui("录制设备声音"):Ui("麦克风"),IsChecked=request.Audio};
+        var mirror=new CheckBox{Content=Ui("镜像"),IsChecked=!deviceMode && request.Mirror,
             Visibility=deviceMode?Visibility.Collapsed:Visibility.Visible};
-        var beauty=new CheckBox{Content="轻柔肤",IsChecked=!deviceMode && request.Beauty && ClipRenderer.Available,
+        var beauty=new CheckBox{Content=Ui("轻柔肤"),IsChecked=!deviceMode && request.Beauty && ClipRenderer.Available,
             IsEnabled=ClipRenderer.Available,Visibility=deviceMode?Visibility.Collapsed:Visibility.Visible};
         bool modelReady=!deviceMode && SpeechReader.Available;
-        var follow=new CheckBox{Content=modelReady?"本机语音跟行":"语音跟行 · 需先准备本机字幕模型",IsChecked=modelReady && allowFollow};
+        var follow=new CheckBox{Content=modelReady?Ui("本机语音跟行"):Ui("语音跟行 · 需先准备本机字幕模型"),IsChecked=modelReady && allowFollow};
         var sourceRow=Matrix([-1,8,106]);
         Put(sourceRow,choose);Put(sourceRow,show,2).VerticalAlignment=VerticalAlignment.Bottom;
         panel.Children.Add(sourceRow);
@@ -80,8 +83,16 @@ internal sealed partial class EditorWindow
         var quality=Matrix([-1,10,-1]);
         Put(quality,resolution);Put(quality,format,2);
         panel.Children.Add(quality);
-        var tip=Copy(request.Phone?"预览不保存。录制设备声音时，请选与这台手机或采集卡对应的音频输入。":deviceMode?"预览不保存，选择设备后再开始采集。":
-            "讲稿仅保存在本机，不进入画面。开启麦克风可看电平。勾选语音跟行后，试读和录制时均在本机识别。",12,Sub);
+        var proInfo=Tip(Ui("ProRes 422 · 最高 30 帧，文件较大。建议使用 SSD。"));
+        void UpdateCodec()
+        {
+            proInfo.Visibility=format.SelectedIndex==2?Visibility.Visible:Visibility.Collapsed;
+            beauty.IsEnabled=format.SelectedIndex!=2&&ClipRenderer.Available;
+            if(!beauty.IsEnabled)beauty.IsChecked=false;
+        }
+        panel.Children.Add(proInfo);format.SelectionChanged+=(_,_)=>UpdateCodec();UpdateCodec();
+        var tip=Copy(request.Phone?Ui("预览不保存。录制设备声音时，请选与这台手机或采集卡对应的音频输入。"):deviceMode?Ui("预览不保存，选择设备后再开始采集。"):
+            Ui("讲稿仅保存在本机，不进入画面。开启麦克风可看电平。勾选语音跟行后，试读和录制时均在本机识别。"),12,Sub);
         tip.TextWrapping=TextWrapping.Wrap;panel.Children.Add(tip);
 
         string? Input()=>microphone.IsChecked!=true?null:channels.SelectedIndex>0?inputs[channels.SelectedIndex-1].Id:
@@ -98,7 +109,7 @@ internal sealed partial class EditorWindow
             else
             {
                 _=cameraPreview.Stop();
-                var placeholder=Copy("开启预览，检查取景",13,0xADB5C4,510);
+                var placeholder=Copy(Ui("开启预览，检查取景"),13,0xADB5C4,510);
                 placeholder.HorizontalAlignment=HorizontalAlignment.Center;
                 if(enabled){placeholder.VerticalAlignment=VerticalAlignment.Bottom;placeholder.Margin=new(0,0,0,14);}
                 feed.Children.Add(placeholder);
@@ -122,7 +133,7 @@ internal sealed partial class EditorWindow
             if(monitoredInput==null)
             {
                 _=levelPreview.Stop();
-                if(mic)wave.Children.Add(Copy(request.Phone?"请选择对应的设备声音，或关闭录音。":"无法连接麦克风，请选择其他设备。",12,Sub));
+                if(mic)wave.Children.Add(Copy(request.Phone?Ui("请选择对应的设备声音，或关闭录音。"):Ui("无法连接麦克风，请选择其他设备。"),12,Sub));
             }
             else wave.Children.Add(levelPreview.Show(false,monitoredInput,384,follow:listen?cues!.Rehearse:null));
         }
@@ -133,7 +144,7 @@ internal sealed partial class EditorWindow
         microphone.Click+=(_,_)=>Refresh();
         follow.Click+=(_,_)=>Refresh();
         usePrompt.Click+=(_,_)=>Refresh();
-        string actionName=deviceMode?"开始采集":"开始录制";
+        string actionName=deviceMode?Ui("开始采集"):Ui("开始录制");
         ContentDialogResult action;
         void ReadyForPreview()
         {
@@ -179,9 +190,9 @@ internal sealed partial class EditorWindow
             {
                 var prompt=new ContentDialog
                 {
-                    XamlRoot=_root.XamlRoot,Title=deviceMode?"录制外接设备":"摄像头口播",
+                    XamlRoot=_root.XamlRoot,Title=deviceMode?Ui("录制外接设备"):Ui("摄像头口播"),
                     Content=new ScrollViewer{Content=panel,MaxHeight=Math.Min(656,Math.Max(285,_root.ActualHeight-210))},
-                    PrimaryButtonText=actionName,CloseButtonText="取消"
+                    PrimaryButtonText=actionName,CloseButtonText=Ui("取消")
                 };
                 prompt.Opened+=(_,_)=>ReadyForPreview();
                 prompt.Closing+=(_,_)=>{active=false;_=cameraPreview.Stop();_=levelPreview.Stop();};
@@ -213,14 +224,14 @@ internal sealed partial class EditorWindow
         }
         if(action!=ContentDialogResult.Primary || _closed)return null;
         var anchor=cues?.Bookmark;
-        var selectedCodec=format.SelectedIndex==1?CaptureCodec.Hevc:CaptureCodec.H264;
+        var selectedCodec=(CaptureCodec)Math.Clamp(format.SelectedIndex,0,professional?2:1);
 
         // The source selectors are immutable throughout a retake. Resolve the
         // default microphone once so a device switch cannot silently change it.
         string video=cameras[choose.SelectedIndex].Id;
         bool audioEnabled=microphone.IsChecked==true;
         string? input=monitoredInput;
-        if(audioEnabled && string.IsNullOrWhiteSpace(input)){Notify("没有找到录音输入，请重新选择。");return null;}
+        if(audioEnabled && string.IsNullOrWhiteSpace(input)){Notify(Ui("没有找到录音输入，请重新选择。"));return null;}
         return new(request with {Camera=video,Input=input,Audio=audioEnabled,FullHd=resolution.SelectedIndex==1,
             Codec=selectedCodec,Mirror=mirror.IsChecked==true,Beauty=beauty.IsChecked==true},
             store,anchor,listen,follow.IsChecked==true);

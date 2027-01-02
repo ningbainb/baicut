@@ -248,35 +248,53 @@ internal sealed partial class EditorWindow
         }
         if(GroupActive && _group.Count>1 && Parts(p.X,p.X,p.Y,p.Y).Any(part=>part.Selection.Contains(part.Id)))
         {
-            Add($"复制已选 {_group.Count} 项    Ctrl+C",()=>CopyTimeline(false));
-            Add("剪切所选    Ctrl+X",()=>CopyTimeline(true));
-            Add("在后方复制一份    Ctrl+D",DuplicateTimeline);
-            if(_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
-            Add($"删除已选 {_group.Count} 项    Delete", DeleteGroup);
-            Add("取消选择    Esc", () => { ClearGroup();HighlightSelection(); });
+            if(_group.Bounds(Edit) is {} groupSpan)RenderItems(Add,groupSpan);
+            if(_group.Layers.Count>0&&_group.Count==_group.Layers.Count)
+                Add(Ui("存为标题模板…"),()=>_=SaveSelection(Edit.Layers.Where(l=>_group.Layers.Contains(l.Id)).ToArray()));
+            Add(UiF($"复制已选 {_group.Count} 项    Ctrl+C"),()=>CopyTimeline(false));
+            Add(Ui("剪切所选    Ctrl+X"),()=>CopyTimeline(true));
+            Add(Ui("在后方复制一份    Ctrl+D"),DuplicateTimeline);
+            if(_fragment!=null)Add(Ui("粘贴到此处    Ctrl+V"),()=>InsertFragment(_fragment,at));
+            Add(UiF($"删除已选 {_group.Count} 项    Delete"), DeleteGroup);
+            Add(Ui("取消选择    Esc"), () => { ClearGroup();HighlightSelection(); });
             flyout.ShowAt(_timeline,p);e.Handled=true;return;
         }
         if(GroupActive){ClearGroup();HighlightSelection();}
+        if(PickLayer(p.Y,at) is {Card:not null} design)
+        {
+            _chosenLayer=design.Id;
+            Add(Ui("编辑动效"),()=>GoToCard(design));
+            Add(Ui("在标题工坊打开…"),()=>_=Workshop(design.Card,design));
+            Add(Ui("存为标题模板…"),()=>_=SaveSelection([design]));
+            Add(Ui("导出 .dogsctitle…"),()=>_=ExportDesigns(TitlePackage.From(design.Card)));
+            Add(Ui("从此处分割"),()=>{GoToCard(design);Seek(at);Change(EditOp.Split);});
+            Add(Ui("删除动效"),()=>{GoToCard(design);DeleteFocused();});
+            flyout.ShowAt(_timeline,p);e.Handled=true;return;
+        }
         if(PickLayer(p.Y,at) is {Kind:LayerType.Video} layer)
         {
             _chosenLayer=layer.Id;
-            Add("与主画面互换",()=>_=TransferVideo(TrackAction.Swap,layer.Id,layer.Start),CanTransfer(TrackAction.Swap));
-            Add("移到主轨并顺延后续片段",()=>_=TransferVideo(TrackAction.InsertMain,layer.Id,layer.Start),CanTransfer(TrackAction.InsertMain));
+            RenderItems(Add,new(layer.Start,layer.Start+layer.Length));
+            Add(Ui("与主画面互换"),()=>_=TransferVideo(TrackAction.Swap,layer.Id,layer.Start),CanTransfer(TrackAction.Swap));
+            Add(Ui("移到主轨并顺延后续片段"),()=>_=TransferVideo(TrackAction.InsertMain,layer.Id,layer.Start),CanTransfer(TrackAction.InsertMain));
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("机位同步…",()=>_=SyncDialog(layer,at));
-            Add("编辑画中画",()=>{ Seek(at); SwitchTab(Inspector.Layers); });
+            Add(Ui("机位同步…"),()=>_=SyncDialog(layer,at));
+            Add(Ui("编辑画中画"),()=>{ Seek(at); SwitchTab(Inspector.Layers); });
             flyout.ShowAt(_timeline,p);e.Handled=true;return;
         }
         if (ShowKeyLane && p.Y >= KeyRow && p.Y < LaneTop)
         {
             int index = FindHint(at);
             var snapshot = Edit;
-            Add("剪辑按键提示…", () => { Seek(at); _ = EditHintTimesAsync(); });
+            Add(Ui("剪辑按键提示…"), () => { Seek(at); _ = EditHintTimesAsync(); });
             if (index >= 0)
             {
                 var hint = KeyWindows()[index];
-                Add("在此分割", () => ModifyHint(snapshot, index, at), at > hint.Start && at < hint.End);
-                Add("删除提示", () => ModifyHint(snapshot, index, null));
+                Add(Ui("在此分割"), () => ModifyHint(snapshot, index, at), at > hint.Start && at < hint.End);
+                Add(hint.Hidden?Ui("显示提示"):Ui("隐藏提示"),()=>ModifyHint(snapshot,index,null,hint with{Hidden=!hint.Hidden}));
+                if(hint.Activity==KeyboardActivity.Typing)
+                    Add(hint.Muted?Ui("恢复此段打字声"):Ui("静音此段打字声"),()=>ModifyHint(snapshot,index,null,hint with{Muted=!hint.Muted}));
+                Add(Ui("删除提示"), () => ModifyHint(snapshot, index, null));
             }
             flyout.ShowAt(_timeline, p); e.Handled = true; return;
         }
@@ -284,21 +302,24 @@ internal sealed partial class EditorWindow
         {
             if(HitMark(p.X,p.Y) is {} marker)
             {
-                Add("重命名标记",()=>_=NameMarker(new(marker.Stamp,marker.End),marker.Mark));
+                Add(Ui("重命名标记"),()=>_=NameMarker(new(marker.Stamp,marker.End),marker.Mark));
                 if(marker.End>marker.Stamp)
                 {
-                    Add("设为入点和出点",()=>SelectMark(marker));
-                    Add("还原为时间点",()=>SaveMarker(marker.Mark,new(marker.Stamp,marker.Stamp),marker.Mark.Name));
+                    RenderItems(Add,new(marker.Stamp,marker.End));
+                    Add(Ui("设为入点和出点"),()=>SelectMark(marker));
+                    Add(Ui("还原为时间点"),()=>SaveMarker(marker.Mark,new(marker.Stamp,marker.Stamp),marker.Mark.Name));
                 }
-                else Add("展开为范围    Alt+单击",()=>SaveMarker(marker.Mark,MarkerTrack.Expand(marker.Stamp,Edit.Duration),marker.Mark.Name));
-                Add("移除此标记",()=>DeleteMark(marker.Mark));
+                else Add(Ui("展开为范围    Alt+单击"),()=>SaveMarker(marker.Mark,MarkerTrack.Expand(marker.Stamp,Edit.Duration),marker.Mark.Name));
+                Add(Ui("移除此标记"),()=>DeleteMark(marker.Mark));
                 flyout.Items.Add(new MenuFlyoutSeparator());
             }
+            if(WorkRange is {} renderSpan)RenderItems(Add,renderSpan);
+            else if(HitMark(p.X,p.Y)==null)RenderItems(Add,new(0,Edit.Duration));
             foreach(var pair in RangeItems(at))Add(pair.Item1,pair.Item2);
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("在此处添加标记", () => AddPointAt(at));
+            Add(Ui("在此处添加标记"), () => AddPointAt(at));
             if (_marks.Count > 0)
-                Add("清除全部标记",()=>DeleteMark(null));
+                Add(Ui("清除全部标记"),()=>DeleteMark(null));
             flyout.ShowAt(_timeline, p);
             e.Handled = true;
             return;
@@ -306,18 +327,18 @@ internal sealed partial class EditorWindow
         if (p.Y is >= 31 and < 60 && !ShowMotionLane && Edit.Dialogue.At(at) is { } cue)
         {
             SelectCue(cue, false);
-            Add("在播放头拆分字幕", () => SplitCueAtPlayhead(cue), !_cueLocked);
-            Add("与下一句合并", () => MergeCueWithNext(cue), !_cueLocked);
-            Add("按语音校准", () => _ = AlignVoice(), !_cueLocked);
-            Add("复制字幕文字", () =>
+            Add(Ui("在播放头拆分字幕"), () => SplitCueAtPlayhead(cue), !_cueLocked);
+            Add(Ui("与下一句合并"), () => MergeCueWithNext(cue), !_cueLocked);
+            Add(Ui("按语音校准"), () => _ = AlignVoice(), !_cueLocked);
+            Add(Ui("复制字幕文字"), () =>
             {
                 var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 pkg.SetText(cue.Lines(true));
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
-                Notify("已复制字幕文字。");
+                Notify(Ui("已复制字幕文字。"));
             });
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("删除字幕", () => DeleteCue(cue), !_cueLocked);
+            Add(Ui("删除字幕"), () => DeleteCue(cue), !_cueLocked);
             flyout.ShowAt(_timeline, p);
             e.Handled = true;
             return;
@@ -328,39 +349,44 @@ internal sealed partial class EditorWindow
             var (rFrom, rTo) = SelectedRange();
             if (clicked < rFrom || clicked > rTo) { _rangeAnchor = null; _session!.Select(clicked); HighlightSelection(); DrawInspector(); }
             (rFrom, rTo) = SelectedRange();
-            Add("在鼠标处分割", () => { Seek(at); Change(EditOp.Split); }, !_clipLocked);
-            Add("从此处裁去左侧",()=>QuickTrim(true,at,true),!_clipLocked);
-            Add("从此处裁去右侧",()=>QuickTrim(false,at,true),!_clipLocked);
+            RenderItems(Add,new(Edit.At(rFrom),Edit.At(rTo)+Edit.Clips[rTo].Length));
+            Add(Ui("在鼠标处分割"), () => { Seek(at); Change(EditOp.Split,true); }, !_clipLocked);
+            Add(Ui("从此处裁去左侧"),()=>QuickTrim(true,at,true),!_clipLocked);
+            Add(Ui("从此处裁去右侧"),()=>QuickTrim(false,at,true),!_clipLocked);
             if (_session!.CanMergeWithNext(clicked - 1))
-                Add("合并与左侧切口", () => { if (_session.MergeWithNext(clicked - 1)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
+                Add(Ui("合并与左侧切口"), () => { if (_session.MergeWithNext(clicked - 1)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             if (_session.CanMergeWithNext(clicked))
-                Add("合并与右侧切口", () => { if (_session.MergeWithNext(clicked)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
+                Add(Ui("合并与右侧切口"), () => { if (_session.MergeWithNext(clicked)) Changed(Edit.At(_session.Selected)); }, !_clipLocked);
             flyout.Items.Add(new MenuFlyoutSeparator());
             var cut=Edit.Clips[clicked];
             long start=Edit.At(clicked);
-            Add("复制到画中画 · 静音",()=>_=TransferVideo(TrackAction.CopyInset,cut.Id,start),CanTransfer(TrackAction.CopyInset));
-            Add("移到画中画并合拢主轨",()=>_=TransferVideo(TrackAction.MoveInset,cut.Id,start),
+            Add(Ui("复制到画中画 · 静音"),()=>_=TransferVideo(TrackAction.CopyInset,cut.Id,start),CanTransfer(TrackAction.CopyInset));
+            Add(Ui("移到画中画并合拢主轨"),()=>_=TransferVideo(TrackAction.MoveInset,cut.Id,start),
                 CanTransfer(TrackAction.MoveInset) && cut.Length<=Edit.Duration-cut.Length);
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("复制片段    Ctrl+C", () => CopyTimeline(false,true));
-            Add("剪切片段    Ctrl+X", () => CopyTimeline(true,true),!_clipLocked);
-            if (_fragment!=null)Add("粘贴到此处    Ctrl+V",()=>InsertFragment(_fragment,at));
+            Add(Ui("复制片段    Ctrl+C"), () => CopyTimeline(false,true));
+            Add(Ui("剪切片段    Ctrl+X"), () => CopyTimeline(true,true),!_clipLocked);
+            if (_fragment!=null)Add(Ui("粘贴到此处    Ctrl+V"),()=>InsertFragment(_fragment,at));
             if (_clipboardClip is { } copied)
             {
-                Add("粘贴片段    Ctrl+V", () => { if (CanWrite(true,false) && _session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify("当前工程中没有这段素材。"); }, !_clipLocked);
-                Add("粘贴属性…    Ctrl+Shift+V", () => _ = PasteAttributesDialogAsync(), !_clipLocked);
-                Add("仅粘贴 → 音量", () => { if (_session.PasteAttributesRange(copied, rFrom, rTo, true, false, false)) Changed(_position); }, !_clipLocked);
+                Add(Ui("粘贴片段    Ctrl+V"), () => { if (CanWrite(true,false) && _session.CopyAfter(copied)) Changed(Edit.At(_session.Selected)); else Notify(Ui("当前工程中没有这段素材。")); }, !_clipLocked);
+                Add(Ui("粘贴属性…    Ctrl+Shift+V"), () => _ = PasteAttributesDialogAsync(), !_clipLocked);
+                if(_copiedLayout!=null)Add(Ui("仅粘贴 → 背景、布局与样机"),()=>
+                {
+                    if(_session.PasteAttributesRange(copied,rFrom,rTo,false,false,false,layout:_copiedLayout))Changed(_position);
+                },!_clipLocked);
+                Add(Ui("仅粘贴 → 音量"), () => { if (_session.PasteAttributesRange(copied, rFrom, rTo, true, false, false)) Changed(_position); }, !_clipLocked);
                 if (copied.Pointer != null)
-                    Add("仅粘贴 → 鼠标跟随", () =>
+                    Add(Ui("仅粘贴 → 鼠标跟随"), () =>
                     {
                         if (_session.PasteAttributesRange(copied, rFrom, rTo, false, true, false, id => _assets.TryGetValue(id, out var a) && a.Pointer != null))
                             Changed(_position);
                     }, !_clipLocked);
             }
             flyout.Items.Add(new MenuFlyoutSeparator());
-            Add("复制一份    Ctrl+D", () => Change(EditOp.Duplicate), !_clipLocked);
-            Add("删除片段    Delete", () => Change(EditOp.Delete), !_clipLocked && Edit.Clips.Count > 1);
-            Add("导出选中范围    Alt+X", () => _ = ExportDialog(true));
+            Add(Ui("复制一份    Ctrl+D"), () => Change(EditOp.Duplicate), !_clipLocked);
+            Add(Ui("删除片段    Delete"), () => Change(EditOp.Delete), !_clipLocked && Edit.Clips.Count > 1);
+            Add(Ui("导出选中范围    Alt+X"), () => _ = ExportDialog(true));
             flyout.ShowAt(_timeline, p);
             e.Handled = true;
         }
@@ -398,6 +424,7 @@ internal sealed partial class EditorWindow
 
     private void DrawCoverage()
     {
+        DrawPrepared();
         _cacheLine.Data=_referenceLine.Data=null;
         if(!Ready || _quality!=2160 || _originalFrames==null || _trackWidth<=0)return;
         DrawCoverage(_referenceLine,_originalFrames.Accelerated());
@@ -446,15 +473,16 @@ internal sealed partial class EditorWindow
         {
             _timing.Text = "";
             var box = Tile(0xF0F2F5, 8); box.Width = _trackWidth; box.Height = 64;
-            box.Child = Copy("将视频拖到这里，或点击「添加」", 12, Sub);
+            box.Child = Copy(Ui("将视频拖到这里，或点击「添加」"), 12, Sub);
             ((TextBlock)box.Child).HorizontalAlignment = HorizontalAlignment.Center;
             Pin(_timeline, box, Lead, 63);
             return;
         }
         var edit = Edit;
-        _timing.Text = $"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}";
+        _timing.Text = UiF($"{edit.Clips.Count} 个片段    /    {Stamp(edit.Duration, true)}");
         Pin(_timeline,_referenceLine,0,28);
         Pin(_timeline,_cacheLine,0,28);
+        Pin(_timeline,_preparedLine,0,24);
         DrawCoverage();
         double seconds = edit.Duration / 90000d;
         double perTick = seconds * 92 / _trackWidth;
@@ -529,7 +557,7 @@ internal sealed partial class EditorWindow
             }
             if (width > 60)
             {
-                var label = Badge($"第 {index + 1} 段");
+                var label = Badge(UiF($"第 {index + 1} 段"));
                 label.VerticalAlignment = VerticalAlignment.Top; label.HorizontalAlignment = HorizontalAlignment.Left;
                 label.Margin = new Thickness(6);
                 inner.Children.Add(label);
@@ -661,7 +689,7 @@ internal sealed partial class EditorWindow
             _scrubPointer = null;
             _timeline.ReleasePointerCapture(e.Pointer);
             Seek(at);
-            Change(EditOp.Split);
+            Change(EditOp.Split,true);
             e.Handled = true;
             return;
         }
@@ -878,7 +906,7 @@ internal sealed partial class EditorWindow
         {
             long before = Edit.At(_session!.Selected);
             if (_session.Trim(edge < 0 ? _trimTicks : 0, edge > 0 ? _trimTicks : 0)) Changed(before);
-            else Notify("片段需至少保留一帧。");
+            else Notify(Ui("片段需至少保留一帧。"));
         }
         else if (_continue) Play();
     }

@@ -10,8 +10,11 @@ public sealed record PortraitStyle(PortraitShape Shape=PortraitShape.Square,int 
     int Border=3,int Shadow=25,int DuringZoom=70,bool Mirror=false,
     PortraitBackground Background=PortraitBackground.Original,int BlurAmount=55)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CameraStep[]? Moves {get;init;}
     public void Validate()
     {
+        CameraStep.Validate(Moves);
         if(Shape==PortraitShape.Frameless&&Background==PortraitBackground.Original||
             !Enum.IsDefined(Background)||BlurAmount is <1 or >100||!Enum.IsDefined(Shape)||Roundness is <0 or >100||Border is <0 or >18||
             Shadow is <0 or >100||DuringZoom is <10 or >200)
@@ -38,12 +41,46 @@ public sealed record PortraitStyle(PortraitShape Shape=PortraitShape.Square,int 
     public static FrameRect Unframed(LayerClip cut,CaptureSize size,int width,int height)
     {
         int w=Math.Max(2,size.Width*cut.Scale/100&~1),h=Math.Max(2,size.Height*cut.Scale/100&~1);
+        if(cut.Rotation?.SwapsAxes==true)(width,height)=(height,width);
         var fit=new CaptureSize(w,h).Fit(width,height);
         return new((size.Width-fit.Width)*cut.Left/100&~1,(size.Height-fit.Height)*cut.Top/100&~1,
             fit.Width,fit.Height);
     }
 
-    public PortraitFrame Layout(LayerClip clip,int width,int height,int sourceWidth,int sourceHeight,double zoom)
+    public PortraitFrame Layout(LayerClip clip,int width,int height,int sourceWidth,int sourceHeight,double zoom,long? tick=null)
+    {
+        var initial=BaseFrame(clip,width,height,sourceWidth,sourceHeight,zoom);
+        if(Moves is not {Length:>0} path||tick==null)return initial;
+        long t=tick.Value-clip.Start+clip.Offset;
+        int slot=CameraStep.Locate(path,t);
+        if(slot<0)return initial;
+        var shot=path[slot];
+        if(clip.Rotation?.SwapsAxes==true)(sourceWidth,sourceHeight)=(sourceHeight,sourceWidth);
+        PortraitFrame Target(CameraStep m)
+        {
+            double side=Math.Min(width,height),u=side/1080;
+            double aspect=m.Shape switch{PortraitShape.Original or PortraitShape.Frameless=>sourceWidth/(double)sourceHeight,
+                PortraitShape.Vertical=>.72,PortraitShape.Horizontal=>1.5,_=>1};
+            double h=m.Full?height:Math.Min(width/aspect,side*m.Size/100);
+            double w=m.Full?width:h*aspect;
+            double dx=Inset(width,w,side*.035+VisibleBorder*u),dy=Inset(height,h,side*.035+VisibleBorder*u);
+            double corner=m.Full?0:m.Shape==PortraitShape.Circle?.5:m.Roundness/200d;
+            var crop=Fill(sourceWidth,sourceHeight,w,h,clip.Framing??VideoFraming.Default);
+            return new(dx+(width-w-2*dx)*m.Left*.01,dy+(height-h-2*dy)*m.Top*.01,w,h,
+                Math.Min(w,h)*corner,m.Full?0:VisibleBorder*u,14*u,m.Full?0:8*u,m.Full?0:VisibleShadow*.01,
+                Mirror?1-crop.U:crop.U,crop.V,Mirror?-crop.Width:crop.Width,crop.Height,dx,dy){Alpha=m.Opacity*.01};
+        }
+        var end=Target(shot);
+        bool next=slot+1<path.Length&&path[slot+1].Start-shot.End<=750;
+        bool prev=slot>0&&shot.Start-path[slot-1].End<=750;
+        double easeIn=CameraStep.Ease(t-shot.Start,shot.EnterMs);
+        double easeOut=next?1:CameraStep.Ease(shot.End-t,shot.ReturnMs);
+        if(easeIn>=1&&easeOut>=1)return end;
+        var from=prev&&easeIn<1?Target(path[slot-1]):initial;
+        return CameraStep.Blend(from,end,Math.Min(easeIn,easeOut),sourceWidth,sourceHeight,clip.Framing??VideoFraming.Default,Mirror);
+    }
+
+    private PortraitFrame BaseFrame(LayerClip clip,int width,int height,int sourceWidth,int sourceHeight,double zoom)
     {
         double side=Math.Min(width,height), unit=side/1080;
         if(Shape==PortraitShape.Frameless)
@@ -56,6 +93,7 @@ public sealed record PortraitStyle(PortraitShape Shape=PortraitShape.Square,int 
                 box.Width*s,box.Height*s,0,0,14*unit,0,0,Mirror?1-r.Left:r.Left,r.Top,
                 (1-r.Left-r.Right)*(Mirror?-1:1),1-r.Top-r.Bottom,0,0);
         }
+        if(clip.Rotation?.SwapsAxes==true)(sourceWidth,sourceHeight)=(sourceHeight,sourceWidth);
         double aspect=Aspect((double)sourceWidth/sourceHeight);
         double h=Math.Clamp(side*clip.Scale/100*ScaleFactor(zoom),72*unit,side*1.2);
         h=Math.Min(h,width*1.2/aspect);
@@ -86,6 +124,7 @@ public readonly record struct PortraitFrame(double X,double Y,double Width,doubl
     double Border,double Blur,double Offset,double Shadow,double U,double V,double USize,double VSize,
     double InsetX,double InsetY)
 {
+    public double Alpha {get;init;}=1;
     public FrameRect Aperture=>new((int)Math.Round(X),(int)Math.Round(Y),
         Math.Max(2,(int)Math.Round(Width)),Math.Max(2,(int)Math.Round(Height)));
     public FrameRect Bounds
