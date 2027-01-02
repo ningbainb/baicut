@@ -70,6 +70,20 @@ public sealed class AgentLocatorTests : IDisposable
         Assert.EndsWith("cli.js",cli.ArgumentList[1]);
     }
 
+    [Fact]
+    public void DesktopAliasesAreAcceptedOnlyWhenTheWrapperNamesTheHost()
+    {
+        var bin=Path.Combine(_folder,"resources","runtime","cli","bin");
+        var host=Put("DeepSeek Harness Desktop.exe");
+        Put("resources/app.asar");
+        var content=@"ELECTRON_RUN_AS_NODE=1
+          DeepSeek Harness Desktop.exe --expose-internals app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js";
+        Put("resources/runtime/cli/bin/dsh.cmd",content.Replace("Desktop.exe","unknown.exe"));
+        Assert.Null(AgentLocator.Search(Engine.Dsh,[bin]));
+        Put("resources/runtime/cli/bin/dsh.cmd",content);
+        Assert.Equal(host,AgentLocator.Search(Engine.Dsh,[bin])?.Program);
+    }
+
     public void Dispose()
     {
         if(Directory.Exists(_folder))Directory.Delete(_folder,true);

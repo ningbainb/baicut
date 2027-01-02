@@ -242,30 +242,15 @@ internal sealed partial class EditorWindow
     {
         if (Working) return;
         var items = new List<(string Label, Action Action)>();
-        var codexEntries = CodexCatalog.InstalledEntries();
-        if (_options.Engine == Engine.Codex)
+        var codexEntries = AgentModels.Local(Engine.Codex);
+        foreach (var entry in AgentModels.Local(_options.Engine).Take(12))
         {
-            foreach (var entry in codexEntries.Take(6))
+            string mark=entry.Slug==_options.Model?"✓ ":"   ";
+            items.Add((mark+entry.Name,()=>
             {
-                string mark = entry.Slug == _options.Model ? "✓ " : "   ";
-                items.Add((mark + entry.Name, () =>
-                {
-                    _options = _options with { Model = entry.Slug, Effort = entry.DefaultEffort };
-                    _approvedModel = null; SaveAIOptions(); RefreshChat();
-                }));
-            }
-        }
-        else if (_options.Engine == Engine.Claude)
-        {
-            foreach (var entry in CodexCatalog.ClaudeModels)
-            {
-                string mark = entry.Slug == _options.Model ? "✓ " : "   ";
-                items.Add((mark + entry.Name, () =>
-                {
-                    _options = _options with { Model = entry.Slug, Effort = entry.DefaultEffort };
-                    _approvedModel = null; SaveAIOptions(); RefreshChat();
-                }));
-            }
+                _options=_options with{Model=entry.Slug,Effort=entry.DefaultEffort};
+                _approvedModel=null;SaveAIOptions();RefreshChat();
+            }));
         }
         if (_options.Engine is Engine.Codex or Engine.Claude)
         {
@@ -681,53 +666,57 @@ internal sealed partial class EditorWindow
                 settingsDialog?.Hide();
             }, 0, height: 30, fill: Tint);
             form.Children.Add(qwenBtn);
-            var model = new TextBox { Header = Ui("模型名称"), PlaceholderText = Ui("留空使用 CLI 默认模型"), Text = _options.Model, MaxLength = 120 };
+            var model = new TextBox { Header = Ui("模型名称"), Text = _options.Model, MaxLength = 160 };
             var endpoint = new TextBox { Header = Ui("兼容 OpenAI 的服务地址"), Text = _options.Endpoint, MaxLength = 400 };
             var key = new PasswordBox { Header = Ui("API 密钥，仅本次进程使用"), Password = _options.Key, MaxLength = 2048 };
             form.Children.Add(model);
 
-            var catalog = CodexCatalog.InstalledEntries();
-            var picks = Matrix([-1, 6, -1]);
+            var catalog=AgentModels.Local(Engine.Codex);
+            var picks=Matrix([-1,6,-1]);
             string[] effortCodes = ["", "low", "medium", "high", "xhigh"];
             var effortBox = SelectBox(Ui("推理强度"), [Ui("自动（CLI 默认）"), Ui("低  ·  更快"), Ui("中  ·  均衡"), Ui("高  ·  深入"), Ui("极高  ·  复杂创作")],
                 Math.Max(0, Array.IndexOf(effortCodes, _options.Effort.ToLowerInvariant())));
-
-            Put(picks, Word("GPT-6-Luna", Ui("使用 Codex 的 GPT-6-Luna"), () =>
+            Engine Mode()=>engines[Math.Clamp(provider.SelectedIndex,0,engines.Length-1)];
+            var filter=new TextBox{PlaceholderText=Ui("筛选已识别的模型"),FontSize=12,MaxLength=100};
+            form.Children.Add(filter);
+            IEnumerable<(string,Action)> Choices()
             {
-                model.Text = CodexCatalog.Luna;
-                var hit = catalog.FirstOrDefault(e => e.Slug == CodexCatalog.Luna);
-                if (hit != null && hit.DefaultEffort.Length > 0)
-                    effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, hit.DefaultEffort));
-            }, 0, height: 28, fill: Tint));
-            IEnumerable<(string Label, Action Action)> AvailableModels()
-            {
-                yield return (Ui("CLI 默认模型"), () => { model.Text = ""; effortBox.SelectedIndex = 0; });
-                foreach (var entry in catalog.Where(m => m.Slug != CodexCatalog.Luna))
+                yield return (Ui("CLI 默认模型"),()=>{model.Text="";effortBox.SelectedIndex=0;});
+                string query=filter.Text.Trim();
+                foreach(var entry in AgentModels.Local(Mode()).Where(x=>x.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||
+                    x.Slug.Contains(query,StringComparison.OrdinalIgnoreCase)).Take(48))
                 {
-                    string lbl = string.IsNullOrEmpty(entry.Summary) ? entry.Name : $"{entry.Name}  ·  {entry.Summary[..Math.Min(18, entry.Summary.Length)]}";
-                    yield return (lbl, () =>
+                    string label=entry.Name+(Mode()==Engine.Dsh&&entry.Summary.Length>0?" · "+entry.Summary:"");
+                    yield return(label,()=>
                     {
-                        model.Text = entry.Slug;
-                        if (entry.DefaultEffort.Length > 0)
-                            effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, entry.DefaultEffort));
+                        model.Text=entry.Slug;
+                        effortBox.SelectedIndex=Math.Max(0,Array.IndexOf(effortCodes,entry.DefaultEffort));
                     });
                 }
             }
-            Button choose = null!;
-            choose = Put(picks, Choice(Ui("其他模型"), Ui("读取本机 Codex 的模型列表"), () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
-            form.Children.Add(picks);
-
-            var claudePicks = Matrix([-1, 6, -1, 6, -1]);
-            for (int ci = 0; ci < CodexCatalog.ClaudeModels.Length; ci++)
+            Button choose=null!;
+            choose=Put(picks,Choice(Ui("本机模型"),Ui("使用本机可见的模型标识"),()=>Menu(choose,Choices()),0,height:28,fill:Tint));
+            using var cancelModels=new CancellationTokenSource();
+            Button refresh=null!;
+            refresh=Put(picks,Word(Ui("读取模型列表"),Ui("只查询所选 CLI 的列表，可能联网，不发送剪辑内容"),async ()=>
             {
-                var cm = CodexCatalog.ClaudeModels[ci];
-                Put(claudePicks, Word(cm.Name, cm.Summary, () =>
+                var selected=Mode();
+                if(custom.Text.Trim()!=AgentLocator.Override(selected)){details.Text=Ui("请先保存 CLI 路径再读取列表。");return;}
+                refresh.IsEnabled=false;details.Text=Ui("正在读取模型列表…");
+                var token=cancelModels.Token;
+                try
                 {
-                    model.Text = cm.Slug;
-                    effortBox.SelectedIndex = Math.Max(0, Array.IndexOf(effortCodes, cm.DefaultEffort));
-                }, 0, height: 28, fill: cm.Slug == "sonnet" ? Tint : Well), ci * 2);
-            }
-            form.Children.Add(claudePicks);
+                    var rows=await Task.Run(()=>AgentModels.Refresh(selected,token),token);
+                    if(_closed||token.IsCancellationRequested||selected!=Mode())return;
+                    filter.Visibility=rows.Length>12?Visibility.Visible:Visibility.Collapsed;
+                    details.Text=rows.Length==0?Ui("未获得列表，可直接填写模型名称或使用默认模型。"):
+                        UiF($"识别到 {rows.Length} 个模型。模型是否可用取决于 CLI 账号和配置。");
+                    if(rows.Length>0&&choose.IsLoaded)Menu(choose,Choices());
+                }
+                catch(Exception){if(!token.IsCancellationRequested&&Mode()==selected)details.Text=Ui("未能刷新，可使用本机列表或手动填写。");}
+                finally{if(!token.IsCancellationRequested)refresh.IsEnabled=true;}
+            },0,height:28,fill:Well),2);
+            form.Children.Add(picks);
             form.Children.Add(effortBox);
             form.Children.Add(endpoint); form.Children.Add(key);
             var modeSwitch = new CheckBox { Content = Ui("应用前先看方案"), IsChecked = _options.ReviewFirst };
@@ -738,10 +727,13 @@ internal sealed partial class EditorWindow
                 var mode = engines[Math.Clamp(provider.SelectedIndex, 0, engines.Length - 1)];
                 modeSwitch.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
                 qwenBtn.Visibility = mode == Engine.Offline && !LocalLanguageModel.Available ? Visibility.Visible : Visibility.Collapsed;
-                picks.Visibility = mode == Engine.Codex ? Visibility.Visible : Visibility.Collapsed;
-                claudePicks.Visibility = mode == Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
+                filter.Text="";
+                picks.Visibility = mode is Engine.Codex or Engine.Claude or Engine.Antigravity or Engine.Dsh or Engine.OpenCode?Visibility.Visible:Visibility.Collapsed;
+                refresh.Visibility=mode==Engine.Claude?Visibility.Collapsed:Visibility.Visible;
+                filter.Visibility=AgentModels.Local(mode).Length>12?Visibility.Visible:Visibility.Collapsed;
+                model.PlaceholderText=mode==Engine.Dsh?Ui("服务商/模型，留空使用 headless 默认模型"):Ui("留空使用 CLI 默认模型");
                 effortBox.Visibility = mode is Engine.Codex or Engine.Claude ? Visibility.Visible : Visibility.Collapsed;
-                model.Visibility = mode is Engine.Offline or Engine.Dsh ? Visibility.Collapsed : Visibility.Visible;
+                model.Visibility = mode == Engine.Offline ? Visibility.Collapsed : Visibility.Visible;
                 location.Visibility=AgentLocator.Cli(mode)?Visibility.Visible:Visibility.Collapsed;
                 custom.Text=AgentLocator.Override(mode);
                 custom.PlaceholderText=AgentLocator.Locate(mode)?.PathHint??Ui("粘贴 CLI 的 .exe 路径，留空自动查找");
@@ -752,7 +744,7 @@ internal sealed partial class EditorWindow
                         ? Ui("本机 Qwen3 1.7B 已就绪。输入与字幕不离开本机，完全断网可用。")
                         : Ui("未安装本机 Qwen3 1.7B（约 1.06 GB）。可按需下载或导入本地 .gguf，也可直接选用 Codex CLI。"))
                     : mode == Engine.Compatible ? Ui("请填到 /v1。仅允许 HTTPS 或本机回环地址。密钥不会写入工程和偏好文件。")
-                    : mode==Engine.Dsh?Ui("使用 DeepSeek Harness 的 headless 配置和默认模型。需要 dsh 命令行，桌面版若未附带 CLI，请另行指定。")
+                    : mode==Engine.Dsh?Ui("读取本机 DSH 模型名。桌面配置中的服务商也需在 headless 可用。仅本次调用切换模型，不改原配置。")
                     : mode==Engine.Antigravity?Ui("需要 agy 命令行。仅安装 Antigravity 编辑器时，请先安装 CLI 或指定 agy.exe。")
                     : Ui("使用本机 CLI 登录状态。已找到程序不代表已登录。提交前需确认发送内容。");
             }
@@ -765,10 +757,10 @@ internal sealed partial class EditorWindow
                 string entered=custom.Text;
                 try
                 {
-                    await Task.Run(AgentLocator.Refresh);
+                    await Task.Run(()=>AgentModels.Rescan(engines[before]));
                     if(_closed || !scan.IsLoaded)return;
                     provider.ItemsSource=Names();provider.SelectedIndex=before;
-                    Display();custom.Text=entered;
+                    catalog=AgentModels.Local(Engine.Codex);Display();custom.Text=entered;
                 }
                 catch(Exception){details.Text=Ui("识别未完成，请指定本机 CLI 路径。");}
                 finally{scanning=false;scan.IsEnabled=true;}
@@ -784,7 +776,8 @@ internal sealed partial class EditorWindow
             };
             Display();
             settingsDialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("AI 设置"), Content = new ScrollViewer { Content = form, MaxHeight = 490 }, PrimaryButtonText = Ui("保存"), CloseButtonText = Ui("取消") };
-            var result = await settingsDialog.ShowAsync();
+            var result = await ShowSheet(settingsDialog);
+            cancelModels.Cancel();
             if (requestQwen)
             {
                 _dialog = false;
@@ -809,6 +802,7 @@ internal sealed partial class EditorWindow
             }
             else
             {
+                if(selected==Engine.Dsh&&model.Text.Trim().Length>0)AgentModels.DshPatch(model.Text.Trim());
                 if(custom.Text.Trim()!=AgentLocator.Override(selected))AgentLocator.SetOverride(selected,custom.Text);
                 if(ModelClient.Find(selected)==null)throw new InvalidDataException(Ui("未找到对应的 CLI。请重新识别或指定程序路径。"));
             }

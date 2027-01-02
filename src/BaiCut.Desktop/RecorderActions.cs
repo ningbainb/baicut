@@ -232,6 +232,7 @@ internal sealed partial class RecorderWindow
                 options = new RecordingOptions(Program.Inspect, _settings.Fps, _settings.Resolution, false){Title=_takeTitle,Codec=_settings.Codec,CompactWindow=_settings.CompactWindow};
             var capture = _session = new RecordingSession(selected, options);
             await StartExtras();
+            var takeStarted=DateTimeOffset.Now;
             var clip = await capture.RunAsync();
             clip = await SaveExtras(clip);
             if (_markers.Count > 0)
@@ -256,6 +257,7 @@ internal sealed partial class RecorderWindow
             else
             {
                 _takeTitle="";
+                await IndexTake(clip,takeStarted);
                 _last=clip;
                 _metrics=DescribeTake(clip);
                 _lastTakeContext=CaptureSummary(clip);
@@ -303,8 +305,11 @@ internal sealed partial class RecorderWindow
                 {
                     Activate();
                     Render();
-                    if (Program.Inspect == null && Phase == RecorderPhase.Review && _settings.OpenAfterTake && _last != null && _finishing==TakeEnd.Save)
-                        OpenEditor(_last.Path);
+                    if (Program.Inspect == null && Phase == RecorderPhase.Review && _last != null && _finishing==TakeEnd.Save)
+                    {
+                        if(_settings.BoardAfterTake)OpenRecordedBoard();
+                        else if(_settings.OpenAfterTake)OpenEditor(_last.Path);
+                    }
                 }
             }
         }

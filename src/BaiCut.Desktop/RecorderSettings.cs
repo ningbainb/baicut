@@ -17,6 +17,7 @@ internal sealed class RecorderSettings
     public bool Region { get; set; }
     public LensMode? Tracking { get; set; } = LensMode.Clicks;
     public bool OpenAfterTake { get; set; }
+    public bool BoardAfterTake {get;set;}
     [System.Text.Json.Serialization.JsonIgnore]
     public bool EditablePointer => Cursor && Tracking != null;
     public bool Cursor { get; set; } = true;

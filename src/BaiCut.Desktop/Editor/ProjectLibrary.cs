@@ -74,6 +74,7 @@ internal sealed partial class EditorWindow
         var heading = Put(bar, Rail(7), 1);
         heading.Children.Add(_catalogIcon = BaiCutBrand.Logo(23));
         heading.Children.Add(Copy(Ui("项目库"),16,Text,650));
+        heading.Children.Add(Word(Ui("创作板"),Ui("进入当前创作板或新建项目"),()=>_=OpenBoard(),64,height:30,fill:Raised));
         var handle=Put(bar,new Grid {Background=ColorOf(Chrome,0)},2);
         handle.PointerPressed+=(_,e)=>
         {
@@ -86,7 +87,7 @@ internal sealed partial class EditorWindow
         Put(bar,Word(Ready ? Ui("返回剪辑") : Ui("进入剪辑台"),Ui("关闭项目库   Esc"),CloseCatalog,102,"\uE72B",height:31),3);
         var search=_catalogSearch=Put(bar,new TextBox
         {
-            PlaceholderText=Ui("搜索项目"),Width=176,Height=31,MinHeight=29,FontSize=12.5,
+            PlaceholderText=Ui("搜索项目"),Width=150,Height=31,MinHeight=29,FontSize=12.5,
             Margin=new Thickness(10,0,10,0),BorderThickness=new Thickness(0),Background=ColorOf(Paper),
             CornerRadius=new CornerRadius(9),Padding=new Thickness(10,4,6,4),VerticalAlignment=VerticalAlignment.Center
         },4);

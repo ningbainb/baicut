@@ -101,6 +101,7 @@ internal sealed partial class EditorWindow : Window
         // Leave text input, open dialogs and the project library to WinUI.
         _root.PreviewKeyDown+=(_,e)=>
         {
+            if(_board!=null){if(e.Key==WinKey.Space)_board.Key(e);return;}
             if(e.Key!=WinKey.Space||_closed||_loading||_dialog||_guideOverlay!=null||_catalogWindow!=null||
                _take!=null||!Ready||_root.XamlRoot==null||KeyIsDown(WinKey.Control)||KeyIsDown(WinKey.Menu))return;
             if(e.OriginalSource is TextBox or RichEditBox or PasswordBox ||
@@ -112,6 +113,11 @@ internal sealed partial class EditorWindow : Window
         _root.AllowDrop = true;
         _root.DragOver += (_, e) =>
         {
+            if(_board!=null)
+            {
+                if(_board.Accepts(e)) {e.AcceptedOperation=DataPackageOperation.Copy;e.DragUIOverride.Caption=Ui("放到创作板");}
+                e.Handled=true;return;
+            }
             if (_guideOverlay != null) { e.Handled = true; return; }
             if(_dragArt!=null&&Ready&&_catalogWindow==null)
             {
@@ -139,6 +145,7 @@ internal sealed partial class EditorWindow : Window
         };
         _root.Drop += async (_, e) =>
         {
+            if(_board is {} board){e.Handled=true;await board.Drop(e);return;}
             if (_guideOverlay != null) { e.Handled = true; return; }
             if(_dragArt is {} book&&Ready&&_catalogWindow==null)
             {
@@ -203,10 +210,16 @@ internal sealed partial class EditorWindow : Window
         _root.SizeChanged += (_, _) => { FitWorkspace(); FitStage(); };
         _stage.SizeChanged += (_, _) => FitStage();
         AppWindow.Changed += (_,_) =>
-            ParkPreview(_catalogWindow!=null || AppWindow.Presenter is OverlappedPresenter { State:OverlappedPresenterState.Minimized });
+            ParkPreview(_board?.Parked==true||_catalogWindow!=null || AppWindow.Presenter is OverlappedPresenter { State:OverlappedPresenterState.Minimized });
         AppWindow.Closing += (sender, e) =>
         {
             if (_allowClose || Program.EditorCheck != null) return;
+            if(_board is {} board&&(board.Dirty||board.Busy))
+            {
+                e.Cancel=true;
+                if(!board.Busy&&!_dialog)DispatcherQueue.TryEnqueue(async ()=>{if(await board.Flush()&&!_closed&&!board.Busy)Close();});
+                return;
+            }
             if (_assistantStop != null || _voiceStop != null)
             {
                 e.Cancel = true;
@@ -230,6 +243,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _board?.Dispose();_board=null;
             StopTimelineWork();
             _=DisconnectWorkspace(false);_videoJobs.Dispose();
             StopRender();ForgetReview();
@@ -285,7 +299,9 @@ internal sealed partial class EditorWindow : Window
                 Notify(Ui("发现新版本，可在项目库或剪辑设置中更新。"));
             }, () => _closed);
         if(Program.ControlSession is {} id){BeginWorkspace(id,false);return;}
-        if (!string.IsNullOrWhiteSpace(path)) _ = ImportMany([path]);
+        bool board=Program.StartInBoard||Environment.GetEnvironmentVariable(BoardStore.Open)=="1";
+        Environment.SetEnvironmentVariable(BoardStore.Open,null);
+        if (!string.IsNullOrWhiteSpace(path)) _ = board?StartBoard(path):ImportMany([path]);
         else
         {
             OpenCatalog();
@@ -304,13 +320,18 @@ internal sealed partial class EditorWindow : Window
     {
         if (_closed || _loading || _dialog || _take != null || _takeBusy || _exportCancel != null || Working || _talking != null)
             return Ui("请先完成录制、导出或后台任务，并关闭其他对话框。");
-        if (Dirty) return Ui("工程有未保存的更改。请先按 Ctrl+S 保存，再回来安装。");
+        if (Dirty||_board?.Dirty==true||_board?.Busy==true) return Ui("工程有未保存的更改。请先按 Ctrl+S 保存，再回来安装。");
         return null;
     }
 
     private void StartRecorder()
     {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true }); }
+        try
+        {
+            var info=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false};
+            info.Environment[BoardStore.Launch]=_project!=null&&_catalogWindow==null?AppStorage.StorePath(_project):"";
+            using var handle=Process.Start(info);
+        }
         catch (Exception error) { Notify(error.Message); }
     }
 
@@ -601,30 +622,37 @@ internal sealed partial class EditorWindow : Window
         {
             var data = Clipboard.GetContent();
             if (!data.Contains(StandardDataFormats.Bitmap)) return;
-            var refStream = await data.GetBitmapAsync();
-            using var stream = await refStream.OpenReadAsync();
-            string dir = Path.Combine(AppStorage.Home, "Clipboard");
-            Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, $"clip-{Guid.NewGuid():N}.png");
-            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
-            var pixels = await decoder.GetPixelDataAsync(
-                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
-                Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
-                new Windows.Graphics.Imaging.BitmapTransform(),
-                Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation,
-                Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
-            using (var fs = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
-            using (var ras = fs.AsRandomAccessStream())
-            {
-                var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
-                encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
-                    decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
-                await encoder.FlushAsync();
-            }
+            string path=await ClipboardImage(data);
             await AddLayer(path, LayerType.Photo, _position);
             Notify(Ui("已粘贴剪贴板图片为贴图。"));
         }
         catch (Exception ex) { Notify(Ui("无法粘贴图片。") + ex.Message); }
+    }
+
+    private static async Task<string> ClipboardImage(DataPackageView data)
+    {
+        var refStream = await data.GetBitmapAsync();
+        using var stream = await refStream.OpenReadAsync();
+        string dir = Path.Combine(AppStorage.Home, "Clipboard");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, $"clip-{Guid.NewGuid():N}.png");
+        var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+        if((long)decoder.PixelWidth*decoder.PixelHeight>36_000_000)throw new InvalidDataException(Ui("剪贴板图片过大，请从文件导入。"));
+        var pixels = await decoder.GetPixelDataAsync(
+            Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+            Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+            new Windows.Graphics.Imaging.BitmapTransform(),
+            Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation,
+            Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+        using (var fs = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+        using (var ras = fs.AsRandomAccessStream())
+        {
+            var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
+            encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+                decoder.PixelWidth, decoder.PixelHeight, 96, 96, pixels.DetachPixelData());
+            await encoder.FlushAsync();
+        }
+        return path;
     }
 
     private EditClip? _clipboardClip;
@@ -634,7 +662,10 @@ internal sealed partial class EditorWindow : Window
     private void OnEditorKey(object sender, KeyRoutedEventArgs e)
     {
         if(_closed||_root.XamlRoot==null||e.Handled&&e.Key==WinKey.Space)return;
+        if(_board!=null){_board.Key(e);return;}
         if (HandleGuideKey(e)) return;
+        if(e.Key==WinKey.B&&KeyIsDown(WinKey.Control)&&KeyIsDown(WinKey.Shift))
+        {e.Handled=true;_=OpenBoard();return;}
         if (_catalogWindow!=null)
         {
             if(_dialog || _loading)return;

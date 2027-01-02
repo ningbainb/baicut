@@ -214,7 +214,7 @@ internal sealed partial class EditorWindow
                 await ConfirmMediaAsync(Ui("允许这一次录制？"),message,token);
                 token.ThrowIfCancellationRequested();
                 if(plan.Expires<Environment.TickCount64)throw new InvalidOperationException(Ui("录制计划已过期。"));
-                _agentRecording=(Guid.NewGuid().ToString("N"),bar.AgentStart(plan.Target,message),owner);
+                _agentRecording=(Guid.NewGuid().ToString("N"),bar.AgentStart(plan.Target,message,_project==null?"":AppStorage.StorePath(_project)),owner);
                 goto case "recording_status";
             }
             case "recording_status":

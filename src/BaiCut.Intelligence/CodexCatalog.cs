@@ -43,7 +43,7 @@ public static class CodexCatalog
 
     public static string[] Read(string json) => ReadEntries(json).Select(e => e.Slug).ToArray();
 
-    public static ModelEntry[] ReadEntries(string json)
+    public static ModelEntry[] ReadEntries(string json,bool cliCatalog=false)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 48 });
         if (!doc.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array) return [];
@@ -54,7 +54,7 @@ public static class CodexCatalog
             if (m.ValueKind != JsonValueKind.Object ||
                 !m.TryGetProperty("slug", out var key) || key.ValueKind != JsonValueKind.String || key.GetString() is not { Length: > 0 and <= 100 } id ||
                 m.TryGetProperty("visibility", out var visible) && visible.GetString() != "list" ||
-                m.TryGetProperty("supported_in_api", out var api) && api.ValueKind == JsonValueKind.False ||
+                !cliCatalog && m.TryGetProperty("supported_in_api", out var api) && api.ValueKind == JsonValueKind.False ||
                 !char.IsAsciiLetterOrDigit(id[0]) || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')) ||
                 !seen.Add(id)) continue;
 
@@ -101,11 +101,12 @@ public static class CodexCatalog
         string suffix = effort.Length > 0 ? " · " + effort : "";
         return options.Engine switch
         {
+            Engine.Dsh => "DSH · "+DisplayName(options.Model),
             Engine.Codex => "Codex · " + DisplayName(options.Model) + suffix,
             Engine.Claude => string.IsNullOrWhiteSpace(options.Model)
                 ? ModelClient.Name(Engine.Claude) + suffix
                 : "Claude · " + DisplayName(options.Model) + suffix,
-            _ => ModelClient.Name(options.Engine)
+            _ => ModelClient.Name(options.Engine) + (string.IsNullOrWhiteSpace(options.Model)?"":" · "+options.Model)
         };
     }
 }

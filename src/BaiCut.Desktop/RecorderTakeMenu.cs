@@ -20,7 +20,11 @@ internal sealed partial class RecorderWindow
         var meter=Row(20,19);
         _levelBars=new Border[5];
         for(int i=0;i<_levelBars.Length;i++)
-            _levelBars[i]=Place(meter,Box(2.2,3,1.1,Secondary),1+4*i,8);
+        {
+            var bar=_levelBars[i]=Place(meter,Box(2.2,18,1.1,Secondary),1+4*i,.5);
+            bar.UseLayoutRounding=false;
+            bar.CenterPoint=new(1.1f,9,0);bar.Scale=new(1,1f/6,1);
+        }
         return meter;
     }
 
@@ -35,9 +39,7 @@ internal sealed partial class RecorderWindow
             {
                 var bar=_levelBars[i];
                 int h=3+(int)Math.Round(strength*(i switch {0=>6,1=>11,2=>15,3=>9,_=>5}));
-                if(bar.Height==h)continue;
-                bar.Height=h;
-                Canvas.SetTop(bar,(19-h)*.5);
+                InterfaceMotion.Meter(bar,h/18f);
             }
         }
         var current=_health.Observe((long)session.Elapsed.TotalMilliseconds,session.Written,session.Dropped,paused);

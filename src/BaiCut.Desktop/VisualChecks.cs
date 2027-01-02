@@ -298,10 +298,14 @@ internal sealed partial class RecorderWindow
             _last = new RecordedClip(Path.Combine(folder, "BaiCut.mp4"), TimeSpan.FromSeconds(6),
                 new CaptureSize(1920, 1080), false, 358, 358, 0, 0, 0, null, "模拟输入  ·  BaiCut")
                 {MaxSourceGapMs=41.73, MaxArrivalGapMs=41.84,MaxWriteMs=3.42,MaxConvertMs=1.27,MaxBuffered=1};
+            _archived=BoardMedia.Take(_last,DateTimeOffset.Now);
             _metrics=DescribeTake(_last);
             Render(false);
             await Task.Delay(1800);
             await Inspection.SaveAsync(_root, folder, "review");
+            _sheet=Sheet.Archive;
+            await Save("destination");
+            _sheet=Sheet.None;
             ShowReport();
             await Save("capture-report");
             Reset();

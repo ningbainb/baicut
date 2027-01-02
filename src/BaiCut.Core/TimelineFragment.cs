@@ -94,7 +94,7 @@ public sealed partial class EditSession
         int active=Current.Find(a);
         var clips=Between(0,a).ToList();
         foreach(var clip in Between(b,Current.Duration))
-            clips.Add(clips.Count>0 && clips[^1].Id==clip.Id ? clip with {Id=Guid.NewGuid()} : clip);
+            clips.Add(clips.Count>0 && clips[^1].Id==clip.Id ? clip with {Id=Guid.NewGuid(),StoryId=clip.StoryId??clip.Id} : clip);
         return clips.Count<=10000 && Rearrange(clips,active,(0,a),(b,Current.Duration));
     }
 
@@ -125,6 +125,7 @@ public sealed partial class EditSession
                     output+=until-cursor;
                     cursor=until;
                 }
+                var shots=new Dictionary<Guid,Guid>();
                 bool first=true;
                 foreach(var (relative,clip) in fragment.Main)
                 {
@@ -132,7 +133,9 @@ public sealed partial class EditSession
                     if(gap<0 || gap>Current.Duration-cursor)return false;
                     Fill(cursor+gap);
                     if(first){selected=clips.Count;first=false;}
-                    clips.Add(clip with {Id=Guid.NewGuid()});
+                    Guid id=Guid.NewGuid(),group=clip.StoryId??clip.Id;
+                    if(!shots.TryGetValue(group,out var shot))shots[group]=shot=id;
+                    clips.Add(clip with {Id=id,StoryId=shot==id?null:shot});
                     spans.Add((-1,clip.Length));
                     output+=clip.Length;
                 }

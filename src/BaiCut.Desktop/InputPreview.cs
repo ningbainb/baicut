@@ -174,8 +174,8 @@ internal sealed class InputPreview
                 for(int i=0;i<_bars.Length;i++)
                 {
                     var bar=new Border{Width=stride,CornerRadius=new(stride/2),Background=_quiet,
-                        Opacity=.35+.65*i/(_bars.Length-1),VerticalAlignment=VerticalAlignment.Center,Height=2.5,
-                        UseLayoutRounding=false};
+                        Opacity=.35+.65*i/(_bars.Length-1),VerticalAlignment=VerticalAlignment.Center,Height=40,
+                        CenterPoint=new((float)stride/2,20,0),Scale=new(1,.0625f,1),UseLayoutRounding=false};
                     columns.Children.Add(bar);_bars[i]=bar;
                 }
                 columns.UseLayoutRounding=false;
@@ -282,7 +282,7 @@ internal sealed class InputPreview
                 var bar=_bars[i];float value=_wave[i];
                 var brush=value>.03?_ink:_quiet;
                 double height=Math.Round(InputWave.Height(value)*2)/2;
-                if(bar.Height!=height)bar.Height=height;
+                InterfaceMotion.Meter(bar,(float)height/40);
                 if(bar.Background!=brush)bar.Background=brush;
             }
         }

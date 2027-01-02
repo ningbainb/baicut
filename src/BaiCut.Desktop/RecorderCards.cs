@@ -188,7 +188,7 @@ internal sealed partial class RecorderWindow
 
     private Canvas SettingsCard()
     {
-        var card=Row(312,_phone?349:_studioMode==0?492:327);
+        var card=Row(312,_phone?389:_studioMode==0?532:367);
         TitleRow(card, Ui("录制设置"), Dismiss);
         Place(card, Key(Label(AppUpdates.Available ? Ui("新版本") : Ui("更新"), 12, TextInk, 590), 59, 26, Ui("检查 BaiCut 更新"),
             () => { Dismiss(); UpdateWindow.Open(this, Dark, UpdateBlock); }, Well), 96, 15);
@@ -257,13 +257,12 @@ internal sealed partial class RecorderWindow
                 }), 281, 34);
                 Place(card, TextSlot(UiF($"{EncodingChoice.Extension[1..].ToUpperInvariant()} · {EncodingChoice.Label}    录制中按 {DefaultStopKey} 停止"), 277, 24, 11.5, Secondary, 450), 20, 357);
             }
-            Place(card, TextSlot(Ui("录完直接进入剪辑台"), 228, 34, 12.5), 20, desktop?351:319);
-            PlaceSwitch(card, Toggle(Ui("录完直接进入剪辑台"), _settings.OpenAfterTake, () =>
-            {
-                _settings.OpenAfterTake = !_settings.OpenAfterTake; _settings.Save(); Render(false);
-            }), desktop?351:319, 34);
+            Segment(card,desktop?351:319,Ui("录完后"),110,[Ui("回看"),Ui("创作板"),Ui("精剪")],
+                _settings.BoardAfterTake?1:_settings.OpenAfterTake?2:0,
+                i=>{_settings.OpenAfterTake=i==2;_settings.BoardAfterTake=i==1;});
         }
-        int footer=_phone?247:_studioMode==0?390:225;
+        int footer=_phone?287:_studioMode==0?430:265;
+        Setting(footer-40,"folder",Ui("下一段存到"),DestinationName(_archiveKey),_archiveKey!="",ChooseDestination);
         Divider(card, footer);
         Place(card, Key(Icon(Dark ? "moon" : "sun", TextInk, 18), 34, 34, Dark ? Ui("切换到浅色") : Ui("切换到深色"),
             () => { _settings.Dark = !Dark; _settings.Save(); Render(false); }), 12, footer+13);
@@ -490,7 +489,7 @@ internal sealed partial class RecorderWindow
         var clip = _last!;
         bool warning = !string.IsNullOrEmpty(clip.Warning);
         int dy = warning ? 28 : 0;
-        var card = Row(358, 350 + dy);
+        var card = Row(358, 350 + dy+(_archived!=null?38:0));
         TitleRow(card, Ui("录制已保存"), Reset);
         if(_metrics!=null)Place(card,Key(Label(Ui("录制报告"),12,Accent,580),80,26,Ui("查看录制报告"),ShowReport,Wash),222,15);
         var preview = new Grid { Width = 318, Height = 179, CornerRadius = new CornerRadius(10), Background = Ink(0x151B26) };
@@ -515,6 +514,14 @@ internal sealed partial class RecorderWindow
         if (pointer) hint += Ui("  ·  独立光标");
         Place(card, TextSlot(hint, 314, 19, 11.5, Secondary), 21, 268);
         if (warning) Place(card, TextSlot(clip.Warning!, 318, 26, 12, Danger, 550), 21, 289);
+        if(_archived!=null)
+        {
+            string name=Ui("已存入「")+DestinationName(_archiveKey)+"」";
+            Place(card,Key(TextSlot(name,177,31,12,Secondary),181,31,Ui("更改归属"),ChooseDestination),18,294+dy);
+            Place(card,Key(Label(Ui("更改"),12,Accent,600),46,31,Ui("更改归属"),ChooseDestination),199,294+dy);
+            Place(card,Key(Label(Ui("创作板"),12,Accent,600),83,31,Ui("打开创作板"),OpenRecordedBoard,Wash),255,294+dy);
+            dy+=38;
+        }
         Place(card, Key(Icon("folder", TextInk, 17), 39, 36, Ui("在文件夹中显示"), () => Reveal(clip.Path), Soft, Well), 20, 298 + dy);
         Place(card, Key(new FontIcon { Glyph = "\uE8C8", FontSize = 15, Foreground = TextInk },
             39, 36, Ui("复制视频到剪贴板"), () => _ = CopyClipAsync(clip.Path), Soft, Well), 65, 298 + dy);
@@ -544,7 +551,12 @@ internal sealed partial class RecorderWindow
         catch (Exception error) { Program.Trace("Thumbnail: " + error); }
     }
 
-    private async void OpenEditor(string? path, int studio = 0, string? phoneCamera=null)
+    private void OpenRecordedBoard()
+    {
+        if(_last!=null)OpenEditor(_archiveKey!=""?BaiCut.Media.Windows.AppStorage.RestorePath(_archiveKey):_last.Path,board:true);
+    }
+
+    private async void OpenEditor(string? path, int studio = 0, string? phoneCamera=null,bool board=false)
     {
         if (Program.Inspect != null || _session != null || _launchingStudio) return;
         try
@@ -559,6 +571,9 @@ internal sealed partial class RecorderWindow
             var args = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             args.Environment[AppUpdates.ParentVariable] = Environment.ProcessId.ToString();
             args.ArgumentList.Add("--editor");
+            if(studio>0)args.Environment[BoardStore.Launch]=_archiveKey;
+            else args.Environment.Remove(BoardStore.Launch);
+            if(board)args.Environment[BoardStore.Open]="1";
             if(studio>0)
             {
                 args.ArgumentList.Add(studio==1?"--camera-studio":"--camera-device");

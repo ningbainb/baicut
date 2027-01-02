@@ -33,7 +33,7 @@ public static class AgentLocator
             ["AnthropicClaude/Claude.exe","Programs/Claude/Claude.exe"]),
         [Engine.Antigravity]=new("agy",null,["agy/bin",".agy/bin",".antigravity/antigravity-cli/bin","Programs/Antigravity/bin"],
             ["Programs/Antigravity/Antigravity.exe","Programs/Antigravity IDE/Antigravity IDE.exe"]),
-        [Engine.Dsh]=new("dsh","@deepseek-ai/dsh",[".dsh/bin","Programs/dsh/bin","Programs/DeepSeek Harness/resources/runtime/cli/bin"],
+        [Engine.Dsh]=new("dsh","@deepseek-ai/dsh",[".dsh/bin",".dsh-community/bin","Programs/dsh/bin","Programs/DeepSeek Harness/resources/runtime/cli/bin","Programs/DeepSeek Harness Desktop/resources/runtime/cli/bin","Programs/dsh-desktop/resources/runtime/cli/bin"],
             ["Programs/DeepSeek Harness/DeepSeek Harness.exe","Programs/dsh-desktop/DSH.exe"]),
         [Engine.Gemini]=new("gemini","@google/gemini-cli",[".gemini/bin"],[]),
         [Engine.OpenCode]=new("opencode","opencode-ai",[".opencode/bin","Programs/OpenCode/bin"],
@@ -47,7 +47,7 @@ public static class AgentLocator
     private static string[] _roots=[];
     private static string Local=>Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static string Home=>Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    private static string Overrides=>Path.Combine(Local,"BaiCut","CliPaths");
+    private static string Overrides=>Path.Combine(PackageStorage.Data,"CliPaths");
     private static string FileFor(Definition spec)=>Path.Combine(Overrides,spec.Bin+".txt");
 
     public static bool Cli(Engine engine)=>Clients.ContainsKey(engine);
@@ -67,7 +67,7 @@ public static class AgentLocator
             try{roots.AddRange((Environment.GetEnvironmentVariable("PATH",source)??"").Split(Path.PathSeparator));}
             catch(Exception e)when(e is System.Security.SecurityException or PlatformNotSupportedException){}
         }
-        roots.AddRange([Path.Combine(Home,".local","bin"),Path.Combine(Home,".bun","bin"),Path.Combine(Home,"scoop","shims"),
+        roots.AddRange([Path.Combine(Home,".local","bin"),Path.Combine(Home,"bin"),Path.Combine(Home,".bun","bin"),Path.Combine(Home,"scoop","shims"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),
             Path.Combine(Local,"pnpm"),Path.Combine(Local,"Microsoft","WinGet","Links"),
             Path.Combine(Local,"Microsoft","WindowsApps"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs")]);
@@ -79,7 +79,11 @@ public static class AgentLocator
     private static IEnumerable<string> Locations(Definition def)
     {
         foreach(var bin in def.Bins)
+        {
             yield return Path.Combine(bin.StartsWith('.')?Home:Local,bin);
+            if(bin.StartsWith("Programs/",StringComparison.Ordinal))
+                yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),bin[9..]);
+        }
         if(OperatingSystem.IsWindows())
         {
             foreach(var hive in new[]{"HKEY_CURRENT_USER","HKEY_LOCAL_MACHINE"})
@@ -115,14 +119,20 @@ public static class AgentLocator
                     string folder=Path.GetFullPath(root);
                     if(!folder.EndsWith(Path.Join("resources","runtime","cli","bin"),StringComparison.OrdinalIgnoreCase))continue;
                     string resources=Path.GetFullPath(Path.Combine(folder,"..","..",".."));
-                    string host=Path.Combine(Path.GetDirectoryName(resources)!,"DeepSeek Harness.exe");
                     var shim=new FileInfo(Path.Combine(folder,"dsh.cmd"));
-                    if(!File.Exists(host) || !File.Exists(Path.Combine(resources,"app.asar")) ||
+                    if(!File.Exists(Path.Combine(resources,"app.asar")) ||
                        !shim.Exists || shim.Length>4096 || shim.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
                     string text=File.ReadAllText(shim.FullName);
                     if(text.Contains("ELECTRON_RUN_AS_NODE=1",StringComparison.OrdinalIgnoreCase) &&
                         text.Contains(cli,StringComparison.OrdinalIgnoreCase) && text.Contains("--expose-internals"))
-                        return new(host,Path.Combine(resources,cli),true);
+                    {
+                        foreach(string name in new[]{"DeepSeek Harness.exe","DeepSeek Harness Desktop.exe","DSH.exe"})
+                        {
+                            string host=Path.Combine(Path.GetDirectoryName(resources)!,name);
+                            if(text.Contains(name,StringComparison.OrdinalIgnoreCase)&&File.Exists(host))
+                                return new(host,Path.Combine(resources,cli),true);
+                        }
+                    }
                 }
                 catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){}
             }
@@ -166,16 +176,24 @@ public static class AgentLocator
         catch(Exception e)when(e is IOException or UnauthorizedAccessException){return "";}
     }
 
-    private static AgentTool? Exact(Definition spec,string path)=>
-        LocalPath(path) && Path.GetFileName(path).Equals(spec.Bin+".exe",StringComparison.OrdinalIgnoreCase)
-            && File.Exists(path) && !Desktop(path)?new(Path.GetFullPath(path)):null;
+    private static AgentTool? Exact(Definition spec,string path)
+    {
+        if(!LocalPath(path)||!File.Exists(path))return null;
+        var file=Path.GetFileName(path);
+        if(spec.Bin=="dsh"&&file.Equals("dsh.cmd",StringComparison.OrdinalIgnoreCase))
+        {
+            var cli=Search(Engine.Dsh,[Path.GetDirectoryName(path)!]);
+            return cli is {DesktopHost:true}?cli:null;
+        }
+        return file.Equals(spec.Bin+".exe",StringComparison.OrdinalIgnoreCase)&&!Desktop(path)?new(Path.GetFullPath(path)):null;
+    }
 
     public static void SetOverride(Engine engine,string value)
     {
         var spec=Clients[engine];
         value=Clean(value);
         if(value.Length>0 && Exact(spec,value)==null)
-            throw new InvalidDataException($"请选择本机的 {spec.Bin}.exe，留空使用自动识别。");
+            throw new InvalidDataException(engine==Engine.Dsh?"请选择 dsh.exe 或桌面版随附的 dsh.cmd。":$"请选择本机的 {spec.Bin}.exe，留空使用自动识别。");
         lock(Gate)
         {
             var file=FileFor(spec);
@@ -217,6 +235,8 @@ public static class AgentLocator
             return Found[engine] = tool;
         }
     }
+
+    internal static string? Optional(string name)=>SystemRoots().Select(p=>Path.Combine(p,name+".exe")).FirstOrDefault(p=>File.Exists(p)&&!Desktop(p));
 
     public static void Refresh()
     {

@@ -35,6 +35,13 @@ internal sealed partial class EditorWindow
         {
             var item=selected[0];
             yield return (Ui("打开项目"),()=>OpenLibraryEntry(item));
+            yield return (Ui("打开创作板"),async ()=>
+            {
+                if(!BoardStore.Project(item.Key)){Notify(Ui("原项目已移动或暂不可用。请用「打开项目」重新选择。"));return;}
+                string file=AppStorage.RestorePath(item.Key);
+                if(!BoardStore.Same(_project,file))await ImportMany([file],false);
+                if(BoardStore.Same(_project,file))await OpenBoard();
+            });
             if(Ready)yield return (Ui("追加到当前工程"),()=>OpenLibraryEntry(item,true));
             yield return (Ui("在资源管理器中显示"),()=>
             {

@@ -12,6 +12,7 @@ internal static class Program
     internal static bool UpdateProbe { get; private set; }
     internal static int StudioMode { get; private set; }
     internal static Guid? ControlSession {get;private set;}
+    internal static bool StartInBoard {get;private set;}
     internal static string? EditorPath { get; private set; }
     internal static string? EditorCheck { get; private set; }
     internal static uint FixturePid { get; private set; }
@@ -80,6 +81,7 @@ internal static class Program
             Editing = true;
             if (args is ["--editor", "--camera-studio"]) StudioMode = 1;
             else if (args is ["--editor", "--camera-device"]) StudioMode = 2;
+            else if(args is ["--editor","--board",var board]){StartInBoard=true;EditorPath=board;}
             else if (args.Length == 2) EditorPath = args[1];
         }
         else if (!UpdateProbe && args.Length == 1 && File.Exists(args[0]))

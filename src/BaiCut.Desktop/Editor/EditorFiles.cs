@@ -379,7 +379,7 @@ internal sealed partial class EditorWindow
         return input with
         {
             Assets=input.Assets.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
-            Clips=input.Clips.Select(c=>c with {Id=Next(c.Id),SourceId=Next(c.SourceId)}).ToArray(),
+            Clips=input.Clips.Select(c=>c with {Id=Next(c.Id),SourceId=Next(c.SourceId),StoryId=c.StoryId is {} shot?Next(shot):null}).ToArray(),
             Layers=input.Layers?.Select(r=>r with {Layer=r.Layer with {
                 Id=Next(r.Layer.Id),SharedSource=r.Layer.SharedSource is { } id ? Next(id) : null }}).ToArray(),
             Library=input.Library?.Select(a=>a with {Id=Next(a.Id)}).ToArray(),
@@ -434,7 +434,7 @@ internal sealed partial class EditorWindow
         {
             if (item.Layer.Card != null) continue;
             string local = Path.GetFullPath(item.Path, info.DirectoryName!);
-            var allowed = item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
+            var allowed = item.Layer.Kind==LayerType.Audio ? Sounds.Concat(Formats) : item.Layer.AudioOnly ? Sounds : item.Layer.Kind == LayerType.Photo ? Photos : Formats;
             if (local.StartsWith(@"\\", StringComparison.Ordinal) || !allowed.Contains(Path.GetExtension(local), StringComparer.OrdinalIgnoreCase) || !File.Exists(local))
                 throw new InvalidDataException(Ui("请还原叠加素材 ") + Path.GetFileName(local));
             if (extra.TryGetValue(item.Layer.MediaId, out var prior))

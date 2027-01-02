@@ -237,8 +237,9 @@ public static partial class ModelClient
                     if (!string.IsNullOrWhiteSpace(options.Model)) Args("--model", options.Model);
                     break;
                 case Engine.Dsh:
-                    // DSH selects its model through the installed profile, not a CLI flag.
-                    Args("--profile","headless","--permission-mode","read-only","--approval-policy","never","-");
+                    // Headless reads stdin when the task is omitted. A user choice
+                    // is supplied below through a per-process Cordis overlay.
+                    Args("--profile","headless");
                     break;
                 case Engine.Gemini:
                     Args("--approval-mode","plan","--output-format","text","--prompt","Follow the editing instructions in stdin. Return only the requested JSON.");
@@ -261,9 +262,25 @@ public static partial class ModelClient
             string dir = Path.Combine(Path.GetTempPath(), "BaiCut-AI-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             start.WorkingDirectory = dir;
-            try { return await Pipe(start, envelope, options.Engine, timeout.Token).ConfigureAwait(false); }
+            string? overlay=null;
+            try
+            {
+                if(options.Engine==Engine.Dsh)
+                {
+                    if(!string.IsNullOrWhiteSpace(options.Model))
+                    {
+                        string patch=AgentModels.DshPatch(options.Model);
+                        overlay=Path.Combine(dir,"model.patch.yml");
+                        await File.WriteAllTextAsync(overlay,patch,timeout.Token).ConfigureAwait(false);
+                        Args("--patch",overlay);
+                    }
+                    Args("--permission-mode","read-only","--approval-policy","never");
+                }
+                return await Pipe(start, envelope, options.Engine, timeout.Token).ConfigureAwait(false);
+            }
             finally
             {
+                if(overlay!=null)try{File.Delete(overlay);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
                 // Only remove the empty directory we made. CLI-owned files are not ours.
                 try { Directory.Delete(dir, false); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
@@ -300,12 +317,13 @@ public static partial class ModelClient
                 throw new InvalidOperationException("BaiCut 工具握手失败，剪辑指令未送出。请确认使用的是完整的 Windows 测试版。");
             if (reason.Contains("login", StringComparison.OrdinalIgnoreCase) || reason.Contains("unauthorized", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"请先在 {Name(engine)} 中登录。");
+            if(engine==Engine.Dsh)throw new InvalidOperationException($"DeepSeek Harness 未完成（{process.ExitCode}）。请确认 headless 已配置所选服务商和模型，或清空模型后重试。");
             throw new InvalidOperationException($"{Name(engine)} 没有返回可用方案（{process.ExitCode}），请检查登录、模型和网络。");
         }
         return text;
     }
 
-    private static async Task<string> Drain(TextReader reader, int cap, CancellationToken token)
+    internal static async Task<string> Drain(TextReader reader, int cap, CancellationToken token)
     {
         char[] buff = new char[4096]; var data = new StringBuilder();
         int n;

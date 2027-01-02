@@ -93,6 +93,7 @@ internal sealed partial class EditorWindow
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
         _status.Margin = new Thickness(7, 0, 0, 0);
         drag.Children.Add(_status);
+        drag.Children.Add(BoardSwitch(false,()=>_=OpenBoard(),()=>{}));
         drag.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(drag).Properties.IsLeftButtonPressed) return;
@@ -125,6 +126,7 @@ internal sealed partial class EditorWindow
     private long _lastDrag;
     private IEnumerable<(string Label, Action Run)> FileMenu()
     {
+        yield return (Ui("创作板     Ctrl+Shift+B"),()=>_=OpenBoard());
         yield return (Ui("新建项目     Ctrl+N"),()=>_=CreateBlank());
         yield return (Ui("项目库     Ctrl+Shift+O"), () => OpenCatalog());
         yield return (_workspaceBridge==null?Ui("连接外部助手 · MCP"):Ui("查看方案并断开 MCP"),()=>_=OpenEndpoint());
@@ -382,8 +384,8 @@ internal sealed partial class EditorWindow
         _root.RowDefinitions[0].Height = new GridLength(WorkspaceLayout.TitleHeight(w));
         _stage.Margin = new Thickness(17, Math.Clamp(h * .034,15,28), 17, 12);
         bool right = layout.Inspector > 0;
-        _title.MaxWidth = Math.Clamp(w - 680, 123, 235);
-        _status.Visibility = w >= 1090 && Dirty ? Visibility.Visible : Visibility.Collapsed;
+        _title.MaxWidth = Math.Clamp(w - 770, 86, 217);
+        _status.Visibility = w >= 1190 && Dirty ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in _compactHide) item.Visibility = w < 970 ? Visibility.Collapsed : Visibility.Visible;
         _railBox.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         _bin.Visibility = hasBin ? Visibility.Visible : Visibility.Collapsed;

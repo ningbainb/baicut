@@ -49,6 +49,15 @@ public sealed class StudioTrack
     public static async Task<StudioTrack> Load(string path, LayerType kind)
     {
         var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+        if(kind==LayerType.Audio&&PhoneInput.VideoExtensions.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase))
+        {
+            // WinRT rejects video files in BackgroundAudioTrack.CreateFromFileAsync.
+            // Reference the embedded track, keeping the original media read-only.
+            ProductionCapture.PrepareReader(path);
+            var clip=await MediaClip.CreateFromFileAsync(file);
+            if(clip.EmbeddedAudioTracks.Count==0)throw new InvalidDataException("原片不包含可用音轨。");
+            return new StudioTrack(file,kind,BackgroundAudioTrack.CreateFromEmbeddedAudioTrack(clip.EmbeddedAudioTracks[0]),null,0,0);
+        }
         if (kind is LayerType.Audio or LayerType.Narration or LayerType.Mic or LayerType.SystemSound)
             return new StudioTrack(file, kind, await BackgroundAudioTrack.CreateFromFileAsync(file), null, 0, 0);
         if (kind == LayerType.Photo)

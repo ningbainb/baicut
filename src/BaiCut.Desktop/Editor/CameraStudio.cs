@@ -30,6 +30,7 @@ internal sealed partial class EditorWindow
                 string video=request.Camera!;
                 string? input=request.Input;
                 recording=true;
+                var takeStart=DateTimeOffset.Now;
                 var take=await RecordStudioTake(folder,video,input,request.FullHd,deviceMode,
                     request.Mirror,plan.Follow,plan.Store,request.Codec,plan.Start);
                 if(take.Path==null)return;
@@ -62,6 +63,13 @@ internal sealed partial class EditorWindow
                 }
                 if(!_closed && request.Beauty)
                     result=await FinishPortrait(result,request.Codec);
+                if(result!=null)
+                {
+                    string key=_project!=null?AppStorage.StorePath(_project):Environment.GetEnvironmentVariable(BoardStore.Launch)??"";
+                    var media=new BoardMedia(AppStorage.StorePath(result),Path.GetFileNameWithoutExtension(result),BoardKind.Recording,0,takeStart);
+                    try{await Task.Run(()=>BoardStore.Change(db=>db.Add(BoardStore.Project(key)?key:"",media)));}
+                    catch(Exception){Notify(Ui("录制已保存，未能更新创作板。"));}
+                }
                 break;
             }
         }

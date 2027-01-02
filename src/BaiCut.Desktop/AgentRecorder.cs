@@ -18,7 +18,7 @@ internal sealed partial class RecorderWindow
             UiF($"\n鼠标跟随{(_settings.EditablePointer?Ui("开"):Ui("关"))}  组合键{(_settings.KeyboardHints?Ui("开"):Ui("关"))}  打字节奏{(_settings.TypingHints?Ui("开"):Ui("关"))}")+
             Ui("\n文件只保存到本机。助手在本次连接中可以暂停、继续或停止并保存。");
     }
-    internal long AgentStart(SourceChoice selected,string approved)
+    internal long AgentStart(SourceChoice selected,string approved,string project)
     {
         if(Program.Inspect!=null||AgentCaptureSettings(selected)!=approved||
             !(selected.Display?Native.Displays():Native.ListWindows()).Any(x=>x.Handle==selected.Handle&&
@@ -27,6 +27,7 @@ internal sealed partial class RecorderWindow
         var target=selected.Open();
         LeaveRecorderGuide();
         if(!_flow.Begin())throw new InvalidOperationException(Ui("录制条正忙。"));
+        _archiveKey=project;_archiveTitle=null;
         _crop=null;_toast=null;
         try{ArmTarget(selected,target);return _flow.Generation;}
         catch{_flow.Reset();Render();throw;}

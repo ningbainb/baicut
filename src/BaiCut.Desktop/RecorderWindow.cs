@@ -12,7 +12,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BaiCut.Desktop;
 
-internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Report, Error, Pointer, Guide, Help }
+internal enum Sheet { None, Settings, Files, Input, Sources, Details, ConfirmTake, RecordingInfo, Report, Error, Pointer, Guide, Help, Archive }
 
 internal sealed partial class RecorderWindow : Window
 {
@@ -125,7 +125,7 @@ internal sealed partial class RecorderWindow : Window
             else if(!_closing&&!_folderOpen&&Phase==RecorderPhase.Idle&&_sheet==Sheet.None&&UiText.Reload())Render(false);
             if (e.WindowActivationState == WindowActivationState.Deactivated && !_folderOpen && !UsbBusy && !_awaitingCast &&
                 !(_phone && _sheet==Sheet.Sources && _mirror!=null) &&
-                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
+                Program.Inspect == null && _sheet is Sheet.Sources or Sheet.Settings or Sheet.Archive or Sheet.Files or Sheet.Input or Sheet.Details or Sheet.ConfirmTake or Sheet.RecordingInfo or Sheet.Pointer)
                 Dismiss();
         };
         Closed += (_, _) =>
@@ -255,6 +255,7 @@ internal sealed partial class RecorderWindow : Window
                 RecorderPhase.Countdown => CountdownBar(),
                 RecorderPhase.Starting or RecorderPhase.Saving => ProgressBar(),
                 RecorderPhase.Live or RecorderPhase.Paused => LiveBar(),
+                RecorderPhase.Review when _sheet==Sheet.Archive => ArchiveCard(),
                 RecorderPhase.Review when _sheet==Sheet.Report && _metrics!=null => ReportCard(_metrics),
                 RecorderPhase.Review when _last != null => Review(),
                 _ => IdleBar()
@@ -263,6 +264,7 @@ internal sealed partial class RecorderWindow : Window
         _cardPlate=null;
         _card = _sheet switch
         {
+            Sheet.Archive when Phase==RecorderPhase.Idle => ArchiveCard(),
             Sheet.Guide => RecorderLesson(),
             Sheet.Help => RecorderHelp(),
             Sheet.Settings => SettingsCard(),

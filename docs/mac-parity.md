@@ -1,5 +1,9 @@
 # Windows 与 DogSC 的功能对照
 
+## Alpha 40 本机体验
+
+参考 Mac 的模型目录、输入电平与交互方式。Windows 新增本机创作板，集成素材归档、选段卡片、故事板和多版本试放。项目库与精剪都是入口，录制条不加载创作板。详见[操作指南](guide.md#alpha-40-本机体验--创作板)、[迁移依据](upstream.md#alpha-40-创作板与模型发现)。
+
 ## Alpha 35 本机体验
 
 按 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的可操作流程复核这一轮 15 项。下表记录本地开发版，后文旧版对照保留作历史记录。另见[操作说明](guide.md#alpha-35-本机体验--图层与运镜)、[参考文件](upstream.md)和[验收记录](release-check.md#alpha-35-本机体验)。

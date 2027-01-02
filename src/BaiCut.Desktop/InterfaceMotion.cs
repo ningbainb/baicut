@@ -60,6 +60,8 @@ internal static class InterfaceMotion
         internal readonly Vector3KeyFrameAnimation Offset=c.CreateVector3KeyFrameAnimation();
         internal readonly Vector3KeyFrameAnimation Scale=c.CreateVector3KeyFrameAnimation();
         internal readonly SpringVector3NaturalMotionAnimation Spring=c.CreateSpringVector3Animation();
+        internal readonly Vector3Transition Attack=new(){Duration=TimeSpan.FromMilliseconds(65)};
+        internal readonly Vector3Transition Release=new(){Duration=TimeSpan.FromMilliseconds(122)};
         internal readonly Vector3Transition Panel=new(){Duration=TimeSpan.FromMilliseconds(315)};
         internal readonly Vector3Transition Selection=new(){Duration=TimeSpan.FromMilliseconds(245)};
     }
@@ -108,6 +110,16 @@ internal static class InterfaceMotion
         indicator.TranslationTransition=!animate || !Allowed ? null :
             horizontal ? Current.Selection : Current.Panel;
         indicator.Translation=horizontal ? new((float)distance,0,0) : new(0,(float)distance,0);
+    }
+
+    // Fixed layout. The compositor interpolates between actual input samples,
+    // even if the UI clock only wakes up ten times per second.
+    internal static void Meter(Border bar,float y)
+    {
+        var scale=bar.Scale.Y;
+        if(Math.Abs(scale-y)<.0001f)return;
+        bar.ScaleTransition=Allowed?y>scale?Current.Attack:Current.Release:null;
+        bar.Scale=new(1,y,1);
     }
 
     internal static void Grip(FrameworkElement mark,bool over)

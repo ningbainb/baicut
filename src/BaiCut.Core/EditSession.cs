@@ -80,6 +80,9 @@ public sealed record EditClip(Guid Id, Guid SourceId, long Start, long Length, d
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ClipLayout? Layout {get;init;}
+    // Cuts within a shot retain its identity. Existing projects need no migration.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? StoryId {get;init;}
     // Retained when an inset is moved to the main timeline. Not an active crop on the main track.
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ClipRotation? Rotation {get;init;}
@@ -403,7 +406,7 @@ public sealed partial class EditSession
         long t = pts - Current.At(index);
         if (t < Minimum || cut.Length - t < Minimum) return false;
         clips[index] = cut with { Length = t };
-        clips.Insert(index + 1, cut with { Id = Guid.NewGuid(), Start = cut.Start + t, Length = cut.Length - t });
+        clips.Insert(index + 1, cut with { Id = Guid.NewGuid(), StoryId=cut.StoryId??cut.Id, Start = cut.Start + t, Length = cut.Length - t });
         return Apply(clips, index + 1);
     }
 
@@ -459,7 +462,7 @@ public sealed partial class EditSession
     public bool Duplicate()
     {
         var clips = Current.Clips.ToList();
-        clips.Insert(Selected + 1, Selection with { Id = Guid.NewGuid() });
+        clips.Insert(Selected + 1, Selection with { Id = Guid.NewGuid(), StoryId=null });
         long start = Current.At(Selected), end = start + Selection.Length;
         return Rearrange(clips, Selected + 1, (0, end), (start, end), (end, Current.Duration));
     }
@@ -469,7 +472,7 @@ public sealed partial class EditSession
         if (!_lengths.TryGetValue(source.SourceId, out var length) || source.Start < 0 ||
             source.Length < 1 || source.Start > length - source.Length) return false;
         var clips = Current.Clips.ToList();
-        clips.Insert(Selected + 1, source with { Id = Guid.NewGuid() });
+        clips.Insert(Selected + 1, source with { Id = Guid.NewGuid(), StoryId=null });
         long end = Current.At(Selected) + Selection.Length;
         return Rearrange(clips, Selected + 1, (0, end), (-1, source.Length), (end, Current.Duration));
     }
@@ -590,6 +593,10 @@ public sealed partial class EditSession
 
     private bool RippleFrom(IReadOnlyList<EditClip> clips,int selected,IEnumerable<LayerClip> sourceLayers,
         LayerClip? added,CaptionTrack dialogue,params (long Begin,long End)[] spans)
+        => RippleTracks(clips,selected,sourceLayers,added==null?[]:[added],dialogue,spans);
+
+    private bool RippleTracks(IReadOnlyList<EditClip> clips,int selected,IEnumerable<LayerClip> sourceLayers,
+        IEnumerable<LayerClip> additions,CaptionTrack dialogue,params (long Begin,long End)[] spans)
     {
         var track = dialogue.Slice(spans);
         var keys = Current.Keys.Slice(spans);
@@ -618,7 +625,7 @@ public sealed partial class EditSession
                 position += end - begin;
             }
         }
-        if(added!=null)result.Add(added);
+        result.AddRange(additions);
         return result.Count <= 2048 && result.Select(x=>x.MediaId).Distinct().Count()<=120 &&
             Apply(clips, selected, layers: result, dialogue: track, keys: keys);
     }

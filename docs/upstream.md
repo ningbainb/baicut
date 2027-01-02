@@ -1,5 +1,14 @@
 # DogSC 迁移评估
 
+## Alpha 40 创作板与模型发现
+
+继续参考 DogSC 0.4.5，提交 `648c2d704bb6df415c0b659544695da46e3e5189`，保留 [MIT 声明](../third_party/dogsc/LICENSE)。
+
+- [AgentChat.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Agent/AgentChat.swift) 与 [AntigravityCLI.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Agent/AntigravityCLI.swift) 展示怎样取 Codex 目录、解析 agy 分栏与实际调用标识。Windows 分开处理本机扫描与主动查询。DSH 是 Windows 扩展，依据 [DeepSeek Harness 的配置叠加顺序](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) 用一次性模型覆盖层，不改全局默认。
+- 麦克风实时采样延续 [AppModel.swift](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/App/AppModel.swift) 的独立电平状态。Windows 用 WinUI 合成器插值，不在显示阶段打开新的音频通道。
+- 创作板、版本、试放与素材接口是 Windows 端自主工作流。参看 [OpenTimelineIO](https://github.com/AcademySoftwareFoundation/OpenTimelineIO)、[文件包格式](https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-filebundles.html)、[剪映字段](https://bytedance.larkoffice.com/wiki/EaxPwbMESiXoXYkQ0t4cIOeinwf)和[官方导入手册](https://bytedance.larkoffice.com/wiki/Xb7wwmglkiOdhTk7MhicLJ2En2I)。交换包通过 .NET ZIP 写入，Python OpenTimelineIO 仅在开发机独立验读。
+- [即梦 CLI](https://jimeng.jianying.com/tutorials/canvas-cli) 和[方舟视频接口](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh) 都是可选入口。没有引入用户自定义可执行脚本、厂商 SDK、额外模型或在线前端。
+
 ## Alpha 39 时间线交互
 
 参照 DogSC 0.4.5，提交 `648c2d704bb6df415c0b659544695da46e3e5189`，沿用 [MIT 许可](../third_party/dogsc/LICENSE)。

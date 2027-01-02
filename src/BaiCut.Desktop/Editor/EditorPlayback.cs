@@ -958,6 +958,7 @@ internal sealed partial class EditorWindow
     private long _shownDuration=long.MinValue;
     private void PositionUI()
     {
+        _board?.Position();
         long duration = _session?.Current.Duration ?? 0;
         string current = Stamp(_position, true);
         if (_now.Text != current) _now.Text = current;
