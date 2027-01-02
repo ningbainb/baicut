@@ -17,8 +17,8 @@
   <meta name="referrer" content="no-referrer">
   <link rel="icon" type="image/svg+xml" href="assets/BaiCut.svg">
   <link rel="preload" href="assets/alpine.webp" as="image" fetchpriority="high">
-  <link rel="stylesheet" href="style.css?v=19.1">
-  <script defer src="site.js?v=19.2"></script>
+  <link rel="stylesheet" href="style.css?v=42.1">
+  <script defer src="site.js?v=42.1"></script>
 </head>
 <body id="top">
   <a href="#main" class="skip">跳到主要内容</a>
@@ -48,10 +48,10 @@
         <h1 id="tagline">让录屏，<br>有声有色。</h1>
         <p>在 Windows 上录下操作，镜头跟着点击走。<br>录完还能调视角、剪口误、加字幕。</p>
         <div class="actions">
-          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe" aria-describedby="build-stamp"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
+          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe" aria-describedby="build-stamp"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
           <a href="assets/flight.mp4" class="button glass film-link"><svg aria-hidden="true"><use href="#play"/></svg>播放样片 · 6 秒</a>
         </div>
-        <div id="build-stamp">Alpha 28 · 38.61 MiB · 未签名 <a href="#start">安装与校验</a><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe">GitHub 直连</a></div>
+        <div id="build-stamp">Alpha 42 · 39.85 MiB · 未签名 <a href="#start">安装与校验</a><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe">GitHub 直连</a></div>
       </div>
       <a class="toolbar film-link" href="assets/flight.mp4" aria-label="播放样片，预览 BaiCut 的自动跟随运镜">
         <img src="assets/window.webp" width="790" height="190" alt="BaiCut 窗口录制条">
@@ -65,8 +65,11 @@
         <h2 id="studio-title">录完，<br>每一步都能再调。</h2>
       </div>
       <div class="steps" aria-label="切换界面预览">
-        <button type="button" aria-pressed="true" aria-controls="screen" data-image="editor" data-alt="在时间线上选中片段，边看画面边调字幕。">
-          <span data-short="多轨">多轨剪辑</span><small>把几次录制接在一起。拖动片段两端，剪掉开头的准备时间，再把旁白对准画面。</small>
+        <button type="button" aria-pressed="true" aria-controls="screen" data-image="editor" data-alt="在片段列表里搜一句字幕，跳到对应的画面。">
+          <span data-short="多轨">多轨剪辑</span><small>说了三遍才满意？搜一句字幕，找到要保留的那一遍。调整片段顺序时，配乐可以保持连续。</small>
+        </button>
+        <button type="button" aria-pressed="false" aria-controls="screen" data-image="source" data-alt="左边按日期找录屏，中间选出两秒钟，再插到播放头。">
+          <span data-short="选段">原片选段</span><small>点开补录的原片，按 I 和 O 选出要用的几秒。插到当前画面，或按 Esc 回到刚才的剪点。</small>
         </button>
         <button type="button" aria-pressed="false" aria-controls="screen" data-image="follow" data-alt="点一下图表，镜头就跟着光标移到数据上。">
           <span data-short="跟随">自动运镜</span><small>开启「点击后跟随」，点击就会生成特写。在运镜轨上选中它，微调焦点、倍率和过渡。</small>
@@ -83,10 +86,10 @@
       </div>
       <figure class="product" id="screen">
         <button type="button" class="inspect" aria-label="放大当前界面">
-          <img src="assets/editor.webp?v=19.1" alt="在时间线上选中片段，边看画面边调字幕。" width="2314" height="1517" loading="lazy" decoding="async" fetchpriority="low">
+          <img src="assets/editor.webp?v=42.1" alt="在片段列表里搜一句字幕，跳到对应的画面。" width="1170" height="768" loading="lazy" decoding="async" fetchpriority="low">
           <span><svg aria-hidden="true"><use href="#enlarge"/></svg></span>
         </button>
-        <figcaption aria-live="polite">在时间线上选中片段，边看画面边调字幕。</figcaption>
+        <figcaption aria-live="polite">在片段列表里搜一句字幕，跳到对应的画面。</figcaption>
       </figure>
     </section>
 
@@ -117,32 +120,37 @@
         <h2 id="start-title">先录一小段。</h2>
         <p>选一个窗口，录下几次点击。说错了就再讲一遍，录完剪掉前一句，给留下的那句配上字幕。</p>
         <div class="actions">
-          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
-          <a href="https://github.com/ningbainb/baicut/blob/main/docs/guide.md" class="text-link">打开使用指南 <svg aria-hidden="true"><use href="#out"/></svg></a>
+          <a class="button solid download" href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe"><svg aria-hidden="true"><use href="#windows"/></svg>下载 Windows 版</a>
+          <a href="https://github.com/ningbainb/baicut/blob/main/docs/guide.md" class="text-link">使用指南 <svg aria-hidden="true"><use href="#out"/></svg></a>
         </div>
       </div>
       <div class="guide">
         <details open>
           <summary>第一次在 Windows 上安装？</summary>
-          <p>下载适用于 Windows 11 x64 的安装包。Alpha 28 是未签名的公开测试版，请核对来源和校验值，遵循设备的安全策略。升级前先停止录制、保存工程并退出旧版。</p>
+          <p>适用于 Windows 11 x64。Alpha 42 是公开测试版，安装器没有 Windows 代码签名。请核对文件来源和校验值。升级前先停止录制、备份工程和原片，再退出旧版。</p>
           <p>在下载文件夹里打开 PowerShell，运行下面的命令。核对 SHA-256 后，双击安装程序，装好后从开始菜单打开 BaiCut。</p>
-          <div class="command"><pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x64.exe'</code></pre>
+          <div class="command"><pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.42-Setup-win-x64.exe'</code></pre>
             <button type="button" class="copy" aria-live="polite">复制命令</button>
           </div>
-          <code class="checksum">f265f479533fcf125c4b68dcb6bc42c9a896ff6fe18c1144caaa5ef58cb5e60b</code>
-          <div class="release-links"><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe">GitHub 直连 ↓</a><a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28">发行说明 ↗</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe.sha256">下载校验文件 ↓</a></div>
-          <div class="release-links"><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip">便携版 ZIP · 38.39 MiB ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip.sha256">便携版校验文件 ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-avc-source.zip">解码组件源码 ↓</a></div>
+          <code class="checksum">1cf653cfe482d23c6b581ea44b2f664fe2a875d2e0518e0bc495468da17878b9</code>
+          <div class="release-links"><a class="direct" href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe">GitHub 直连 ↓</a><a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.42">发行说明 ↗</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe.sha256">下载校验文件 ↓</a></div>
+          <div class="release-links"><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip">便携版 ZIP · 39.63 MiB ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip.sha256">便携版校验文件 ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-avc-source.zip">解码组件源码 ↓</a></div>
         </details>
         <details>
           <summary>我的电脑能流畅录制 4K 吗？</summary>
           <p>解压独立的设备自检包，双击 BaiCut.Check.exe，点「开始自检」。它会录制自带的动态图，测量 1080p、4K 录制和画中画字幕导出。没有安装 BaiCut 也能用。</p>
           <p>自检不会录制个人桌面、摄像头或声音，报告留在电脑上。短测能帮你选择录制设置，长时间录制前仍建议试录。</p>
-          <div class="release-links"><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip">设备自检 ZIP · 55.44 MiB ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip.sha256">自检校验文件 ↓</a><a href="https://github.com/ningbainb/baicut/issues/new?template=hardware.yml">分享自检结果 ↗</a></div>
+          <div class="release-links"><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip">设备自检 ZIP · 55.86 MiB ↓</a><a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip.sha256">自检校验文件 ↓</a><a href="https://github.com/ningbainb/baicut/issues/new?template=hardware.yml">分享自检结果 ↗</a></div>
+        </details>
+        <details>
+          <summary>从旧版升级，工程还能打开吗？</summary>
+          <p>可直接打开旧工程。先备份原片、工程和数据目录。便携版请解压到新文件夹，保留原目录的 Data 和 Recordings。</p>
+          <p>使用「保持时间位置」的音轨保存后，工程会升级到格式 18。原路径升级会在同目录保留旧格式备份。需要回到 Alpha 28 时，先卸载新版再安装旧版，打开升级前的工程副本。</p>
         </details>
         <details>
           <summary>装好后，怎么更新？</summary>
           <p>打开录制条的「… → 更新」，或点项目库左侧的「检查更新」。安装版每天在空闲时检查一次，你可以随时关掉。便携版默认手动检查。</p>
-          <p>点「下载安装包」后，BaiCut 会先走加速线路，失败时自动切到 GitHub。校验通过后，保存工程并关闭其他窗口，再点「退出并安装」。Alpha 18 及更早版本需要先从本页手动安装一次。</p>
+          <p>新版会核对更新清单的签名和下载文件的 SHA-256。安装版可选择在空闲时下载、退出时安装，便携版下载 ZIP。Alpha 18 及更早版本请先手动安装一次。</p>
         </details>
         <details>
           <summary>录窗口、区域，还是整个屏幕？</summary>
@@ -157,6 +165,10 @@
         <details>
           <summary>字幕和 AI 剪辑需要联网吗？</summary>
           <p>录屏、手动剪辑和导出都不用配置 AI。下载模型后，可以在本机识别字幕，也可以让本机模型帮你剪。连接外部助手时，先看清将要发送的指令、字幕和时间线信息，再决定是否继续。</p>
+        </details>
+        <details>
+          <summary>遇到问题，如何私密反馈？</summary>
+          <p>打开录制条的「… → 反馈」或项目库里的「问题反馈」。发送前可以检查内容，设备信息默认不勾选。保留本机回执，在「我的反馈」里手动刷新处理进度。</p>
         </details>
         <details>
           <summary>4K 原画和流畅预览怎么选？</summary>

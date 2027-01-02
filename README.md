@@ -12,9 +12,9 @@
 <p align="center">
   <a href="https://baicut.1521003.xyz/">官网与样片</a>
   &nbsp; · &nbsp;
-  <a href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe"><strong>下载 Windows 版</strong></a>
+  <a href="https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe"><strong>下载 Windows 版</strong></a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe">GitHub 直连</a>
+  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe">GitHub 直连</a>
   &nbsp; · &nbsp;
   <a href="docs/guide.md">使用指南</a>
   &nbsp; · &nbsp;
@@ -25,18 +25,24 @@
   <a href="https://github.com/ningbainb/baicut/issues">反馈问题</a>
 </p>
 
-<p align="center">Windows 11 x64 · <a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28">Alpha 28</a> · 38.61 MiB · <a href="LICENSE">MIT</a><br>
-  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip">设备自检</a> · <a href="docs/release-check.md">校验值与实测记录</a></p>
+<p align="center">Windows 11 x64 · <a href="https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.42">Alpha 42</a> · 39.85 MiB · <a href="LICENSE">MIT</a><br>
+  <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip">设备自检</a> · <a href="docs/release-check.md">校验值与实测记录</a></p>
 
 <p align="center">
-  <a href="https://baicut.1521003.xyz/#studio"><img src="docs/images/editor.png" width="100%" alt="BaiCut 剪辑台。左栏逐句校对，中间预览双语字幕，右栏修改原文和译文，下方是字幕、画面和贴图轨。"></a>
+  <a href="https://baicut.1521003.xyz/#studio"><img src="site/assets/editor.webp" width="100%" alt="BaiCut 经典剪辑台，左侧搜索片段，中间预览雪山画面，下方排列字幕和画面轨道。"></a>
   <br>
-  <sub>选中一句字幕，拖动蓝色片段两端，调整它出现和消失的时间。</sub>
+  <sub>按 Ctrl+Shift+F，搜一句说过的话，直接跳到那一帧。</sub>
 </p>
 
-**开发分支 · Alpha 41**　[经典剪辑台](docs/guide.md#alpha-41-本机体验--经典剪辑台) · [本机检查](docs/release-check.md#alpha-41-本机体验) · [创作板与素材接入](docs/guide.md#alpha-40-本机体验--创作板) · [时间线手势与全览](docs/guide.md#alpha-39-本机体验--时间线手势与全览) · [变更记录](CHANGELOG.md) · [图层与运镜](docs/guide.md#alpha-35-本机体验--图层与运镜) · [Mac 功能对照](docs/mac-parity.md) · [多轨时间线实测](docs/release-check.md#alpha-39-本机体验)。本地体验版尚未公开，以下下载链接仍指向 Alpha 28。
+> 本分支的 Alpha 42 下载地址用于发布准备，尚未上线。当前可公开下载的版本见 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。
 
-**Alpha 28 新增**　[跟稿录屏](docs/guide.md#录制时看取景随声音读稿) · [安卓投屏](docs/guide.md#用安卓-usb-连接) · [左右快剪](docs/guide.md#alpha-25-快剪与录制) · [原画快剪导出](docs/guide.md#alpha-28-原画快剪导出)
+**Alpha 42 · 发布候选**　[本机验收与校验值](docs/release-check.md#alpha-42-发布候选) · [经典剪辑台](docs/guide.md#alpha-41-本机体验--经典剪辑台) · [创作板](docs/guide.md#alpha-40-本机体验--创作板) · [变更记录](CHANGELOG.md) · [Mac 功能对照](docs/mac-parity.md)
+
+录了三遍才满意？在素材栏按日期找回补录，按 **I / O** 只取最好的一段。拖动片段换序，关联字幕一起移动，整条配乐可以保持连续。需要比较多个方案时再按 **Ctrl+Shift+B** 打开创作板。
+
+[AI 人像与背景虚化](docs/guide.md#alpha-31-本机体验--ai-人像) · [私密反馈与处理进度](docs/guide.md#alpha-29-本机体验--私密反馈) · [软件内更新](docs/guide.md#软件内更新) · [4K 导出实测](docs/performance.md#alpha-42-本机发布候选)
+
+**录制与快剪**　[跟稿录屏](docs/guide.md#录制时看取景随声音读稿) · [安卓投屏](docs/guide.md#用安卓-usb-连接) · [左右快剪](docs/guide.md#alpha-25-快剪与录制) · [原画快剪导出](docs/guide.md#alpha-28-原画快剪导出)
 
 不知道显卡能否流畅录制？[独立设备自检](docs/guide.md#alpha-28-设备自检)只录自带测试图。报告保留在本机，可自行选择是否[分享结果](https://github.com/ningbainb/baicut/issues/new?template=hardware.yml)。
 
@@ -49,7 +55,7 @@
   <img src="docs/images/live.png" width="42%" alt="录制中可以标记、暂停或停止">
 </p>
 
-1. **安装**　[下载 Windows 安装包](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe)（[GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe)），核对文件后双击安装，从开始菜单打开 BaiCut。
+1. **安装**　[下载 Windows 安装包](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe)（[GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe)），核对文件后双击安装，从开始菜单打开 BaiCut。
 2. **录一段操作**　只讲一个软件就选「窗口」，只录其中一块就选「区域」，要在几个软件间切换就选「屏幕」。要录讲解就打开麦克风，想让镜头自动推近就选「点击后跟随」，再点蓝色录制键。
 3. **说错了，留个标记**　按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>，把这句再讲一遍。录完点停止，选「开始剪辑」。快捷键遇到冲突时，点录制条的「…」查看实际键位。
 4. **剪掉口误**　找到刚才的标记，把播放头移到说错那句的开头和结尾，各按一次 <kbd>S</kbd>。选中切出来的中间一段，按 <kbd>Delete</kbd>，后面的画面就会接上。
@@ -58,9 +64,9 @@
 **直接剪已有素材**　从录制条的「…」打开剪辑台，把视频拖进窗口。按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> 回到项目库，搜索上次的工程，或把几个项目拖进同一分组。
 
 > [!NOTE]
-> **软件内更新**　录制条打开「… → 更新」，或在项目库和剪辑设置里点「检查更新」。安装版每天空闲时检查一次，下载和安装均由你确认。便携版默认手动检查。[查看更新窗口](docs/guide.md#软件内更新) · [备用官网](https://ningbainb.github.io/baicut/)
+> **软件内更新**　录制条打开「… → 更新」，或在项目库和剪辑设置里点「检查更新」。安装版每天空闲时检查一次，可单独开启空闲下载与退出时安装。便携版手动检查、下载 ZIP 后另行解压。[查看更新窗口](docs/guide.md#软件内更新) · [备用官网](https://ningbainb.github.io/baicut/)
 
-> Alpha 28 是未签名的公开测试版。请核对[下载来源](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28)和 [SHA-256 校验值](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe.sha256)，参阅[安装与校验](docs/guide.md#安装与校验)。升级前先停止录制、保存工程并退出旧版。
+> Alpha 42 安装器没有 Windows 代码签名，应用内更新清单单独签名。请核对[下载来源](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.42)和 [SHA-256 校验值](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe.sha256)，参阅[安装与校验](docs/guide.md#安装与校验)。升级前先停止录制、保存工程并退出旧版。
 
 ## 功能
 
@@ -130,7 +136,7 @@
 <details>
 <summary>从 Alpha 19 升级有哪些新功能？查看各版改动与 4K 原画测试</summary>
 
-**Alpha 28 公开测试版**　[原画快剪导出](docs/guide.md#alpha-28-原画快剪导出) · [查看 4K 原画跳转、六路画中画和并行录制实测](docs/performance.md#alpha-28-原画跳转与并发导出)。同一视频按独立帧快剪或只改声音时，可直接保留原画视频包。超长 GOP 完全关闭参考索引后的首次跳转仍可能超过 100 毫秒。
+**原画导出与预览**　[原画快剪导出](docs/guide.md#alpha-28-原画快剪导出) · [查看 4K 原画跳转、六路画中画和并行录制实测](docs/performance.md#alpha-28-原画跳转与并发导出)。同一视频按独立帧快剪或只改声音时，可直接保留原画视频包。超长 GOP 完全关闭参考索引后的首次跳转仍可能超过 100 毫秒。
 
 **Alpha 27**　[手机联动与多轨快剪](docs/guide.md#alpha-27-手机联动与多轨快剪)。用[安卓 USB 或无线投屏](docs/guide.md#用安卓-usb-连接)录下手机画面，或[复制手机里的视频](docs/guide.md#直接剪手机里已有的视频)。[按两路原声对齐机位](docs/guide.md#把手机第二机位和主画面对齐)，[定位长帧](docs/guide.md#检查录制和定位长帧)。框选口播、画中画与字幕，整组粘贴。按 `I`、`O` 标出要分享的几秒，直接导出。[查看 30 分钟 HEVC 与 4K 多轨测量](docs/performance.md#alpha-27-长录与复杂多轨)。
 
@@ -180,7 +186,7 @@ pwsh -File ./eng/check.ps1
 dotnet run -c Release --project src/BaiCut.Desktop
 ```
 
-部分离线特效与 720p 预览副本需要自行安装 `ffmpeg.exe`。公开版包含可替换的 [H.264 与 HEVC 解码组件](third_party/ffmpeg/README.md)（[对应源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-avc-source.zip)），开发者可用 `pwsh -File eng/build-avc.ps1` 构建。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
+部分离线特效与 720p 预览副本需要自行安装 `ffmpeg.exe`。公开版包含可替换的 [H.264 与 HEVC 解码组件](third_party/ffmpeg/README.md)（[对应源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-avc-source.zip)），开发者可用 `pwsh -File eng/build-avc.ps1` 构建。本地语音和语言模型按需准备，仓库不包含权重。更多命令见[开发与验证](docs/guide.md#代码与验证)。
 
 **隐私提醒**　系统声音可能录入其他窗口的声音。原片、字幕、鼠标位置和临时预览文件可能包含敏感内容。使用外部助手前，请确认可以把相应提示词、字幕和时间线信息发送到所选服务。提交问题时只用合成素材或脱敏数据。
 

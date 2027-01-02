@@ -11,6 +11,17 @@
   <img src="images/live.png" width="42%" alt="录制期间可以标记、暂停或停止">
 </p>
 
+## Alpha 42 快速上手
+
+本版支持 Windows 11 x64。首次使用可先试 [10 秒录屏](#开始试录)。从旧版升级时，请保留完整的工程、原片、录制附属文件和数据目录。便携版请解压到新目录，保留旧版 Data 和 Recordings。
+
+- **补一段画面**　在录制条「… → 下一段存到」选择工程，录完到「素材 → 录制」按日期找。预览原片时可以随时按 Esc 返回。
+- **找一句话**　点时间线左上角「片段」或按 Ctrl+Shift+F。输入一句字幕，回车定位，清空搜索后可拖动排序。
+- **让配乐保持连续**　选中音轨，指定「移动画面时 → 保持时间位置」。使用这一选项并保存会升级到格式 18，旧版需要打开升级前的工程副本。
+- **需要帮助**　在录制条选择「… → 反馈」，或在项目库打开「问题反馈」。检查将要发送的文字，保留本机回执，再从「我的反馈」查看进度。
+
+<img src="../site/assets/source.webp" width="1040" alt="从飞行日志中只选取两秒补录，选择插入或追加">
+
 ## Alpha 41 本机体验 · 经典剪辑台
 
 录完后直接在时间线上剪。要从三次录制中再挑两秒，试试下面的操作。
@@ -70,7 +81,7 @@
 
 ## Alpha 35 本机体验 · 图层与运镜
 
-**先看一遍，再改一处。** 在本机「Alpha 35 本机体验」目录打开「演示」，先播放《BaiCut · 图层与运镜》，再用同名示例快捷方式进入剪辑台。试用旧工程前先复制整个工程文件夹。新功能会用格式 17，旧版无法打开。
+**先看一遍，再改一处。** 如手边有《BaiCut · 图层与运镜》示例，可先播放一遍，再用同名示例快捷方式进入剪辑台。试用旧工程前先复制整个工程文件夹。新功能会用格式 17，旧版无法打开。
 
 1. **放一段标题。** 在开头暂停，左侧进「素材 → 素材库 → 动态标题」。悬停预览，选择「叠加画面」可以保留原时长。「独立插入」会给片头让出时间，后面的片段跟着顺延。点「新建」打开标题工坊，也可右键改编内置款。
 2. **改一处标注。** 到第 4 秒选中蓝箭头。拖两端调整指向，拖蓝色控制点改变弧度。右侧可以改颜色、笔触、粗细和出现时间。在标题工坊调文字、图片、形状、图层顺序与进出动画。修改时间线上的实例不会覆盖库中的模板。
@@ -97,7 +108,7 @@
 - 工程菜单可导入 Mac 工程文件夹。保留原件，先核对镜头、字幕换行、字体和音效。支持模板中可映射的图层。含 `dogsc-params` 的声明式 HTML 和 `.dmhtml` 可转成可编辑图层。不会执行脚本、嵌入网页或联网加载资源。脚本驱动的整页动效需先在原软件导出为视频。
 - 录制条「手机 → iPhone / iPad」选择本机接收器，或按需下载并校验 [UxPlay Windows](https://github.com/leapbtw/uxplay-windows/releases/tag/2.0.0.1736)。下载和启动分开。电脑与手机连接同一可信局域网，在控制中心选「屏幕镜像」，回电脑选窗口，确认取景后开始。首次启动可能提示安装 Bonjour。结束后断开镜像并退出接收器。也可走采集卡。Android 继续支持 USB 与投屏窗口。
 - 「文件与画质 → ProRes」写入 MOV，使用内置 CPU 编码器，输入为 8 位。建议先用 SSD 试录 1080p 30 fps 并查看录制报告。口播和采集设备最高 1080p 30 fps，录制时不叠加美颜。文件通常远大于 HEVC。成片导出仍选 H.264、HEVC 或 M4A。
-- 本轮为本地体验，公开下载仍是 Alpha 28。更多限制见[功能对照](mac-parity.md)和[本机记录](release-check.md#alpha-35-本机体验)。
+- 图层与运镜的适用条件和限制见[功能对照](mac-parity.md)和[本机记录](release-check.md#alpha-35-本机体验)。
 
 ## Alpha 34 本机体验 · 手指、发梢与 4K 播放
 
@@ -147,7 +158,7 @@
 
 ## Alpha 28 设备自检
 
-[下载设备自检包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip) · [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Check-win-x64.zip.sha256) · [自愿反馈](https://github.com/ningbainb/baicut/issues/new?template=hardware.yml)
+[下载设备自检包](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip) · [SHA-256](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip.sha256) · [自愿反馈](https://github.com/ningbainb/baicut/issues/new?template=hardware.yml)
 
 不知道自己的显卡能不能流畅录制时，解压独立的设备自检包，双击 `BaiCut.Check.exe` 后点「开始自检」。无需安装 BaiCut、开发环境或 FFmpeg。默认检查 1080p60 H.264 和 4K60 HEVC，最后导出一段带画中画与字幕的短片。只关心 1080p 时可取消勾选 4K。双显卡用户可以选择「高性能优先」或「系统默认」，报告会列出实际选中的录制显卡。
 
@@ -318,25 +329,25 @@ Alpha 28 已包含下列手机联动和剪辑功能，适用于 Windows 11 x64�
 
 ## 安装与校验
 
-**[下载 Windows 11 x64 安装程序](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe)** · [GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-Setup-win-x64.exe.sha256)
+**[下载 Windows 11 x64 安装程序](https://baicut.1521003.xyz/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe)** · [GitHub 直连](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe) · [版本说明](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.42) · [校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe.sha256)
 
-公开测试版未签名。先保存工程并退出旧版，再在下载目录用 PowerShell 核对文件。
+安装器没有 Windows 代码签名。先备份工程并退出旧版，再在下载目录用 PowerShell 核对文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.42-Setup-win-x64.exe'
 ```
 
-期望值为 `f265f479533fcf125c4b68dcb6bc42c9a896ff6fe18c1144caaa5ef58cb5e60b`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
+期望值为 `1cf653cfe482d23c6b581ea44b2f664fe2a875d2e0518e0bc495468da17878b9`。如不一致，请停止安装并检查来源。确认符合设备安全策略后双击安装程序。从开始菜单打开录制条或剪辑器。
 
 <details>
 <summary>安装版、便携版和离线版怎么选？</summary>
 
-本次提供安装包、[轻量便携版](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip)、[便携版校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-portable-win-x64.zip.sha256)及[解码组件对应源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.28/BaiCut-0.1.0-alpha.28-avc-source.zip)。含模型的完整离线包可自行构建。
+本次提供安装包、[轻量便携版](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip)、[便携版校验文件](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip.sha256)及[解码组件对应源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-avc-source.zip)。含模型的完整离线包可自行构建。
 
 | 构建产物 | 本地包大小 | 离线模型 | 设置和录屏 |
 | --- | ---: | --- | --- |
-| 轻量便携 ZIP | 38.39 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
-| 安装程序 EXE | 38.61 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
+| 轻量便携 ZIP | 39.63 MiB | 按需下载或导入 | 目录内的 `Data` 和 `Recordings` |
+| 安装程序 EXE | 39.85 MiB | 按需下载或导入 | `%LOCALAPPDATA%\BaiCut` 和视频库的 BaiCut 文件夹 |
 | 完整离线 ZIP | 自行构建 | Whisper 和 Qwen3 | 同轻量便携版 |
 
 便携包解压到空的可写目录。双击 `BaiCut.exe` 录屏，双击 `BaiCut.Editor.exe` 剪辑。运行库、图标、许可与预装模型均在 `App`，移动时请保留完整目录。两份 ZIP 顶层没有重复文件夹。安装版和轻量包支持按需导入经 SHA-256 校验的权重，普通录屏和剪辑无需模型。三种版本都支持本机登录的 Codex CLI。
@@ -345,21 +356,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x
 
 ### 软件内更新
 
-**Alpha 29 本机体验**　安装版默认空闲检查，可分别开启自动下载和退出录制条时自动安装。录制或导出会暂停下载，有未保存的工作或其他窗口占用时暂缓安装。请先备份工程，核对更新摘要后再操作。便携版只提供经校验的 ZIP，需解压到新目录。两个版本都会复核发布者签名清单和文件摘要。
+在录制条选择「… → 更新」，也可在项目库或剪辑设置里点「检查更新」。检查时不发送工程、原片或字幕。安装版默认每天在空闲时检查，自动下载和退出录制条时安装需要分别开启。录制或导出期间会暂停下载。
 
-<img src="images/support-updates.png" width="720" alt="新版更新面板示例，空闲自动下载默认关闭">
+<img src="images/support-updates.png" width="720" alt="更新面板，空闲自动下载默认关闭">
 
-**Alpha 28 公开版**
-
-在录制条点「… → 更新」。剪辑时，在项目库左侧或「剪辑设置」点「检查更新」。安装版每天在空闲时向 GitHub 查询一次公开版本。取消勾选「每天空闲时自动检查更新」即可只在需要时手动检查。更新检查不发送录屏、字幕、工程或文件路径。
-
-<img src="images/updates.png" width="445" alt="BaiCut 更新窗口，含当前版本、每日检查开关、发行说明和重新检查按钮">
-
-1. 发现新版本时，先看「发行说明」，再点「下载安装包」。加速线路出错时自动改用 GitHub。关闭更新窗口会取消下载。
-2. BaiCut 用 GitHub 给出的大小和 SHA-256 校验文件。检查失败时不会启动安装。保存工程并关闭其他窗口，再点「退出并安装」，确认安装目录。
-3. 便携版与完整离线版默认手动检查，点「另行安装」会打开独立的 Windows 安装程序。继续便携使用时，请把新 ZIP 解压到另一个目录，保留旧目录和模型。
-
-从 Alpha 19 升级前，先停止录制、备份工程并退出其他窗口。回退时，建议先卸载 Alpha 28 再安装 Alpha 19，使用升级前的工程副本。直接覆盖回退会留下新版解码组件及三份说明文件。Alpha 18 及以前的版本需先手动安装一次。若检查服务暂时不可用，可到[官网下载](https://baicut.1521003.xyz/#start)或打开 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。公开测试版没有代码签名，请核对下载来源。
+1. 查看发行说明。安装版下载 EXE，便携版默认手动检查并只取 ZIP。校验通过后，保存工程并关闭其他窗口。
+2. 新版会复核更新清单签名、版本、大小和 SHA-256。安装器会在覆盖升级时检查启动情况。便携版请解压到独立新目录。
+3. 如果需要退回 Alpha 28，先备份工程、原片和数据目录，退出并卸载新版，再安装 Alpha 28。直接覆盖降级可能留下三个新版文件。旧版打开升级前的工程备份，勿覆盖格式 18 的工程。
+4. Alpha 18 及以前的版本需先手动安装一次。检查服务不可用时，可查看[官网下载](https://baicut.1521003.xyz/#start)与 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。发布者对更新清单的签名不等同于 Windows 代码签名。
 
 ### 第一次使用
 
@@ -610,11 +614,11 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\BaiCut-0.1.0-alpha.28-Setup-win-x
 ## 当前边界
 
 - 使用原生 WinUI 3。录制条有 358 × 56、300 × 48、162 × 40 三种逻辑尺寸，提供浅色和深色。摄像头作为独立视频保存，导出剪辑时合成。按屏幕缩放调整物理像素。
-- 默认等比限制在 1080p、目标 60 fps，不放大小窗口。支持 30 fps、720p、1440p 和原始尺寸（最大 4K 边界）。图像静止时减少编码帧数。输出为本地 SDR H.264 MP4。硬件编码优先，应用允许系统回退，独立探针可强制硬件编码。
-- 选择「全部系统声音」会录制默认播放设备的全局声音。Alpha 23 的窗口模式也能选择「仅录所选窗口的应用」。麦克风默认关闭，可选择输入设备。两路同时开启时保留混音，并用相同采样时钟另存两条 M4A。真实设备需先试录确认。
+- 默认等比限制在 1080p、目标 60 fps，不放大小窗口。支持 30 fps、720p、1440p 和原始尺寸（最大 4K 边界）。图像静止时减少编码帧数。输出为本地 SDR MP4，可选 H.264 或受设备支持的 HEVC。硬件编码优先，应用允许系统回退，独立探针可强制硬件编码。
+- 选择「全部系统声音」会录制默认播放设备的全局声音。窗口模式也能选择「仅录所选窗口的应用」。麦克风默认关闭，可选择输入设备。两路同时开启时保留混音，并用相同采样时钟另存两条 M4A。真实设备需先试录确认。
 - 「效果」面板通过本机 PATH 中的 FFmpeg 离线处理所选片段。便携包里的可选原画解码组件不能替代 `ffmpeg.exe`。录制、普通剪切、图层、字幕及导出使用系统接口。变速只改变主轨和原声，独立音轨和视频不会跟着变速。
 - 摄像头、麦克风初始关闭。独立轨迹只保留有效录制范围内的鼠标事件，排除本进程，不保存键入文字。点击位置和字幕可能含敏感内容。
-- 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射、断电恢复或自动更新。录制时请勿强制结束进程。当前安装程序未签名，适合试用和反馈。
+- 外接设备需 Windows 能识别的视频输入或选择投屏窗口。暂未提供苹果移动设备专用直连、任意网页脚本运行、HDR 映射或断电恢复。可在[软件内更新](#软件内更新)中选择是否自动下载与安装。录制时请勿强制结束进程。当前安装程序未签名，适合试用和反馈。
 
 ## 关于 BaiCut
 

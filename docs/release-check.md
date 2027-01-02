@@ -1,5 +1,27 @@
 # BaiCut 发布检查
 
+## Alpha 42 发布候选
+
+2027-01-02 · Windows 11 x64 · 应用提交 `47e43da602ac1f03cfb940ec67df0c500009e581`。仅完成本机验收。下表为预定的发布地址，需在实际上线后另行验证。安装器没有 Windows Authenticode 签名。
+
+| 文件 | 大小 | SHA-256 |
+| --- | ---: | --- |
+| [安装程序](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Setup-win-x64.exe) | 39.85 MiB | `1cf653cfe482d23c6b581ea44b2f664fe2a875d2e0518e0bc495468da17878b9` |
+| [便携版](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-portable-win-x64.zip) | 39.63 MiB | `9d2b06c3a5672386f7a64ab259131f1c5eb15881bfacd65381f2a383f2c8edaf` |
+| [独立自检](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-Check-win-x64.zip) | 55.86 MiB | `50cbe3f13b26c0058b57be4c05a9864e043829d18f58c2c885b09361bdc75fdd` |
+| [AVC 组件源码](https://github.com/ningbainb/baicut/releases/download/v0.1.0-alpha.42/BaiCut-0.1.0-alpha.42-avc-source.zip) | 12.03 MiB | `9bc8263d56a087a066a28b73aa4f424935c614a9bb57a903814da4aa20407425` |
+
+### 验收范围
+
+- 发布构建零警告、零错误。核心 412 项、助手 64 项测试全部通过。中英文、明暗和紧凑窗口等 21 个场景的文字截断清单为空。用合成素材测试录制条重现、重录、丢弃、提词器、GPU 跟随、原片预览、换序、格式升级、创作板、离线字幕、MCP 与单次撤销。
+- 参考 [#22](https://github.com/ningbainb/baicut/issues/22)、[#24](https://github.com/ningbainb/baicut/issues/24) 和 [#25](https://github.com/ningbainb/baicut/issues/25) 在独立窗口验证原生标题区、搜索与导出按钮的命中结果。聚焦素材栏和右侧命令后，向测试窗口投递四次空格，播放和暂停各两次，侧栏与进度保留。没有使用报告人的工程或录屏，没有实际移动桌面指针。
+- 安装载荷与便携 ZIP 的 SHA-256 相同，便携版解压后 222 个文件逐一核对，安装与便携的剪辑入口、使用帮助及七步引导通过。两项安装检查使用 `-SkipRecorderLaunch`，录制条通过隔离的诊断构建和自带窗口验证。独立自检包运行内置 1080p 流程。详见[本机性能记录](performance.md#alpha-42-本机发布候选)。
+- 从已公开的 Alpha 28 在隔离目录升级、重装、卸载并保留工程。模拟末尾文件被锁、应用入口损坏、运行配置损坏，升级失败后校验原文件，还能继续正常升级。两种启动故障各自恢复了全部 220 个文件。
+- 手动覆盖回 Alpha 28 会残留 `App/System.IO.FileSystem.Watcher.dll` 和两份 MediaPipe 许可说明。干净回退已验证，先卸载新版、再装 Alpha 28，220 个文件均与初始状态一致。请事先备份工程，旧版只打开格式升级前的副本。
+- 旧版真实客户端程序集从本地发行数据识别到新版安装器。新版用内置公钥验证两种包的签名清单、长度和 SHA-256。该清单有效至 2027-07-01 12:57:11 UTC。发布前重查有效期和递增序号，任何二进制变化都须重新生成。
+- 在 Chrome 的离线环境下验证本地官网预览，1440、768、390 和 320 像素视口均通过。检查了切换实图、放大、样片播放与关闭、对比滑块、移动导航和本地指南。从主按钮下载的安装包与便携包逐一匹配 SHA-256。官网与边缘路由静态检查通过。
+- 私密反馈在本地 SQLite 验证幂等和批量刷新，未发送任何真实工单。未在其他显卡、干净系统、真实采集设备、长录和公开更新端点上做本轮验证。
+
 ## Alpha 41 本机体验
 
 2027-01-02，Windows x64。面向本机试用，保留现有安装与公开下载地址。对照[经典剪辑台](guide.md#alpha-41-本机体验--经典剪辑台)和[预览性能记录](performance.md#alpha-41-本机体验)。

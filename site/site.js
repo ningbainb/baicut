@@ -24,7 +24,7 @@ const current = one('.inspect img');
 const caption = one('#screen figcaption');
 function select(button) {
   for (const item of controls) item.setAttribute('aria-pressed', String(item === button));
-  current.src = 'assets/' + button.dataset.image + '.webp?v=19.1';
+  current.src = 'assets/' + button.dataset.image + '.webp?v=42.1';
   current.alt = caption.textContent = button.dataset.alt;
 }
 controls.forEach((button, index) => {
