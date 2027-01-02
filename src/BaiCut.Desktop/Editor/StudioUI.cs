@@ -9,27 +9,39 @@ namespace BaiCut.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private const uint White = 0xFFFFFF, Paper = 0xEDEDEE, Text = 0x191B22, Sub = 0x646B79,
-        Faint = 0xE6E6E8, AccentBlue = 0x2D5EBE, Tint = 0xEBF1FC;
+    private const uint White = InterfaceStyle.Surface, Paper = 0xEDEDEE, Text = InterfaceStyle.Title,
+        Sub = InterfaceStyle.Secondary, BodyInk = InterfaceStyle.Body, Faint = InterfaceStyle.Hairline,
+        AccentBlue = InterfaceStyle.Focus, Tint = 0xE8EFF9, Raised = 0x01FFFFFF;
     private static Color Paint(uint hex, byte a = 255) => Color.FromArgb(a, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     private static readonly Dictionary<(uint Color, byte Alpha), SolidColorBrush> Brushes = [];
     private static bool _night;
-    private static uint Palette(uint hex) => !_night ? hex : hex switch
+    private static uint Palette(uint hex) => !_night ? hex & 0xFFFFFF : hex switch
     {
-        Chrome => 0x1E1F23u,
-        Desk => 0x151619u,
-        Text => 0xF2F3F5u,
-        Sub => 0xA8B0BEu,
-        Faint => 0x32353Du,
-        Well or Paper => 0x2C2E35u,
-        Tint => 0x1F3557u,
-        0xE9EDF4 => 0x3B3E47u,
-        0xF6F7F9 => 0x24262Cu,
-        0xF0F2F5 => 0x2C2F36u,
-        0xECEEF2 => 0x31343Cu,
-        0xD9EFE9 => 0x1E4B40u,
-        0x286A5B => 0x95FFE2u,
-        0xFBFBFC => 0x1B1C20u,
+        Chrome => InterfaceStyle.DarkSheet,
+        Desk => 0x0A0A0Au,
+        Text => InterfaceStyle.DarkTitle,
+        BodyInk => InterfaceStyle.DarkBody,
+        Sub => InterfaceStyle.DarkSecondary,
+        Faint => InterfaceStyle.DarkHairline,
+        Well or Paper => InterfaceStyle.DarkWell,
+        Raised => InterfaceStyle.DarkRaised,
+        // Light text on filled actions, a lighter accent for foregrounds.
+        Blue => InterfaceStyle.DarkFill,
+        AccentBlue => InterfaceStyle.DarkFocus,
+        Tint => 0x233549u,
+        0xE9EDF4 => 0x323337u,
+        0xF6F7F9 or 0xF0F2F5 or 0xECEEF2 or 0xEBECEE => 0x2C2D31u,
+        0xE9EBF8 or 0xD5DEEB => 0x29354Au,
+        0xDBDBDE or 0xDDDEE1 or 0xDDE2EA => 0x3A3B3Fu,
+        0xC3CAD3 or 0xC9D1DF => 0x45474Cu,
+        0xD9EFE9 or 0xEDF8F2 => 0x16332Du,
+        0xB8E4CB => 0x305546u,
+        0x286A5B or 0x166534 or 0x1F4D34 => 0x95FFE2u,
+        0xFEF2F2 => 0x391D22u,
+        0xBC6117 => 0xFFC290u,
+        0xFECACA => 0x694047u,
+        0xBF3527 or 0xB5353C or 0xDC2626 or 0x991B1B => InterfaceStyle.DarkDanger,
+        0xFBFBFC => 0x171719u,
         _ => hex
     };
     private static SolidColorBrush ColorOf(uint hex, byte a = 255)
@@ -39,13 +51,41 @@ internal sealed partial class EditorWindow
         return brush;
     }
 
-    private static readonly FontFamily StudioFont = new("Segoe UI Variable Text, Microsoft YaHei UI");
+    private ScrollViewer SheetBody(StackPanel panel)
+    {
+        // Leave the overlay scrollbar in the dialog gutter, outside text fields.
+        const int gutter=InterfaceStyle.TileInset;
+        return new ScrollViewer
+        {
+            MaxHeight=Math.Max(225, _root.ActualHeight - 204),
+            Margin=new Thickness(0, 0, -gutter, 0),
+            Content=new Border { Padding=new Thickness(0, 0, gutter, 0), Child=panel }
+        };
+    }
+
+    private async Task<ContentDialogResult> ShowSheet(ContentDialog dialog)
+    {
+        // Popups live outside the workspace visual tree. Carry its theme
+        // explicitly, including when the app differs from Windows.
+        dialog.RequestedTheme = _root.RequestedTheme;
+        dialog.FontFamily = InterfaceStyle.TextFace;
+#if BAICUT_DIAGNOSTICS
+        _checkedSheet = dialog;
+        try { return await dialog.ShowAsync(); }
+        finally { _checkedSheet = null; }
+#else
+        return await dialog.ShowAsync();
+#endif
+    }
+
+    private static readonly FontFamily StudioFont = InterfaceStyle.TextFace;
+    private static SolidColorBrush ForegroundInk(uint color)=>ColorOf(color==Blue?AccentBlue:color);
     private static TextBlock Copy(string text, double size = 13, uint color = Text, ushort weight = 450) => new()
     {
         Text = text,
         FontSize = size,
-        Foreground = ColorOf(color),
-        FontWeight = new FontWeight { Weight = weight },
+        Foreground = ForegroundInk(color),
+        FontWeight = new FontWeight { Weight = InterfaceStyle.Weight(weight) },
         FontFamily = StudioFont,
         VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis,
@@ -54,12 +94,19 @@ internal sealed partial class EditorWindow
         IsTextScaleFactorEnabled = false
     };
 
+    private static TextBlock ClockText(string text,double size,uint tone,ushort weight=500)
+    {
+        var label=Copy(text,size,tone,weight);
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(label,FontNumeralAlignment.Tabular);
+        return label;
+    }
+
     private static FontIcon Symbol(string glyph, double size = 16, uint color = Text) => new()
     {
         Glyph = glyph,
-        FontFamily = new FontFamily("Segoe Fluent Icons"),
+        FontFamily = InterfaceStyle.Symbols,
         FontSize = size,
-        Foreground = ColorOf(color),
+        Foreground = ForegroundInk(color),
         IsHitTestVisible = false,
         VerticalAlignment = VerticalAlignment.Center
     };
@@ -101,10 +148,10 @@ internal sealed partial class EditorWindow
     { Background = ColorOf(Faint), Width = vertical ? 1 : double.NaN, Height = vertical ? 19 : 1 };
 
     private static Button ActionKey(UIElement face, string hint, Action run, double width = 32, double height = 32,
-        uint? fill = null, double radius = 8)
+        uint? fill = null, double radius = InterfaceStyle.RowRadius)
     {
         var rest = fill.HasValue ? ColorOf(fill.Value) : ColorOf(Chrome, 0);
-        var over = ColorOf(fill == AccentBlue ? 0x244E9Eu : fill == Text ? 0x343B49u : 0xE9EDF4u);
+        var over = ColorOf(fill is AccentBlue or Blue ? 0x124FADu : fill is Text or 0x181C25 ? 0x343B49u : 0xE9EDF4u);
         var key = new Button
         {
             Style = (Style)Application.Current.Resources["BarButton"],
@@ -116,8 +163,15 @@ internal sealed partial class EditorWindow
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = width <= 0 ? HorizontalAlignment.Stretch : HorizontalAlignment.Center
         };
-        key.PointerEntered += (_, _) => key.Background = over;
-        key.PointerExited += (_, _) => key.Background = rest;
+        key.PointerEntered += (_, _) =>
+        {
+            if(ReferenceEquals(key.Background,over))return;
+            // A toggle or range command can be restyled after construction.
+            // Restore its latest state, including a change made while hovered.
+            if(key.Background is SolidColorBrush before)rest=before;
+            key.Background=over;
+        };
+        key.PointerExited += (_, _) => {if(ReferenceEquals(key.Background,over))key.Background=rest;};
         key.Click += (_, _) => run();
         if (hint != "")
         {
@@ -136,7 +190,23 @@ internal sealed partial class EditorWindow
         var face = Rail(6);
         if (icon != null) face.Children.Add(Symbol(icon, 14, primary ? White : Text));
         face.Children.Add(Copy(label, 12.5, primary ? White : Text, 580));
-        return ActionKey(face, hint, run, width, height, primary ? AccentBlue : fill);
+        return ActionKey(face, hint, run, width, height, primary ? Blue : fill);
+    }
+
+    private static Grid ChoiceFace(string value)
+    {
+        var content=Matrix([-1,14]);
+        content.Margin=new Thickness(9,0,7,0);
+        Put(content,Copy(value,InterfaceStyle.Control,Text,550));
+        Put(content,Mark("down",11.5,Sub),1).HorizontalAlignment=HorizontalAlignment.Right;
+        return content;
+    }
+
+    private static Button Choice(string value,string hint,Action run,double width=0,double height=28,uint fill=Well)
+    {
+        var key=ActionKey(ChoiceFace(value),hint,run,width,height,fill,7);
+        key.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        return key;
     }
 
     private static Border Badge(string caption)

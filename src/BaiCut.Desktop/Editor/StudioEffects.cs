@@ -130,7 +130,7 @@ internal sealed partial class EditorWindow
         Put(mode, Word(Ui("局部效果"), Ui("聚光、柔化和遮挡"), () => { _maskMode = true; DrawInspector(); }, 0, fill: _maskMode ? Tint : Paper), 2);
         panel.Children.Add(mode);
         var instructions = Matrix([-1, 0]);
-        Put(instructions, Copy(Ui("在预览中点击或拖动蓝框"), 11.5, Sub));
+        Put(instructions, Tip(Ui("在预览中点击或拖动蓝框"))).Margin=new Thickness(0,0,6,0);
         Put(instructions, Word(Ui("居中"), Ui("重置中心"), () => { _focusX = _focusY = .5; PositionAim(); }, 45, height: 24, fill: Paper), 1);
         panel.Children.Add(instructions);
         if (_maskMode)

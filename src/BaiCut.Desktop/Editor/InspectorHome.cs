@@ -29,7 +29,7 @@ internal sealed partial class EditorWindow
         var head = Matrix([0, -1, 0]); head.Height = 38;
         if (_tab != Inspector.Canvas && Ready)
             Put(head, Glyph("left", Ui("返回画布"), () => { _tab = Inspector.Canvas; DrawInspector(); DrawTimeline(); DialogueUI(true); PaintCards(true); }, 13, 20, Sub));
-        Put(head, Copy(title, 14, Text, 660), 1).Margin = new Thickness(_tab != Inspector.Canvas && Ready ? 4 : 0, 0, 0, 0);
+        Put(head, Copy(title, InterfaceStyle.Heading, Text, 650), 1).Margin = new Thickness(_tab != Inspector.Canvas && Ready ? 4 : 0, 0, 0, 0);
         Put(head, Glyph("sideRight", Ui("收起检查器"), () => { _hideRight = true; FitWorkspace(); }, 15, 25), 2);
         head.BorderThickness = new Thickness(0, 0, 0, 1); head.BorderBrush = ColorOf(Faint);
         head.Margin = new Thickness(-12, 0, -12, 0); head.Padding = new Thickness(10, 0, 10, 0);
@@ -43,14 +43,18 @@ internal sealed partial class EditorWindow
         var source = _assets[clip.SourceId];
         void Row(string symbol, string label, string detail, Action action)
         {
-            var item = Matrix([21, 59, -1, 15]); item.Width = 206;
-            Put(item, Mark(symbol, 15, Sub));
-            Put(item, Copy(label, 11.8, Text, 565), 1);
-            var info = Put(item, Copy(detail, 10.9, Sub, 480), 2); info.HorizontalAlignment = HorizontalAlignment.Right;
-            Put(item, Mark("right", 11, Sub), 3);
-            panel.Children.Add(ActionKey(item, label + Ui("设置"), action, 0, 27));
+            var item = Matrix([21,0,-1,16]);
+            Put(item,Mark(symbol,15,Sub)).HorizontalAlignment=HorizontalAlignment.Left;
+            Put(item,Copy(label,12,Text,550),1).Margin=new Thickness(0,0,6,0);
+            var info=Put(item,Copy(detail,11,Sub,450),2);
+            info.HorizontalAlignment=HorizontalAlignment.Right;
+            Put(item,Mark("right",12,Sub),3).HorizontalAlignment=HorizontalAlignment.Right;
+            var key=ActionKey(item,label+Ui("设置"),action,0,28);
+            key.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            ToolTipService.SetToolTip(key,label+" · "+detail);
+            panel.Children.Add(key);
         }
-        panel.Spacing = 6;
+        panel.Spacing = 5;
         Row("\uE91B", Ui("背景"), look.Padding == 0 ? Ui("原始画面") : new[] { Ui("深空"), Ui("海风"), Ui("暮色"), Ui("珊瑚"), Ui("松石"), Ui("靛蓝"), Ui("薄雾"), Ui("白色") }[look.Background], () => SwitchTab(Inspector.Design));
         Row("crop", Ui("布局"), UiF($"{Ratios[look.Aspect]} · 边距 {look.Padding}%"), () => SwitchTab(Inspector.Design));
         var frameLabel = look.EffectiveFrame switch
@@ -73,7 +77,7 @@ internal sealed partial class EditorWindow
         int count = clicks?.Count(p => p.Tick >= clip.Start && p.Tick < clip.Start + clip.Length) ?? 0;
         Row("sparkle", Ui("动效"), Edit.Layers.Any(l => l.Card != null) ? Ui("编辑步骤卡") : Ui("添加动效"), () => SwitchTab(Inspector.Motion));
         Row("pointer", Ui("鼠标跟随"), clip.Pointer != null ? TrackingName(clip.Pointer.Mode) : _paths.Contains(clip.SourceId) ? Ui("独立轨迹") : count > 0 ? UiF($"{count} 处点击") : Ui("录制时设置"), () => SwitchTab(Inspector.Pointer));
-        Row("\uE71E", Ui("运镜"), count > 0 ? Ui("点击缩放") : Ui("缩放 · 推进"), () => SwitchTab(Inspector.Effects));
+        Row("focus", Ui("运镜"), count > 0 ? Ui("点击缩放") : Ui("缩放 · 推进"), () => SwitchTab(Inspector.Effects));
         Row("\uE81E", Ui("画中画"), Edit.Layers.Any(x => !x.AudioOnly) ? UiF($"{Edit.Layers.Count(x => !x.AudioOnly)} 层") : Ui("添加叠层"), () => SwitchTab(Inspector.Layers));
         panel.Children.Add(Line());
         var full = Copy(Ui("全片"), 10.5, Sub, 500); full.Margin = new Thickness(1, 2, 0, 0); panel.Children.Add(full);

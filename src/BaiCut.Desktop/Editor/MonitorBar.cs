@@ -104,7 +104,7 @@ internal sealed partial class EditorWindow
             IsHitTestVisible = false,
             Margin = new Thickness(19, 0, 19, 0)
         }, 0, 1);
-        _scrubProgress = new Border { Background = ColorOf(Blue), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+        _scrubProgress = new Border { Background = ColorOf(AccentBlue), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
         track.Children.Add(_scrubProgress);
         void Progress() => _scrubProgress.Width = Math.Max(0, track.ActualWidth * _scrub.Value);
         track.SizeChanged += (_, _) => Progress();
@@ -114,22 +114,23 @@ internal sealed partial class EditorWindow
         var bar = Put(region, Matrix([-1, 103, -1]), 0, 2);
         bar.Margin = new Thickness(17, 0, 17, 0);
         var time = Put(bar, Rail(4));
-        _now.FontFamily = _length.FontFamily = new FontFamily("Consolas");
-        _now.FontSize = _length.FontSize = 12;
         time.Children.Add(_now); time.Children.Add(_length);
         var keys = Put(bar, Rail(6), 1); keys.HorizontalAlignment = HorizontalAlignment.Center;
         foreach (var btn in new[] { Glyph("previous", Ui("上一帧  ←"), () => Step(-1), 13, 24, Sub), ActionKey(_playIcon, Ui("播放或暂停  空格"), TogglePlay, 29, 29, 0x181C25, 15), Glyph("next", Ui("下一帧  →"), () => Step(1), 13, 24, Sub) })
         { keys.Children.Add(btn); _needsMedia.Add(btn); }
         var audio = Put(bar, Rail(2), 2); audio.HorizontalAlignment = HorizontalAlignment.Right;
+        _soundIcon.Children.Add(Mark("\uE767",16,BodyInk));
+        _soundIcon.Children.Add(Mark("\uE74F",16,Sub));
+        _soundIcon.Children[1].Visibility=Visibility.Collapsed;
         audio.Children.Add(ActionKey(_soundIcon, Ui("预览静音"), () => { _mute = !_mute; UpdateSound(); }, 24, 24));
         var volume = Slim(0, 100, 100); volume.Width = 71; volume.Margin = new Thickness(0, -3, 0, -3);
         volume.ValueChanged += (_, e) => { _master = e.NewValue / 100; _mute = false; UpdateSound(); };
         volume.DoubleTapped += (_, _) => { volume.Value = 100; _master = 1; _mute = false; UpdateSound(); };
         audio.Children.Add(TrackControl(volume));
 
-        var lower = Put(region, Matrix([0, -1, 0]), 0, 3); lower.Margin = new Thickness(16, 0, 13, 5);
+        var lower = Put(region, Matrix([0, -1, 0]), 0, 3); lower.Margin = new Thickness(17, 0, 17, 5);
         var left = Put(lower, Rail(3));
-        var ratio = Rail(4); ratio.Children.Add(Mark("\uE91B", 13, Sub)); ratio.Children.Add(_aspectText);
+        var ratio = Rail(4); ratio.Children.Add(Mark("aspect", 15, Sub)); ratio.Children.Add(_aspectText);
         Button aspect = null!;
         aspect = ActionKey(ratio, Ui("画布比例"), () => Menu(aspect, Ratios.Select((r, i) => (r, (Action)(() => SetRatio(i))))), 54, 26);
         left.Children.Add(aspect); _needsMedia.Add(aspect);
@@ -144,16 +145,19 @@ internal sealed partial class EditorWindow
         }, 16, 24, Sub);
         left.Children.Add(_gridKey); _monitorExtras.Add(_gridKey);
 
-        var right = Put(lower, Rail(5), 2); right.HorizontalAlignment = HorizontalAlignment.Right;
+        var right = Put(lower, Rail(4), 2); right.HorizontalAlignment = HorizontalAlignment.Right;
         Button rate = null!;
         rate = ActionKey(_rateText, Ui("预览速度"), () => Menu(rate, new[] { .5, .75, 1, 1.25, 1.5, 2 }.Select(v => (UiF($"{v:0.##}×  预览"), (Action)(() =>
         { _speed = v; _rateText.Text = $"{v:0.##}×"; if (_player != null) _player.PlaybackRate = v;if(_reviewPlayer!=null)_reviewPlayer.PlaybackSession.PlaybackRate=v; })))), 38, 26);
         right.Children.Add(rate);
-        _repeatSymbol=Symbol("\uE8EE",14);
+        _repeatSymbol=new Grid();
+        _repeatSymbol.Children.Add(Mark("repeat",16,BodyInk));
+        _repeatSymbol.Children.Add(Mark("repeat",16,AccentBlue));
+        _repeatSymbol.Children[1].Visibility=Visibility.Collapsed;
         right.Children.Add(ActionKey(_repeatSymbol,Ui("循环播放区间或全片  Ctrl+L"),ToggleRepeat,23,25));
         right.Children.Add(Line(true));
         right.Children.Add(_qualityKeys); QualityButtons();
-        var overlay = Glyph("\uE81E", Ui("叠加图层"), () => SwitchTab(Inspector.Layers), 15, 23);
+        var overlay = Glyph("layers", Ui("叠加图层"), () => SwitchTab(Inspector.Layers), 15, 23);
         right.Children.Add(overlay); _monitorExtras.Add(overlay);
         _compareKey = ActionKey(Copy(Ui("对比"), 11, Sub, 600), Ui("对比原画  \\"), ToggleCompareOriginal, 36, 23, Chrome, 6);
         right.Children.Add(_compareKey); _needsMedia.Add(_compareKey); _monitorExtras.Add(_compareKey);
@@ -178,7 +182,7 @@ internal sealed partial class EditorWindow
                 if (_quality == mode) return;
                 _quality = mode; SavePreferences(); QualityButtons();
                 if (Ready) _ = RebuildPreview(Playing);
-            }, 36, 21, active ? Chrome : Well, 6);
+            }, 36, 21, active ? Raised : Well, 6);
             _qualityKeys.Children.Add(b);
         }
     }
@@ -190,7 +194,7 @@ internal sealed partial class EditorWindow
         var host = new Grid { Width = slider.Width, Height = slider.Height, VerticalAlignment = VerticalAlignment.Center };
         var rail = Tile(0xDBDBDE, 1);
         rail.Margin = new Thickness(5, 0, 5, 0); rail.Height = 2;
-        var progress = Tile(Blue, 1); progress.HorizontalAlignment = HorizontalAlignment.Left;
+        var progress = Tile(AccentBlue, 1); progress.HorizontalAlignment = HorizontalAlignment.Left;
         rail.Child = progress; rail.IsHitTestVisible = false;
         var thumb = Tile(White, 6);
         thumb.IsHitTestVisible = false; thumb.HorizontalAlignment = HorizontalAlignment.Left;
@@ -227,7 +231,7 @@ internal sealed partial class EditorWindow
             var left=Put(controls,InlineText((Edit.Look.RatioWidth>0?Edit.Look.RatioWidth:16).ToString(),Ui("宽")));
             var right=Put(controls,InlineText((Edit.Look.RatioHeight>0?Edit.Look.RatioHeight:9).ToString(),Ui("高")),2);
             var dialog=new ContentDialog{Title=Ui("自定义宽高比"),Content=controls,PrimaryButtonText=Ui("应用"),CloseButtonText=Ui("取消"),XamlRoot=_root.XamlRoot};
-            if(await dialog.ShowAsync()!=ContentDialogResult.Primary||!Ready)return;
+            if(await ShowSheet(dialog)!=ContentDialogResult.Primary||!Ready)return;
             if(!int.TryParse(left.Text,out var a)||!int.TryParse(right.Text,out var b)||a is <1 or >16384||b is <1 or >16384||a/(double)b is <.1 or >10)
             {Notify(Ui("请输入 1 到 16384 的整数，比例介于 1:10 和 10:1。"));return;}
             ChangeLook(Edit.Look with{Aspect=8,RatioWidth=a,RatioHeight=b});
@@ -258,7 +262,9 @@ internal sealed partial class EditorWindow
         ItemsSource = names,
         SelectedIndex = selected,
         HorizontalAlignment = HorizontalAlignment.Stretch,
-        FontSize = 13
+        FontFamily = InterfaceStyle.TextFace,
+        FontSize = InterfaceStyle.Heading,
+        MinWidth = 0
     };
 
     private async Task ExportPreferences()
@@ -267,11 +273,15 @@ internal sealed partial class EditorWindow
         _dialog = true; PausePlayback();
         try
         {
-            var panel = Rail(10, true); panel.Width = 323;
+            var panel = Rail(InterfaceStyle.Gap, true); panel.Width = 356;
             var format = SelectBox(Ui("默认格式"), ["MP4  ·  H.264", "MP4  ·  HEVC", Ui("M4A  ·  仅音频")], _exportKind);
             var resolution = SelectBox(Ui("导出上限"), ["720p", "1080p", "1440p", "4K"], _exportSize);
             var fps = SelectBox(Ui("默认帧率"), [Ui("跟随素材"), "30 fps", "60 fps"], _exportRate);
-            panel.Children.Add(format); panel.Children.Add(resolution); panel.Children.Add(fps);
+            panel.Children.Add(format);
+            var output = Matrix([-1, InterfaceStyle.TileInset, -1]);
+            Put(output, resolution);
+            Put(output, fps, 2);
+            panel.Children.Add(output);
             panel.Children.Add(Line());
             var reuse=new CheckBox{Content=Ui("保留可复用的导出分段"),IsChecked=_useSegments};
             var idle=new CheckBox{Content=Ui("接通电源时在空闲期预渲染"),IsChecked=_prepareIdle,IsEnabled=_useSegments};
@@ -300,8 +310,8 @@ internal sealed partial class EditorWindow
                 if(_renderNote!=null)panel.Children.Add(Word(Ui("停止预渲染"),Ui("保留已完成的分段"),StopRender,0,fill:Paper));
             }
             panel.Children.Add(Tip(Ui("缓存在本机保存渲染后的视频。右键片段或时间标记可准备、播放或清除所选范围。")));
-            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("导出偏好"), Content = new ScrollViewer{MaxHeight=Math.Max(225,_root.ActualHeight-220),Content=panel}, PrimaryButtonText = Ui("保存"), CloseButtonText = Ui("取消") };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("导出偏好"), Content = SheetBody(panel), PrimaryButtonText = Ui("保存"), CloseButtonText = Ui("取消") };
+            if (await ShowSheet(dialog) != ContentDialogResult.Primary) return;
             _exportKind = format.SelectedIndex; _exportSize = resolution.SelectedIndex; _exportRate = fps.SelectedIndex;
             _prepareIdle=idle.IsChecked==true;_useSegments=reuse.IsChecked==true;_limitGiB=(int)cap.Value;QueuePreparation(true);
             SavePreferences();
@@ -315,14 +325,16 @@ internal sealed partial class EditorWindow
         _dialog = true; PausePlayback();
         try
         {
-            var panel = Rail(10, true); panel.Width = 340;
+            var panel = Rail(InterfaceStyle.Gap, true); panel.Width = 356;
             var uiLanguage = SelectBox("界面语言 · Language",["简体中文","English"],English?1:0);
             var lang = SelectBox(Ui("识别语言"), Languages.Select(x => x.Name).ToArray(), _languageChoice);
             var quality = SelectBox(Ui("本机语音识别"), [Ui("快速 · 按语句分析"), Ui("精细 · 完整上下文")], _accurate ? 1 : 0);
             var voiceSource = SelectBox(Ui("识别声源"), [Ui("解说优先 · 优先麦克风"), Ui("录制混音 · 保留系统声")], _preferMic ? 0 : 1);
-            var hints = new TextBox { Header = Ui("识别提示词 · 本地翻译可填 原文=译文"), Text = _vocabulary, MaxLength = 240, PlaceholderText = Ui("例如 白剪辑=BaiCut，更多词用逗号隔开") };
+            var hints = new TextBox { FontFamily = StudioFont, FontSize = InterfaceStyle.Heading, Header = Ui("识别提示词 · 本地翻译可填 原文=译文"), Text = _vocabulary, MaxLength = 240, PlaceholderText = Ui("例如 白剪辑=BaiCut，更多词用逗号隔开") };
             var auto = new CheckBox { Content = Ui("打开有声视频后自动识别字幕"), IsChecked = _autoSubtitles };
-            var silence = new Slider { Header = Ui("保留短停顿，压缩超过此毫秒数的停顿"), Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
+            string threshold=Ui("压缩超过此时长的停顿");
+            var silence = new Slider { Header = $"{threshold}  ·  {_gapMs} ms", Minimum = 330, Maximum = 3000, StepFrequency = 10, Value = _gapMs };
+            silence.ValueChanged+=(_,a)=>silence.Header=$"{threshold}  ·  {a.NewValue:0} ms";
             var save=new CheckBox{Content=Ui("自动保存工程到项目库或当前文件"),IsChecked=_autoSave};
             var snap = new CheckBox { Content = Ui("时间线自动吸附"), IsChecked = _snapping };
             bool openUpdates = false,openFeedback=false;
@@ -338,7 +350,10 @@ internal sealed partial class EditorWindow
             }, 0, height: 27, fill: AppUpdates.Available ? Tint : Well), 2);
             Put(updates,Word(Ui("反馈"),Ui("问题反馈与进度"),()=>{openFeedback=true;dialog?.Hide();},0,height:27,fill:Well),4);
             panel.Children.Add(updates);
-            panel.Children.Add(uiLanguage);
+            var languages=Matrix([-1, InterfaceStyle.TileInset, -1]);
+            Put(languages,uiLanguage);
+            Put(languages,lang,2);
+            panel.Children.Add(languages);
             if(File.Exists(Path.Combine(AppContext.BaseDirectory,"BaiCut.Avc.dll")))
                 panel.Children.Add(Copy(Ui("原画解码使用 FFmpeg 9.1 · LGPL 2.1 或更高版本"),11.5,Sub,530));
             var whisperReady = SpeechReader.Available;
@@ -359,9 +374,9 @@ internal sealed partial class EditorWindow
                 openQwenDialog = true;
                 dialog?.Hide();
             }, 0, height: 26, fill: qwenReady ? Well : Tint), 2);
-            panel.Children.Add(lang); panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap); panel.Children.Add(save); panel.Children.Add(modelRow); panel.Children.Add(qwenRow);
-            dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("剪辑设置"), Content = new ScrollViewer { Content = panel, MaxHeight = 470 }, PrimaryButtonText = Ui("保存"), SecondaryButtonText = Ui("AI 设置"), CloseButtonText = Ui("取消") };
-            var result = await dialog.ShowAsync();
+            panel.Children.Add(quality); panel.Children.Add(voiceSource); panel.Children.Add(hints); panel.Children.Add(auto); panel.Children.Add(silence); panel.Children.Add(snap); panel.Children.Add(save); panel.Children.Add(modelRow); panel.Children.Add(qwenRow);
+            dialog = new ContentDialog { XamlRoot = _root.XamlRoot, Title = Ui("剪辑设置"), Content = SheetBody(panel), PrimaryButtonText = Ui("保存"), SecondaryButtonText = Ui("AI 设置"), CloseButtonText = Ui("取消") };
+            var result = await ShowSheet(dialog);
             if (openUpdates) { _dialog = false; OpenUpdates(); return; }
             if (openFeedback) { _dialog=false;OpenFeedback();return; }
             if (openWhisperDialog) { _dialog = false; await EnsureSpeechModelAsync(); return; }

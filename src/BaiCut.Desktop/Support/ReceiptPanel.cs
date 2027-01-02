@@ -142,12 +142,13 @@ internal sealed partial class UpdateWindow
         foreach(var entry in _tickets)
         {
             var row=Stack(4);
-            row.Children.Add(Text($"{entry.Id}  ·  {entry.Report.Title}  ·  {DateTimeOffset.FromUnixTimeSeconds(entry.Created).ToLocalTime():MM-dd HH:mm}",12,false,Dim));
+            var stamp=Text($"{entry.Id}  ·  {entry.Report.Title}  ·  {DateTimeOffset.FromUnixTimeSeconds(entry.Created).ToLocalTime():MM-dd HH:mm}",12,false,Dim);
+            row.Children.Add(Pair(stamp,Text(entry.Status,13,true,entry.State=="pending"?Amber:Blue)));
             var summary=Text(entry.Report.Description.ReplaceLineEndings(" "),14,true);
-            summary.MaxLines=1;summary.TextTrimming=TextTrimming.CharacterEllipsis;
+            summary.MaxLines=2;summary.TextTrimming=TextTrimming.CharacterEllipsis;
             row.Children.Add(summary);
             var button=Button(Ui("查看反馈 ")+entry.Id,()=>{_selected=entry;_confirmForget=false;Navigate(Page.Detail);});
-            button.Content=Pair(row,Text(entry.Status,13,true,entry.State=="pending"?Amber:Blue));
+            button.Content=row;
             button.HorizontalAlignment=HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             button.Padding=new(15,13,15,13);button.CornerRadius=new(12);

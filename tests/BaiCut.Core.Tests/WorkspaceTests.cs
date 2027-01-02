@@ -214,15 +214,17 @@ public sealed class WorkspaceTests
 
     [Theory]
     [InlineData(840,600)]
+    [InlineData(WorkspaceLayout.MinimumBoth-1,600)]
+    [InlineData(WorkspaceLayout.MinimumBoth,600)]
     [InlineData(1024,720)]
     [InlineData(1200,760)]
     [InlineData(1664,1080)]
     public void PreservePreviewBudgetWithTwoOversizedPanels(int width, int height)
     {
         var fit = WorkspaceLayout.Fit(width,height,true,true,480,480,640);
-        Assert.True(width - 52 - fit.Library - fit.Inspector >= 402);
+        Assert.True(width - WorkspaceLayout.Rail - fit.Library - fit.Inspector >= 402);
         Assert.True(fit.Library >= 220);
-        Assert.True(fit.Inspector == 0 || fit.Inspector >= 240);
+        Assert.True(width < WorkspaceLayout.MinimumBoth ? fit.Inspector == 0 : fit.Inspector >= 240);
         Assert.InRange(fit.Timeline,150,height-252);
         Assert.Equal(322, WorkspaceLayout.Fit(1664,1024,false,true).Inspector);
         Assert.Equal(316, WorkspaceLayout.Fit(1664,1024,true,true).Library);

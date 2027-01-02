@@ -78,7 +78,7 @@ internal sealed partial class RecorderWindow
             else _microphone=value;
             Render(false);
         }
-        Place(card,Toggle(label,enabled,()=>Set(!enabled)),195,14);
+        Place(card,Toggle(label,enabled,()=>Set(!enabled)),195,13);
         Divider(card,51);
         int y=57;
         void Option(string name,bool check,Action choose)
@@ -122,19 +122,19 @@ internal sealed partial class RecorderWindow
                     y+=151;
                     Place(card,Icon("mirror",Secondary,16),20,y+11);
                     Place(card,TextSlot(Ui("镜像"),180,38,13),46,y);
-                    Place(card,Toggle(Ui("摄像头镜像"),_inputMirror,()=>{_inputMirror=!_inputMirror;Render(false);}),233,y+9);
+                    PlaceSwitch(card,Toggle(Ui("摄像头镜像"),_inputMirror,()=>{_inputMirror=!_inputMirror;Render(false);}),y,38);
                     y+=39;
                     Place(card,TextSlot(Ui("录制时悬浮预览"),202,36,13),20,y);
-                    Place(card,Toggle(Ui("录制时悬浮预览"),_settings.PreviewCamera,()=>SetCameraFloat(!_settings.PreviewCamera)),233,y+8);
-                    Segment(card,y+39,Ui("外观"),76,[Ui("圆形"),Ui("圆角"),Ui("原比例")],_settings.CameraShape,n=>_settings.CameraShape=n);
-                    Segment(card,y+79,Ui("AI 背景"),76,[Ui("原景"),Ui("抠图"),Ui("虚化")],(int)_settings.CameraBackground,
+                    PlaceSwitch(card,Toggle(Ui("录制时悬浮预览"),_settings.PreviewCamera,()=>SetCameraFloat(!_settings.PreviewCamera)),y,36);
+                    Segment(card,y+39,Ui("外观"),CameraControlsLeft,[Ui("圆形"),Ui("圆角"),Ui("原比例")],_settings.CameraShape,n=>_settings.CameraShape=n);
+                    Segment(card,y+79,Ui("AI 背景"),CameraControlsLeft,[Ui("原景"),Ui("抠图"),Ui("虚化")],(int)_settings.CameraBackground,
                         n=>_settings.CameraBackground=(PortraitBackground)n);
-                    Segment(card,y+119,Ui("低光"),76,[Ui("帧率优先"),Ui("随设备")],_settings.PreferCameraRate?0:1,
+                    Segment(card,y+119,Ui("低光"),CameraControlsLeft,[Ui("帧率优先"),Ui("随设备")],_settings.PreferCameraRate?0:1,
                         n=>_settings.PreferCameraRate=n==0);
                     y+=162;
                 }
                 Divider(card,y+3);
-                Segment(card,y+14,Ui("采集分辨率"),110,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);
+                Segment(card,y+14,Ui("采集分辨率"),CameraControlsLeft,["720p","1080p"],_cameraHd?1:0,n=>_cameraHd=n==1);
                 Place(card,Key(Label(Ui("单独录制摄像头…"),12.5,Accent,580),250,31,Ui("单独录制摄像头"),
                     ()=>OpenEditor(null,1),Wash,Well,9,false),20,y+56);
             }

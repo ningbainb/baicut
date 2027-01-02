@@ -237,7 +237,7 @@ internal sealed partial class EditorWindow
                 _glyphs[i].Height=_glyphs[i].LineHeight=_height;
                 ((Viewbox)_lines.Children[i]).Height=_height;
                 var selected=i+1==rows;
-                _rows[i].Background=ColorOf(selected?AccentBlue:Well);
+                _rows[i].Background=ColorOf(selected?Blue:Well);
                 _rows[i].Content=Copy((i+1).ToString(),12,selected?White:Text,600);
                 _lines.Children[i].Visibility=i<rows?Visibility.Visible:Visibility.Collapsed;
             }

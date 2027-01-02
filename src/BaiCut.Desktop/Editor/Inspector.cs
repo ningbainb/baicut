@@ -388,7 +388,7 @@ internal sealed partial class EditorWindow
             var voiceRow = Matrix([48, -1]);
             Put(voiceRow, Copy(Ui("音色"), 11.5, Sub, 530));
             Button pick = null!;
-            pick = Put(voiceRow, Word(voices[voice] + "    ﹀", UiF($"选择{label}音色"),
+            pick = Put(voiceRow, Choice(voices[voice], UiF($"选择{label}音色"),
                 () => Menu(pick, voices.Select((name, idx) => (name, (Action)(() => pickVoice(idx))))), 0, height: 24, fill: Well), 1);
             panel.Children.Add(voiceRow);
 

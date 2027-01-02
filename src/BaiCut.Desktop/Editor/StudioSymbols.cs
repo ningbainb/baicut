@@ -10,9 +10,21 @@ namespace BaiCut.Desktop;
 // The original coordinates are in a 20/22 point grid. MIT, see third_party/dogsc.
 internal sealed partial class EditorWindow
 {
-    private const uint Chrome = 0xFCFCFC, Desk = 0xF2F2F2, Well = 0xEFEFEF, Blue = 0x2D5EBE;
+    private const uint Chrome = InterfaceStyle.Sheet, Desk = 0xF2F2F2, Well = InterfaceStyle.Well, Blue = InterfaceStyle.Action;
     private static readonly Dictionary<string, string> LineIcons = new()
     {
+        // Corresponding DogSC AppLineIcon shapes; share input symbols with the bar.
+        ["\uE720"] = InterfaceStyle.Microphone,
+        ["\uE765"] = InterfaceStyle.Keyboard,
+        ["\uE714"] = InterfaceStyle.Camera,
+        ["\uE767"] = InterfaceStyle.Volume,
+        ["\uE74F"] = InterfaceStyle.Silent,
+        ["focus"] = "M3.5 7 V4.5 L4.5 3.5 H7 M13 3.5 H15.5 L16.5 4.5 V7 M16.5 13 V15.5 L15.5 16.5 H13 M7 16.5 H4.5 L3.5 15.5 V13 M7.5 10 A2.5 2.5 0 1 0 12.5 10 A2.5 2.5 0 1 0 7.5 10",
+        ["aspect"] = "M4.49 3.6 H15.51 Q18.25 3.6 18.25 6.34 V13.66 Q18.25 16.4 15.51 16.4 H4.49 Q1.75 16.4 1.75 13.66 V6.34 Q1.75 3.6 4.49 3.6 Z M4.8 9.25 V6.75 H8.35 M11.65 13.25 H15.2 V10.75",
+        ["\uE8C6"] = "M3.5 14.5 A2.5 2.5 0 1 0 8.5 14.5 A2.5 2.5 0 1 0 3.5 14.5 M11.5 14.5 A2.5 2.5 0 1 0 16.5 14.5 A2.5 2.5 0 1 0 11.5 14.5 M7.6 12.6 L14 3.5 M12.4 12.6 L6 3.5",
+        ["\uE70F"] = "M12.5 4.5 L15.5 7.5 8 15 H5 V12 Z M11 6 L14 9",
+        ["\uE91B"] = "M5 4 H15 Q17 4 17 6 V14 Q17 16 15 16 H5 Q3 16 3 14 V6 Q3 4 5 4 Z M6.2 8.5 A1.3 1.3 0 1 0 8.8 8.5 A1.3 1.3 0 1 0 6.2 8.5 M3.5 14.5 L7.5 10.5 10.5 13.5 12.5 11.5 16.5 15.5",
+        ["repeat"] = "M2.35 9 V8 Q2.35 5.1 5.5 5.1 H16.4 M13.4 2.1 L16.4 5.1 13.4 8.1 M17.65 11 V12 Q17.65 14.9 14.5 14.9 H3.6 M6.6 11.9 L3.6 14.9 6.6 17.9",
         ["media"] = "M5,6 H15 Q18,6 18,9 V15 Q18,18 15,18 H5 Q2,18 2,15 V9 Q2,6 5,6 Z M6,3.5 H17.5 Q20.5,3.5 20.5,6.5 V14 M8.5,10 L12,12 L8.5,14 Z",
         ["titles"] = "M4,7 V5 Q4,4 5,4 H17 Q18,4 18,5 V7 M11,4 V18 M8,18 H14",
         ["captions"] = "M5.5,4 H16.5 Q20,4 20,7.5 V14.5 Q20,18 16.5,18 H5.5 Q2,18 2,14.5 V7.5 Q2,4 5.5,4 Z M5.4,10.25 H9.6 M13,10.25 H16.6 M5.4,13.8 H11 M14,13.8 H16.6",
@@ -62,7 +74,7 @@ internal sealed partial class EditorWindow
         if (!LineIcons.TryGetValue(key, out var data)) return Symbol(key, size, tone);
         double units = key is "titles" or "media" or "sound" or "captions" ? 22 : 20;
         var shape = (InkPath)Microsoft.UI.Xaml.Markup.XamlReader.Load($"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}'/>");
-        var brush = ColorOf(tone);
+        var brush = ForegroundInk(tone);
         if (key is "play" or "pause" or "next" or "previous") shape.Fill = brush;
         else
         {
@@ -73,7 +85,7 @@ internal sealed partial class EditorWindow
             if (key is "layers" or "projects" or "folder" or "sparkle" or "pointer" or "sidebar" or "sideRight")
                 shape.Fill = ColorOf(tone, 32);
         }
-        var canvas = new Canvas { Width = units, Height = units };
+        var canvas = new Canvas { Width = units, Height = units, UseLayoutRounding=false };
         canvas.Children.Add(shape);
         return new Viewbox { Width = size, Height = size, Child = canvas, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
     }

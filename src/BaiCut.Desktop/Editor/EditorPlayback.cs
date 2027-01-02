@@ -21,10 +21,10 @@ internal sealed partial class EditorWindow
     private EditSnapshot? _keyCacheEdit;
     private IReadOnlyList<KeyboardWindow> _keyWindows = [];
     private bool _bakedCanvas, _compareOriginal;
-    private readonly TextBlock _now = Copy("00:00.00", 12, Text, 600), _length = Copy("/ 00:00.00", 12, Sub);
+    private readonly TextBlock _now = ClockText("00:00.00", 12, Text, 550), _length = ClockText("/ 00:00.00", 12, Sub);
     private readonly Slider _scrub = new() { Minimum = 0, Maximum = 1, Value = 0, Height = 30, MinHeight = 0, StepFrequency = .0001, IsThumbToolTipEnabled = false };
     private readonly Grid _playIcon = new() { Width = 18, Height = 18, IsHitTestVisible = false };
-    private readonly FontIcon _soundIcon = Symbol("\uE767", 15);
+    private readonly Grid _soundIcon = new();
     private readonly TextBlock _rateText = Copy("1×", 12.5, Text, 600);
     private readonly TextBlock _aspectText = Copy(Ui("原始"), 12, AccentBlue, 550);
     private readonly Image _still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
@@ -240,7 +240,12 @@ internal sealed partial class EditorWindow
 
     private void UpdateSound()
     {
-        _soundIcon.Glyph = (_mute || _master == 0) ? "\uE74F" : "\uE767";
+        if(_soundIcon.Children.Count==2)
+        {
+            bool silent=_mute||_master==0;
+            _soundIcon.Children[0].Visibility=silent?Visibility.Collapsed:Visibility.Visible;
+            _soundIcon.Children[1].Visibility=silent?Visibility.Visible:Visibility.Collapsed;
+        }
         if(_reviewPlayer!=null){_reviewPlayer.IsMuted=_mute||Program.EditorCheck!=null;_reviewPlayer.Volume=_master;}
         if (_player?.Media is not { } media) return;
         media.IsMuted = _mute || Program.EditorCheck != null;

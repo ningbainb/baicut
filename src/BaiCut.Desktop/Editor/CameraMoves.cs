@@ -35,7 +35,7 @@ internal sealed partial class EditorWindow
         var line=Matrix([-1,79]);
         Put(line,Copy(Ui("人像运镜")+(steps.Length>0?"  ·  "+steps.Length:""),12,Text,610));
         Button add=null!;
-        add=Put(line,Word(Ui("添加  ⌄"),Ui("按入出点放置，未设置时从播放头起 2.5 秒"),()=>Menu(add,
+        add=Put(line,Choice(Ui("添加"),Ui("按入出点放置，未设置时从播放头起 2.5 秒"),()=>Menu(add,
         [
             (Ui("推到全屏"),()=>Place(50,50,true)),(Ui("移到左上"),()=>Place(0,0,false)),
             (Ui("移到右上"),()=>Place(100,0,false)),(Ui("移到左下"),()=>Place(0,100,false)),

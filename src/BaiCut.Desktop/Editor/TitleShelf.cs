@@ -82,9 +82,9 @@ internal sealed partial class EditorWindow
             var categories=Matrix([-1,74]);top.Children.Add(categories);
             Button group=null!;
             string current=_studioGroup.Length==0?Ui("全部分类"):Ui(_studioGroup);
-            group=Put(categories,ActionKey(Copy(current+"   ⌄",11.2,Sub,550),Ui("选择素材分类"),()=>
+            group=Put(categories,Choice(current,Ui("选择素材分类"),()=>
                 Menu(group,catalog.Select(x=>x.Group).Distinct().Prepend("").Select(g=>
-                    (g==""?Ui("全部分类"):Ui(g),(Action)(()=>{_studioGroup=g;_assetLimit=18;RefreshShelf();})))),0,25,Well,6));
+                    (g==""?Ui("全部分类"):Ui(g),(Action)(()=>{_studioGroup=g;_assetLimit=18;RefreshShelf();})))),0,25,Well));
             Put(categories,Word(Ui("新建"),Ui("打开标题工坊"),()=>_=Workshop(null,null),0,height:25,fill:Tint),1).Margin=new Thickness(5,0,0,0);
         }
         else

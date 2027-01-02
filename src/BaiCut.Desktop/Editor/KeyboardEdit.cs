@@ -28,14 +28,14 @@ internal sealed partial class EditorWindow
                 return k.Length==0?Ui(m):m+" + "+k;
             }
             var kind = new ComboBox { ItemsSource = actions.Select(Label).ToList(), Width = 142 };
-            var start = new NumberBox { Header = Ui("开始（秒）"), Width = 173, SmallChange = .05, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-            var end = new NumberBox { Header = Ui("结束（秒）"), Width = 173, SmallChange = .05, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-            var times = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            times.Children.Add(start);
-            times.Children.Add(end);
+            var start = new NumberBox { Header = Ui("开始（秒）"), HorizontalAlignment = HorizontalAlignment.Stretch, SmallChange = .05, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+            var end = new NumberBox { Header = Ui("结束（秒）"), HorizontalAlignment = HorizontalAlignment.Stretch, SmallChange = .05, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+            var times = Matrix([-1, InterfaceStyle.Gap, -1]);
+            Put(times, start);
+            Put(times, end, 2);
             var status = Copy("", 12, Sub, 500);
             var dialog = new ContentDialog { Title = Ui("剪辑按键提示"), XamlRoot = _root.XamlRoot, Content = body,
-                PrimaryButtonText = Ui("应用"), CloseButtonText = Ui("取消"), RequestedTheme = ElementTheme.Light };
+                PrimaryButtonText = Ui("应用"), CloseButtonText = Ui("取消"), RequestedTheme = _root.RequestedTheme };
             Button split = null!, remove = null!, add = null!;
             split = Word(Ui("分割"), Ui("优先在播放头处分割，否则平分"), () =>
             {

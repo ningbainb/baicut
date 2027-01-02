@@ -79,15 +79,15 @@ internal sealed partial class UpdateWindow : Window
     private void OwnerClosed(object sender,WindowEventArgs args)=>Close();
 
     private static SolidColorBrush Brush(uint value)=>new(Color.FromArgb(255,(byte)(value>>16),(byte)(value>>8),(byte)value));
-    private SolidColorBrush Paper=>Brush(_dark?0x202226u:0xffffffu);
-    private SolidColorBrush Well=>Brush(_dark?0x2b2e34u:0xf5f6f8u);
-    private SolidColorBrush Line=>Brush(_dark?0x42454du:0xe3e5e9u);
-    private SolidColorBrush Ink=>Brush(_dark?0xf4f5f7u:0x191a1du);
-    private SolidColorBrush Dim=>Brush(_dark?0xb9c0cau:0x5e646fu);
-    private SolidColorBrush Blue=>Brush(_dark?0x7cbcffu:0x086bd7u);
+    private SolidColorBrush Paper=>Brush(_dark?InterfaceStyle.DarkSheet:InterfaceStyle.Surface);
+    private SolidColorBrush Well=>Brush(_dark?InterfaceStyle.DarkWell:0xF5F5F6u);
+    private SolidColorBrush Line=>Brush(_dark?InterfaceStyle.DarkHairline:InterfaceStyle.Hairline);
+    private SolidColorBrush Ink=>Brush(_dark?InterfaceStyle.DarkTitle:InterfaceStyle.Title);
+    private SolidColorBrush Dim=>Brush(_dark?InterfaceStyle.DarkSecondary:InterfaceStyle.Secondary);
+    private SolidColorBrush Blue=>Brush(_dark?InterfaceStyle.DarkAction:InterfaceStyle.Action);
     private SolidColorBrush Amber=>Brush(_dark?0xffc290u:0x995114u);
     private TextBlock Text(string value,double size=14,bool bold=false,SolidColorBrush? color=null)=>new(){
-        Text=value,FontSize=size,FontWeight=bold?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal,
+        Text=value,FontSize=size,FontFamily=InterfaceStyle.TextFace,FontWeight=bold?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal,
         Foreground=color??Ink,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center
     };
     private static StackPanel Stack(double gap=8,bool horizontal=false)=>new(){
@@ -113,7 +113,7 @@ internal sealed partial class UpdateWindow : Window
         Background=pale?Well:Paper,BorderBrush=Line,BorderThickness=new(1),CornerRadius=new(13),
         Padding=new(pad),Child=content};
     private static FontIcon Icon(string glyph,SolidColorBrush color,int size=16)=>new(){
-        Glyph=glyph,FontSize=size,Foreground=color,FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")};
+        Glyph=glyph,FontSize=size,Foreground=color,FontFamily=InterfaceStyle.Symbols};
     private Button Button(string name,Action click,bool primary=false,bool link=false,string? glyph=null)
     {
         var fg=primary?Paper:link?Blue:Ink;
@@ -173,19 +173,25 @@ internal sealed partial class UpdateWindow : Window
         {
             bool selected=_page==page||page==Page.Feedback&&_page==Page.Preview||page==Page.History&&_page==Page.Detail;
             var b=Button(name,()=>Navigate(page));
-            b.Background=selected?Brush(0x0978e9):null;
-            if(selected)b.Resources["ButtonBackgroundPointerOver"]=Brush(0x096fdb);
+            if(selected)
+            {
+                b.Background=Brush(_dark?InterfaceStyle.DarkFill:InterfaceStyle.Action);
+                b.Resources["ButtonBackgroundPointerOver"]=Brush(InterfaceStyle.Focus);
+                b.Resources["ButtonBackgroundPressed"]=Brush(0x0A498F);
+            }
+            else b.Background=null;
             b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=Left;b.Padding=new(_compact?9:11,6,_compact?9:11,6);
             b.MinHeight=_compact?33:40;b.BorderThickness=new(0);
             var row=Stack(10,true);
-            if(!_compact)row.Children.Add(new Border{Width=22,Height=22,CornerRadius=new(6),Background=Brush(selected?0x389af5u:tint),
+            row.VerticalAlignment=VerticalAlignment.Center;
+            if(!_compact)row.Children.Add(new Border{Width=22,Height=22,CornerRadius=new(6),Background=selected?null:Brush(tint),
                 Child=Icon(symbol,Brush(0xffffff),14)});
             row.Children.Add(Text(name,_compact?13:14,selected,selected?Brush(0xffffff):Ink));
             if(!_compact&&page==Page.History&&_tickets.Count!=0)row.Children.Add(Text(_tickets.Count.ToString(),12,false,selected?Brush(0xffffff):Dim));
             b.Content=row;
             nav.Children.Add(b);
         }
-        Item(Page.Feedback,Ui("问题反馈"),"\uE939",0x1188ec);
+        Item(Page.Feedback,Ui("问题反馈"),"\uE939",InterfaceStyle.Action);
         Item(Page.History,Ui("我的反馈"),"\uE715",0x6865db);
         Item(Page.Update,Ui("软件更新"),"\uE895",0x62788c);
         Place(layout,nav,0,1);

@@ -153,7 +153,7 @@ internal sealed partial class RecorderWindow
 
     private void PhoneTabs(Canvas card)
     {
-        Segment(card,56,"",19,[Ui("安卓 USB"),"iPhone / iPad",Ui("投屏窗口"),Ui("采集设备")],_usbPage?0:_applePage?1:_phoneDevices?3:2,
+        Segment(card,56,"",20,[Ui("安卓 USB"),"iPhone / iPad",Ui("投屏窗口"),Ui("采集设备")],_usbPage?0:_applePage?1:_phoneDevices?3:2,
             n=>
             {
                 if(n==0){if(!_usbPage)ShowUsb();return;}
@@ -223,7 +223,7 @@ internal sealed partial class RecorderWindow
         }
         Divider(card,203+h);
         Place(card,TextSlot(Ui("转发并录制手机声音"),254,30,12.5,TextInk,570),20,211+h);
-        Place(card,Toggle(Ui("USB 转发并录制手机声音"),_phoneAudio,()=>{_phoneAudio=!_phoneAudio;Render(false);}),298,211+h).IsEnabled=!UsbBusy;
+        PlaceSwitch(card,Toggle(Ui("USB 转发并录制手机声音"),_phoneAudio,()=>{_phoneAudio=!_phoneAudio;Render(false);}),211+h,30).IsEnabled=!UsbBusy;
         Place(card,TextSlot(_phoneAudio?Ui("需系统支持，手机扬声器可能静音。"):Ui("不控制手机，不自动开始录制。"),318,20,11.6,Secondary),20,243+h);
         Place(card,TextSlot(Ui("用数据线连接，在手机上打开 USB 调试。"),318,21,11.8,Secondary),20,269+h);
         Place(card,TextSlot(Ui("仅向可信电脑授权，连接后先检查取景。"),318,21,11.8,Secondary),20,291+h);

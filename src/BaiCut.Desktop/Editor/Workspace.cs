@@ -15,11 +15,14 @@ internal sealed partial class EditorWindow
 {
     private readonly Grid _bin = Matrix(rows: [38, -1]);
     private readonly Grid _binBody = new();
-    private readonly TextBlock _binTitle = Copy("", 14, Text, 650);
+    private readonly TextBlock _binTitle = Copy("", InterfaceStyle.Heading, Text, 650);
     private readonly Grid _railBox = Matrix(rows: [-1, 0]);
     private readonly Grid _header = Matrix([0, -1, 0]);
     private readonly List<FrameworkElement> _compactHide = [];
     private Button _presetButton = null!, _prefsButton = null!, _appearanceButton = null!, _showInspector = null!;
+    private readonly StackPanel _pageList = Rail(8,true);
+    private int _pageHeight=55;
+    private bool _compactRail,_showRailTitles=true;
     private static (Inspector Page, string Label, string Symbol)[] Pages => UiOptions<(Inspector Page, string Label, string Symbol)[]>(static () => [
         (Inspector.Library,Ui("素材"),"media"),(Inspector.Titles,Ui("标题"),"titles"),
         (Inspector.Captions,Ui("字幕"),"captions"),(Inspector.Soundtrack,Ui("配乐"),"sound"),(Inspector.Assistant,Ui("助手"),"sparkle")
@@ -76,9 +79,9 @@ internal sealed partial class EditorWindow
         Button files = null!;
         _fileButton = files = Glyph("down", Ui("文件与工程"), () => Menu(files, FileMenu()), 12, 21);
         left.Children.Add(files);
-        left.Children.Add(Glyph("\uE70F", Ui("重命名项目"), () => _ = RenameProject(), 12, 24));
-        left.Children.Add(Glyph("folder", Ui("打开视频或工程  Ctrl+O"), () => _ = ChooseFiles(false), 17, 28, Sub));
-        _saveKey = Glyph("\uE74E", Ui("保存工程  Ctrl+S"), () => _ = SaveProject(), 13, 24, Sub);
+        left.Children.Add(Glyph("\uE70F", Ui("重命名项目"), () => _ = RenameProject(), 16, 26, BodyInk));
+        left.Children.Add(Glyph("folder", Ui("打开视频或工程  Ctrl+O"), () => _ = ChooseFiles(false), 16, 26, BodyInk));
+        _saveKey = Glyph("\uE74E", Ui("保存工程  Ctrl+S"), () => _ = SaveProject(), 14, 26, BodyInk);
         left.Children.Add(_saveKey);
         left.Children.Add(Glyph("\uECA5", Ui("项目库   Ctrl+Shift+O"), () => OpenCatalog(), 15, 26, Sub));
         var drag = Put(_header, new Grid { Background = ColorOf(Chrome, 0) }, 1);
@@ -98,18 +101,18 @@ internal sealed partial class EditorWindow
         var right = Put(_header, Rail(3), 2); right.Margin = new Thickness(0, 0, 10, 0);
         _presetButton = Labeled("layers", Ui("场景预设"), Ui("选择场景预设"), () => ChooseScene(_presetButton), 93, 29, Text, null, 17);
         right.Children.Add(_presetButton); _needsMedia.Add(_presetButton);
-        _appearanceButton = Glyph("\uE706", Ui("切换浅色或深色"), ToggleAppearance, 15, 27);
+        _appearanceButton = Glyph("\uE706", Ui("切换浅色或深色"), ToggleAppearance, 16, 28, BodyInk);
         right.Children.Add(_appearanceButton);
         var reset = Glyph("trash", Ui("关闭当前工程并回到素材页，不删除文件"), () => _ = CloseEdit(), 15, 27, Sub);
         right.Children.Add(reset); _needsMedia.Add(reset); _compactHide.Add(reset);
-        right.Children.Add(Glyph("sliders", Ui("剪辑设置"), () => _ = EditorPreferences(), 16, 28));
+        right.Children.Add(Glyph("sliders", Ui("剪辑设置"), () => _ = EditorPreferences(), 16, 28, BodyInk));
         _showInspector = Glyph("sideRight", Ui("展开检查器"), () => { _hideRight = false; if (_root.ActualWidth < WorkspaceLayout.MinimumBoth) _shelf = null; FitWorkspace(); DrawInspector(); }, 16, 27);
         _showInspector.Visibility = Visibility.Collapsed; right.Children.Add(_showInspector);
         right.Children.Add(Line(true));
-        _prefsButton = Labeled("\uE945", Ui("导出偏好"), Ui("选择导出格式与质量"), () => _ = ExportPreferences(), 82, 30, Text, null, 14);
+        _prefsButton = Labeled("\uE945", Ui("导出偏好"), Ui("选择导出格式与质量"), () => _ = ExportPreferences(), 84, 30, BodyInk, null, 14);
         _compactHide.Add(_prefsButton);
         right.Children.Add(_prefsButton);
-        _exportKey = Labeled("export", Ui("导出"), Ui("导出 MP4 或音频  Ctrl+E"), () => _ = ExportDialog(), 66, 29, White, Blue, 16, 12);
+        _exportKey = Labeled("export", Ui("导出"), Ui("导出 MP4 或音频  Ctrl+E"), () => _ = ExportDialog(), 66, 30, White, Blue, 16, 12);
         right.Children.Add(_exportKey);
     }
 
@@ -173,7 +176,7 @@ internal sealed partial class EditorWindow
         _railBox.BorderBrush = ColorOf(Faint);
         _railBox.BorderThickness = new Thickness(0, 0, 1, 0);
         _railBox.Background = ColorOf(_dark ? Chrome : White);
-        var list = Rail(4, true);
+        var list = _pageList;
         var wrap = Put(_railBox, new ScrollViewer
         {
             Content = list,
@@ -181,21 +184,22 @@ internal sealed partial class EditorWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollMode = ScrollMode.Disabled
         });
-        list.Margin = new Thickness(0, 7, 0, 0);
+        list.Margin = new Thickness(0, 9, 0, 9);
+        wrap.SizeChanged+=(_,args)=>FitRail(args.NewSize.Height);
         foreach (var (page, label, icon) in Pages)
         {
             var button = ActionKey(new Grid(), label, () =>
             {
                 if (_shelf == page) { _shelf = null; DrawInspector(); }
                 else SwitchTab(page);
-            }, 48, 50);
+            }, 54, _pageHeight, radius:InterfaceStyle.GroupRadius);
             list.Children.Add(button); _nav.Add(page, button);
         }
-        var bottom = Put(_railBox, Rail(3, true), 0, 1);
-        bottom.Margin = new Thickness(0, 0, 0, 5);
-        bottom.Children.Add(Glyph("\uE7C8", Ui("打开录制条"), StartRecorder, 17, 30, AccentBlue));
+        var bottom = Put(_railBox, Rail(4, true), 0, 1);
+        bottom.Margin = new Thickness(0, 0, 0, 8);
+        bottom.Children.Add(Glyph("\uE7C8", Ui("打开录制条"), StartRecorder, 17, 34, AccentBlue));
         Button panels = null!;
-        panels = Glyph("projects", Ui("轨道与画布"), () => Menu(panels, PanelMenu()), 17, 30);
+        panels = Glyph("projects", Ui("轨道与画布"), () => Menu(panels, PanelMenu()), 17, 34, BodyInk);
         bottom.Children.Add(panels);
         Put(_body, _bin, 1);
         _bin.Background = ColorOf(Chrome);
@@ -220,34 +224,68 @@ internal sealed partial class EditorWindow
 
     private Inspector? _activePage;
     private bool _railReady;
+    // The two fixed utility buttons have their own grid row. Fit only the
+    // five shelf buttons to the space left above it, including at 840 x 600.
+    private void FitRail(double height)
+    {
+        if(height<1||_nav.Count==0)return;
+        bool compact=height<380;
+        int gap=compact?4:8;
+        int cell=Math.Clamp((int)Math.Floor((height-18-gap*(_nav.Count-1))/_nav.Count),30,55);
+        bool titles=cell>=(compact?35:39);
+        if(_pageHeight==cell&&_compactRail==compact&&_showRailTitles==titles)return;
+        _pageHeight=cell;_compactRail=compact;_showRailTitles=titles;
+        _pageList.Spacing=gap;
+        _railReady=false;
+        DrawRailButtons();
+    }
+
+    private void DrawRailButtons()
+    {
+        if(_railReady&&_activePage==_shelf)return;
+        foreach(var (page,label,icon) in Pages)
+        {
+            bool active=page==_shelf;
+            if(_railReady&&!active&&_activePage!=page)continue;
+            var key=_nav[page];
+            key.Height=_pageHeight;
+            var surface=new Grid{Width=54,Height=_pageHeight};
+            var box=Tile(active?Tint:Chrome,InterfaceStyle.GroupRadius);
+            box.Width=46;box.Height=_pageHeight;
+            if(!active)box.Background=null;
+            var content=Rail(_compactRail?2:4,true);
+            content.VerticalAlignment=VerticalAlignment.Center;
+            var tone=active?AccentBlue:BodyInk;
+            var ink=Mark(icon,_compactRail?18:21,tone);
+            ink.HorizontalAlignment=HorizontalAlignment.Center;
+            content.Children.Add(ink);
+            if(_showRailTitles)
+            {
+                var name=Copy(label,10.5,tone,active?(ushort)650:(ushort)500);
+                name.LineHeight=13;
+                name.HorizontalAlignment=HorizontalAlignment.Center;
+                content.Children.Add(name);
+            }
+            box.Child=content;
+            surface.Children.Add(box);
+            if(active)
+            {
+                var line=Tile(AccentBlue,1.5);
+                line.Width=2.5;line.Height=17;
+                line.HorizontalAlignment=HorizontalAlignment.Left;
+                surface.Children.Add(line);
+            }
+            key.Content=surface;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key,label);
+            ToolTipService.SetToolTip(key,label);
+        }
+        _activePage=_shelf;_railReady=true;
+    }
+
     private void UpdateRail()
     {
-        if (_activePage != _shelf || !_railReady)
-        {
-            foreach (var (page, label, icon) in Pages)
-            {
-                bool active = page == _shelf;
-                uint tone = active ? Blue : Text;
-                var surface = new Grid { Width = 48, Height = 50 };
-                var box = Tile(active ? Tint : Chrome, 10);
-                box.Width = 42; box.Height = 46;
-                var content = Rail(2, true); content.VerticalAlignment = VerticalAlignment.Center;
-                var ink = Mark(icon, 17, tone); ink.HorizontalAlignment = HorizontalAlignment.Center;
-                var name = Copy(label, 10.5, tone, active ? (ushort)650 : (ushort)530);
-                name.LineHeight = 13;
-                name.HorizontalAlignment = HorizontalAlignment.Center;
-                content.Children.Add(ink); content.Children.Add(name); box.Child = content;
-                surface.Children.Add(box);
-                if (active)
-                {
-                    var line = Tile(Blue, 1.5); line.Width = 2.5; line.Height = 18; line.HorizontalAlignment = HorizontalAlignment.Left; line.Margin = new Thickness(1, 0, 0, 0);
-                    surface.Children.Add(line);
-                }
-                _nav[page].Content = surface;
-            }
-            _activePage = _shelf; _railReady = true;
-        }
-        _railBox.Background = ColorOf(Chrome);
+        DrawRailButtons();
+        _railBox.Background=ColorOf(_dark?Chrome:White);
         _saveKey.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
         _imports.Visibility = _shelf == Inspector.Library ? Visibility.Visible : Visibility.Collapsed;
         FitWorkspace();
@@ -294,7 +332,7 @@ internal sealed partial class EditorWindow
         _root.RowDefinitions[0].Height = new GridLength(WorkspaceLayout.TitleHeight(w));
         _stage.Margin = new Thickness(17, Math.Clamp(h * .034,15,28), 17, 12);
         bool right = layout.Inspector > 0;
-        _title.MaxWidth = Math.Clamp(w - 760, 92, 235);
+        _title.MaxWidth = Math.Clamp(w - 680, 123, 235);
         _status.Visibility = w >= 1090 && Dirty ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in _compactHide) item.Visibility = w < 970 ? Visibility.Collapsed : Visibility.Visible;
         _railBox.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;

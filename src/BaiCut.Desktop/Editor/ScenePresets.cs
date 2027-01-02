@@ -20,7 +20,7 @@ internal sealed partial class EditorWindow
     {
         var group = Matrix([-1, 6, 70]);
         Button presets = null!;
-        presets = Put(group, Word(Ui("场景预设  ⌄"), Ui("切换背景、比例与窗口外观"), () =>
+        presets = Put(group, Choice(Ui("场景预设"), Ui("切换背景、比例与窗口外观"), () =>
         {
             var scenes = new List<ScenePreset>
             {
@@ -35,7 +35,7 @@ internal sealed partial class EditorWindow
                 try { ChangeLook(x.Look); }
                 catch (ArgumentException) { Notify(Ui("该预设数据无效。")); }
             }))));
-        }, 0, fill: Tint));
+        }, 0, height:32, fill: Tint));
         Put(group, Word(Ui("存预设"), Ui("仅保存画布样式到本机"), () => _ = SaveScene(look), 0, fill: Paper), 2);
         panel.Children.Add(group);
     }

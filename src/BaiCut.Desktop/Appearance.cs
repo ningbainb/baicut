@@ -39,17 +39,17 @@ internal sealed partial class RecorderWindow
     private bool Dark => _settings.Dark;
     private static SolidColorBrush Ink(uint rgb, byte alpha = 255) => new(
         Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-    private SolidColorBrush Surface => Ink(Dark ? 0x141414u : 0xFFFFFFu);
-    private SolidColorBrush TextInk => Ink(Dark ? 0xF4F6F9u : 0x181C24u);
-    private SolidColorBrush Secondary => Ink(Dark ? 0xAAB2BDu : 0x5B626Du);
-    private SolidColorBrush Muted => Ink(Dark ? 0x939DAAu : 0x68717Du);
-    private SolidColorBrush Accent => Ink(Dark ? 0x88C3FFu : 0x285CC1u);
-    private SolidColorBrush Inverse => Ink(Dark ? 0x09182Fu : 0xFFFFFFu);
-    private SolidColorBrush Wash => Ink(Dark ? 0x88C3FFu : 0x155FC5u, Dark ? (byte)41 : (byte)25);
-    private SolidColorBrush Well => Ink(Dark ? 0x29292Cu : 0xEBEBEDu);
+    private SolidColorBrush Surface => Ink(Dark ? InterfaceStyle.DarkSheet : InterfaceStyle.Surface);
+    private SolidColorBrush TextInk => Ink(Dark ? InterfaceStyle.DarkTitle : InterfaceStyle.Title);
+    private SolidColorBrush Secondary => Ink(Dark ? InterfaceStyle.DarkSecondary : InterfaceStyle.Secondary);
+    private SolidColorBrush Muted => Ink(Dark ? InterfaceStyle.DarkMark : InterfaceStyle.Mark);
+    private SolidColorBrush Accent => Ink(Dark ? InterfaceStyle.DarkAction : InterfaceStyle.Action);
+    private SolidColorBrush Inverse => Ink(Dark ? InterfaceStyle.Inverse : InterfaceStyle.Surface);
+    private SolidColorBrush Wash => Ink(Dark ? InterfaceStyle.DarkAction : InterfaceStyle.Action, Dark ? (byte)41 : (byte)25);
+    private SolidColorBrush Well => Ink(Dark ? InterfaceStyle.DarkWell : InterfaceStyle.Well);
     private SolidColorBrush Soft => Ink(Dark ? 0x27272Au : 0xF5F5F6u);
     private SolidColorBrush Hairline => Ink(Dark ? 0xFFFFFFu : 0x172036u, Dark ? (byte)42 : (byte)26);
-    private SolidColorBrush Danger => Ink(Dark ? 0xFF9388u : 0xB6352Cu);
+    private SolidColorBrush Danger => Ink(Dark ? InterfaceStyle.DarkDanger : InterfaceStyle.Danger);
     private static SolidColorBrush Empty => new(Colors.Transparent);
 
     private static T Place<T>(Canvas canvas, T element, double x, double y) where T : FrameworkElement
@@ -73,8 +73,8 @@ internal sealed partial class RecorderWindow
         {
             Text = text,
             FontSize = size,
-            FontWeight = new FontWeight { Weight = (ushort)weight },
-            FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+            FontWeight = new FontWeight { Weight = InterfaceStyle.Weight(weight) },
+            FontFamily = InterfaceStyle.TextFace,
             Foreground = color ?? TextInk,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -177,6 +177,7 @@ internal sealed partial class RecorderWindow
         var glyph = new Canvas { Width = size, Height = size, IsHitTestVisible = false };
         var c = Place(glyph, new Canvas
         {
+            UseLayoutRounding=false,
             Width = 20,
             Height = 20,
             RenderTransform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 }
@@ -234,23 +235,15 @@ internal sealed partial class RecorderWindow
                 Line("M10 14.5V17 M7 17H13");
                 break;
             case "selector": Line("M7.3 5.8L10 3.2 12.7 5.8 M7.3 14.2L10 16.8 12.7 14.2"); break;
-            case "mic":
-                Rect(7, 2.3, 6, 10.5, 3, tint: true);
-                Line("M4.5 9.7C4.5 16.9 15.5 16.9 15.5 9.7 M10 15.3V17.5");
-                break;
-            case "camera":
-                Rect(1.9, 5.4, 11.3, 9.3, 2.3, tint: true);
-                Line("M13.4 8.5L17.9 5.9V14.1L13.4 11.5");
-                break;
+            case "mic": Line(InterfaceStyle.Microphone); break;
+            case "camera": Line(InterfaceStyle.Camera); break;
             case "cursor":
                 const string pointer = "M3.4 2.8L16 9.1L10.9 10.6L14.5 15.8L12.1 17.5L8.5 12.2L5.6 16.5Z";
                 Line(pointer, true, .16); Line(pointer);
                 break;
             case "speaker":
-                const string speaker = "M3.2 7.9H6.3L10.4 4.9V15.1L6.3 12.1H3.2Z";
-                Line(speaker, true, .17); Line(speaker);
-                if (muted) Line("M13.3 8.3L17 12 M13.3 12L17 8.3");
-                else Line("M13.6 7.4C17.6 7.4 17.6 12.6 13.6 12.6");
+                Line(InterfaceStyle.Speaker,true,.14);
+                Line(muted ? InterfaceStyle.Silent : InterfaceStyle.Volume);
                 break;
             case "more": Dot(5, 10, 1.6); Dot(10, 10, 1.6); Dot(15, 10, 1.6); break;
             case "pause": Rect(5.6, 4.6, 3.1, 10.8, 1.25, true); Rect(11.3, 4.6, 3.1, 10.8, 1.25, true); break;
@@ -277,10 +270,7 @@ internal sealed partial class RecorderWindow
                 Line("M2.8 5.2H17.2 M7.3 4.7V3.1Q7.3 2.2 8.2 2.2H11.8Q12.7 2.2 12.7 3.1V4.7 M4.7 5.3L5.5 16Q5.6 17.6 7.2 17.6H12.8Q14.4 17.6 14.5 16L15.3 5.3 M8.3 8.5V14 M11.7 8.5V14");break;
             case "info": Rect(2.1,2.1,15.8,15.8,7.9);Dot(10,6.5,.95);Line("M9.1 9.5H10V13.6H11");break;
             case "alert": Line("M9 3Q10 1.4 11 3L18 15.4Q18.8 17 17 17H3Q1.2 17 2 15.4Z M10 7.2V11");Dot(10,14,.88);break;
-            case "keyboard":
-                Rect(1.4,4.2,17.2,11.6,2.4);
-                for(int i=0;i<4;i++){Dot(4.6+i*3.6,7.5,.75);Dot(4.6+i*3.6,10.4,.75);}
-                Line("M7 13.2H13");break;
+            case "keyboard": Line(InterfaceStyle.Keyboard); break;
             case "flag": Line("M4.5 17V3.5C8.5 1 10 6.5 16 3.4V11C10 14.3 8.5 8.6 4.5 11.2"); break;
             case "arrow": Line("M7.8 4.9L13 10 7.8 15.1"); break;
             case "sun":
@@ -292,7 +282,7 @@ internal sealed partial class RecorderWindow
             case "grip": Rect(6, 3.4, 1.9, 13.2, .95, true); Rect(10.6, 5.2, 1.85, 9.6, .9, true); break;
             case "warning": Line("M10 3L18 17H2Z M10 8V11"); Dot(10, 14, .85); break;
         }
-        if (muted && name is "mic" or "cursor" or "camera") Line("M3.5 3.5L16.5 16.5");
+        if (muted && name is "mic" or "cursor" or "camera") Line("M3 3L17 17");
         return glyph;
     }
 }

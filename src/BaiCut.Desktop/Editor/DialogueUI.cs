@@ -132,7 +132,8 @@ internal sealed partial class EditorWindow
         BorderThickness = new Thickness(0),
         BorderBrush = ColorOf(Well),
         CornerRadius = new CornerRadius(7),
-        FontSize = 12,
+        FontSize = InterfaceStyle.Control,
+        FontFamily = StudioFont,
         Foreground = ColorOf(Text),
         VerticalContentAlignment = VerticalAlignment.Center
     };
@@ -159,7 +160,7 @@ internal sealed partial class EditorWindow
             Section(panel, Ui("第二语言"));
             var second = InlineText(cue.Secondary, Ui("输入译文或使用助手翻译"));
             panel.Children.Add(second);
-            var timing = Copy($"{Stamp(cue.Start, true)} – {Stamp(cue.End, true)}", 10.5, Sub);
+            var timing = ClockText($"{Stamp(cue.Start, true)} – {Stamp(cue.End, true)}", 11, Sub);
             panel.Children.Add(timing);
             if (_wordAudio != null && Edit.SameAudioAs(_wordAudio))
             {
@@ -170,7 +171,7 @@ internal sealed partial class EditorWindow
                 {
                     var actions = Matrix([-1, 5, 76]);
                     Button pick = null!;
-                    pick = Put(actions, Word(Ui("按词定位    ﹀"), Ui("按真实识别时间定位到词"), () => Menu(pick, words.Select(w =>
+                    pick = Put(actions, Choice(Ui("按词定位"), Ui("按真实识别时间定位到词"), () => Menu(pick, words.Select(w =>
                         (Stamp(w.Start, true) + "   " + w.Text.Trim(), (Action)(() => { PausePlayback(); Seek(w.Start); FollowCursor(true); })))), 0, height: 25, fill: Well));
                     Put(actions, Word(Ui("按语音校准"), Ui("按真实语音边界收紧首尾静音"), () => _ = AlignVoice(), 0, height: 25, fill: Well), 2);
                     panel.Children.Add(actions);
@@ -214,11 +215,13 @@ internal sealed partial class EditorWindow
             Pair(panel, Ui("导入 SRT"), Ui("手动添加"), () => _ = ImportSrt(), InsertDialogue);
             panel.Children.Add(Line());
         }
-        var menu = Matrix([0, -1, 0]); menu.Width = 197;
+        var menu = Matrix([0, -1, 0]);
         Put(menu, Mark("subtitle", 15));
         Put(menu, Copy(Ui("全部字幕的样式"), 12, Text, 630), 1).Margin = new Thickness(6, 0, 0, 0);
         Put(menu, Mark(_allStyles ? "down" : "right", 12, Sub), 2);
-        panel.Children.Add(ActionKey(menu, Ui("全部字幕的样式"), () => { _allStyles = !_allStyles; DrawInspector(); }, 0, 25));
+        var styles=ActionKey(menu, Ui("全部字幕的样式"), () => { _allStyles = !_allStyles; DrawInspector(); }, 0, 26);
+        styles.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        panel.Children.Add(styles);
         if (_allStyles) SubtitleStyles(panel);
         if (cue == null) return;
         panel.Children.Add(Line());
@@ -287,14 +290,14 @@ internal sealed partial class EditorWindow
             look = value; CommitDialogue(Edit.Dialogue.Styled(value), false);
             if (redraw) DrawInspector();
         }
-        var fonts = Matrix([-1, 5, 26]);
+        var fonts = Matrix([-1, 6, 24]);
         Button selector = null!;
-        selector = Put(fonts, Word(look.Font == "Microsoft YaHei UI" ? Ui("系统默认") : look.Font, Ui("选择字幕字体"), () => Menu(selector,
+        selector = Put(fonts, Choice(look.Font == "Microsoft YaHei UI" ? Ui("系统默认") : look.Font, Ui("选择字幕字体"), () => Menu(selector,
             new[] { "Microsoft YaHei UI", "DengXian", "SimSun", "KaiTi", "Segoe UI", "Arial", "Consolas" }.Select(x =>
                 (x == "Microsoft YaHei UI" ? Ui("系统默认") : x, (Action)(() => Set(look with { Font = x }, true))))), 0, height: 23, fill: Well));
         Put(fonts, ActionKey(Copy("B", 13, Text, 730), Ui("加粗"), () => Set(look with { Bold = !look.Bold }, true), 24, 23, look.Bold ? Tint : Well, 6), 2);
         panel.Children.Add(fonts);
-        var tones = Matrix([60, -1]);
+        var tones = Matrix([56, -1]);
         Put(tones, Copy(Ui("文字颜色"), 11.5, Sub, 530));
         var swatch = Rail(8);
         var sample = Tile(look.Color, 4); sample.Width = 15; sample.Height = 15; sample.BorderThickness = new Thickness(1); sample.BorderBrush = ColorOf(Faint);
@@ -305,7 +308,7 @@ internal sealed partial class EditorWindow
         panel.Children.Add(tones);
         void Setting(string label, int min, int max, int value, int defaultVal, Action<int> update)
         {
-            var row = Matrix([54, -1, 40]);
+            var row = Matrix([56, -1, 40]);
             Put(row, Copy(label, 11.5, Sub, 530));
             var slider = Slim(min, max, value);
             Put(row, TrackControl(slider), 1).Margin = new Thickness(-3, 0, 8, 0);
@@ -329,7 +332,7 @@ internal sealed partial class EditorWindow
             {
                 Set(look with { Motion = (SubtitleMotion)n }, true);
                 if (CurrentCue is { } line) { Seek(line.Start); Play(); }
-            }, 0, 20, active ? Chrome : Well, 6), i);
+            }, 0, 20, active ? Raised : Well, 6), i);
         }
         panel.Children.Add(motion);
         var toggle = Matrix([-1, 32]);

@@ -80,7 +80,7 @@ internal sealed partial class EditorWindow
             var row = Matrix([65, -1]);
             Put(row, Copy(title, 11.5, Sub, 550));
             Button choose = null!;
-            choose = Put(row, Word(choices[current] + "    ﹀", Ui("选择") + title, () => Menu(choose, choices.Select((name, index) =>
+            choose = Put(row, Choice(choices[current], Ui("选择") + title, () => Menu(choose, choices.Select((name, index) =>
                 (name, (Action)(() => Apply(change(index)))))), 0, height: 24, fill: Well), 1);
             panel.Children.Add(row);
         }

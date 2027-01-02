@@ -28,7 +28,7 @@ internal sealed partial class EditorWindow
             if(!Ready || !ReferenceEquals(state,Edit))return;
             var panel=Rail(8,true);panel.Width=352;
             var box=new ContentDialog{Title=Ui("检查长帧"),Content=panel,CloseButtonText=Ui("关闭"),
-                RequestedTheme=ElementTheme.Light,XamlRoot=_root.XamlRoot};
+                RequestedTheme=_root.RequestedTheme,XamlRoot=_root.XamlRoot};
             panel.Children.Add(Copy(UiF($"主视频   {Stamp(from,true)} – {Stamp(until,true)}"),12,Sub));
             panel.Children.Add(Copy(UiF($"超过 50 ms 的间隔    {result.Count:N0} 处"),14,Text,620));
             TimeSpan90? selected=null;

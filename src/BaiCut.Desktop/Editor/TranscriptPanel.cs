@@ -2,6 +2,7 @@ using BaiCut.Core;
 using BaiCut.Media.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 
 namespace BaiCut.Desktop;
@@ -25,25 +26,35 @@ internal sealed partial class EditorWindow
         Put(buttons, Labeled("plus", Ui("在播放头添加"), Ui("在播放头添加字幕"), InsertDialogue, 0, 26, Text, Well, 13, 11.5));
         Button menu = null!;
         menu = Put(buttons, Glyph("\uE712", Ui("字幕选项"), () => Menu(menu, CaptionMenu()), 13, 26, Text, Well), 2);
-        var style = Matrix([-1, 0]); style.Width = 184;
+        var style = Matrix([-1, 0]); style.Margin=new Thickness(2,0,0,0);
         Put(style, Copy(Ui("全部字幕的样式"), 12.5, Text, 650));
         Put(style, Mark("right", 13, Sub), 1);
-        Put(_transcript, ActionKey(style, Ui("编辑全部字幕的样式"), () => { _allStyles = true; SwitchTab(Inspector.Captions); }, 0, 37), 0, 1)
-            .Margin = new Thickness(7, 4, 7, 7);
+        var editStyle=Put(_transcript,ActionKey(style,Ui("编辑全部字幕的样式"),()=>{_allStyles=true;SwitchTab(Inspector.Captions);},0,36),0,1);
+        editStyle.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        editStyle.Margin=new Thickness(10,4,10,7);
         Put(_transcript, _query, 0, 2).Margin = new Thickness(10, 0, 10, 6);
         _query.Visibility = Visibility.Collapsed;
-        Put(_transcript, _lines, 0, 3).Margin = new Thickness(5, 0, 5, 0);
+        Put(_transcript, _lines, 0, 3).Margin = new Thickness(8, 0, 8, 0);
+        // Keep the ListView virtualized. The time column is measured once per
+        // visible container and never depends on the digits or cue content.
         _lines.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
           <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-             <TextBlock Text="{Binding}" FontSize="12.5" VerticalAlignment="Center" LineHeight="19" MaxWidth="189" TextTrimming="CharacterEllipsis"/>
+             <Grid ColumnSpacing="6" VerticalAlignment="Center">
+               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+               <TextBlock FontSize="11.5" Width="56" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"/>
+               <TextBlock Grid.Column="1" Text="{Binding}" FontSize="12.5" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" IsTextScaleFactorEnabled="False"/>
+             </Grid>
           </DataTemplate>
           """);
         _lines.ItemContainerStyle = (Style)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
           <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem">
              <Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="34"/>
+             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
              <Setter Property="Padding" Value="8,0"/><Setter Property="CornerRadius" Value="7"/>
           </Style>
           """);
+        _lines.ContainerContentChanging+=PrepareCueRow;
         _voiceInfo.Margin = new Thickness(10, 4, 10, 9); Put(_transcript, _voiceInfo, 0, 4);
         _query.TextChanged += (_, _) => { _indexed = null; RefreshTranscript(); };
         _lines.SelectionChanged += (_, _) =>
@@ -73,6 +84,25 @@ internal sealed partial class EditorWindow
         yield return (Ui("识别偏好…"), () => _ = EditorPreferences());
     }
 
+    private void PrepareCueRow(ListViewBase sender,ContainerContentChangingEventArgs args)
+    {
+        if(args.InRecycleQueue||_indexed==null||(uint)args.ItemIndex>=(uint)_lineIndices.Length)return;
+        if(args.ItemContainer.ContentTemplateRoot is not Grid row)
+        {
+            if(args.Phase==0)args.RegisterUpdateCallback(PrepareCueRow);
+            return;
+        }
+        var lines=_indexed.Cues;
+        var cue=lines[_lineIndices[args.ItemIndex]];
+        var stamp=(TextBlock)row.Children[0];
+        stamp.Width=lines[^1].End>=3600L*90000?76:56;
+        stamp.Text=Stamp(cue.Start,true);
+        stamp.FontFamily=StudioFont;stamp.Foreground=ColorOf(Sub);
+        var words=(TextBlock)row.Children[1];
+        words.FontFamily=StudioFont;words.Foreground=ColorOf(Text);
+        AutomationProperties.SetName(args.ItemContainer,stamp.Text+" "+args.Item);
+    }
+
     private void RefreshTranscript()
     {
         if (_shelf != Inspector.Captions || _session == null) return;
@@ -92,9 +122,9 @@ internal sealed partial class EditorWindow
                     var c = cues[_lineIndices[i]];
                     _lineLookup[c.Id] = i;
                     string badge = c.Confidence is < 0.65 ? "? " : "";
-                    text[i] = Stamp(c.Start, true) + "     " + badge + c.Text.Replace('\n', ' ');
+                    text[i] = badge + c.Text.Replace('\n', ' ');
                 }
-                _lines.ItemsSource = text; _indexed = Edit.Dialogue;
+                _indexed = Edit.Dialogue; _lines.ItemsSource = text;
             }
             finally { _syncLines = false; }
         }

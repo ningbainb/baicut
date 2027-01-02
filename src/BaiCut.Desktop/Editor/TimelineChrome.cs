@@ -16,6 +16,7 @@ internal sealed partial class EditorWindow
     private readonly StackPanel _toolsMode = Rail(1);
     private readonly StackPanel _stripMode = Rail(1);
     private readonly TranslateTransform _labelShift = new();
+    private const int LaneHeaderWidth=94;
     private readonly Canvas _laneLabels = new();
     private readonly Grid _mapBar = new();
     private readonly Border _mapViewport = new()
@@ -55,12 +56,19 @@ internal sealed partial class EditorWindow
         var top = Put(panel, Matrix([0, -1, 0])); Grid.SetColumnSpan(top, 2);
         top.Margin = new Thickness(8, 0, 9, 0); top.Background = ColorOf(Chrome);
         var tools = Put(top, Rail(2));
+        static Border Divider()
+        {
+            var line=Line(true);
+            line.Height=16;
+            line.Margin=new Thickness(4,0,4,0);
+            return line;
+        }
         void Media(Button key) { tools.Children.Add(key); _needsMedia.Add(key); }
         tools.Children.Add(_toolsMode);
-        tools.Children.Add(Line(true));
+        tools.Children.Add(Divider());
         _undoKey = Glyph("undo", Ui("撤销  Ctrl+Z"), () => History(false), 15, 26, Sub);
         _redoKey = Glyph("redo", Ui("重做  Ctrl+Y"), () => History(true), 15, 26, Sub);
-        tools.Children.Add(_undoKey); tools.Children.Add(_redoKey); tools.Children.Add(Line(true));
+        tools.Children.Add(_undoKey); tools.Children.Add(_redoKey); tools.Children.Add(Divider());
         Media(_splitButton = Glyph("split", UiF($"在播放头分割  {KeyLabel(KeyFor("split"))}"), () => Change(EditOp.Split), 14, 26));
         Media(_quickLeft=Glyph("trimLeft",QuickTip(true),()=>Change(EditOp.CutLeft),17,26));
         Media(_quickRight=Glyph("trimRight",QuickTip(false),()=>Change(EditOp.CutRight),17,26));
@@ -73,13 +81,24 @@ internal sealed partial class EditorWindow
         plus = Glyph("plus", Ui("添加视频、图片、文字或音频"), () => Menu(plus, AddItems()), 17, 26);
         tools.Children.Add(plus);
         Media(Glyph("\uE720", Ui("从播放头录制旁白，启用麦克风"), () => _ = BeginTake(false), 14, 26));
-        tools.Children.Add(Line(true));
-        var ai = Rail(5); ai.Children.Add(Mark("sparkle", 17, Blue)); ai.Children.Add(Copy(Ui("AI 剪辑"), 12, Text, 630));
-        tools.Children.Add(ActionKey(ai, Ui("AI 剪辑  Ctrl+K"), () => SwitchTab(Inspector.Assistant), 77, 29));
+        tools.Children.Add(Divider());
+        var ai=Rail(5);
+        ai.Children.Add(Mark("sparkle",16,AccentBlue));
+        var aiText=Copy(Ui("AI 剪辑"),InterfaceStyle.Control,Text,600);
+        ai.Children.Add(aiText);
+        var assistant=ActionKey(ai,Ui("AI 剪辑  Ctrl+K"),()=>SwitchTab(Inspector.Assistant),77,28);
+        tools.Children.Add(assistant);
+        top.SizeChanged+=(_,args)=>
+        {
+            bool compact=args.NewSize.Width<920;
+            aiText.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            assistant.Width=compact?28:77;
+            tools.Spacing=compact?1:2;
+        };
         var right = Put(top, Rail(3), 2); right.Children.Add(_stripMode);
         _snapKey = Glyph("magnet", UiF($"时间线吸附  {KeyLabel(KeyFor("magnet"))}"), ToggleMagnet, 15, 25);
         _visibilityKey = Glyph("eye", Ui("显示或隐藏叠加轨标记"), () => { ClearGroup(); _attachLanes = !_attachLanes; Modes(); DrawTimeline(); }, 16, 25);
-        right.Children.Add(_snapKey); right.Children.Add(_visibilityKey); right.Children.Add(Line(true));
+        right.Children.Add(_snapKey); right.Children.Add(_visibilityKey); right.Children.Add(Divider());
         right.Children.Add(Glyph("fit", Ui("显示完整时间线"), () => _zoom.Value = 1, 14, 23, Sub));
         right.Children.Add(Glyph("minus", Ui("缩小时间线"), () => _zoom.Value = Math.Max(1, _zoom.Value - 1), 13, 20, Sub));
         _zoom.Foreground = ColorOf(Blue); _zoom.Width = 83;
@@ -128,20 +147,20 @@ internal sealed partial class EditorWindow
     {
         foreach (var rail in new[] { _toolsMode, _stripMode })
         {
-            rail.Children.Clear(); rail.Background = ColorOf(Well); rail.CornerRadius = new CornerRadius(7); rail.Padding = new Thickness(2);
+            rail.Children.Clear(); rail.Background = ColorOf(Well); rail.CornerRadius = new CornerRadius(8); rail.Padding = new Thickness(2);
         }
         var icons = new[] { "pointer", "\uE8C6", "hand", "marquee" };
         var tips = new[] { UiF($"选择与裁剪  {KeyLabel(KeyFor("select"))}"), UiF($"切割工具  {KeyLabel(KeyFor("blade"))}"), UiF($"抓手平移时间线  {KeyLabel(KeyFor("hand"))}"), UiF($"跨轨框选与整组移动  {KeyLabel(KeyFor("marquee"))}") };
         for (int i = 0; i < icons.Length; i++)
         {
             int n = i;
-            _toolsMode.Children.Add(Glyph(icons[i], tips[i], () => SetSelectionTool(n), 14, 23, n == _pointerMode ? Text : Sub, n == _pointerMode ? Chrome : Well));
+            _toolsMode.Children.Add(Glyph(icons[i], tips[i], () => SetSelectionTool(n), 14, 23, n == _pointerMode ? Text : Sub, n == _pointerMode ? Raised : Well));
         }
         foreach (bool voice in new[] { false, true })
         {
             bool active = _soundView == voice;
             _stripMode.Children.Add(Glyph(voice ? "wave" : "\uE91B", voice ? Ui("显示声音波形") : Ui("显示画面缩略图"),
-                () => { _soundView = voice; Modes(); DrawTimeline(); }, 14, 23, active ? Text : Sub, active ? Chrome : Well));
+                () => { _soundView = voice; Modes(); DrawTimeline(); }, 14, 23, active ? Text : Sub, active ? Raised : Well));
         }
         _snapKey.Background = ColorOf(_snapping ? Tint : Chrome); _snapKey.Content = Mark("magnet", 15, _snapping ? Blue : Sub);
         _visibilityKey.Background = ColorOf(_attachLanes ? Tint : Chrome); _visibilityKey.Content = Mark(_attachLanes ? "eye" : "eyeOff", 16, _attachLanes ? Blue : Sub);
@@ -163,12 +182,22 @@ internal sealed partial class EditorWindow
         _laneLabels.Children.Clear();
         void Add(double y, string icon, string title, Action click, bool locked, Action? toggle, bool shown, Action? visibility)
         {
-            var row = Rail(1);
-            var pair = Rail(3); pair.Children.Add(Mark(icon, 12, Sub)); pair.Children.Add(Copy(title, 10.2, Text, 580));
-            row.Children.Add(ActionKey(pair, title, click, 42, 24));
-            if (toggle != null) row.Children.Add(Glyph(locked ? "\uE72E" : "\uE785", Ui("锁定或解锁") + title, toggle, 10, 16, locked ? Blue : Sub));
-            if (visibility != null) row.Children.Add(Glyph(shown ? "eye" : "eyeOff", Ui("显示或隐藏") + title, visibility, 13, 17, Sub));
-            Pin(_laneLabels, row, 3, y);
+            // The lock and eye are separate columns. Removing an optional
+            // action must not move any of the other targets.
+            var row=Matrix([-1,19,19]);
+            row.Width=LaneHeaderWidth-2;row.Height=24;
+            var pair=Matrix([13,-1]);pair.ColumnSpacing=3;pair.Margin=new Thickness(3,0,1,0);
+            Put(pair,Mark(icon,12,BodyInk));
+            Put(pair,Copy(title,10.5,Text,550),1);
+            var name=Put(row,ActionKey(pair,title,click,0,24));
+            name.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            if(toggle==null)Grid.SetColumnSpan(name,2);
+            else Put(row,ActionKey(Mark(locked?"\uE72E":"\uE785",11,locked?AccentBlue:Sub),
+                Ui("锁定或解锁")+title,toggle,0,24,radius:6),1);
+            if(visibility!=null)
+                Put(row,ActionKey(Mark(shown?"eye":"eyeOff",14,Sub),
+                    Ui("显示或隐藏")+title,visibility,0,24,radius:6),2);
+            Pin(_laneLabels,row,1,y);
         }
         Add(2, "layers", Ui("轨道"), () => Menu(_visibilityKey, PanelMenu()), false, null, true, null);
         if (ShowMotionLane)
@@ -186,7 +215,7 @@ internal sealed partial class EditorWindow
             if (!_hideVideo && _layerPoster.Child == null) _layerPoster.Visibility = Visibility.Collapsed;
             Notify(_hideVideo ? Ui("主画面已在预览中隐藏，不影响导出。") : Ui("主画面已显示。")); Labels();
         });
-        Add(132, _soundView ? "wave" : "\uE71E", _soundView ? Ui("声音") : Ui("运镜"), () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
+        Add(132, _soundView ? "wave" : "focus", _soundView ? Ui("声音") : Ui("运镜"), () => SwitchTab(_soundView ? Inspector.Audio : Ready && _assets[_session!.Selection.SourceId].Pointer != null ? Inspector.Pointer : Inspector.Effects),
             false, null, !_hideMotion, () => { _hideMotion = !_hideMotion; Labels(); DrawTimeline(); });
         if (ShowKeyLane) Add(KeyRow, "\uE765", Ui("按键"), () => _ = EditHintTimesAsync(), false, null, true, null);
         if (_hideOverlay || !_attachLanes || _overlayRows.Count==0)
@@ -211,13 +240,13 @@ internal sealed partial class EditorWindow
 
     private void BuildOverview(Grid panel)
     {
-        var row = Put(panel, Matrix([84, -1]), 0, 3); Grid.SetColumnSpan(row, 2);
+        var row = Put(panel, Matrix([LaneHeaderWidth, -1]), 0, 3); Grid.SetColumnSpan(row, 2);
         row.BorderThickness = new Thickness(0, 1, 0, 0); row.BorderBrush = ColorOf(Faint);
         Put(row, Copy(Ui("全览"), 10, Sub)).Margin = new Thickness(10, 0, 0, 0);
         Put(row, _mapBar, 1).Margin = new Thickness(Lead, 5, Lead, 5);
         _mapBar.Background = ColorOf(Well); _mapBar.CornerRadius = new CornerRadius(3);
         var bands = Matrix(rows: [-1, 2, -1]); bands.Margin = new Thickness(1);
-        var a = Put(bands, Tile(0x9A9FA8, 1)); var b = Put(bands, Tile(0xB8BBC2, 1), 0, 2);
+        var a = Put(bands, Tile(Sub, 1)); var b = Put(bands, Tile(0xB8B9BE, 1), 0, 2);
         _mapBar.Children.Add(bands); _mapBar.Children.Add(_mapViewport); _mapBar.Children.Add(_mapHead);
         _mapHead.Width = 1.5; _mapHead.HorizontalAlignment = HorizontalAlignment.Left;
         _mapBar.SizeChanged += (_, _) => MapPosition();

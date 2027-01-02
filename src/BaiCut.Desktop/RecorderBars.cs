@@ -87,7 +87,7 @@ internal sealed partial class RecorderWindow
         var picker = Row(91, 40);
         var mode = Row(English?76:64, 32);
         Place(mode, Icon(_phone ? "phone" : _studioMode > 0 ? "camera" : _settings.Region ? "region" : _settings.Screen ? "monitor" : "window", Accent, 18), 8, 7);
-        Place(mode, Center(Label(_phone ? Ui("手机") : _studioMode == 1 ? Ui("口播") : _studioMode == 2 ? Ui("设备") : _settings.Region ? Ui("区域") : _settings.Screen ? Ui("屏幕") : Ui("窗口"), English?11.7:13, TextInk, 650), English?50:29, 32), English?25:33, 0);
+        Place(mode, Center(Label(_phone ? Ui("手机") : _studioMode == 1 ? Ui("口播") : _studioMode == 2 ? Ui("设备") : _settings.Region ? Ui("区域") : _settings.Screen ? Ui("屏幕") : Ui("窗口"), English?12:13, TextInk, 650), English?49:29, 32), English?28:33, 0);
         Place(picker, mode, 2, 4);
         Place(picker, Icon("selector", Secondary), English?75:65, 10);
         var key = Key(picker, 91, 40, Ui("切换录制模式，也可滚动切换"), () => SwitchMode(1));
@@ -273,17 +273,17 @@ internal sealed partial class RecorderWindow
                 extra+=24;
             }
             Place(bar,Key(Icon("script",PromptOpen?Accent:Secondary,18),36,36,
-                PromptOpen?Ui("收起提词器"):Ui("打开提词器"),TogglePrompt,PromptOpen?Wash:null),126+extra,6);
+                PromptOpen?Ui("收起提词器"):Ui("打开提词器"),TogglePrompt,PromptOpen?Wash:null),128+extra,6);
             Place(bar,Key(Icon("more",_camera?Accent:Secondary,15),32,36,Ui("更多录制操作"),()=>
             {
                 _toast=null;
                 _sheet=_sheet==Sheet.Details?Sheet.None:Sheet.Details;
                 Render();
-            },_sheet is Sheet.Details or Sheet.RecordingInfo or Sheet.ConfirmTake?Wash:null),198+extra,6);
+            },_sheet is Sheet.Details or Sheet.RecordingInfo or Sheet.ConfirmTake?Wash:null),200+extra,6);
         }
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
             _compact ? 28 : 34, 32, (paused ? Ui("继续录制") : Ui("暂停录制")) + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),
-            (_compact?76:163)+extra, (height - 32) / 2);
+            (_compact?76:164)+extra, (height - 32) / 2);
         Place(_liveTrailing,TakeKey(true,_compact?28:36),0,3);
         Grip(_liveTrailing,_compact?34:41);
         return shell;

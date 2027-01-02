@@ -106,13 +106,12 @@ internal sealed partial class EditorWindow
                         _position<item.Start+item.Length : _tab==Inspector.Titles);
                 var face=Matrix([32,8,-1]);
                 face.Margin=new Thickness(7,0,7,0);
-                var icon=Put(face,Tile(selected?White:Well,8));
+                var icon=Put(face,Tile(selected?Raised:Well,8));
                 icon.Width=icon.Height=32; icon.Child=Symbol(item.Glyph,15,selected?Blue:Sub);
                 var labels=Put(face,Rail(2,true),2);
                 labels.VerticalAlignment=VerticalAlignment.Center;
                 labels.Children.Add(Copy(item.Name,12,selected?Blue:Text,560));
-                var time=Copy(Stamp(item.Start,true)+"    "+(item.Length/90000d).ToString("0.0")+"s",10.5,Sub,500);
-                time.FontFamily=new FontFamily("Consolas"); labels.Children.Add(time);
+                labels.Children.Add(ClockText(Stamp(item.Start,true)+"    "+(item.Length/90000d).ToString("0.0")+"s",10.5,Sub));
                 var key=ActionKey(face,item.Name,()=>InspectRow(item),rows.ActualWidth,48,selected?Tint:null,10);
                 key.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 Pin(rows,key,0,i*step);

@@ -61,7 +61,7 @@ internal sealed partial class RecorderWindow
     {
         var active=HiddenParts.HasFlag(item);
         Place(card,TextSlot(title,214,34,12.5),20,y);
-        Place(card,Toggle(title,active,()=>FlipDesktop(item)),256,y+2);
+        PlaceSwitch(card,Toggle(title,active,()=>FlipDesktop(item)),y,34);
     }
 
     private void ShowRecordingInfo()
@@ -81,8 +81,8 @@ internal sealed partial class RecorderWindow
         void ActionRow(string caption,string icon,Action action,string? detail=null,bool danger=false,bool? selected=null)
         {
             var row=Row(270,36);
-            if(icon.Length!=0)Place(row,Icon(icon,danger?Danger:Secondary,16),10,10);
-            Place(row,TextSlot(caption,detail==null?222:134,36,13,danger?Danger:TextInk,520),icon.Length==0?10:35,0);
+            Place(row,Icon(icon,danger?Danger:Secondary,16),10,10);
+            Place(row,TextSlot(caption,detail==null?222:134,36,13,danger?Danger:TextInk,520),35,0);
             if(detail!=null)Place(row,TextSlot(detail,103,36,11.5,Muted,500,HorizontalAlignment.Right),156,0);
             if(selected==true)Place(row,Icon("check",Accent,15),243,10);
             var key=Key(row,270,36,caption,action,null,danger?Ink(0xDC4141,25):Wash,8,false);
@@ -96,8 +96,8 @@ internal sealed partial class RecorderWindow
         Rule();
         if(screen)
         {
-            ActionRow(Ui("录制画面中隐藏桌面文件"),"",()=>FlipDesktop(DesktopParts.Files),selected:_settings.HideDesktopFiles);
-            ActionRow(Ui("录制画面中隐藏任务栏"),"",()=>FlipDesktop(DesktopParts.Taskbar),selected:_settings.HideTaskbar);
+            ActionRow(Ui("录制画面中隐藏桌面文件"),"folder",()=>FlipDesktop(DesktopParts.Files),selected:_settings.HideDesktopFiles);
+            ActionRow(Ui("录制画面中隐藏任务栏"),"monitor",()=>FlipDesktop(DesktopParts.Taskbar),selected:_settings.HideTaskbar);
             Rule();
         }
         ActionRow(Ui("重新录制…"),"redo",()=>AskToFinish(TakeEnd.Restart));

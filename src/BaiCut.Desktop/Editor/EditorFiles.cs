@@ -554,7 +554,7 @@ internal sealed partial class EditorWindow
                 CloseButtonText = Ui("取消"),
                 DefaultButton = ContentDialogButton.Primary
             };
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
+            if (await ShowSheet(dialog) == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
             {
                 _name = input.Text.Trim(); _metadataChange = true; UpdateEditor();
             }
@@ -569,18 +569,18 @@ internal sealed partial class EditorWindow
         _dialog = true;
         try
         {
-            var panel = Rail(10, true);
-            panel.Width = 355;
+            var panel = Rail(InterfaceStyle.Gap, true);
+            panel.Width = 356;
             var original = _session!;
             var choices = Enumerable.Range(1, Edit.Clips.Count).Select(i => Ui("第 ") + i + Ui(" 段")).ToArray();
-            var title = new TextBox { Header = Ui("文件名"), Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
+            var title = new TextBox { FontFamily = StudioFont, FontSize = InterfaceStyle.Heading, Header = Ui("文件名"), Text = SafeName(_name) + " - 剪辑", MaxLength = 100 };
             panel.Children.Add(title);
-            var codec = new ComboBox { Header = Ui("格式"), ItemsSource = new[] { "MP4  ·  H.264", "MP4  ·  HEVC", Ui("M4A  ·  仅音频") }, SelectedIndex = _exportKind, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var codec = SelectBox(Ui("格式"), ["MP4  ·  H.264", "MP4  ·  HEVC", Ui("M4A  ·  仅音频")], _exportKind);
             panel.Children.Add(codec);
             var ranges = Matrix([-1, 12, -1]);
             var (rFrom, rTo) = SelectedRange();
-            var from = Put(ranges, new ComboBox { Header = Ui("起始片段"), ItemsSource = choices, SelectedIndex = selection ? rFrom : 0, HorizontalAlignment = HorizontalAlignment.Stretch });
-            var to = Put(ranges, new ComboBox { Header = Ui("结束片段"), ItemsSource = choices, SelectedIndex = selection ? rTo : Edit.Clips.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var from = Put(ranges, SelectBox(Ui("起始片段"), choices, selection ? rFrom : 0));
+            var to = Put(ranges, SelectBox(Ui("结束片段"), choices, selection ? rTo : Edit.Clips.Count - 1), 2);
             var work=WorkRange;
             CheckBox? exact=null;
             if(work is {} span)
@@ -593,8 +593,8 @@ internal sealed partial class EditorWindow
             EditSnapshot Range() => exact?.IsChecked==true && work is {} marked ? original.Range(marked)
                 : original.Range(Math.Min(from.SelectedIndex, to.SelectedIndex), Math.Max(from.SelectedIndex, to.SelectedIndex));
             var row = Matrix([-1, 12, -1]);
-            var resolution = Put(row, new ComboBox { Header = Ui("分辨率上限"), ItemsSource = new[] { "720p", "1080p", "1440p", "4K" }, SelectedIndex = _exportSize, HorizontalAlignment = HorizontalAlignment.Stretch });
-            var fps = Put(row, new ComboBox { Header = Ui("帧率"), ItemsSource = new[] { "30 fps", "60 fps" }, SelectedIndex = OutputRate==60?1:0, HorizontalAlignment = HorizontalAlignment.Stretch }, 2);
+            var resolution = Put(row, SelectBox(Ui("分辨率上限"), ["720p", "1080p", "1440p", "4K"], _exportSize));
+            var fps = Put(row, SelectBox(Ui("帧率"), ["30 fps", "60 fps"], OutputRate==60?1:0), 2);
             panel.Children.Add(row);
             int[] limits = [720, 1080, 1440, 2160];
             var spec = Copy("", 12, Sub);
@@ -631,7 +631,10 @@ internal sealed partial class EditorWindow
             codec.SelectionChanged+=(_,_)=>SetAccelerationVisibility();
             SetAccelerationVisibility();
             var folder = Copy(_folder, 12, Sub);
-            folder.MaxWidth = 335;
+            folder.IsHitTestVisible = true;
+            folder.TextWrapping = TextWrapping.Wrap;
+            folder.MaxLines = 2;
+            ToolTipService.SetToolTip(folder, _folder);
             panel.Children.Add(Word(Ui("更改保存目录"), Ui("选择导出文件夹"), async () =>
             {
                 try
@@ -640,21 +643,25 @@ internal sealed partial class EditorWindow
                     picker.FileTypeFilter.Add("*");
                     WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
                     var selected = await picker.PickSingleFolderAsync();
-                    if (selected != null) folder.Text = _folder = selected.Path;
+                    if (selected != null)
+                    {
+                        folder.Text = _folder = selected.Path;
+                        ToolTipService.SetToolTip(folder, _folder);
+                    }
                 }
                 catch (Exception ex) { folder.Text = ex.Message; }
-            }, 150, "\uE8B7", false, 34, Paper));
+            }, 0, "\uE8B7", false, 32, Well));
             panel.Children.Add(folder);
             var dialog = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot,
                 Title = Ui("导出视频"),
-                Content = new ScrollViewer{MaxHeight=Math.Max(238,_root.ActualHeight-204),Content=panel},
+                Content = SheetBody(panel),
                 PrimaryButtonText = Ui("开始导出"),
                 CloseButtonText = Ui("取消"),
                 DefaultButton = ContentDialogButton.Primary
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ShowSheet(dialog) != ContentDialogResult.Primary) return;
             StopRender();
             if (_autoSave && Dirty) await AutoSaveNow();
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320, Foreground = ColorOf(AccentBlue) };

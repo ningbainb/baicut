@@ -1,5 +1,13 @@
 # DogSC 迁移评估
 
+## Alpha 37 界面对照
+
+继续使用 DogSC 0.4.5（`648c2d7`）及其仓库内的剪辑台截图。保留[原始许可](../third_party/dogsc/LICENSE)。
+
+- [EditorDesignTokens](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/EditorDesignTokens.swift)、[AppTypography](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/AppTypography.swift) 和 [AppLineIcon](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/AppLineIcon.swift) 对应 `InterfaceStyle` 的字体层级、明暗色和共用线条图标。Windows 使用 Segoe UI Variable Text 与微软雅黑 UI，字幕成片字体由工程决定。
+- [EditorLibraryRail](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Library/EditorLibraryRail.swift)、[EditorWorkspaceLayout](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Shell/EditorWorkspaceLayout.swift) 和 [EditorMonitorBarLayout](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Shell/EditorMonitorBarLayout.swift) 对应 60 个逻辑像素的工具栏、可收起的侧栏与播放器控制区。小窗口保留可点击区域，低宽度下收起次要控件。
+- [RecorderSetupSurface](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderSetupSurface.swift)、[RecorderIslandLayout](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderIslandLayout.swift) 和 [RecorderViews](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderViews.swift) 对应待机、录制、精简状态和设备面板。窗口命中测试、原生对话框与滚动条沿用 WinUI。参照依据为源码与仓库截图，未做 Mac 实机像素比对。
+
 ## Alpha 35 对照 DogSC 0.4.5
 
 参考版本固定在 [648c2d7](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189)，提交标题为 `chore(release): prepare DogSC v0.4.5 (30)`。保留[上游许可](../third_party/dogsc/LICENSE)。下表链接固定提交，便于后续代理按行为继续对照。具体平台差异见[十五项功能表](mac-parity.md)。

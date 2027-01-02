@@ -63,7 +63,7 @@ internal sealed partial class EditorWindow
     {
         var line = Put(_root, new Border { Background = ColorOf(Faint), Height = 1 }, 0, 2);
         line.VerticalAlignment = VerticalAlignment.Bottom;
-        var panel = Put(_root, Matrix([84, -1], [37, 1, -1, 22]), 0, 3);
+        var panel = Put(_root, Matrix([LaneHeaderWidth, -1], [37, 1, -1, 22]), 0, 3);
         panel.Background = ColorOf(Chrome);
         BuildEditTools(panel);
         BuildTrackNames(panel);
@@ -397,7 +397,7 @@ internal sealed partial class EditorWindow
     private void PlaceCursor()
     {
         MapPosition();
-        if (_cursor != null && _session != null) Canvas.SetLeft(_cursor, X(_position) - 5);
+        if (_cursor != null && _session != null) Canvas.SetLeft(_cursor, X(_position) - _cursor.Width / 2);
     }
 
     private void FollowCursor(bool force = false)
@@ -494,9 +494,12 @@ internal sealed partial class EditorWindow
             double x = Lead + n * step * _trackWidth / seconds;
             if (x > _timeline.Width - 43 || x > high) break;
             if (x < low - 140) continue;
-            var mark = Copy(Stamp((long)Math.Round(n * step * 90000), step < 1), 10.5, Sub, 500);
-            mark.FontFamily = new FontFamily("Consolas");
-            Pin(_timeline, mark, x, 6);
+            var stamp=Stamp((long)Math.Round(n*step*90000),step<1);
+            if(x+stamp.Length*6.6+6<=_timeline.Width)
+            {
+                var mark=ClockText(stamp,10.5,Sub,550);
+                Pin(_timeline,mark,x+5,1);
+            }
             for (int k = 0; k < 4; k++)
             {
                 double px = x + k * step * _trackWidth / seconds / 4;
@@ -599,14 +602,15 @@ internal sealed partial class EditorWindow
             Visibility = Visibility.Collapsed
         }, Lead, 63);
         _cursor = Pin(_timeline, new Canvas { Width = 11, Height = _timeline.Height, IsHitTestVisible = false }, Lead - 5.5, 0);
-        Pin(_cursor, new Border { Width = 1.5, Height = _timeline.Height - 10, Background = ColorOf(Blue) }, 4.75, 10);
-        var headCap = Pin(_cursor, Tile(Blue, 3), 0, 0);
-        headCap.Width = 11; headCap.Height = 14;
+        // The time labels and the movable cap occupy different rows of
+        // the ruler. No per-frame remeasurement or shifting of tick labels.
+        Pin(_cursor,new Border { Width=1.5,Height=_timeline.Height-24,Background=ColorOf(AccentBlue) },4.75,24);
+        var headCap=Pin(_cursor,Tile(Blue,3),0,15);
+        headCap.Width=11;headCap.Height=12;
         var headDot = Tile(White, 2); headDot.Width = 3; headDot.Height = 3;
         headCap.Child = headDot;
         _hoverLine = Pin(_timeline, new Border { Width = 1, Height = _timeline.Height - 2, Background = ColorOf(Sub, 110), IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 2);
-        _hoverText = Copy("", 9.5, White, 560);
-        _hoverText.FontFamily = new FontFamily("Consolas");
+        _hoverText = ClockText("", 10.5, White, 550);
         _hoverBadge = Pin(_timeline, new Border { Background = ColorOf(0x181B22, 220), CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 1, 4, 1), Child = _hoverText, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 2);
         PlaceCursor();
         DrawReviewSpan();

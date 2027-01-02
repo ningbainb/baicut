@@ -161,10 +161,10 @@ internal sealed partial class EditorWindow
         {
             var face = Matrix([26, -1, 46]);
             face.Width = 256;
-            Put(face, Symbol(icon, 15, _dark ? 0x91C1FFu : Blue));
+            Put(face, Mark(icon, 16, AccentBlue)).HorizontalAlignment=HorizontalAlignment.Left;
             Put(face, Copy(label, 12.5, Text, 550), 1);
             if (suffix != "") Put(face, Copy(suffix, 11.5, Sub), 2).HorizontalAlignment = HorizontalAlignment.Right;
-            else Put(face, Symbol("\uE76C", 11, Sub), 2).HorizontalAlignment = HorizontalAlignment.Right;
+            else Put(face, Mark("right", 12, Sub), 2).HorizontalAlignment = HorizontalAlignment.Right;
             var key = ActionKey(face, label, click, 284, 36, Well);
             rows.Children.Add(key);
             return key;

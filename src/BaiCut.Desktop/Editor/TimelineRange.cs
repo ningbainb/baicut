@@ -11,7 +11,7 @@ internal sealed partial class EditorWindow
     private long? _inPoint,_outPoint;
     private long _workDuration;
     private Button? _workButton;
-    private FontIcon? _repeatSymbol;
+    private Grid? _repeatSymbol;
     private long _rangeJumpUntil;
     private TimeSpan90? WorkRange=>Ready && _inPoint is long a && _outPoint is long b && a<b && b<=Edit.Duration
         ? new(a,b) : null;
@@ -65,7 +65,11 @@ internal sealed partial class EditorWindow
     private void SyncLoop()
     {
         if(_player!=null)_player.IsLoopingEnabled=_loop && WorkRange==null && _take==null;
-        if(_repeatSymbol!=null)_repeatSymbol.Foreground=ColorOf(_loop ? Blue : Text);
+        if(_repeatSymbol!=null)
+        {
+            _repeatSymbol.Children[0].Visibility=_loop?Visibility.Collapsed:Visibility.Visible;
+            _repeatSymbol.Children[1].Visibility=_loop?Visibility.Visible:Visibility.Collapsed;
+        }
         if(_workButton!=null)_workButton.Background=ColorOf(_inPoint!=null || _outPoint!=null?Tint:Chrome);
     }
 

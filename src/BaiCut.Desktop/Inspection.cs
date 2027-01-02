@@ -7,11 +7,29 @@ namespace BaiCut.Desktop;
 
 internal static class Inspection
 {
+    internal static IEnumerable<FrameworkElement> Descendants(FrameworkElement root)
+    {
+        if(root.Visibility!=Visibility.Visible||root.Opacity==0)yield break;
+        yield return root;
+        for(int i=0;i<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);i++)
+        {
+            if(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root,i) is FrameworkElement child)
+                foreach(var item in Descendants(child))yield return item;
+        }
+    }
+
     public static async Task SaveAsync(FrameworkElement root, string folder, string name, int width = 0)
     {
         for(int i=0;i<50 && (!root.IsLoaded || root.ActualWidth<=0 || root.ActualHeight<=0);i++)await Task.Delay(25);
         if(!root.IsLoaded || root.ActualWidth<=0 || root.ActualHeight<=0)
             throw new InvalidOperationException("Missing layout before rendering "+name);
+        if(File.Exists(Path.Combine(folder,"interface.bench")))
+        {
+            var labels=Descendants(root).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                .Where(t=>t.IsTextTrimmed&&t.ActualWidth>1&&t.Text.Length>0&&t.Text.Length<80)
+                .Select(t=>$"{name} {t.ActualWidth:F0}×{t.ActualHeight:F0} {t.Text}").Distinct();
+            File.AppendAllLines(Path.Combine(folder,"trimmed.txt"),labels);
+        }
         var bitmap = new RenderTargetBitmap();
         if (width>0)
         {

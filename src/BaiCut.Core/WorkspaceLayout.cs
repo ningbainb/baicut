@@ -1,10 +1,10 @@
 namespace BaiCut.Core;
 
-// Corresponds to EditorWorkspaceLayout and EditorPanelLayout in DogSC f57b469.
+// Corresponds to EditorWorkspaceLayout and EditorPanelLayout in DogSC 648c2d7.
 // Keep the preferred sizes separate from the space available on this monitor.
 public readonly record struct WorkspaceLayout(double Library, double Inspector, double Timeline)
 {
-    public const int Rail = 52;
+    public const int Rail = 60;
     // Match the compact, scaled Mac work area while retaining readable Windows hit targets.
     public const int MinimumBoth = Rail + 220 + 240 + 402;
     public static double DisplayScale(double width) => Math.Clamp(width / 1560, .75, 1);

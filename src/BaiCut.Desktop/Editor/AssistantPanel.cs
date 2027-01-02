@@ -144,6 +144,8 @@ internal sealed partial class EditorWindow
         catch (Exception) { /* Manual selection is still available. */ }
     }
 
+    private string ActiveModelName=>_options.Engine==Engine.Offline?Ui("本机 Qwen3"):CodexCatalog.Label(_options);
+
     private void BuildAssistant()
     {
         if (Program.Inspect == null)
@@ -164,7 +166,7 @@ internal sealed partial class EditorWindow
 
         var header = Put(_chatPanel, Matrix([-1, 26, 26]));
         header.Margin = new Thickness(11, 8, 9, 0);
-        _engine = Put(header, Word(CodexCatalog.Label(_options) + "  ﹀", Ui("快速切换模型与推理强度"), () => ShowModelQuickMenu(_engine), 0, height: 28, fill: Well));
+        _engine = Put(header, Choice(ActiveModelName, Ui("快速切换模型与推理强度"), () => ShowModelQuickMenu(_engine), 0, height: 28, fill: Well));
         Button historyBtn = null!;
         historyBtn = Put(header, Glyph("\uE81C", Ui("历史对话"), () => ShowHistoryMenu(historyBtn), 13, 25), 1);
         Put(header, Glyph("\uE710", Ui("新对话"), () =>
@@ -426,7 +428,7 @@ internal sealed partial class EditorWindow
     private void RefreshChat()
     {
         if (_closed || _shelf != Inspector.Assistant) return;
-        _engine.Content = Copy(CodexCatalog.Label(_options) + "  ﹀", 11.4, Text, 590);
+        if(_engine.Content is Grid model && model.Children[0] is TextBlock name)name.Text=ActiveModelName;
         _engine.IsEnabled = !Working;
         _instruction.PlaceholderText = Working ? Ui("补充说明，当前任务结束后自动发送…") : Ui("告诉我你想怎么剪…");
         UpdateComposerButtons();
@@ -540,7 +542,7 @@ internal sealed partial class EditorWindow
                         var head = Matrix([-1, 6, 0]);
                         Put(head, Copy("✓ " + entry.Text, 11.5, 0x166534u, 620));
                         if (_lastAI == Edit && ReferenceEquals(entry, _chatEntries.LastOrDefault(m => m.Role == "result")))
-                            Put(head, Word(Ui("撤销"), Ui("撤销本轮 AI 编辑"), () => { History(false); _lastAI = null; RefreshChat(); }, 42, height: 22, fill: White), 2);
+                            Put(head, Word(Ui("撤销"), Ui("撤销本轮 AI 编辑"), () => { History(false); _lastAI = null; RefreshChat(); }, 42, height: 22, fill: Raised), 2);
                         stack.Children.Add(head);
                         if (entry.Changes is { Length: > 0 } changes)
                         {
@@ -712,7 +714,7 @@ internal sealed partial class EditorWindow
                 }
             }
             Button choose = null!;
-            choose = Put(picks, Word(Ui("其他模型  ﹀"), Ui("读取本机 Codex 的模型列表"), () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
+            choose = Put(picks, Choice(Ui("其他模型"), Ui("读取本机 Codex 的模型列表"), () => Menu(choose, AvailableModels()), 0, height: 28, fill: Well), 2);
             form.Children.Add(picks);
 
             var claudePicks = Matrix([-1, 6, -1, 6, -1]);

@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([switch] $NoBuild, [switch] $MeasureOpening, [switch] $PromptSpeech, [switch] $IncludeSpeech)
+param([switch] $NoBuild, [switch] $MeasureOpening, [switch] $PromptSpeech, [switch] $IncludeSpeech, [switch] $Layout)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -12,7 +12,10 @@ try {
         if ($LASTEXITCODE) { throw "UI build failed." }
     }
     $binary = (Resolve-Path -LiteralPath 'src/BaiCut.Desktop/bin/Release/net10.0-windows10.0.26100.0/win-x64/BaiCut.exe').Path
-    if (Test-Path -LiteralPath ./artifacts/verified-sample/synthetic.mp4) {
+    if ($Layout) {
+        $null=New-Item -ItemType File -Path (Join-Path $dest.FullName 'interface.bench')
+        Copy-Item -LiteralPath 'site/assets/flight.mp4' -Destination (Join-Path $dest.FullName 'BaiCut.mp4')
+    } elseif (Test-Path -LiteralPath ./artifacts/verified-sample/synthetic.mp4) {
         Copy-Item -LiteralPath ./artifacts/verified-sample/synthetic.mp4 -Destination (Join-Path $dest.FullName 'BaiCut.mp4')
     } else {
         # Generate a short, silent placeholder for testing the actual Windows thumbnail decoder.
@@ -61,6 +64,12 @@ try {
     foreach ($name in 'intro','intro-signature','intro-dark','updates','privacy','guide','help','dark-guide','window','microphone-input','camera-input','hevc','prompt-edit','audio-input','studio','studio-settings','recording-warning','screen','region','settings','files','prompter','camera-prompt','pointer','targets','countdown','live','live-menu','restart','discard','paused','mini','review','dark','dark-settings') {
         $path=Join-Path $dest.FullName "$name.png"
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 800) { throw "Missing render $name." }
+    }
+    if ($Layout) {
+        foreach ($name in 'camera-en','files-en','settings-en','phone-devices','support-history') {
+            if (!(Test-Path -LiteralPath (Join-Path $dest.FullName "$name.png"))) {throw "Missing layout check $name."}
+        }
+        if ((Get-Item (Join-Path $dest.FullName 'trimmed.txt')).Length) {Write-Warning "Review ellipsized labels in $($dest.FullName)/trimmed.txt"}
     }
     if ($MeasureOpening) {Get-Content -LiteralPath (Join-Path $dest.FullName 'trace.txt') | Select-String 'Brand WGC|No frame timestamps'}
     if ($trace -notmatch 'Brand stage OK') {throw 'Opening did not release its stage.'}

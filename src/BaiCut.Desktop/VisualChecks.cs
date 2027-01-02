@@ -1,6 +1,9 @@
 #if BAICUT_DIAGNOSTICS
 using BaiCut.Core;
 using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 
 namespace BaiCut.Desktop;
 
@@ -10,11 +13,47 @@ internal sealed partial class RecorderWindow
     {
         try
         {
+            bool layout=File.Exists(Path.Combine(folder,"interface.bench"));
+            var layoutErrors=new HashSet<string>();
+            void VerifyLayout(string page)
+            {
+                if(_card==null)return;
+                var nodes=Inspection.Descendants(_card).ToArray();
+                double Y(FrameworkElement item)=>item.TransformToVisual(_card).TransformPoint(new(0,item.ActualHeight/2)).Y;
+                double X(FrameworkElement item)=>item.TransformToVisual(_card).TransformPoint(new(0,0)).X;
+                var keys=nodes.OfType<Button>().ToArray();
+                if(page is "camera-input" or "files" or "settings-en" or "settings" or "camera-en" or "files-en" or "live-menu")
+                    foreach(var t in nodes.OfType<TextBlock>().Where(t=>t.IsTextTrimmed))
+                        layoutErrors.Add(page+" clipped label: "+t.Text);
+                Button KeyNamed(string label)=>keys.First(k=>AutomationProperties.GetName(k).StartsWith(label+" ",StringComparison.Ordinal));
+                void Aligned(params string[] labels)
+                {
+                    var xs=labels.Select(t=>X(KeyNamed(t))).ToArray();
+                    if(xs.Max()-xs.Min()>.7)layoutErrors.Add(page+" controls: "+string.Join("/",xs));
+                }
+                if(page=="files")Aligned("分辨率","编码格式","录制显卡");
+                if(page=="camera-input")
+                {
+                    foreach(var (caption,hint) in new[]{("镜像","摄像头镜像"),("录制时悬浮预览","录制时悬浮预览")})
+                    {
+                        var text=nodes.OfType<TextBlock>().First(t=>t.Text==caption);
+                        if(Math.Abs(Y(text)-Y(KeyNamed(hint)))>1)layoutErrors.Add(page+" "+caption+" off center");
+                    }
+                    Aligned("外观","AI 背景","低光","采集分辨率");
+                }
+                if(page=="live-menu")
+                {
+                    var captions=nodes.OfType<TextBlock>().Where(t=>t.Text is "添加录制标记" or "录制画面中隐藏桌面文件" or "丢弃这次录制…").ToArray();
+                    if(captions.Length!=3||captions.Max(X)-captions.Min(X)>.6)layoutErrors.Add("Live menu label column");
+                }
+            }
+
             async Task Save(string name)
             {
                 Render(false);
                 await Task.Delay(185);
                 await Inspection.SaveAsync(_root, folder, name);
+                if(layout)VerifyLayout(name);
             }
 
             if(Program.LivePortraitPreview || File.Exists(Path.Combine(folder,"matte.bench")))
@@ -139,6 +178,7 @@ internal sealed partial class RecorderWindow
             _microphone=false;_camera=true;
             OpenInput(InputSource.Camera);
             await Save("camera-input");
+            if(layout){SwitchLanguage();await Save("camera-en");SwitchLanguage();}
             await _preview.CheckStream(folder);
             _camera=false;
             _settings.Codec=CaptureCodec.Hevc;_settings.CompactWindow=true;
@@ -203,6 +243,7 @@ internal sealed partial class RecorderWindow
             SwitchLanguage();
             _sheet=Sheet.Files;
             await Save("files");
+            if(layout){SwitchLanguage();await Save("files-en");SwitchLanguage();}
             TogglePrompt();
             if(_prompt==null)throw new InvalidOperationException("No script window.");
             await _prompt.Check(folder);
@@ -274,6 +315,7 @@ internal sealed partial class RecorderWindow
             Dismiss();
             _sheet = Sheet.Settings;
             await Save("dark-settings");
+            if(layoutErrors.Count>0)throw new InvalidOperationException(string.Join(" | ",layoutErrors));
             Program.Trace("Completed");
         }
         catch (Exception error) { Program.Failure(error); }

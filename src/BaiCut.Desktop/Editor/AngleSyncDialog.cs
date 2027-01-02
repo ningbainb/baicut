@@ -89,7 +89,7 @@ internal sealed partial class EditorWindow
                     Edit.Layers.Count<2048};
             var preview=Copy("",12,Sub);preview.TextWrapping=TextWrapping.Wrap;
             panel.Children.Add(local);panel.Children.Add(preview);
-            var box=new ContentDialog{Title=audio?Ui("音轨同步"):Ui("机位同步"),XamlRoot=_root.XamlRoot,Content=panel,RequestedTheme=ElementTheme.Light,
+            var box=new ContentDialog{Title=audio?Ui("音轨同步"):Ui("机位同步"),XamlRoot=_root.XamlRoot,Content=panel,RequestedTheme=_root.RequestedTheme,
                 PrimaryButtonText=Ui("应用"),CloseButtonText=Ui("取消"),SecondaryButtonText=Ui("重置"),IsPrimaryButtonEnabled=false};
             SyncAudio? signal=null;
             long? Split()=>local.IsChecked==true?at:null;
