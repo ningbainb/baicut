@@ -8,7 +8,10 @@ namespace BaiCut.Media.Windows;
 // Upload once per decoded picture. Moving the inset never re-runs the network.
 internal sealed class MatteTexture : IDisposable
 {
-    internal static readonly CaptureSize Size=new(PortraitProcessor.Width,PortraitProcessor.Height*2);
+    internal static readonly CaptureSize Size=new(PortraitProcessor.Width,
+        PortraitProcessor.TextureBytes/(PortraitProcessor.Width*4));
+    internal float Focus {get;private set;}
+    internal float Exposure {get;private set;}
     private readonly ID3D11Texture2D _image;
     internal readonly ID3D11ShaderResourceView View;
     internal MatteTexture(ID3D11Device device)
@@ -17,8 +20,12 @@ internal sealed class MatteTexture : IDisposable
         try{View=device.CreateShaderResourceView(_image);}
         catch{_image.Dispose();throw;}
     }
-    internal void Upload(ID3D11DeviceContext context,byte[] pixels)=>
-        context.UpdateSubresource<byte>(pixels.AsSpan(0,PortraitProcessor.Bytes),_image,0,PortraitProcessor.Width*4,0);
+    internal void Upload(ID3D11DeviceContext context,byte[] pixels)
+    {
+        Focus=pixels[PortraitProcessor.TextureBytes]*(1f/255);
+        Exposure=pixels[PortraitProcessor.TextureBytes+1]*(1f/255);
+        context.UpdateSubresource<byte>(pixels.AsSpan(0,PortraitProcessor.TextureBytes),_image,0,PortraitProcessor.Width*4,0);
+    }
     public void Dispose(){View.Dispose();_image.Dispose();}
 }
 

@@ -147,7 +147,7 @@ internal sealed partial class EditorWindow
         var right = Put(lower, Rail(5), 2); right.HorizontalAlignment = HorizontalAlignment.Right;
         Button rate = null!;
         rate = ActionKey(_rateText, "预览速度", () => Menu(rate, new[] { .5, .75, 1, 1.25, 1.5, 2 }.Select(v => ($"{v:0.##}×  预览", (Action)(() =>
-        { _speed = v; _rateText.Text = $"{v:0.##}×"; if (_player != null) _player.PlaybackSession.PlaybackRate = v; })))), 38, 26);
+        { _speed = v; _rateText.Text = $"{v:0.##}×"; if (_player != null) _player.PlaybackRate = v; })))), 38, 26);
         right.Children.Add(rate);
         _repeatSymbol=Symbol("\uE8EE",14);
         right.Children.Add(ActionKey(_repeatSymbol,"循环播放区间或全片  Ctrl+L",ToggleRepeat,23,25));

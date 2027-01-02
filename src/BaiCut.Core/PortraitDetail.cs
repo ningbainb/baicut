@@ -76,6 +76,17 @@ public static class PortraitDetail
     public static float Refine(float x,float y,float z,float bias,float prior,byte b,byte g,byte r)
     {
         float d=(x-128)*(b/255f-.5f)+(y-128)*(g/255f-.5f)+(z-128)*(r/255f-.5f)+(bias-128);
+        // A steep projection amplifies tiny colour changes into a strong
+        // negative correction on translucent pixels. Retain the semantic
+        // edge in that case. Positive detail is still allowed to surface.
+        if(d<0&&r+2*g+b>560)
+        {
+            float u=x-128,v=y-128,w=z-128;
+            float fragile=Math.Clamp(((u*u+v*v+w*w)*(1f/1024)-1)*(1f/2.25f),0,1);
+            float soft=4*prior*(1-prior);
+            float highlight=Math.Clamp((r+2*g+b-560)*(1f/96),0,1);
+            d*=1-highlight*fragile*soft*soft*soft*soft;
+        }
         return Math.Clamp(prior+d*(1f/32),0,1);
     }
 }

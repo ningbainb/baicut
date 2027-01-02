@@ -13,7 +13,11 @@ namespace BaiCut.Media.Windows;
 // the graphics queue free for screen capture, composition and encoding.
 public sealed class PortraitProcessor : IDisposable
 {
-    internal const int Width=256,Height=144,Area=Width*Height,Plane=Area*4,Bytes=Plane*2;
+    internal const int Width=256,Height=144,Area=Width*Height,Plane=Area*4;
+    internal const int Confidence=Plane*2,Palette=Confidence+Area,Tones=Palette+PortraitPalette.Count;
+    internal const int TextureBytes=Tones+PortraitPalette.ToneBytes;
+    // Focus strength is copied as a draw constant, not a texture sample.
+    internal const int Bytes=TextureBytes+2;
     private readonly byte[] _rgb=GC.AllocateArray<byte>(Plane*3,pinned:true);
     private readonly byte[] _mask=GC.AllocateArray<byte>(Plane,pinned:true);
     private readonly LearningModelSession _session;
@@ -123,7 +127,8 @@ public sealed class PortraitProcessor : IDisposable
         var mask=MemoryMarshal.Cast<byte,float>(_mask.AsSpan());
         var rgb=Input;
         var crop=PortraitFocus.Locate(mask,Width,Height);
-        if(crop.Weight>0)
+        float focus=crop.Weight;
+        if(focus>0)
         {
             // Before the blur pass, its scratch plane has exactly enough
             // space for the three full-view colour planes and the prediction.
@@ -139,11 +144,15 @@ public sealed class PortraitProcessor : IDisposable
             prior.CopyTo(mask);overview[..(3*Area)].CopyTo(rgb);
             PortraitFocus.Support(mask,rgb,crop.Weight);
         }
-        // One upload. Top half holds blurred RGB and coverage. Bottom half
-        // holds the local colour coefficients for the sharp source pixels.
+        float exposure=PortraitPalette.Learn(mask,rgb,focus>0?output[Palette..Tones]:default,output[Tones..TextureBytes]);
+        if(focus==0)output[Palette..Tones].Clear();
+        var confidence=output[Confidence..Palette];
+        for(int p=0;p<Area;p++)confidence[p]=(byte)(Math.Clamp(mask[p],0,1)*255+.5f);
+        output[TextureBytes]=(byte)(focus*exposure*255+.5f);
+        output[TextureBytes+1]=(byte)(exposure*255+.5f);
         var map=output[..Plane];
         PortraitEdges.Write(mask,rgb,Width,Height,map);
-        PortraitDetail.Build(rgb,Width,Height,map,output[Plane..]);
+        PortraitDetail.Build(rgb,Width,Height,map,output[Plane..Confidence]);
         if(mode==PortraitBackground.Cutout)return;
         _blur??=new Vector4[Area];
         _scratch??=new Vector4[Area];
@@ -192,7 +201,9 @@ public sealed class PortraitProcessor : IDisposable
     {
         _map??=new byte[Bytes];
         Evaluate(pixels,width,height,_map,mode,amount);
-        var hints=MemoryMarshal.Cast<byte,uint>(_map.AsSpan(Plane));
+        var hints=MemoryMarshal.Cast<byte,uint>(_map.AsSpan(Plane,Plane));
+        float weight=_map[TextureBytes]*(1f/255),light=_map[TextureBytes+1]*(1f/255);
+        var tones=_map.AsSpan(Tones,PortraitPalette.ToneBytes);
         if(destination.Length!=pixels.Length)throw new ArgumentException("Invalid destination.");
         var src=MemoryMarshal.Cast<byte,uint>(pixels.AsSpan());
         var dst=MemoryMarshal.Cast<byte,uint>(destination.AsSpan());
@@ -222,6 +233,21 @@ public sealed class PortraitProcessor : IDisposable
                     int j=offset+Plane;
                     coverage=255*PortraitDetail.Refine(Tap(j),Tap(j+1),Tap(j+2),Tap(j+3),
                         coverage*(1f/255),pixels[i],pixels[i+1],pixels[i+2]);
+                }
+                int cell=model+(u>=.5f?1:0)+(v>=.5f?Width:0);
+                bool edge=hints[cell]!=PortraitDetail.Neutral;
+                if(light>0 && (edge || weight>0&&coverage>0))
+                {
+                    byte r=pixels[i+2],g=pixels[i+1],b=pixels[i];
+                    float prior=_map[Confidence+cell]*(1f/255);
+                    float a=coverage*(1f/255);
+                    if(weight>0)
+                    {
+                        int key=PortraitPalette.Bin(r,g,b);
+                        a=float.Lerp(a,PortraitPalette.Resolve(a,prior,_map[Palette+key],edge),weight);
+                    }
+                    if(edge)a=PortraitPalette.Edge(a,prior,tones,r,g,b,weight,light);
+                    coverage=255*a;
                 }
                 if(coverage>=254.5f){dst[i/4]=src[i/4]|0xff000000u;continue;}
                 if(remove && coverage<.5f){dst[i/4]=0;continue;}

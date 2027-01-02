@@ -45,8 +45,10 @@ else{
     }
 }
 $tar=Join-Path $env:SystemRoot 'System32/tar.exe'
-$settings='--disable-all --disable-doc --disable-programs --disable-network --disable-autodetect --enable-debug=0 --disable-stripping --disable-pthreads --enable-w32threads --enable-static --disable-shared --disable-hwaccels --enable-avutil --enable-avcodec --enable-decoder=h264,hevc --enable-optimizations --disable-symver --arch=x86_64 --target-os=mingw32 --enable-cross-compile --nm=true --cc="zig cc -target x86_64-windows-gnu" --ar="zig ar" --ranlib="zig ranlib" --host-cc="zig cc -target x86_64-windows-gnu" --extra-cflags="-O3 -fno-strict-aliasing -ffunction-sections -fdata-sections" --extra-ldflags="-O3" --x86asmexe=nasm'
-$local=(New-Item -ItemType Directory -Path (Join-Path $root 'artifacts/native/ffmpeg-9.1-video-x64') -Force).FullName
+# FFmpeg 9.1 gates the D3D11 pixel format and shared decoder objects
+# behind d3d11va. The reader selects the AV_PIX_FMT_D3D11 path only.
+$settings='--disable-all --disable-doc --disable-programs --disable-network --disable-autodetect --enable-debug=0 --disable-stripping --disable-pthreads --enable-w32threads --enable-static --disable-shared --disable-hwaccels --enable-d3d11va --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2 --enable-avutil --enable-avcodec --enable-decoder=h264,hevc --enable-optimizations --disable-symver --arch=x86_64 --target-os=mingw32 --enable-cross-compile --nm=true --cc="zig cc -target x86_64-windows-gnu" --ar="zig ar" --ranlib="zig ranlib" --host-cc="zig cc -target x86_64-windows-gnu" --extra-cflags="-O3 -fno-strict-aliasing -ffunction-sections -fdata-sections" --extra-ldflags="-O3" --x86asmexe=nasm'
+$local=(New-Item -ItemType Directory -Path (Join-Path $root 'artifacts/native/ffmpeg-9.1-d3d11-x64') -Force).FullName
 Push-Location $local
 try {
     & $tar -xf $nasm
@@ -323,7 +325,7 @@ $h=Set-CodecHook $h '    av_log(s->avctx, AV_LOG_DEBUG, "Decoded frame with POC'
     if($LASTEXITCODE){Get-Content compile.log -Tail 16;throw 'AVC build failed.'}
     $lib=Join-Path $output 'BaiCut.Avc.dll'
     $prefixEnabled=[int](!$WithoutSkipRuns)
-    zig.exe cc -target x86_64-windows-gnu "-DBC_ENABLE_PREFIX=$prefixEnabled" -O3 -s -shared -ffunction-sections -fdata-sections -I "$local/build" -I "$local/ffmpeg-9.1" "$src/BaiCutAvc.c" build/libavcodec/libavcodec.a build/libavutil/libavutil.a -lbcrypt -luser32 -ladvapi32 -lole32 -lshell32 -o $lib
+    zig.exe cc -target x86_64-windows-gnu "-DBC_ENABLE_PREFIX=$prefixEnabled" -O3 -s -shared -ffunction-sections -fdata-sections -I "$local/build" -I "$local/ffmpeg-9.1" "$src/BaiCutAvc.c" build/libavcodec/libavcodec.a build/libavutil/libavutil.a -lbcrypt -luser32 -ladvapi32 -lole32 -lshell32 -ld3d11 -ldxgi -ldxguid -o $lib
     if($LASTEXITCODE){throw 'AVC link failed.'}
     [IO.File]::WriteAllText("$output/recipe.txt",$settings+[Environment]::NewLine+"WithoutSkipRuns=$($WithoutSkipRuns.IsPresent)")
     Copy-Item -LiteralPath $archive -Destination "$output/ffmpeg-9.1.tar.xz" -Force

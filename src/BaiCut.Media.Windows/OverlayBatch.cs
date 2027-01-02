@@ -82,7 +82,7 @@ internal sealed class OverlayBatch : IDisposable
             new((float)frame.Radius,(float)frame.Border,(float)frame.Blur,(float)frame.Shadow),
             new((float)frame.U,(float)frame.V,(float)frame.USize,(float)frame.VSize),
             new((float)opacity,planar!=null?2:1,planar?.Hd==true?1:0,planar?.FullRange==true?1:0),
-            new((float)mode,0,0,0));
+            new((float)mode,matte?.Focus??0,matte?.Exposure??0,0));
         if(matte!=null)_commands.PSSetShaderResource(2,matte.View);
         Draw(image,bounds with {X=bounds.X-left,Y=bounds.Y-top},values,planar);
     }

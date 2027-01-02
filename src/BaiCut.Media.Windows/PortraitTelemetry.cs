@@ -3,8 +3,8 @@ using System.Text.Json;
 
 namespace BaiCut.Media.Windows;
 
-// Diagnostic configuration only. Observe the actual IBasicVideoEffect
-// callback of the main player, not timeline timer ticks or paused thumbnails.
+// Diagnostic configuration only. Observe actual pointer draws on both
+// renderers, plus swap chain submission when the player owns the chain.
 public static class PortraitTelemetry
 {
     private readonly record struct Row(long Clock,long Entry,long Stamp,int Width,int Height,double X,double Y,double Zoom,int Gc,long Pause);
@@ -15,6 +15,7 @@ public static class PortraitTelemetry
             Clocks.Add((Stopwatch.GetTimestamp(),media,index?.ScanActive==true?1:0,index?.Deferrals??0));
     }
     private static readonly List<Row> Rows=[];
+    private static readonly List<(long Qpc,long Pts)> Submissions=[];
     private static bool _active;
     private static long _allocated,_paused;
     private static int _gen0,_gen2;
@@ -22,7 +23,7 @@ public static class PortraitTelemetry
     {
         lock(Rows)
         {
-            Rows.Clear();Clocks.Clear();
+            Rows.Clear();Clocks.Clear();Submissions.Clear();
             _allocated=GC.GetTotalAllocatedBytes();_paused=GC.GetTotalPauseDuration().Ticks;
             _gen0=GC.CollectionCount(0);_gen2=GC.CollectionCount(2);
             _active=true;
@@ -35,6 +36,15 @@ public static class PortraitTelemetry
             if(!_active||Rows.Count>=40000)return;
             Rows.Add(new(Stopwatch.GetTimestamp(),start,t,width,height,x,y,zoom,GC.CollectionCount(0),GC.GetTotalPauseDuration().Ticks));
         }
+    }
+
+    private static long _last=-1;
+    public static long LastSubmission=>Interlocked.Read(ref _last);
+    internal static void Submit(long stamp)
+    {
+        Interlocked.Exchange(ref _last,stamp);
+        lock(Rows)if(_active&&Submissions.Count<40000)
+            Submissions.Add((Stopwatch.GetTimestamp(),stamp));
     }
 
     public static string End(string path)
@@ -80,10 +90,30 @@ public static class PortraitTelemetry
         var clockIntervals=Clocks.Zip(Clocks.Skip(1),(a,b)=>Ms(b.Qpc-a.Qpc)).Order().ToArray();
         var slow=Enumerable.Range(0,delta.Length).Where(i=>delta[i].ms>50).ToArray();
         var workOrder=work.Order().ToArray();
+        object? swapChain=null;
+        if(Submissions.Count>1)
+        {
+            using var log=new StreamWriter(Path.ChangeExtension(path,"present.csv"));
+            log.WriteLine("pts100ns,delta100ns,submitMs");
+            var intervals=new double[Submissions.Count-1];
+            int gaps=0,repeats=0;
+            for(int i=0;i<intervals.Length;i++)
+            {
+                var a=Submissions[i];var b=Submissions[i+1];
+                long dt=b.Pts-a.Pts;
+                if(dt>167000)gaps++;
+                if(dt<=0)repeats++;
+                intervals[i]=Ms(b.Qpc-a.Qpc);
+                log.WriteLine(FormattableString.Invariant($"{b.Pts},{dt},{intervals[i]:F3}"));
+            }
+            Array.Sort(intervals);
+            swapChain=new{count=Submissions.Count,gaps,repeats,p95=Round(intervals[(int)(intervals.Length*.95)]),
+                p99=Round(intervals[(int)(intervals.Length*.99)]),max=Round(intervals[^1]),over50=intervals.Count(ms=>ms>50)};
+        }
         int moves=delta.Count(v=>v.moved),zooms=delta.Count(v=>v.zoomed);
         if(duration<=0||moves==0||zooms==0)throw new InvalidDataException("No pointer or zoom motion reached the renderer.");
         return JsonSerializer.Serialize(new{
-            leastReserve=Round(leastReserve),indexSlow,deferrals=Clocks[^1].Deferrals-Clocks[0].Deferrals,
+            swapChain,leastReserve=Round(leastReserve),indexSlow,deferrals=Clocks[^1].Deferrals-Clocks[0].Deferrals,
             timerP95=clockIntervals.Length==0?0:Round(clockIntervals[(int)(clockIntervals.Length*.95)]),
             burst=wall.Count(v=>v<3),over30=wall.Count(v=>v>30),over45=wall.Count(v=>v>45),
             allocatedMiB=Round(allocated/1048576d),gc=g0,full=g2,pauseMs=Round(pauseMs),
@@ -99,6 +129,11 @@ public static class PortraitTelemetry
             repeated=delta.Count(v=>v.dt<=0),moves,zooms
         });
     }
+}
+
+public sealed partial class PausedVideo
+{
+    partial void Submitted(long stamp)=>PortraitTelemetry.Submit(stamp);
 }
 
 public sealed partial class OriginalFrames

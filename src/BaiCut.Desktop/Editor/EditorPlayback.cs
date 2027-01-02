@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Editing;
-using Windows.Media.Playback;
 
 namespace BaiCut.Desktop;
 
@@ -27,7 +26,7 @@ internal sealed partial class EditorWindow
     private readonly TextBlock _aspectText = Copy("原始", 12, AccentBlue, 550);
     private readonly Image _still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private readonly Viewbox _layerPoster = new() { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private MediaPlayer? _player;
+    private PreviewTransport? _player;
     private MediaSource? _media;
     private MediaComposition? _sequence;
     private bool _settingScrub, _opening, _resumePlay, _seeking, _mute, _loop;
@@ -63,11 +62,20 @@ internal sealed partial class EditorWindow
         }
     }
     private bool _directUnavailable, _directPreview;
+    private readonly HashSet<Guid> _systemPlayback=[];
+
+    private bool RetrySystemPlayer()
+    {
+        if(_player?.Direct is not { } playback)return false;
+        _systemPlayback.Add(playback.AssetId);
+        Program.Trace("System video fallback");
+        return true;
+    }
     private int _revision, _seekSerial, _posterRevision, _completedSeek = -1;
     private long _sentAt;
     private CaptureSize _previewPixels, _playbackPixels;
     private static readonly string[] Ratios = ["原始", "16:9", "9:16", "1:1", "4:3"];
-    private bool Playing => _player?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+    private bool Playing => _player?.Playing==true;
 
     private void BuildStage()
     {
@@ -236,9 +244,9 @@ internal sealed partial class EditorWindow
     private void UpdateSound()
     {
         _soundIcon.Glyph = (_mute || _master == 0) ? "\uE74F" : "\uE767";
-        if (_player == null) return;
-        _player.IsMuted = _mute || Program.EditorCheck != null;
-        _player.Volume = _master;
+        if (_player?.Media is not { } media) return;
+        media.IsMuted = _mute || Program.EditorCheck != null;
+        media.Volume = _master;
     }
 
     private void ToggleCompareOriginal()
@@ -305,7 +313,6 @@ internal sealed partial class EditorWindow
         {
             _angles?.Dispose();_angles=null;
             _player.Pause();
-            _player.Source = null;
             _video.SetMediaPlayer(null);
             _player.Dispose();
         }
@@ -403,7 +410,6 @@ internal sealed partial class EditorWindow
             if (_closed || generation != _revision) return;
             _sequence = sequence;
             _loadedEdit = state;
-            var player = _player = new MediaPlayer { AutoPlay = false, IsLoopingEnabled = _loop && WorkRange==null, IsMuted = true, RealTimePlayback = true };
             // A full continuous run needs no sample re-scheduling. Keep effects on
             // the GPU and keep the composition ready for accurate export/posters.
             _directPreview = !_directUnavailable && (!_bakedCanvas || separate!=null) &&
@@ -418,14 +424,29 @@ internal sealed partial class EditorWindow
                 _previewScene=_bakedCanvas ? new PreviewScene(state,extra,size):null;
                 if(!_parked)_seekPresenter=new SeekPresenter(_seekPanel,_originalFrames,runs,size,_previewScene);
             }
-            if (_directPreview)
+            GpuPlayback? gpu=null;
+            if(_directPreview && _quality==2160 && !first.HasAudio && (long)first.Width*first.Height>2560*1440 &&
+                !_systemPlayback.Contains(first.Id) && sequence.Clips[0].VideoEffectDefinitions.Count<=1)
+            {
+                var controls=sequence.Clips[0].VideoEffectDefinitions.FirstOrDefault()?.Properties;
+                try{gpu=await Task.Run(()=>GpuPlayback.Open(first,controls));}
+                catch(Exception ex)
+                {
+                    _systemPlayback.Add(first.Id);
+                    Program.Trace("System video selected "+ex.Message);
+                }
+                if(_closed || generation!=_revision){gpu?.Dispose();return;}
+            }
+            var player=_player=new PreviewTransport(gpu){IsLoopingEnabled=_loop && WorkRange==null};
+            if(gpu!=null)Program.Trace("Direct D3D11 decoder");
+            else if (_directPreview)
             {
                 var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(first.Path);
                 if (_closed || generation != _revision) return;
                 foreach (var effect in sequence.Clips[0].VideoEffectDefinitions)
                 {
                     _originalFrames?.ObservePlayback(effect.Properties);
-                    player.AddVideoEffect(effect.ActivatableClassId,false,effect.Properties);
+                    player.Media!.AddVideoEffect(effect.ActivatableClassId,false,effect.Properties);
                 }
                 _media = MediaSource.CreateFromStorageFile(file);
                 Program.Trace("Direct local decoder");
@@ -436,39 +457,38 @@ internal sealed partial class EditorWindow
                 if (stream == null) throw new InvalidOperationException("不能创建预览，请尝试导入 H.264 MP4。");
                 _media = MediaSource.CreateFromMediaStreamSource(stream);
             }
-            player.CommandManager.IsEnabled = false;
-            _video.SetMediaPlayer(player);
+            if(player.Media!=null)_video.SetMediaPlayer(player.Media);
             UpdateSound();
-            player.PlaybackSession.SeekCompleted += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            player.SeekCompleted += () => DispatcherQueue.TryEnqueue(() =>
             {
                 if (_closed || generation != _revision || player != _player || _opening || _seeking || _clock.IsRunning) return;
                 try
                 {
-                    if (Math.Abs(EditSession.Ticks(player.PlaybackSession.Position) - _position) <= 3000)
+                    if (Math.Abs(EditSession.Ticks(player.Position) - _position) <= 3000)
                         _completedSeek = _seekSerial;
                 }
                 catch (ObjectDisposedException) { }
             });
-            player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            player.Opened += () => DispatcherQueue.TryEnqueue(() =>
             {
                 if (_closed || generation != _revision) return;
                 _opening = false;
                 try
                 {
-                    player.PlaybackSession.PlaybackRate=_speed;
+                    player.PlaybackRate=_speed;
                     SetMediaPosition();
-                    Program.Trace($"Preview opened {player.PlaybackSession.NaturalDuration.TotalSeconds:F3}");
+                    Program.Trace($"Preview opened {player.NaturalDuration.TotalSeconds:F3}");
                     if (_resumePlay) Play();
                     // The direct player and camera already supply the paused first
                     // frame. A speculative third 4K decode pool would overlap both
                     // the live player and the source index during model startup.
-                    else if(!(_directPreview && _angles!=null && _originalFrames!=null && _position==0) &&
+                    else if(player.Direct==null && !(_directPreview && _angles!=null && _originalFrames!=null && _position==0) &&
                         (!_directPreview || _originalFrames==null || _originalFrames.Count>0 || _originalFrames.ReferenceCount>0 || _originalFrames.Worker.IsCompleted))
                         _seekPresenter?.Expect(_position,prepare:true);
                 }
                 catch (Exception ex) { Notify(ex.Message); }
             });
-            player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            player.Ended += () => DispatcherQueue.TryEnqueue(() =>
             {
                 if (_closed || generation != _revision) return;
                 if(_loop){if(_clock.IsRunning)RepeatWork(Edit.Duration,true);return;}
@@ -477,14 +497,18 @@ internal sealed partial class EditorWindow
                 PositionUI();
                 if (_take != null) _ = FinishTake(true);
             });
-            player.MediaFailed += (sender, e) =>
+            player.Failed += msg =>
             {
-                string msg = e.ErrorMessage;
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (_closed || generation != _revision) return;
                     _opening = false;
                     Program.Trace("Media failed " + msg);
+                    if(RetrySystemPlayer())
+                    {
+                        _=RebuildPreview(_clock.IsRunning || _resumePlay);
+                        return;
+                    }
                     if(_angles!=null && !_angleUnavailable)
                     {
                         _angleUnavailable=true;
@@ -516,7 +540,7 @@ internal sealed partial class EditorWindow
                 _angles.At(_position);
                 Program.Trace("Shared angle clock "+separate.Length);
             }
-            player.Source = _media;
+            player.Open(_picture,_media);
             if (!play && !_directPreview)
             {
                 if (_bakedCanvas && _seekPresenter!=null && (portraits || _proxies.Count!=0 || (long)size.Width*size.Height>2560*1440))
@@ -546,6 +570,11 @@ internal sealed partial class EditorWindow
         }
         catch (Exception ex)
         {
+            if(generation==_revision && RetrySystemPlayer())
+            {
+                await RebuildPreview(play);
+                return;
+            }
             if(generation==_revision && _angles!=null && !_angleUnavailable)
             {
                 _angleUnavailable=true;
@@ -709,7 +738,7 @@ internal sealed partial class EditorWindow
         // Even one UHD angle uses a large hardware decode pool. Keep all
         // speculative readers out of the playback path, regardless of layout.
         if(_originalFrames!=null)_originalFrames.PlaybackBusy=true;
-        bool resync=Math.Abs(EditSession.Ticks(_player.PlaybackSession.Position)-_position)>750;
+        bool resync=Math.Abs(EditSession.Ticks(_player.Position)-_position)>750;
         bool hold=resync && _originalFrames!=null && _seekPresenter?.Displayed==true && !_hoverPending;
         if(resync)SetMediaPosition();
         _resumeFrameAt=hold?_position:null;
@@ -753,14 +782,16 @@ internal sealed partial class EditorWindow
         // On pause resolve the playhead at source resolution. Keep this
         // visible surface attached for subsequent clicks, avoiding the first
         // opacity transition. A new seek cancels the freeze immediately.
-        if(_originalFrames!=null && _session!=null && !_closed && !_opening)
+        // The direct swap chain keeps its full-resolution front buffer
+        // while paused. Don't create a second UHD decoder for this frame.
+        if(_player?.Direct==null && _originalFrames!=null && _session!=null && !_closed && !_opening)
             _seekPresenter?.Expect(Math.Min(_position,Edit.Duration-1),prepare:!freeze,freeze:freeze);
     }
 
     private void PlaybackTick()
     {
         if (_player == null || _session == null || _opening || _seeking || !Playing) return;
-        long tick=Math.Clamp(EditSession.Ticks(_player.PlaybackSession.Position),0,Edit.Duration);
+        long tick=Math.Clamp(EditSession.Ticks(_player.Position),0,Edit.Duration);
 #if BAICUT_DIAGNOSTICS
         PortraitTelemetry.Position(tick,_originalFrames);
 #endif
@@ -893,7 +924,7 @@ internal sealed partial class EditorWindow
     private void SetMediaPosition()
     {
         if (_player == null || _session == null || _opening) return;
-        _player.PlaybackSession.Position=EditSession.Time(Math.Clamp(_position, 0, Math.Max(0, Edit.Duration - 1)));
+        _player.Position=EditSession.Time(Math.Clamp(_position, 0, Math.Max(0, Edit.Duration - 1)));
         _angles?.Sync(_position,_clock.IsRunning,_speed,true);
     }
 

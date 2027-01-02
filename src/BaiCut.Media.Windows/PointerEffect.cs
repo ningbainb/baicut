@@ -214,6 +214,12 @@ internal sealed partial class PointerEffect : IBasicVideoEffect
         RunFrame(source,output,frame.RelativeTime??TimeSpan.Zero);
     }
 
+    internal void DrawPlayback(Vortice.Direct3D11.ID3D11Texture2D source,Vortice.Direct3D11.ID3D11Texture2D output,TimeSpan time)
+    {
+        ProbeEntered();
+        RunFrame(source,output,time);
+    }
+
     private void RunFrame(Vortice.Direct3D11.ID3D11Texture2D source,Vortice.Direct3D11.ID3D11Texture2D output,TimeSpan time)
     {
         long t=EditSession.Ticks(time);

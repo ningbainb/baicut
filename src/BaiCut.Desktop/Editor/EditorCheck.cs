@@ -195,13 +195,13 @@ internal sealed partial class EditorWindow
             {
                 await Task.Delay(250);
                 await ImportMany([Path.Combine(folder, "sample.mp4")],false);
-                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>3,"Open 3D");
+                await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>3,"Open 3D");
                 var shot = new SpatialShot(0,270000,16,-26,-5,80,72,650,650,70,
                     Vignette:28,Spotlight:16,Softness:26);
                 if (!_session!.AddSpatial(shot)) throw new InvalidOperationException("Add shot");
                 _tab=Inspector.Effects; _editSpatial=true;
                 Changed(135000);
-                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>3,"3D preview");
+                await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>3,"3D preview");
                 var engine = _player;
                 _session.SetSpatial([shot with { Yaw = 11 }]);
                 Changed(135000);
@@ -227,7 +227,7 @@ internal sealed partial class EditorWindow
             {
                 await Task.Delay(300);
                 await ImportMany([Path.Combine(folder, "sample.mp4")], false);
-                await WaitUntil(() => !_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds > 3, "Optics source");
+                await WaitUntil(() => !_opening && _player?.NaturalDuration.TotalSeconds > 3, "Optics source");
                 var source = _session!.Selection;
                 var clips = Enum.GetValues<LensMaterial>().Select((style, i) => source with
                 {
@@ -239,7 +239,7 @@ internal sealed partial class EditorWindow
                 _localFinish = true;
                 _tab = Inspector.Design;
                 Changed(67500);
-                await WaitUntil(() => !_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds > 3, "Optics preview");
+                await WaitUntil(() => !_opening && _player?.NaturalDuration.TotalSeconds > 3, "Optics preview");
                 await Task.Delay(450);
                 if (_inspector.Children[0] is Microsoft.UI.Xaml.Controls.ScrollViewer scroll && _finishGrid != null)
                 {
@@ -259,7 +259,7 @@ internal sealed partial class EditorWindow
             {
                 await Task.Delay(300);
                 await ImportMany([Path.Combine(folder,"sample.mp4")]);
-                await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Workspace start");
+                await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>1,"Workspace start");
                 await CheckWorkspaceAsync(folder);
                 return;
             }
@@ -269,7 +269,7 @@ internal sealed partial class EditorWindow
             await Inspection.SaveAsync(_root,folder,"empty");
             await ImportMany([Path.Combine(folder,"sample.mp4")]);
             if(!Ready)throw new InvalidOperationException("Sample not loaded.");
-            await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Playback");
+            await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>1,"Playback");
             Program.Trace("Loaded");
             if (File.Exists(Path.Combine(folder,"check-tools.bench")))
             {
@@ -322,7 +322,7 @@ internal sealed partial class EditorWindow
             await Inspection.SaveAsync(_root,folder,"effects");
             _session!.SetCanvas(new CanvasLook(1,10,1,3,52,true));
             await AddLayer(Path.Combine(AppContext.BaseDirectory,"Assets","BaiCut.png"),LayerType.Photo,12000);
-            await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Layer preview");
+            await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>1,"Layer preview");
             await WaitUntil(()=>_layerPoster.Child is Microsoft.UI.Xaml.Controls.Canvas { Children.Count: 3 },"Layer poster");
             await Task.Delay(250);
             await Inspection.SaveAsync(_root,folder,"layers");
@@ -340,7 +340,7 @@ internal sealed partial class EditorWindow
             await ImportMany([standalone]);
             if(!Ready || Edit.Layers.Count!=1 || Edit.Layers[0].Start!=12000 || Edit.Clips[0].Caption==null)
                 throw new InvalidOperationException("Reopen lost layers or titles.");
-            await WaitUntil(()=>!_opening && _player?.PlaybackSession.NaturalDuration.TotalSeconds>1,"Project preview");
+            await WaitUntil(()=>!_opening && _player?.NaturalDuration.TotalSeconds>1,"Project preview");
             Program.Trace("Reopened with layers");
             if (File.Exists(Path.Combine(folder,"check-tools.bench")))
             {

@@ -53,19 +53,65 @@ float4 SampleOverlay(float2 uv)
     return pixel * appearance.x;
 }
 
+// Two 256x144 planes followed by one byte per model cell and a
+// colour tables. BGRA swizzle restores packed byte order.
+float PortraitByte(uint index)
+{
+    uint2 p=uint2((index>>2)&255,288+(index>>10));
+    float4 bytes=portrait.Load(int3(p,0)).bgra;
+    return bytes[index&3];
+}
+
 float4 SamplePortrait(float2 uv)
 {
     float4 pixel=SampleOverlay(uv);
     [branch] if (treatment.x==0) return pixel;
-    // Colour-guided upsampling. Keep each half inside its texel centres
-    // so bilinear filtering cannot mix coverage with the coefficients.
     uint mw,mh;
     portrait.GetDimensions(mw,mh);
-    float2 coord=float2(uv.x,clamp(uv.y*.5,.5/mh,.5-.5/mh));
+    float2 coord=float2(uv.x,clamp(uv.y*144,.5,143.5)/mh);
     float4 map=portrait.SampleLevel(linearClamp,coord,0);
-    float4 guide=(portrait.SampleLevel(linearClamp,coord+float2(0,.5),0)*255-128)/32;
-    float3 rgb=pixel.rgb/max(appearance.x,.00001);
-    map.a=saturate(map.a+dot(guide,float4(rgb-.5,1)));
+    float4 guide=(portrait.SampleLevel(linearClamp,coord+float2(0,144.0/mh),0)*255-128)/32;
+    float3 rgb=saturate(pixel.rgb/max(appearance.x,.00001));
+    float delta=dot(guide,float4(rgb-.5,1));
+    // Same steep-projection guard as PortraitDetail.Refine.
+    if(delta<0)
+    {
+        float fragile=saturate((dot(guide.rgb,guide.rgb)-1)/2.25);
+        float soft=4*map.a*(1-map.a);
+        float highlight=saturate((dot(rgb,float3(1,2,1))*255-560)/96);
+        delta*=1-highlight*fragile*soft*soft*soft*soft;
+    }
+    map.a=saturate(map.a+delta);
+    [branch] if(treatment.z>0)
+    {
+        uint2 cell=min((uint2)(saturate(uv)*float2(256,144)),uint2(255,143));
+        float4 local=portrait.Load(int3(cell.x,144+cell.y,0));
+        bool edge=any(abs(local*255-128)>.5);
+        float confidence=PortraitByte(cell.y*256+cell.x);
+        int3 sample8=(int3)(rgb*255+.5);
+        [branch] if(treatment.y>0)
+        {
+            uint3 levels=(uint3)sample8>>4;
+            uint key=(levels.r<<8)|(levels.g<<4)|levels.b;
+            float score=PortraitByte(256*144+key);
+            float support=saturate((score-.14)*3.4)*saturate(map.a*4+(edge?.76:0));
+            float veto=saturate((.045-score)*24)*(edge?.32:1)*saturate((1-confidence)*8);
+            float a=map.a+.78*(1-map.a)*support-.95*map.a*veto;
+            if(edge&&confidence>a)a=lerp(a,sqrt(confidence),.58*saturate((confidence-a)*4));
+            map.a=lerp(map.a,a,treatment.y);
+        }
+        [branch] if(edge)
+        {
+            int spread=max(sample8.r,max(sample8.g,sample8.b))-min(sample8.r,min(sample8.g,sample8.b));
+            int3 differences=int3(sample8.r-sample8.g,sample8.g-sample8.b,spread);
+            uint3 code=uint3(((differences+255)*32+127)/255)+uint3(0,65,130)+256*144+4096;
+            float evidence=((PortraitByte(code.x)+PortraitByte(code.y)+PortraitByte(code.z))*255-384)/96;
+            float boost=saturate((evidence-.5)*.86)*saturate(confidence*2+.33);
+            float reject=saturate((-.25-evidence)*.8)*saturate((1-confidence)*5);
+            float support=.42*saturate(1-1.2*map.a)*(treatment.z-treatment.y)+.74*treatment.y;
+            map.a+=(1-map.a)*boost*support-map.a*reject*.44*treatment.y*saturate(1.9-map.a*2.2);
+        }
+    }
     [branch] if (treatment.x==1) return pixel*map.a;
     return float4(lerp(map.rgb*appearance.x,pixel.rgb,map.a),pixel.a);
 }

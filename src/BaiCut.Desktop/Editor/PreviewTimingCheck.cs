@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using BaiCut.Core;
 using BaiCut.Media.Windows;
-using Windows.Media.Playback;
 
 namespace BaiCut.Desktop;
 
@@ -83,7 +82,7 @@ internal sealed partial class EditorWindow
                 }
             }
             Changed(0);
-            await Until(()=>!_opening && _seekPresenter!=null && _player?.PlaybackSession.NaturalDuration.TotalSeconds>23,"PiP preview");
+            await Until(()=>!_opening && _seekPresenter!=null && _player?.NaturalDuration.TotalSeconds>23,"PiP preview");
         }
         if((cold || longGop) && _angles==null)throw new InvalidOperationException("Shared clock unavailable. See trace.");
         await Task.Delay(1000);
@@ -162,7 +161,7 @@ internal sealed partial class EditorWindow
         Play();
         await Until(()=>Playing && _position>9000,"Playback start");
         playBegin=motion?.Elapsed.TotalSeconds??0;
-        var start=player.PlaybackSession.Position;
+        var start=player.Position;
         var cpu=process.TotalProcessorTime;
         var playback=Stopwatch.StartNew();
         // Bound the synthetic work to this playback window. There is no
@@ -175,7 +174,7 @@ internal sealed partial class EditorWindow
         await Task.Delay(8500);
         loadStop.Cancel();
         await Task.WhenAll(pressure);
-        var end=player.PlaybackSession.Position;
+        var end=player.Position;
         playEnd=motion?.Elapsed.TotalSeconds??0;
         builtDuringPlayback=_originalFrames?.Count??0;
         extraReferences=(_originalFrames?.ReferenceCount??0)-initialReferences;
@@ -259,11 +258,11 @@ internal sealed partial class EditorWindow
             if(diagnostic!=null)observed.Add(new{time=diagnostic.Elapsed.TotalSeconds,second=target/90000,channel=(target/90000)%3});
             var t=Stopwatch.StartNew();
             var completed=new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Done(MediaPlaybackSession sender,object args)
+            void Done()
             {
-                if(Math.Abs(EditSession.Ticks(sender.Position)-target)<3200)completed.TrySetResult(t.Elapsed.TotalMilliseconds);
+                if(Math.Abs(EditSession.Ticks(player.Position)-target)<3200)completed.TrySetResult(t.Elapsed.TotalMilliseconds);
             }
-            player.PlaybackSession.SeekCompleted+=Done;
+            player.SeekCompleted+=Done;
             try
             {
                 Seek(target);
@@ -275,7 +274,7 @@ internal sealed partial class EditorWindow
                     await Task.WhenAny(completed.Task,Task.Delay(300));
                 if(completed.Task.IsCompletedSuccessfully)seeks.Add(completed.Task.Result);
             }
-            finally {player.PlaybackSession.SeekCompleted-=Done;}
+            finally {player.SeekCompleted-=Done;}
             if(n%8==7)Snapshot($"seek-{n+1}");
             await Task.Delay(diagnostic==null?160:350);
         }

@@ -42,7 +42,48 @@ internal sealed partial class EditorWindow
             Program.Trace($"Cadence {start} cameraFps={(feed.Presented()[0]-before)/duration:F2} cpu={use:F2}% "+System.Text.Json.JsonSerializer.Serialize(feed.Cadence()));
             PausePlayback();
         }
+        if(File.Exists(Path.Combine(folder,"verify-transport.bench")))
+            await CheckDirectControls(wait);
         Program.Trace("UHD portrait finished");
+    }
+
+    // Run after the cadence sample so seeks and loops never enter it.
+    private async Task CheckDirectControls(Func<Func<bool>,string,Task> wait)
+    {
+        var player=_player??throw new InvalidDataException("No transport.");
+        if(player.Direct==null)throw new InvalidDataException("No hardware playback.");
+        bool At(TimeSpan target)=>target.Ticks-PortraitTelemetry.LastSubmission is >=0 and <166669;
+        async Task Go(TimeSpan target)
+        {
+            player.Position=target;
+            await wait(()=>At(target),"Original surface at requested PTS");
+        }
+        player.Position=TimeSpan.FromSeconds(850);
+        player.Position=TimeSpan.FromSeconds(4);
+        await Go(TimeSpan.FromSeconds(912.25));
+        await Go(TimeSpan.FromSeconds(2.737));
+        player.PlaybackRate=1.5;
+        player.Play();
+        await Task.Delay(420);
+        player.Pause();
+        long paused=PortraitTelemetry.LastSubmission;
+        await Task.Delay(80);
+        if(paused<TimeSpan.FromSeconds(3.12).Ticks || paused!=PortraitTelemetry.LastSubmission ||
+            Math.Abs((player.Position-TimeSpan.FromTicks(paused)).TotalMilliseconds)>60)
+            throw new InvalidDataException("Pause or playback rate lost sync.");
+        player.PlaybackRate=1;
+        player.IsLoopingEnabled=true;
+        await Go(player.NaturalDuration-TimeSpan.FromMilliseconds(135));
+        player.Play();
+        await wait(()=>PortraitTelemetry.LastSubmission is >0 and <TimeSpan.TicksPerSecond,"Loop back to start");
+        player.Pause();
+        player.IsLoopingEnabled=false;
+        await Go(player.NaturalDuration-TimeSpan.FromMilliseconds(110));
+        player.Play();
+        await wait(()=>!player.Playing,"Natural end");
+        if(_player!=player||player.NaturalDuration.Ticks-PortraitTelemetry.LastSubmission is <1 or >166669)
+            throw new InvalidDataException("Missing last frame.");
+        Program.Trace("Direct controls passed: latest seek, reverse seek, pause, 1.5x, loop and end.");
     }
 
     private async Task CheckPortrait(string folder,Func<Func<bool>,string,Task> wait)

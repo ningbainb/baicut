@@ -72,7 +72,7 @@ internal sealed partial class EditorWindow
             _loop = false;
             _player.IsLoopingEnabled = false;
             _speed = 1;
-            _player.PlaybackSession.PlaybackRate = 1;
+            _player.PlaybackRate = 1;
             UpdateSound();
             Play();
             _takeBusy = false;
@@ -120,7 +120,7 @@ internal sealed partial class EditorWindow
             foreach (var item in _takeLocked) item.IsHitTestVisible = true;
             _takeLocked.Clear();
             _speed = _takeSpeed;
-            if (_player != null && !_opening) _player.PlaybackSession.PlaybackRate = _speed;
+            if (_player != null && !_opening) _player.PlaybackRate = _speed;
             _mute = _lastMute;
             _loop = _lastLoop;
             if (_player != null) _player.IsLoopingEnabled = _loop;

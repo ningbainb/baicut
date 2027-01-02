@@ -19,6 +19,10 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern int bc_avc_abi();
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
+    private static extern nint bc_gpu_open(nint device,int width,int height,int hevc);
+    [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
+    private static extern nint bc_gpu_surface(nint handle,long pts,out uint slice);
+    [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern nint bc_avc_open_codec(int width,int height,int threads,int hevc);
     [DllImport(Library,ExactSpelling=true),DefaultDllImportSearchPaths(Search)]
     private static extern int bc_avc_begin(nint handle);
@@ -106,7 +110,7 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
     public static bool Available=>Environment.ProcessorCount>=8 &&
         File.Exists(Path.Combine(AppContext.BaseDirectory,Library));
 
-    public VideoSeekReader(VideoAsset source,bool background=false,bool plane=false,bool compact=false)
+    public VideoSeekReader(VideoAsset source,bool background=false,bool plane=false,bool compact=false,ID3D11Device? playback=null)
     {
         Source=source;_plane=plane;
         if(!(plane?LocalFrames.CanRead(source):OriginalFrames.Eligible(source)) || bc_avc_abi()!=5)throw new NotSupportedException("Video seek reader");
@@ -127,7 +131,20 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
             // workspace. Reserve the wider worker pool for user seeks.
             int threads=plane||(background&&compact&&!Hevc)?1:compact?2:background?(Hevc && Environment.ProcessorCount>=12?4:3):
                 Math.Clamp(Environment.ProcessorCount/2,4,6);
-            _decoder=bc_avc_open_codec(_width,_height,threads,Hevc?1:0);
+            if(playback!=null)
+            {
+                PrepareTable();
+                if(!plane||!_exportable||_packets==null||!Hd||FullRange)throw new NotSupportedException("Use system colour management.");
+                var table=_packets.Table;
+                for(int start=0;start<table.SampleCount;)
+                {
+                    int end=table.GroupEnd(start);
+                    if(end-start>Mp4SampleTable.MaxChain)throw new NotSupportedException("Unbounded preroll.");
+                    start=end;
+                }
+                _decoder=bc_gpu_open(playback.NativePointer,_width,_height,Hevc?1:0);
+            }
+            else _decoder=bc_avc_open_codec(_width,_height,threads,Hevc?1:0);
             if(_decoder==0)throw new NotSupportedException("No native video decoder");
         }
         catch{Dispose();throw;}
@@ -463,10 +480,43 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         bc_avc_begin(_decoder); // flush pictures, retaining only the reusable pool
     }
 
-    // Single-threaded MP4 export while recording on shared memory. Consume
-    // each access unit once, discard preroll before copying and upload only
-    // the selected original frame. Reject reordering or an uncertain PTS.
+    internal long MovieEnd=>_packets?.Table.DurationTicks??0;
+
+    internal long Align(long target)
+    {
+        if(_packets==null || !_packets.Table.Locate(target,out _,out int frame))
+            throw new InvalidDataException("No matching movie sample.");
+        return _packets.Table.Frame(frame).Stamp;
+    }
+
+    internal ID3D11Texture2D? ReadTexture(long tick,CancellationToken token,out uint slice,Func<bool>? stale)
+    {
+        slice=0;
+        if(!ReadPacket(tick,token,stale) || Stamp!=tick)
+        {
+            if(stale?.Invoke()==true)return null;
+            throw new InvalidDataException("GPU decoder did not return the requested PTS.");
+        }
+        nint ptr=bc_gpu_surface(_decoder,Stamp,out slice);
+        if(ptr==0)throw new InvalidDataException("Invalid hardware surface.");
+        return new ID3D11Texture2D(ptr);
+    }
+
     internal bool ReadExport(long tick,CancellationToken token,LocalFrames.Receive upload)
+    {
+        if(!ReadPacket(tick,token))return false;
+        int size=checked(_width*_height*3/2);
+        var pixels=DecodeBuffer.Require(ref _pageBuffer,size);
+        if(!CopyReady(pixels,Stamp)){_nextExport=-1;return false;}
+        token.ThrowIfCancellationRequested();
+        upload(pixels.Address,_width,_height);
+        GC.KeepAlive(pixels);
+        return true;
+    }
+
+    // Direct GPU preview and single-threaded export consume the same
+    // validated, non-reordered MP4 access units. Discard preroll in place.
+    private bool ReadPacket(long tick,CancellationToken token,Func<bool>? stale=null)
     {
         if(!_plane || !_exportable)return false;
         PrepareTable();
@@ -479,18 +529,13 @@ internal sealed class VideoSeekReader : IOriginalRangeReader
         for(int i=first;i<=last;i++)
         {
             token.ThrowIfCancellationRequested();
+            if(stale?.Invoke()==true)return false;
             if(!source.Read(i,i==key,out var p,out int count,out long at,out long end) ||
                 bc_avc_push(_decoder,p,count,at,i==key?1:0,end-at)!=1 ||
                 bc_avc_ready(_decoder,out long stamp,out _)!=1 || stamp!=at)return false;
             if(i!=last)continue;
             if(at>tick+50 || end<=tick+50)return false;
-            int size=checked(_width*_height*3/2);
-            var pixels=DecodeBuffer.Require(ref _pageBuffer,size);
-            if(!CopyReady(pixels,stamp))return false;
-            token.ThrowIfCancellationRequested();
             Stamp=at;End=end;
-            upload(pixels.Address,_width,_height);
-            GC.KeepAlive(pixels);
             _nextExport=i+1;
             return true;
         }

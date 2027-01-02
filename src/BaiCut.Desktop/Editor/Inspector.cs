@@ -91,7 +91,7 @@ internal sealed partial class EditorWindow
             {
                 // Request a fresh sample without tearing down the video device.
                 ClearPoster();
-                _player.PlaybackSession.Position = EditSession.Time(Math.Clamp(position+1,0,Edit.Duration-1));
+                _player.Position = EditSession.Time(Math.Clamp(position+1,0,Edit.Duration-1));
                 _ = PosterAsync(_sequence,_previewPixels,_revision,++_seekSerial);
             }
             return;

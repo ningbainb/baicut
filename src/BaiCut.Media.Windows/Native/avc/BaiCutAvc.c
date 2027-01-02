@@ -139,6 +139,8 @@ API int bc_avc_park(BCReader *r)
     return 1;
 }
 
+#include "VideoDevice.h"
+
 // SourceReader owns its buffer. Give the codec a padded, ref-counted copy
 // so it can decode asynchronously after the borrowed sample is unlocked.
 API int bc_avc_push(BCReader *r, const uint8_t *data, int bytes, int64_t pts, int flags, int64_t duration)

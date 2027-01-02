@@ -269,7 +269,7 @@ public sealed partial class AngleSurface : IDisposable
             var asset=feed.Source;
             _end=EditSession.Time(Math.Min(asset.Duration,feed.Layer.Offset+feed.Layer.Length)).Ticks;
             int size=checked(asset.Width*asset.Height*3/2);
-            // A decoded portrait also owns a 288 KiB map. Bound prefetch
+            // A decoded portrait also owns a 329 KiB map. Bound prefetch
             // to three frames at 30 Hz and retain a full 100 ms at 60 Hz.
             bool treatment=feed.Layer.Portrait is {Background:not PortraitBackground.Original};
             int capacity=Math.Min(maximum,Math.Clamp((int)Math.Ceiling(asset.Fps*(treatment?.1:.18)),3,treatment?6:8));
