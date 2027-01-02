@@ -1,6 +1,6 @@
 # 录制与剪辑性能
 
-## Alpha 42 本机发布候选
+## Alpha 42 本机实测
 
 同一台 Windows 11 x64 电脑，AMD Radeon(TM) Graphics，桌面 120 Hz。使用本机生成的视频和音频测试，导出阶段不依赖外部 FFmpeg。以下数值各为一次运行。
 

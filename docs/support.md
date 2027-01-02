@@ -1,6 +1,6 @@
 # BaiCut 反馈与更新维护手册
 
-适用于 Windows Alpha 29 本机体验版及后续受管更新。Alpha 28 仍按原来的流程工作。这里的命令不会发布 Windows 程序。
+适用于 Windows Alpha 42 及后续受管更新。Alpha 28 与更早的公开版仍按原来的流程工作。这里的命令不会发布 Windows 程序。
 
 ## 用户会看到什么
 

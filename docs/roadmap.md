@@ -1,6 +1,6 @@
 # 迭代计划
 
-Windows 11 x64 当前处于 [0.1.0-alpha.28 公开测试阶段](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.28)，支持录屏、多轨剪辑、原生鼠标跟随、自动字幕、AI 编辑、步骤动效和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
+Windows 11 x64 当前处于 [0.1.0-alpha.42 公开测试阶段](https://github.com/ningbainb/baicut/releases/tag/v0.1.0-alpha.42)，支持录屏、原片选段、片段搜索、多轨剪辑、创作板、自动运镜、AI 人像、字幕、剪辑助手和分段导出。按[里程碑](https://github.com/ningbainb/baicut/milestones)管理版本，在 [Issues](https://github.com/ningbainb/baicut/issues) 维护状态与验收条件。下面只记录顺序和依赖。没有承诺发布日期。GitHub 的依赖关系标明完成验收所需的前置成果，模块可并行开发。
 
 ## 近期重点
 
@@ -8,6 +8,7 @@ Windows 11 x64 当前处于 [0.1.0-alpha.28 公开测试阶段](https://github.c
 
 | 优先级 | 场景 | 下一步验收 |
 | --- | --- | --- |
+| P0 | [标题栏拖动 #22](https://github.com/ningbainb/baicut/issues/22)、[侧栏焦点 #24](https://github.com/ningbainb/baicut/issues/24) 和 [连续空格闪退 #25](https://github.com/ningbainb/baicut/issues/25) | Alpha 42 已通过窗口命中与聚焦播放检查，继续核对多屏缩放、鼠标释放和报告人场景 |
 | P0 | [高刷长录与静止切换 #13](https://github.com/ningbainb/baicut/issues/13) | 核对视频最后一次更新、并行导出、声音同步和每个长间隔的来源 |
 | P0 | [打包与升级 #14](https://github.com/ningbainb/baicut/issues/14) | 干净系统复现、第三方许可、异常回滚及原工程保护 |
 | P1 | [4K 冷跳转 #12](https://github.com/ningbainb/baicut/issues/12) | 记录未建索引、未命中、高运动和跨设备数据，分开报告峰值和稳定工作集 |

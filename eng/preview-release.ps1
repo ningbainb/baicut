@@ -60,9 +60,9 @@ $body
     $notes=(Get-Content -LiteralPath $release -Raw).Split('<!--')[0]
     Write-PreviewDocument 'release.html' '发行说明' $notes
     $guide=Get-Content -LiteralPath docs/guide.md -Raw
-    $intro=[regex]::Match($guide,'(?ms)^## Alpha \d+ 快速上手.*?(?=^## Alpha \d+ 本机体验 · 创作板)').Value
+    $intro=[regex]::Match($guide,'(?ms)^## Alpha \d+ 快速上手.*?(?=^## 创作板)').Value
     if(!$intro){throw 'Missing quick start section'}
-    $intro=$intro -replace '## Alpha \d+ 本机体验 · 经典剪辑台','## 经典剪辑台' -replace '\[10 秒录屏\]\(#开始试录\)','10 秒录屏'
+    $intro=$intro -replace '\[10 秒录屏\]\(#开始试录\)','10 秒录屏'
     $tips=@'
 # 使用指南
 
@@ -77,7 +77,7 @@ $body
 '@
     Write-PreviewDocument 'guide.html' '使用指南' ($tips+[Environment]::NewLine+[Environment]::NewLine+$intro)
     $perf=Get-Content -LiteralPath docs/performance.md -Raw
-    $part=[regex]::Match($perf,'(?ms)^## Alpha \d+ 本机发布候选.*?(?=^## Alpha 35 本机体验)').Value
+    $part=[regex]::Match($perf,'(?ms)^## Alpha \d+ 本机实测.*?(?=^## Alpha 35 本机体验)').Value
     if(!$part){throw 'Missing candidate measurements'}
     Write-PreviewDocument 'performance.html' '预览和导出实测' ('# 预览和导出实测'+[Environment]::NewLine+[Environment]::NewLine+$part)
     Write-Output (Join-Path $dest 'index.html')

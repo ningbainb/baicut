@@ -34,13 +34,11 @@
   <sub>按 Ctrl+Shift+F，搜一句说过的话，直接跳到那一帧。</sub>
 </p>
 
-> 本分支的 Alpha 42 下载地址用于发布准备，尚未上线。当前可公开下载的版本见 [GitHub Releases](https://github.com/ningbainb/baicut/releases)。
-
-**Alpha 42 · 发布候选**　[本机验收与校验值](docs/release-check.md#alpha-42-发布候选) · [经典剪辑台](docs/guide.md#alpha-41-本机体验--经典剪辑台) · [创作板](docs/guide.md#alpha-40-本机体验--创作板) · [变更记录](CHANGELOG.md) · [Mac 功能对照](docs/mac-parity.md)
+**Alpha 42 · 公开测试版**　[发布检查与校验值](docs/release-check.md#alpha-42-公开测试版) · [经典剪辑台](docs/guide.md#经典剪辑台) · [创作板](docs/guide.md#创作板) · [变更记录](CHANGELOG.md) · [Mac 功能对照](docs/mac-parity.md)
 
 录了三遍才满意？在素材栏按日期找回补录，按 **I / O** 只取最好的一段。拖动片段换序，关联字幕一起移动，整条配乐可以保持连续。需要比较多个方案时再按 **Ctrl+Shift+B** 打开创作板。
 
-[AI 人像与背景虚化](docs/guide.md#alpha-31-本机体验--ai-人像) · [私密反馈与处理进度](docs/guide.md#alpha-29-本机体验--私密反馈) · [软件内更新](docs/guide.md#软件内更新) · [4K 导出实测](docs/performance.md#alpha-42-本机发布候选)
+[AI 人像与背景虚化](docs/guide.md#ai-人像) · [私密反馈与处理进度](docs/guide.md#私密反馈) · [软件内更新](docs/guide.md#软件内更新) · [4K 导出实测](docs/performance.md#alpha-42-本机实测)
 
 **录制与快剪**　[跟稿录屏](docs/guide.md#录制时看取景随声音读稿) · [安卓投屏](docs/guide.md#用安卓-usb-连接) · [左右快剪](docs/guide.md#alpha-25-快剪与录制) · [原画快剪导出](docs/guide.md#alpha-28-原画快剪导出)
 
