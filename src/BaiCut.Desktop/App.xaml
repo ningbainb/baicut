@@ -8,10 +8,15 @@
             <ResourceDictionary.MergedDictionaries>
                 <controls:XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
+            <!-- DogSC's contact response. The wash is separate from the persistent
+                 selection, so releasing a key cannot restore an obsolete fill. -->
+            <ScalarTransition x:Key="ContactTransition" Duration="0:0:0.130"/>
+            <BrushTransition x:Key="FillTransition" Duration="0:0:0.146"/>
             <Style x:Key="BarButton" TargetType="Button">
                 <Setter Property="MinWidth" Value="0"/>
                 <Setter Property="MinHeight" Value="0"/>
                 <Setter Property="Padding" Value="0"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
                 <Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="FocusVisualMargin" Value="-2"/>
                 <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -19,13 +24,44 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Grid Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
-                                <Grid.BackgroundTransition><BrushTransition Duration="0:0:0.09" /></Grid.BackgroundTransition>
+                            <Grid Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                                  BackgroundTransition="{StaticResource FillTransition}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal">
+                                            <VisualState.Setters>
+                                                <Setter Target="Wash.Opacity" Value="0"/>
+                                                <Setter Target="Face.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Wash.Opacity" Value="0.58333"/>
+                                                <Setter Target="Face.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Wash.Opacity" Value="1"/>
+                                                <Setter Target="Face.Opacity" Value="0.84"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Wash.Opacity" Value="0"/>
+                                                <Setter Target="Face.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
                                 <ContentPresenter x:Name="Face" Content="{TemplateBinding Content}"
                                     ContentTemplate="{TemplateBinding ContentTemplate}"
                                     HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                     VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                    Margin="{TemplateBinding Padding}" />
+                                    Margin="{TemplateBinding Padding}" OpacityTransition="{StaticResource ContactTransition}"/>
+                                <Border x:Name="Wash" Background="{TemplateBinding BorderBrush}" Opacity="0"
+                                    OpacityTransition="{StaticResource ContactTransition}" IsHitTestVisible="False"
+                                    CornerRadius="{TemplateBinding CornerRadius}" Margin="{TemplateBinding Padding}"/>
                             </Grid>
                         </ControlTemplate>
                     </Setter.Value>

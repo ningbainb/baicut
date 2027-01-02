@@ -20,6 +20,7 @@ internal sealed partial class EditorWindow
             var stroke = new Border { Background = ColorOf(AccentBlue), Opacity = 0, IsHitTestVisible = false };
             if (horizontal) { Height = 8; Margin = new Thickness(0,-3,0,-3); stroke.Height = 2; }
             else { Width = 8; Margin = new Thickness(-4,0,-4,0); stroke.Width = 2; }
+            stroke.OpacityTransition=(ScalarTransition)Application.Current.Resources["ContactTransition"];
             Children.Add(stroke);
             PointerEntered += (_,_) => stroke.Opacity = .6;
             PointerExited += (_,_) => stroke.Opacity = 0;

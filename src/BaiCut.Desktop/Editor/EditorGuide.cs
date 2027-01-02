@@ -92,6 +92,7 @@ internal sealed partial class EditorWindow
 
     private void ShowGuideCard(string? target)
     {
+        bool entering=_guideOverlay==null;
         if (_guideOverlay == null)
         {
             _beforeGuide = _root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
@@ -151,6 +152,8 @@ internal sealed partial class EditorWindow
         primary.Loaded += (_, _) => { if (primary.IsLoaded) primary.Focus(FocusState.Programmatic); };
         _guideCard.Measure(new Size(318, double.PositiveInfinity));
         PlaceGuide(null, null);
+        if(entering)InterfaceMotion.Popover(_guideCard,true);
+        else InterfaceMotion.Page(content);
     }
 
     private Button HelpItems(StackPanel content)

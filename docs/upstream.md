@@ -1,5 +1,14 @@
 # DogSC 迁移评估
 
+## Alpha 38 交互动效
+
+沿用 [DogSC 0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的界面行为和 [MIT 许可](../third_party/dogsc/LICENSE)。
+
+- [EditorDesignTokens](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/EditorDesignTokens.swift) 和 [EditorControls](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/EditorControls.swift) 给出接触反馈、控件底色和弹簧参数。Windows 使用按钮原生的悬停、按下和禁用状态，字形、点击范围和键盘焦点保持稳定。按压只改变明暗。
+- [EditorLibraryRail](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Library/EditorLibraryRail.swift) 和 [AppPageMotion](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/AppPageMotion.swift) 对应左侧单一选中底板、内容淡入和 12 点定向移动。切换时仅保留当前页面，旧的播放器和输入控件不复制。
+- [EditorPopover](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/EditorPopover.swift) 对应测量好的菜单表面从 97.5% 恢复到原尺寸，位移 5 点，显现 120 ms，归位 190 ms。原生菜单保留 WinUI 的键盘与关闭行为。系统对话框保留原生遮罩和焦点管理。
+- [RecorderPanelInteraction](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderPanelInteraction.swift)、[RecorderPanelMotion](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderPanelMotion.swift) 和 [RecorderPanelTransition](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Capture/RecorderPanelTransition.swift) 对应拖柄、录制条伸缩与中断保护。录制菜单在 Windows 上和主条共用窗口，关闭时立即停止接受输入，使用短淡出和实例校验保护再次打开的菜单。系统禁用动画时直接切换。
+
 ## Alpha 37 界面对照
 
 继续使用 DogSC 0.4.5（`648c2d7`）及其仓库内的剪辑台截图。保留[原始许可](../third_party/dogsc/LICENSE)。

@@ -156,7 +156,7 @@ internal sealed partial class RecorderWindow
             _readingLine.Height=Math.Min(_view.ViewportHeight,box.Height+4);
             _readingLine.Margin=new(10,Math.Max(0,box.Y-top-2),10,0);
             _readingLine.Visibility=Visibility.Visible;
-            if(_owner._motion)RecorderMotion.Cue(_readingLine);
+            if(_owner._motion)InterfaceMotion.Cue(_readingLine);
         }
     }
 }

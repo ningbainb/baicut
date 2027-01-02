@@ -211,7 +211,7 @@ internal sealed partial class EditorWindow
                 {
                     tile.RightTapped += (_, e) =>
                     {
-                        var flyout = new MenuFlyout();
+                        var flyout = InterfaceMotion.Menu();
                         void AddMenu(string text, Action run)
                         {
                             var mi = new MenuFlyoutItem { Text = text };
@@ -229,7 +229,7 @@ internal sealed partial class EditorWindow
                 {
                     tile.RightTapped+=(_,e)=>
                     {
-                        var flyout=new MenuFlyout();
+                        var flyout=InterfaceMotion.Menu();
                         var item=new MenuFlyoutItem {Text=Ui("波形选段与试听…")};
                         item.Click+=(_,_)=>_=AudioRangeAsync(audioPath);
                         flyout.Items.Add(item);

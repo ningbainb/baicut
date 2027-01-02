@@ -70,10 +70,15 @@ internal sealed partial class EditorWindow
     };
 
     private static FrameworkElement Mark(string key, double size = 16, uint tone = Text)
+        => Mark(key,size,tone,out _);
+
+    private static FrameworkElement Mark(string key,double size,uint tone,out Shape? outline)
     {
+        outline=null;
         if (!LineIcons.TryGetValue(key, out var data)) return Symbol(key, size, tone);
         double units = key is "titles" or "media" or "sound" or "captions" ? 22 : 20;
         var shape = (InkPath)Microsoft.UI.Xaml.Markup.XamlReader.Load($"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}'/>");
+        outline=shape;
         var brush = ForegroundInk(tone);
         if (key is "play" or "pause" or "next" or "previous") shape.Fill = brush;
         else

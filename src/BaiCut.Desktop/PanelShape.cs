@@ -78,7 +78,7 @@ internal sealed partial class RecorderWindow
             next.Apply(_hwnd);
             _outline = next;
         }
-        if (AppWindow.IsVisible && (Program.Inspect == null || Program.SurfaceCheck))
+        if (AppWindow.IsVisible && (Program.Inspect == null || Program.SurfaceCheck || Program.MotionCheck))
             _shadow.Display(_hwnd, next, new RectInt32(outer.Left, outer.Top, outer.Width, outer.Height), _screenCapture);
     }
 }

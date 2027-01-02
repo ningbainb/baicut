@@ -35,7 +35,7 @@ internal sealed partial class EditorWindow
 
     private static void PulseGuide(Canvas rail)
     {
-        if(!RecorderMotion.Allowed)return;
+        if(!InterfaceMotion.Allowed)return;
         var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual((Border)rail.Children[1]);
         visual.CenterPoint=new System.Numerics.Vector3(7,7,0);
         var scale=visual.Compositor.CreateVector3KeyFrameAnimation();

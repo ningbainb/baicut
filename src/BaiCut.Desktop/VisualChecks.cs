@@ -56,6 +56,7 @@ internal sealed partial class RecorderWindow
                 if(layout)VerifyLayout(name);
             }
 
+            if(Program.MotionCheck){await CheckBarMotion(folder);return;}
             if(Program.LivePortraitPreview || File.Exists(Path.Combine(folder,"matte.bench")))
             {
                 await InspectPortraitCamera(folder,Program.LivePortraitPreview);

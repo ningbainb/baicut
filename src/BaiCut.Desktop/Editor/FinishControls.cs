@@ -157,19 +157,17 @@ internal sealed partial class EditorWindow
             Put(choices, key, tile % 3, tile / 3);
             if (tile is 0 or 1 or 3)
             {
-                var animation = DispatcherQueue.CreateTimer();
-                animation.Interval = TimeSpan.FromMilliseconds(150);
-                int tick = 0;
-                animation.Tick += (_, _) =>
+                int tick=0;
+                void Next()
                 {
-                    if (!key.IsLoaded || _finishGallery == null) { animation.Stop(); return; }
-                    tick = (tick + 1) % 4;
-                    image.Source = _finishGallery[tick == 0 ? tile : 6 + (tick - 1)*3 + (tile == 3 ? 2 : tile)];
-                };
-                key.PointerEntered += (_, _) => { if (_finishGallery != null && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) animation.Start(); };
-                void Stop() { animation.Stop(); tick = 0; if (_finishGallery != null) image.Source = _finishGallery[tile]; }
-                key.PointerExited += (_, _) => Stop();
-                key.Unloaded += (_, _) => Stop();
+                    if(_finishGallery==null){StopHover(key);return;}
+                    tick=(tick+1)%4;
+                    image.Source=_finishGallery[tick==0 ? tile : 6+(tick-1)*3+(tile==3?2:tile)];
+                }
+                void Restore(){tick=0;if(_finishGallery!=null)image.Source=_finishGallery[tile];}
+                key.PointerEntered+=(_,_)=>{if(_finishGallery!=null)BeginHover(key,Restore,Next,150,true);};
+                key.PointerExited+=(_,_)=>StopHover(key);
+                key.Unloaded+=(_,_)=>StopHover(key);
             }
         }
         choices.SizeChanged += (_, _) =>

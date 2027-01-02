@@ -34,7 +34,7 @@
   <sub>选中一句字幕，拖动蓝色片段两端，调整它出现和消失的时间。</sub>
 </p>
 
-**开发分支 · Alpha 37**　[剪辑台与录制条](CHANGELOG.md) · [图层与运镜](docs/guide.md#alpha-35-本机体验--图层与运镜) · [Mac 功能对照](docs/mac-parity.md) · [界面实测](docs/release-check.md#alpha-37-本机体验)。本地体验版尚未公开，以下下载链接仍指向 Alpha 28。
+**开发分支 · Alpha 38**　[剪辑台与录制条动效](CHANGELOG.md) · [图层与运镜](docs/guide.md#alpha-35-本机体验--图层与运镜) · [Mac 功能对照](docs/mac-parity.md) · [界面实测](docs/release-check.md#alpha-38-本机体验)。本地体验版尚未公开，以下下载链接仍指向 Alpha 28。
 
 **Alpha 28 新增**　[跟稿录屏](docs/guide.md#录制时看取景随声音读稿) · [安卓投屏](docs/guide.md#用安卓-usb-连接) · [左右快剪](docs/guide.md#alpha-25-快剪与录制) · [原画快剪导出](docs/guide.md#alpha-28-原画快剪导出)
 

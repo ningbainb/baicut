@@ -25,6 +25,9 @@ internal sealed partial class EditorWindow
     };
     private readonly Dictionary<Guid, ImageSource[]> _thumbs = [];
     private readonly Dictionary<int, Border> _stripFaces = [];
+    private readonly Canvas _captionChips = new() { IsHitTestVisible=false };
+    private EditSnapshot? _timelineModel;
+    private bool _inlineTitleVisible;
     private int _highlighted = -1, _packed;
     private int? _rangeAnchor;
     private Border? _smallSelection;
@@ -239,7 +242,7 @@ internal sealed partial class EditorWindow
         if (!Ready || _dialog) return;
         var p = e.GetPosition(_timeline);
         long at = T(p.X);
-        var flyout = new MenuFlyout();
+        var flyout = InterfaceMotion.Menu();
         void Add(string label, Action run, bool enabled = true)
         {
             var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
@@ -449,9 +452,28 @@ internal sealed partial class EditorWindow
         line.Data=geometry;
     }
 
+    // Rail navigation can change the active subtitle without changing the
+    // media, zoom or track structure. Keep decoder thumbnails, waveforms
+    // and dense clip bitmaps mounted on this path only.
+    private bool RefreshRailSelection(Inspector previous)
+    {
+        static bool Neutral(Inspector page) => page is Inspector.Canvas or Inspector.Audio or Inspector.Assistant
+            or Inspector.Captions or Inspector.Titles;
+        if(!Ready || !ReferenceEquals(_timelineModel,Edit) || _cursor==null || _scrubPointer!=null ||
+            !Neutral(previous) || !Neutral(_tab) || _inlineTitleVisible || _trackWidth<=0 ||
+            Math.Abs(Math.Max(160,_scroll.ActualWidth-2*Lead)*_zoom.Value-_trackWidth)>.5)return false;
+        if((previous==Inspector.Captions || _tab==Inspector.Captions) && Edit.Dialogue.Cues.Count>0)
+            DrawDialogueLane(Edit,Math.Max(0,_lastViewport-345),_lastViewport+Math.Max(200,_scroll.ActualWidth)+345);
+        HighlightSelection();
+        PlaceCursor();
+        return true;
+    }
+
     private void DrawTimeline()
     {
         if (_closed) return;
+        _timelineModel=null;
+        _inlineTitleVisible=false;
         ArrangeLanes();
         _spatialBars.Clear();
         _stripFaces.Clear();
@@ -471,6 +493,8 @@ internal sealed partial class EditorWindow
         Pin(_timeline, new Border { Width = _timeline.Width, Height = 1, Background = ColorOf(Faint) }, 0, 29);
         if (_session == null)
         {
+            _captionChips.Children.Clear();
+            _cueFaces.Clear();
             _timing.Text = "";
             var box = Tile(0xF0F2F5, 8); box.Width = _trackWidth; box.Height = 64;
             box.Child = Copy(Ui("将视频拖到这里，或点击「添加」"), 12, Sub);
@@ -572,7 +596,11 @@ internal sealed partial class EditorWindow
                 duration.Margin = new Thickness(6);
                 inner.Children.Add(duration);
             }
-            if (clip.Caption is { } caption && !ShowMotionLane && Edit.Dialogue.Cues.Count == 0) CueChip(left, width, caption.Value, _tab == Inspector.Titles && index == _session.Selected);
+            if (clip.Caption is { } caption && !ShowMotionLane && Edit.Dialogue.Cues.Count == 0)
+            {
+                _inlineTitleVisible=true;
+                CueChip(left,width,caption.Value,_tab==Inspector.Titles && index==_session.Selected);
+            }
             if (_soundView) DrawWaveform(left, clip, width);
             Pin(_timeline, strip, left, 63);
             _stripFaces.Add(index, strip);
@@ -588,6 +616,12 @@ internal sealed partial class EditorWindow
             picture.Invalidate();
             Pin(_timeline, new Image { Source = picture, Width = pixels, Height = rows, Stretch = Stretch.Fill, IsHitTestVisible = false }, origin, 33);
             _smallSelection = Pin(_timeline, new Border { Height = 64, Background = ColorOf(0x65B4FF), IsHitTestVisible = false }, 0, 63);
+        }
+        if(edit.Dialogue.Cues.Count>0 && !ShowMotionLane)
+        {
+            _captionChips.Width=_timeline.Width;
+            _captionChips.Height=60;
+            Pin(_timeline,_captionChips,0,0);
         }
         DrawDialogueLane(edit, low, high);
         DrawHintLane(low, high);
@@ -614,6 +648,7 @@ internal sealed partial class EditorWindow
         _hoverBadge = Pin(_timeline, new Border { Background = ColorOf(0x181B22, 220), CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 1, 4, 1), Child = _hoverText, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 2);
         PlaceCursor();
         DrawReviewSpan();
+        _timelineModel=edit;
     }
 
     private void HighlightSelection()

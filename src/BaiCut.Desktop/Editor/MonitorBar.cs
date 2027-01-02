@@ -10,7 +10,10 @@ namespace BaiCut.Desktop;
 internal sealed partial class EditorWindow
 {
     private readonly Grid _gridLines = Matrix([-1, 1, -1, 1, -1], [-1, 1, -1, 1, -1]);
-    private readonly StackPanel _qualityKeys = Rail(2);
+    private readonly Grid _qualityKeys = Matrix([36,2,36]);
+    private readonly Border _qualityPill=Tile(Raised,6);
+    private readonly TextBlock _liteText=Copy("",10.5,Text,600), _fullText=Copy("",10.5,Sub,600);
+    private Button _liteKey=null!, _fullKey=null!;
     private readonly List<FrameworkElement> _monitorExtras = [];
     private Grid? _monitor;
     private Border _scrubProgress = null!;
@@ -172,19 +175,45 @@ internal sealed partial class EditorWindow
 
     private void QualityButtons()
     {
-        _qualityKeys.Children.Clear();
-        _qualityKeys.Background = ColorOf(Well); _qualityKeys.CornerRadius = new CornerRadius(7); _qualityKeys.Padding = new Thickness(2);
-        foreach (int mode in new[] { 720, 2160 })
+        if(_qualityKeys.Children.Count==0)
         {
-            bool active = _quality == mode;
-            var b = ActionKey(Copy(mode == 720 ? Ui("流畅") : Ui("原画"), 10.5, active ? Text : Sub, 600), mode == 720 ? Ui("720p 轻量预览") : Ui("原片预览，最高 4K。时间尺下蓝灰线表示参考帧已就绪，绿线表示原画已缓存。空白段仍可点击，会直接从原片解码。"), () =>
-            {
-                if (_quality == mode) return;
-                _quality = mode; SavePreferences(); QualityButtons();
-                if (Ready) _ = RebuildPreview(Playing);
-            }, 36, 21, active ? Raised : Well, 6);
-            _qualityKeys.Children.Add(b);
+            _qualityKeys.Background=ColorOf(Well);
+            _qualityKeys.CornerRadius=new CornerRadius(7);
+            _qualityKeys.Padding=new Thickness(2);
+            _qualityKeys.VerticalAlignment=VerticalAlignment.Center;
+            _qualityPill.Width=36;_qualityPill.Height=21;
+            _qualityPill.IsHitTestVisible=false;
+            _qualityPill.HorizontalAlignment=HorizontalAlignment.Left;
+            Grid.SetColumnSpan(Put(_qualityKeys,_qualityPill),3);
+            _liteKey=Put(_qualityKeys,ActionKey(_liteText,"",()=>ChooseQuality(720),36,21,radius:6));
+            _fullKey=Put(_qualityKeys,ActionKey(_fullText,"",()=>ChooseQuality(2160),36,21,radius:6),2);
         }
+        void Label(Button key,TextBlock text,string value,string hint)
+        {
+            text.Text=value;
+            ToolTipService.SetToolTip(key,hint);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key,hint);
+        }
+        Label(_liteKey,_liteText,Ui("流畅"),Ui("720p 轻量预览"));
+        Label(_fullKey,_fullText,Ui("原画"),Ui("原片预览，最高 4K。时间尺下蓝灰线表示参考帧已就绪，绿线表示原画已缓存。空白段仍可点击，会直接从原片解码。"));
+        PositionQuality(false);
+    }
+
+    private void ChooseQuality(int mode)
+    {
+        if(_quality==mode)return;
+        _quality=mode;
+        PositionQuality(true);
+        SavePreferences();
+        if(Ready)_=RebuildPreview(Playing);
+    }
+
+    private void PositionQuality(bool animate)
+    {
+        bool full=_quality==2160;
+        _liteText.Foreground=ColorOf(full?Sub:Text);
+        _fullText.Foreground=ColorOf(full?Text:Sub);
+        InterfaceMotion.Follow(_qualityPill,full?38:0,animate,horizontal:true);
     }
 
     // Retain Slider for keyboard, pointer capture, automation and high-contrast themes.

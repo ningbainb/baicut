@@ -36,6 +36,7 @@ internal sealed partial class EditorWindow
     private bool ShowMotionLane => Ready && _tab == Inspector.Motion && Edit.Layers.Any(l => l.Card != null);
     private void DrawDialogueLane(EditSnapshot edit, double low, double high)
     {
+        _captionChips.Children.Clear();
         _cueFaces.Clear();
         if (ShowMotionLane)
         {
@@ -60,12 +61,12 @@ internal sealed partial class EditorWindow
             double w = Math.Max(2, X(cue.End) - x - 4);
             if (!chosen && w < 4 && x - last < 6) continue;
             last = x;
-            var view = CueChip(x, w, cue.Text, chosen);
+            var view = Pin(_captionChips,CueChipFace(w,cue.Text,chosen),x,33);
             view.Opacity = edit.Dialogue.Visible ? 1 : .45;
             _cueFaces[cue.Id] = view;
             if (chosen)
             {
-                var line = Pin(_timeline, Tile(Blue, 1), x, 26); line.Width = w; line.Height = 1.5;
+                var line = Pin(_captionChips, Tile(Blue, 1), x, 26); line.Width = w; line.Height = 1.5;
             }
         }
     }

@@ -21,6 +21,12 @@ internal sealed partial class EditorWindow
     private readonly List<FrameworkElement> _compactHide = [];
     private Button _presetButton = null!, _prefsButton = null!, _appearanceButton = null!, _showInspector = null!;
     private readonly StackPanel _pageList = Rail(8,true);
+    private readonly Grid _pageIndicator = new()
+    {
+        Width=54, VerticalAlignment=VerticalAlignment.Top, HorizontalAlignment=HorizontalAlignment.Center,
+        IsHitTestVisible=false, Visibility=Visibility.Collapsed, Margin=new Thickness(0,9,0,0)
+    };
+    private readonly Dictionary<Inspector,(Shape? Icon,TextBlock? Label)> _pageFaces=[];
     private int _pageHeight=55;
     private bool _compactRail,_showRailTitles=true;
     private static (Inspector Page, string Label, string Symbol)[] Pages => UiOptions<(Inspector Page, string Label, string Symbol)[]>(static () => [
@@ -46,7 +52,7 @@ internal sealed partial class EditorWindow
             var dot = new Ellipse { Width = 10.5, Height = 10.5, Fill = ColorOf(0xC2C3C5) };
             controls.Add((dot, color));
             var b = ActionKey(dot, label, run, 16, 27, Chrome, 5);
-            b.PointerEntered += (_, _) => b.Background = ColorOf(Chrome);
+            b.BorderBrush = null;
             window.Children.Add(b);
         }
         Lamp(Ui("关闭"), 0xFF6059, Close);
@@ -177,9 +183,19 @@ internal sealed partial class EditorWindow
         _railBox.BorderThickness = new Thickness(0, 0, 1, 0);
         _railBox.Background = ColorOf(_dark ? Chrome : White);
         var list = _pageList;
+        var pages = new Grid();
+        var plate = Tile(Tint,InterfaceStyle.GroupRadius);
+        plate.Width=46;
+        var stripe=Tile(AccentBlue,1.5);
+        stripe.HorizontalAlignment=HorizontalAlignment.Left;
+        stripe.Width=2.5;stripe.Height=17;
+        _pageIndicator.Children.Add(plate);
+        _pageIndicator.Children.Add(stripe);
+        pages.Children.Add(_pageIndicator);
+        pages.Children.Add(list);
         var wrap = Put(_railBox, new ScrollViewer
         {
-            Content = list,
+            Content = pages,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollMode = ScrollMode.Disabled
@@ -191,8 +207,9 @@ internal sealed partial class EditorWindow
             var button = ActionKey(new Grid(), label, () =>
             {
                 if (_shelf == page) { _shelf = null; DrawInspector(); }
-                else SwitchTab(page);
+                else SwitchTab(page,fromRail:true);
             }, 54, _pageHeight, radius:InterfaceStyle.GroupRadius);
+            button.Padding=new Thickness(4,0,4,0);
             list.Children.Add(button); _nav.Add(page, button);
         }
         var bottom = Put(_railBox, Rail(4, true), 0, 1);
@@ -202,6 +219,8 @@ internal sealed partial class EditorWindow
         panels = Glyph("projects", Ui("轨道与画布"), () => Menu(panels, PanelMenu()), 17, 34, BodyInk);
         bottom.Children.Add(panels);
         Put(_body, _bin, 1);
+        ClipPage(_bin);
+        ClipPage(_inspector);
         _bin.Background = ColorOf(Chrome);
         _bin.BorderBrush = ColorOf(Faint); _bin.BorderThickness = new Thickness(0, 0, 1, 0);
         var head = Put(_bin, Matrix([-1, 0]));
@@ -240,60 +259,85 @@ internal sealed partial class EditorWindow
         DrawRailButtons();
     }
 
+    private int _indicatorIndex = -1;
+
+    // AppSelectionIndicator: move the background, never the hit targets.
+    // Reparse the line paths only at a size breakpoint or language change.
     private void DrawRailButtons()
     {
-        if(_railReady&&_activePage==_shelf)return;
-        foreach(var (page,label,icon) in Pages)
+        if(_railReady && _activePage==_shelf)return;
+        var pages=Pages;
+        int selected=-1;
+        for(int i=0;i<pages.Length;i++)
         {
+            var (page,label,icon)=pages[i];
             bool active=page==_shelf;
-            if(_railReady&&!active&&_activePage!=page)continue;
+            if(active)selected=i;
+            if(_railReady && !active && _activePage!=page)continue;
             var key=_nav[page];
-            key.Height=_pageHeight;
-            var surface=new Grid{Width=54,Height=_pageHeight};
-            var box=Tile(active?Tint:Chrome,InterfaceStyle.GroupRadius);
-            box.Width=46;box.Height=_pageHeight;
-            if(!active)box.Background=null;
-            var content=Rail(_compactRail?2:4,true);
-            content.VerticalAlignment=VerticalAlignment.Center;
             var tone=active?AccentBlue:BodyInk;
-            var ink=Mark(icon,_compactRail?18:21,tone);
-            ink.HorizontalAlignment=HorizontalAlignment.Center;
-            content.Children.Add(ink);
-            if(_showRailTitles)
+            if(!_railReady)
             {
-                var name=Copy(label,10.5,tone,active?(ushort)650:(ushort)500);
-                name.LineHeight=13;
-                name.HorizontalAlignment=HorizontalAlignment.Center;
-                content.Children.Add(name);
+                key.Height=_pageHeight;
+                var content=Rail(_compactRail?2:4,true);
+                var glyph=Mark(icon,_compactRail?18:21,tone,out var outline);
+                glyph.HorizontalAlignment=HorizontalAlignment.Center;
+                content.Children.Add(glyph);
+                TextBlock? caption=null;
+                if(_showRailTitles)
+                {
+                    caption=Copy(label,10.5,tone);
+                    caption.LineHeight=13;
+                    caption.HorizontalAlignment=HorizontalAlignment.Center;
+                    content.Children.Add(caption);
+                }
+                _pageFaces[page]=(outline,caption);
+                key.Content=content;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key,label);
+                ToolTipService.SetToolTip(key,label);
             }
-            box.Child=content;
-            surface.Children.Add(box);
-            if(active)
+            var face=_pageFaces[page];
+            if(face.Icon is { } ink)
             {
-                var line=Tile(AccentBlue,1.5);
-                line.Width=2.5;line.Height=17;
-                line.HorizontalAlignment=HorizontalAlignment.Left;
-                surface.Children.Add(line);
+                ink.Stroke=ForegroundInk(tone);
+                if(ink.Fill!=null)ink.Fill=ColorOf(tone,32);
             }
-            key.Content=surface;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key,label);
-            ToolTipService.SetToolTip(key,label);
+            if(face.Label is { } name)
+            {
+                name.Foreground=ForegroundInk(tone);
+                name.FontWeight=new Windows.UI.Text.FontWeight{Weight=InterfaceStyle.Weight(active?650:500)};
+            }
+            key.BorderBrush=active?null:ColorOf(Text,31);
         }
-        _activePage=_shelf;_railReady=true;
+        _pageIndicator.Height=_pageHeight;
+        _pageIndicator.Visibility=selected<0?Visibility.Collapsed:Visibility.Visible;
+        if(selected>=0)
+        {
+            bool animate=_railReady && _indicatorIndex>=0 && _pageIndicator.IsLoaded;
+            InterfaceMotion.Follow(_pageIndicator,selected*(_pageHeight+_pageList.Spacing),animate);
+        }
+        _indicatorIndex=selected;
+        _activePage=_shelf;
+        _railReady=true;
     }
 
     private void UpdateRail()
     {
+        int previous=_indicatorIndex;
+        var previousPage=_activePage;
         DrawRailButtons();
         _railBox.Background=ColorOf(_dark?Chrome:White);
         _saveKey.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
         _imports.Visibility = _shelf == Inspector.Library ? Visibility.Visible : Visibility.Collapsed;
         FitWorkspace();
         RefreshShelf();
+        if(previousPage!=_shelf && _shelf!=null && _bin.Visibility==Visibility.Visible)
+            InterfaceMotion.Page(_binBody,_indicatorIndex-previous);
     }
 
-    private void SwitchTab(Inspector tab)
+    private void SwitchTab(Inspector tab,bool fromRail=false)
     {
+        var previous=_tab;
         _hideRight = false;
         if (_root.ActualWidth < WorkspaceLayout.MinimumBoth && !Pages.Any(v => v.Page == tab)) _shelf = null;
         _framingClip = null;
@@ -303,7 +347,6 @@ internal sealed partial class EditorWindow
             PausePlayback();
             int selected = Edit.Find(_position);
             _session!.Select(selected);
-            HighlightSelection();
         }
         _tab = tab switch
         {
@@ -312,9 +355,16 @@ internal sealed partial class EditorWindow
             _ => tab
         };
         DrawInspector();
-        DrawTimeline();
+        if(!fromRail || !RefreshRailSelection(previous))DrawTimeline();
         DialogueUI(true);
         PaintCards(true);
+    }
+
+    private static void ClipPage(Grid host)
+    {
+        var bounds=new RectangleGeometry();
+        host.Clip=bounds;
+        host.SizeChanged+=(_,e)=>bounds.Rect=new Windows.Foundation.Rect(0,0,e.NewSize.Width,e.NewSize.Height);
     }
 
     private void FitWorkspace()

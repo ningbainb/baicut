@@ -37,8 +37,17 @@ internal sealed partial class TransparentBackdrop : SystemBackdrop
 internal sealed partial class RecorderWindow
 {
     private bool Dark => _settings.Dark;
-    private static SolidColorBrush Ink(uint rgb, byte alpha = 255) => new(
-        Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+    // Immutable colours only. Never retain preview images or user palettes.
+    [ThreadStatic] private static Dictionary<uint,SolidColorBrush>? _inks;
+    private static SolidColorBrush Ink(uint rgb, byte alpha = 255)
+    {
+        var cache = _inks ??= new();
+        uint key = ((uint)alpha << 24) | (rgb & 0xFFFFFF);
+        if (cache.TryGetValue(key, out var value)) return value;
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        if (cache.Count < 96) cache.Add(key,brush);
+        return brush;
+    }
     private SolidColorBrush Surface => Ink(Dark ? InterfaceStyle.DarkSheet : InterfaceStyle.Surface);
     private SolidColorBrush TextInk => Ink(Dark ? InterfaceStyle.DarkTitle : InterfaceStyle.Title);
     private SolidColorBrush Secondary => Ink(Dark ? InterfaceStyle.DarkSecondary : InterfaceStyle.Secondary);
@@ -50,7 +59,7 @@ internal sealed partial class RecorderWindow
     private SolidColorBrush Soft => Ink(Dark ? 0x27272Au : 0xF5F5F6u);
     private SolidColorBrush Hairline => Ink(Dark ? 0xFFFFFFu : 0x172036u, Dark ? (byte)42 : (byte)26);
     private SolidColorBrush Danger => Ink(Dark ? InterfaceStyle.DarkDanger : InterfaceStyle.Danger);
-    private static SolidColorBrush Empty => new(Colors.Transparent);
+    private static SolidColorBrush Empty => Ink(0xFFFFFF,0);
 
     private static T Place<T>(Canvas canvas, T element, double x, double y) where T : FrameworkElement
     {
@@ -98,24 +107,22 @@ internal sealed partial class RecorderWindow
     private Button Key(FrameworkElement child, double width, double height, string title, Action action,
         Brush? normal = null, Brush? hover = null, double radius = 10, bool hint = true)
     {
-        var rest = normal ?? Empty;
-        var hot = hover ?? Wash;
         var b = new Button
         {
             Style = (Style)Application.Current.Resources["BarButton"],
             Content = child,
             Width = width,
             Height = height,
-            Background = rest,
+            Background = normal ?? Empty,
+            BorderBrush = hover is SolidColorBrush { Color.A: 0 } ? Empty :
+                normal == Accent || normal == Danger ? Ink(0xFFFFFF, 50) :
+                hover == Wash || hover == null ? Ink(Dark ? InterfaceStyle.DarkTitle : InterfaceStyle.Title, 36) :
+                Ink(Dark ? InterfaceStyle.DarkTitle : InterfaceStyle.Title, 28),
             CornerRadius = new CornerRadius(radius)
         };
         AutomationProperties.SetName(b, title);
         if (hint) ToolTipService.SetToolTip(b, title);
-        b.PointerEntered += (_, _) => b.Background = hot;
-        b.PointerExited += (_, _) => b.Background = rest;
         b.Click += (_, _) => action();
-        // Keep text and glyphs on their original pixel grid. The button's
-        // background transition supplies feedback without a scale spring.
         return b;
     }
 
@@ -137,37 +144,6 @@ internal sealed partial class RecorderWindow
         story.Children.Add(glow);
         ring.Loaded += (_, _) => story.Begin();
         ring.Unloaded += (_, _) => story.Stop();
-    }
-
-    private static void FadeIn(UIElement element, int milliseconds, double travel = 0)
-    {
-        var story = new Storyboard();
-        var fade = new DoubleAnimation
-        {
-            From = 0.12,
-            To = 1,
-            Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        Storyboard.SetTarget(fade, element);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        story.Children.Add(fade);
-        if (travel != 0)
-        {
-            var motion = new TranslateTransform();
-            element.RenderTransform = motion;
-            var move = new DoubleAnimation
-            {
-                From = travel,
-                To = 0,
-                Duration = fade.Duration,
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            Storyboard.SetTarget(move, motion);
-            Storyboard.SetTargetProperty(move, "Y");
-            story.Children.Add(move);
-        }
-        story.Begin();
     }
 
     // All marks use a 20-unit drawing grid. The tint and outline are separate for disabled states.

@@ -62,7 +62,7 @@ internal sealed partial class RecorderWindow
             Place(pill, Box(stride, 28, 8, Surface), 0, 0);
             Place(card, pill, left + 2.5 + stride * selected, top + 2.5);
             if (_slidingSegment is { } slide && slide.Caption == caption && (uint)slide.From < labels.Length)
-                RecorderMotion.Slide(pill, (slide.From - selected) * stride);
+                InterfaceMotion.Slide(pill, (slide.From - selected) * stride);
         }
         for (int index = 0; index < labels.Length; index++)
         {
@@ -91,7 +91,7 @@ internal sealed partial class RecorderWindow
         Place(thumb, Box(17, 17, 8.5, Ink(0xFFFFFF)), 0, 0);
         Place(face, thumb, on ? 15 : 2, 2);
         if (_slidingToggle is { } slide && slide.Title == title && slide.From != on)
-            RecorderMotion.Slide(thumb, on ? -13 : 13);
+            InterfaceMotion.Slide(thumb, on ? -13 : 13);
         return Key(face, 38, 30, title + (on ? Ui(" 已开启") : Ui(" 已关闭")), () =>
         {
             _slidingToggle = (title, on);

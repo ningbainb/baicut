@@ -286,7 +286,8 @@ internal sealed partial class RecorderWindow
             UpdatePlay();
             _rate=ui.Label($"{Draft.Speed:0.##}×",12,ui.TextInk,600);
             var speed=ui.Key(_rate,46,30,Ui("滚动速度"),()=>{});
-            var menu=new MenuFlyout{Placement=Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom};
+            var menu=InterfaceMotion.Menu();
+            menu.Placement=Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom;
             foreach(double rate in PrompterDraft.Rates)
             {
                 var item=new ToggleMenuFlyoutItem{Text=$"{rate:0.##}×",IsChecked=Draft.Speed==rate};
@@ -385,7 +386,7 @@ internal sealed partial class RecorderWindow
             AppWindow.Show(false);
             Shape();
             if(_cardMode)UpdateCard(false);
-            if(_owner._motion)FadeIn(_page,180);
+            if(_owner._motion)InterfaceMotion.Cue(_page,180);
             return true;
         }
 

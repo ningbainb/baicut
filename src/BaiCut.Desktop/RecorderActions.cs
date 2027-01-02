@@ -141,7 +141,7 @@ internal sealed partial class RecorderWindow
             {
                 _seconds = seconds;
                 _clockText.Text = seconds.ToString();
-                if (_motion) FadeIn(_clockText, 175, 4);
+                if (_motion) InterfaceMotion.Cue(_clockText, 175, 4);
             }
         }
         if (_viewfinder!=null) RefreshPhoneView();

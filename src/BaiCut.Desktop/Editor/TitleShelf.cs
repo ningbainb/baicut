@@ -113,45 +113,37 @@ internal sealed partial class EditorWindow
             button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             button.Padding=new Thickness(0);
             Put(grid,button,number%2*2);
-            int hover=0;
-            Microsoft.UI.Dispatching.DispatcherQueueTimer? clock=null;
-            void Still(){++hover;clock?.Stop();clock=null;frame.Child=poster;}
-            button.PointerEntered+=async(_,_)=>
+            async void Preview()
             {
-                if(Playing)return;
-                int id=++hover;
+                int epoch=_hoverEpoch;
                 try
                 {
-                    await Task.Delay(90);if(_closed||id!=hover||!button.IsLoaded)return;
                     var design=owned is {} personal?(await Task.Run(()=>TitleLibrary.Read(personal))).Parts[0].Card.Art??art:art;
+                    if(!PreviewCurrent(epoch))return;
                     double aspect=design.Aspect>0?design.Aspect:16d/9;
                     double w=Math.Min(188,aspect*105),h=w/aspect;
                     var stage=new TitleStage(design,244);
                     await stage.LoadAsync(aspect);
-                    if(_closed||id!=hover||!button.IsLoaded)return;
+                    if(!PreviewCurrent(epoch))return;
                     var watch=Stopwatch.StartNew();
                     stage.Show(w,h,0,design.Seconds);
                     frame.Child=new Viewbox{Child=stage.Plane,Stretch=Stretch.Uniform,Margin=poster.Margin,IsHitTestVisible=false};
-                    clock?.Stop();
-                    var timer=clock=DispatcherQueue.CreateTimer();
-                    timer.Interval=TimeSpan.FromMilliseconds(33);
-                    timer.Tick+=(_,_)=>
-                    {
-                        if(id!=hover||!button.IsLoaded||_closed||Playing){timer.Stop();if(id==hover)Still();return;}
-                        stage.Show(w,h,watch.Elapsed.TotalSeconds%Math.Max(.4,design.Seconds),design.Seconds);
-                    };
-                    timer.Start();
+                    PlayHover(()=>stage.Show(w,h,watch.Elapsed.TotalSeconds%Math.Max(.4,design.Seconds),design.Seconds),33,true);
                 }
-                catch(Exception ex){ToolTipService.SetToolTip(button,ex.Message);}
-            };
-            button.PointerExited+=(_,_)=>Still();
-            button.Unloaded+=(_,_)=>{++hover;clock?.Stop();clock=null;};
+                catch(Exception ex){if(epoch==_hoverEpoch)ToolTipService.SetToolTip(button,ex.Message);}
+                finally{if(epoch==_hoverEpoch && frame.Child==poster)StopHover(button);}
+            }
+            void Restore(){if(frame.Child!=poster)frame.Child=poster;}
+            button.PointerEntered+=(_,_)=>BeginHover(button,Restore,Preview,90,false);
+            button.PointerExited+=(_,_)=>StopHover(button);
+            button.Unloaded+=(_,_)=>StopHover(button);
             button.CanDrag=true;button.DragStarting+=(_,e)=>
             {
+                StopHover(button);
                 _dragArt=book;_dragPersonal=owned;e.AllowedOperations=DataPackageOperation.Copy;e.Data.SetText(book.Name);
             };
             button.DropCompleted+=(_,_)=>{_dragArt=null;_dragPersonal=null;};
-            var actions=new MenuFlyout();
+            var actions=InterfaceMotion.Menu();
             void Option(string name,Action fn)
             {
                 var entry=new MenuFlyoutItem{Text=name};entry.Click+=(_,_)=>fn();actions.Items.Add(entry);

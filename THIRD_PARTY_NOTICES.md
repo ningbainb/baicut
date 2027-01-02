@@ -12,6 +12,8 @@ BaiCut 自有源码以根目录 LICENSE 中的 MIT 许可证发布。项目灵�
 
 ## 设计参考
 
+Alpha 38 参考 DogSC 0.4.5 的交互参数、单一选中指示器和弹出层进场方式，详见[动效对应文件](docs/upstream.md#alpha-38-交互动效)。保留 [DogSC MIT 原文](third_party/dogsc/LICENSE)。WinUI 控件状态、合成动画和 GDI 阴影管理为 Windows 端实现。
+
 Alpha 37 的音量、麦克风、键盘和相机图标按 DogSC 的 [AppLineIcon](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/DesignSystem/AppLineIcon.swift) 路径改写。工具栏和面板布局参考同一版本的[界面实现](docs/upstream.md#alpha-37-界面对照)，保留 [DogSC MIT 许可](third_party/dogsc/LICENSE)。
 
 Alpha 35 参考 [DogSC v0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的标题与贴图目录、模板交换、键盘提示时序、旋转和响度策略、预渲染与导出准备、Agent 工具定义及本地化。部分标题示例、控件文案和英文翻译按其 MIT 许可改写。保留 [DogSC MIT 原文](third_party/dogsc/LICENSE)。矢量图层、提示音合成、D3D11 预览和 Windows 设备适配由 BaiCut 实现。

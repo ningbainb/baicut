@@ -244,7 +244,7 @@ internal sealed partial class RecorderWindow
             player.Source=source;
             AppWindow.Show(false);
             LayoutBubble();
-            if(_owner._motion)FadeIn(_surface,180);
+            if(_owner._motion)InterfaceMotion.Cue(_surface,180);
             player.Play();
         }
 

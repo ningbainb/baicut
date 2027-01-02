@@ -129,7 +129,7 @@ internal sealed partial class EditorWindow
             };
             var settings=Put(_edit,Matrix([29,62,32,32,32,-1]),0,2);
             var menu=Put(settings,Tool("\uE713",Ui("提词设置"),()=>{},14,27));
-            var options=new MenuFlyout();
+            var options=InterfaceMotion.Menu();
             var warn=new ToggleMenuFlyoutItem{Text=Ui("偏离稿件时提示"),IsChecked=doc.WarnOffScript};
             warn.Click+=(_,_)=>_store.Change(_store.Draft with {WarnOffScript=warn.IsChecked});
             options.Items.Add(warn);
@@ -280,7 +280,7 @@ internal sealed partial class EditorWindow
                 if(line.Text!=next)
                 {
                     line.Text=next;
-                    if(!Editing && Showing && next.Length>0 && line.IsLoaded)RecorderMotion.Cue(line);
+                    if(!Editing && Showing && next.Length>0 && line.IsLoaded)InterfaceMotion.Cue(line);
                 }
             }
         }

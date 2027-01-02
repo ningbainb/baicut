@@ -31,6 +31,8 @@ internal sealed partial class RecorderWindow
         var tall = Box(1.6, 13, .8, Muted);
         var shortMark = Box(1.6, 9, .8, Muted);
         marks.IsHitTestVisible = false;
+        marks.OpacityTransition=(ScalarTransition)Application.Current.Resources["ContactTransition"];
+        tall.BackgroundTransition=shortMark.BackgroundTransition=(BrushTransition)Application.Current.Resources["FillTransition"];
         marks.Opacity = .72;
         marks.Children.Add(tall);
         marks.Children.Add(shortMark);
@@ -39,8 +41,8 @@ internal sealed partial class RecorderWindow
         {
             marks.Opacity = over ? 1 : .72;
             tall.Background = shortMark.Background = over ? Accent : Muted;
-            tall.Height = over ? 16 : 13;
-            shortMark.Height = over ? 12 : 9;
+            InterfaceMotion.Grip(tall,over);
+            InterfaceMotion.Grip(shortMark,over);
         }
         grip.PointerEntered += (_, _) => Hover(true);
         grip.PointerExited += (_, _) => Hover(false);
@@ -76,8 +78,9 @@ internal sealed partial class RecorderWindow
             : _launchingStudio ? Ui("正在打开准备窗口")
             : _phone ? Ui("选择手机画面") : _studioMode == 1 ? Ui("打开摄像头口播") : _studioMode == 2 ? Ui("选择视频采集设备") : _settings.Region ? Ui("选择区域并录制") : _settings.Screen ? Ui("选择屏幕并录制") : Ui("选择窗口并录制");
         var b = Key(backing, side + 6, side + 6, hint, stopping ? Stop : Pick, Empty, Empty);
-        b.PointerEntered += (_, _) => backing.Opacity = .88;
-        b.PointerExited += (_, _) => backing.Opacity = 1;
+        b.CornerRadius = backing.CornerRadius;
+        b.Padding = new Thickness(3);
+        b.BorderBrush = Ink(Dark ? InterfaceStyle.Inverse : InterfaceStyle.Surface, 48);
         return b;
     }
 
@@ -98,7 +101,7 @@ internal sealed partial class RecorderWindow
             args.Handled = true;
         };
         Place(bar, key, 8, 8);
-        if (_motion && _wheelDirection != 0) FadeIn(mode, 205, 12 * _wheelDirection);
+        if (_motion && _wheelDirection != 0) InterfaceMotion.Cue(mode, 205, 12 * _wheelDirection);
         Place(bar, Box(1, 20, .5, Hairline), 103, 18);
 
         void Input(int x,string glyph,string label,bool on,Action? change,InputSource? source=null)
@@ -153,8 +156,8 @@ internal sealed partial class RecorderWindow
             Input(126,"mic",Ui("设备声音"),_microphone,null,InputSource.Microphone);
             Place(bar,Key(Label(Ui("选择设备"),12.6,Secondary,550),86,38,Ui("视频采集设备"),Pick),150,9);
         }
-        Place(bar, Key(Icon("more", Secondary, 15), 44, 44, Ui("录制设置"), Settings,
-            _sheet is Sheet.Settings or Sheet.Files ? Wash : null), 236, 6);
+        _menuKey = Place(bar, Key(Icon("more", Secondary, 15), 44, 44, Ui("录制设置"), Settings,
+            MenuActive ? Wash : null), 236, 6);
         _brandAnchor = Place(bar, TakeKey(false, 38), 288, 6);
         Grip(bar, 334);
         bar.IsHitTestVisible=!_launchingStudio;
@@ -196,12 +199,15 @@ internal sealed partial class RecorderWindow
         else Render();
     }
 
+    private bool MenuActive => _sheet is Sheet.Settings or Sheet.Files or Sheet.Details or Sheet.RecordingInfo or Sheet.ConfirmTake;
+
     private void Settings()
     {
+        if(_sheet is Sheet.Settings or Sheet.Files){Dismiss();return;}
         LeaveRecorderGuide();
         if (Phase == RecorderPhase.Picking) _flow.Cancel();
         _toast = null;
-        _sheet = _sheet is Sheet.Settings or Sheet.Files ? Sheet.None : Sheet.Settings;
+        _sheet = Sheet.Settings;
         Render();
     }
 
@@ -274,12 +280,13 @@ internal sealed partial class RecorderWindow
             }
             Place(bar,Key(Icon("script",PromptOpen?Accent:Secondary,18),36,36,
                 PromptOpen?Ui("收起提词器"):Ui("打开提词器"),TogglePrompt,PromptOpen?Wash:null),128+extra,6);
-            Place(bar,Key(Icon("more",_camera?Accent:Secondary,15),32,36,Ui("更多录制操作"),()=>
+            _menuKey=Place(bar,Key(Icon("more",_camera?Accent:Secondary,15),32,36,Ui("更多录制操作"),()=>
             {
+                if(_sheet==Sheet.Details){Dismiss();return;}
                 _toast=null;
-                _sheet=_sheet==Sheet.Details?Sheet.None:Sheet.Details;
+                _sheet=Sheet.Details;
                 Render();
-            },_sheet is Sheet.Details or Sheet.RecordingInfo or Sheet.ConfirmTake?Wash:null),200+extra,6);
+            },MenuActive?Wash:null),200+extra,6);
         }
         Place(bar, Key(Icon(paused ? "play" : "pause", TextInk, 14),
             _compact ? 28 : 34, 32, (paused ? Ui("继续录制") : Ui("暂停录制")) + (_pauseHotKey != null ? $"  {_pauseHotKey}" : ""), Pause),

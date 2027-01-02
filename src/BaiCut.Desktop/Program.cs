@@ -16,6 +16,7 @@ internal static class Program
     internal static string? EditorCheck { get; private set; }
     internal static uint FixturePid { get; private set; }
     internal static bool SurfaceCheck { get; private set; }
+    internal static bool MotionCheck { get; private set; }
 #if BAICUT_DIAGNOSTICS
     internal static bool LivePortraitPreview {get;private set;}
     internal static bool LiveStudioPreview { get; private set; }
@@ -105,6 +106,9 @@ internal static class Program
             return 2;
 #endif
         }
+#if BAICUT_DIAGNOSTICS
+        MotionCheck = Inspect!=null && File.Exists(Path.Combine(Inspect,"motion.bench"));
+#endif
         using var single = new Mutex(true, Inspect == null && !Editing ? (BaiCut.Media.Windows.AppStorage.Portable ? @"Local\BaiCut.Desktop.Portable" : @"Local\BaiCut.Desktop.Main") : null, out bool first);
         if (!first && Inspect == null)
         {
@@ -181,6 +185,8 @@ public sealed partial class RecorderApp : Application
         try
         {
             Program.Trace("Launch");
+            InterfaceMotion.Initialize();
+            Program.Trace("Motion ready");
             UiText.Reload();
             if (Program.Editing)
             {

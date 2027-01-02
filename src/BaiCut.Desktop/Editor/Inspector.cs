@@ -200,6 +200,7 @@ internal sealed partial class EditorWindow
         _galleryDelay?.Stop();
         _galleryStop?.Cancel();
         if (_closed) return;
+        bool changingPage = _renderedTab != _tab && _inspector.Children.Count>0;
         double previous = _renderedTab == _tab && _inspector.Children.Count > 0 && _inspector.Children[0] is ScrollViewer old
             ? old.VerticalOffset : 0;
         _renderedTab = _tab;
@@ -216,6 +217,8 @@ internal sealed partial class EditorWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         _inspector.Children.Add(scroll);
+        if(changingPage && _inspector.Visibility==Visibility.Visible)
+            InterfaceMotion.Page(scroll, _tab==Inspector.Canvas ? -1 : 1);
         if (previous > 1) scroll.Loaded += (_, _) => scroll.ChangeView(null, previous, null, true);
         InspectorHeader(column);
         if (_session == null)

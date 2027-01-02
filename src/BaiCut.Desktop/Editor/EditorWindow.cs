@@ -43,7 +43,8 @@ internal sealed partial class EditorWindow : Window
     private string _name = Ui("新建剪辑"), _folder = RecorderSettings.DefaultFolder();
     private string? _project;
     private bool _closed, _loading, _dialog, _allowClose;
-    private int _noticeId;
+    private DispatcherQueueTimer? _noticeTimer;
+    private bool _leavingNotice;
     private long _position;
     private Inspector _tab = Inspector.Canvas;
     private Button _undoKey = null!, _redoKey = null!, _exportKey = null!, _saveKey = null!;
@@ -235,6 +236,8 @@ internal sealed partial class EditorWindow : Window
             CloseCatalog();
             ClearRecovery();
             _clock.Stop();
+            _noticeTimer?.Stop();
+            StopHover();
             _activityTimer?.Stop();
             _exportCancel?.Cancel();
             _thumbCancel.Cancel();
@@ -335,15 +338,37 @@ internal sealed partial class EditorWindow : Window
         PositionUI();
     }
 
-    private async void Notify(string text)
+    private void Notify(string text)
     {
         if (_closed || string.IsNullOrEmpty(text)) return;
         if (_studioOnly) { _studioNotice=text; return; }
-        int id = ++_noticeId;
+        if(_noticeTimer==null)
+        {
+            _noticeTimer=DispatcherQueue.CreateTimer();
+            _noticeTimer.IsRepeating=false;
+            _noticeTimer.Tick+=(_,_)=>{
+                if(_closed)return;
+                if(_leavingNotice || !InterfaceMotion.Allowed)
+                {
+                    _toastBox.Visibility=Visibility.Collapsed;
+                    _leavingNotice=false;
+                    return;
+                }
+                _leavingNotice=true;
+                InterfaceMotion.Leave(_toastBox);
+                _noticeTimer.Interval=TimeSpan.FromMilliseconds(InterfaceMotion.LeaveMilliseconds);
+                _noticeTimer.Start();
+            };
+        }
+        _noticeTimer.Stop();
+        bool entering=_toastBox.Visibility!=Visibility.Visible || _leavingNotice;
+        _leavingNotice=false;
         _toastText.Text = text;
+        _toastBox.Opacity = 1;
         _toastBox.Visibility = Visibility.Visible;
-        await Task.Delay(2600);
-        if (!_closed && id == _noticeId) _toastBox.Visibility = Visibility.Collapsed;
+        if(entering)InterfaceMotion.Cue(_toastBox,146,4);
+        _noticeTimer.Interval=TimeSpan.FromMilliseconds(2600);
+        _noticeTimer.Start();
     }
 
     private static readonly Dictionary<string, WinKey> DefaultKeys = new()

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
 
@@ -82,16 +81,16 @@ internal sealed class PanelShadow : IDisposable
             if (dib == 0 || address == 0) return false;
             old = SelectObject(dc, dib);
             if (old == 0) return false;
-            int count = width * height;
-            int[] pixels = ArrayPool<int>.Shared.Rent(count);
-            try
+            // A top-down 32-bpp DIB has an integral pixel stride and no row
+            // padding. The area was bounded before allocation. Do not borrow
+            // a second, full-sized managed array for each island size.
+            unsafe
             {
-                Array.Clear(pixels, 0, count);
+                var pixels = new Span<int>((void*)address, checked(width * height));
+                pixels.Clear();
                 Shade(shape.Bar, shape, pixels);
                 if (shape.Card is { } card) Shade(card, shape, pixels);
-                Marshal.Copy(pixels, 0, address, count);
             }
-            finally { ArrayPool<int>.Shared.Return(pixels); }
             var blend = new Blend { Alpha = 255, Format = 1 };
             return UpdateLayeredWindow(_handle, 0, new PointInt32(window.X, window.Y),
                 new SizeInt32(width, height), dc, new PointInt32(), 0, blend, 2);
@@ -104,7 +103,7 @@ internal sealed class PanelShadow : IDisposable
         }
     }
 
-    private static void Shade(PanelFace face, PanelShape shape, int[] pixels)
+    private static void Shade(PanelFace face, PanelShape shape, Span<int> pixels)
     {
         int width = shape.Width, blur = Math.Max(1, shape.Blur);
         int radius = face.Radius, shift = (int)Math.Round(blur * 4d / 15);

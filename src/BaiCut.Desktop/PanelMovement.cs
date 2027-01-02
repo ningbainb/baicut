@@ -86,6 +86,8 @@ internal sealed partial class RecorderWindow
         var grip = _dragOwner;
         _dragOwner = null;
         grip?.ReleasePointerCaptures();
+        if(!_closing && _retiringCard is { } pending)
+            DispatcherQueue.TryEnqueue(()=>{if(!_dragging && ReferenceEquals(_retiringCard,pending))Render(false);});
         if (_closing || !_dragMoved || _bar == null) return;
         _dragMoved = false;
         var pos = AppWindow.Position;

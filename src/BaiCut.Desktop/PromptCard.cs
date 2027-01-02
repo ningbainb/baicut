@@ -146,7 +146,7 @@ internal sealed partial class RecorderWindow
                     },fill,selected?fill:ui.Wash,6));
             }
             var settings=ui.Key(ui.Icon("memo-settings",ui.Secondary,16),26,26,Ui("提词设置"),()=>{});
-            var menu=new MenuFlyout();
+            var menu=InterfaceMotion.Menu();
             var warn=new ToggleMenuFlyoutItem{Text=Ui("偏离稿件时提示"),IsChecked=Draft.WarnOffScript};
             warn.Click+=(_,_)=>_store.Change(Draft with{WarnOffScript=warn.IsChecked});
             menu.Items.Add(warn);
@@ -201,7 +201,7 @@ internal sealed partial class RecorderWindow
                 UpdateCard(false);
                 FitPage();
                 SyncSpeech();
-                if(_owner._motion)RecorderMotion.Cue(_card);
+                if(_owner._motion)InterfaceMotion.Cue(_card);
             }
             catch(Exception){_owner.Toast(Ui("讲稿暂时无法分行，请检查文字。"));}
         }
@@ -322,7 +322,7 @@ internal sealed partial class RecorderWindow
                 string text=_script.TextAt(first+n);
                 if (row.Text==text) continue;
                 row.Text=text;
-                if(animate && text.Length>0 && row.IsLoaded && _owner._motion)RecorderMotion.Cue(row);
+                if(animate && text.Length>0 && row.IsLoaded && _owner._motion)InterfaceMotion.Cue(row);
             }
             bool notice=_notice.Visibility==Visibility.Visible;
             _notice.Text=Draft.WarnOffScript && _script.OffScript ? Ui("未对上稿，可从附近一句接着读") : "";

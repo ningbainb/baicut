@@ -69,6 +69,14 @@ internal sealed partial class EditorWindow
         // explicitly, including when the app differs from Windows.
         dialog.RequestedTheme = _root.RequestedTheme;
         dialog.FontFamily = InterfaceStyle.TextFace;
+        // ContentDialog owns the dimmer and focus. Reveal only its fields.
+        if(dialog.Content is FrameworkElement body)body.Loaded+=RevealFields;
+        static void RevealFields(object sender,RoutedEventArgs args)
+        {
+            var page=(FrameworkElement)sender;
+            page.Loaded-=RevealFields;
+            InterfaceMotion.Page(page);
+        }
 #if BAICUT_DIAGNOSTICS
         _checkedSheet = dialog;
         try { return await dialog.ShowAsync(); }
@@ -150,8 +158,14 @@ internal sealed partial class EditorWindow
     private static Button ActionKey(UIElement face, string hint, Action run, double width = 32, double height = 32,
         uint? fill = null, double radius = InterfaceStyle.RowRadius)
     {
-        var rest = fill.HasValue ? ColorOf(fill.Value) : ColorOf(Chrome, 0);
-        var over = ColorOf(fill is AccentBlue or Blue ? 0x124FADu : fill is Text or 0x181C25 ? 0x343B49u : 0xE9EDF4u);
+        // The template owns contact feedback. The base fill always belongs
+        // to the command (including state changes while the pointer is over it).
+        var wash = fill switch
+        {
+            AccentBlue or Blue => ColorOf(0x000000, 44),
+            Text or 0x181C25 => ColorOf(White, 45),
+            _ => ColorOf(Text, 31)
+        };
         var key = new Button
         {
             Style = (Style)Application.Current.Resources["BarButton"],
@@ -159,19 +173,11 @@ internal sealed partial class EditorWindow
             Height = height,
             Width = width <= 0 ? double.NaN : width,
             CornerRadius = new CornerRadius(radius),
-            Background = rest,
+            Background = fill.HasValue ? ColorOf(fill.Value) : ColorOf(Chrome, 0),
+            BorderBrush = wash,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = width <= 0 ? HorizontalAlignment.Stretch : HorizontalAlignment.Center
         };
-        key.PointerEntered += (_, _) =>
-        {
-            if(ReferenceEquals(key.Background,over))return;
-            // A toggle or range command can be restyled after construction.
-            // Restore its latest state, including a change made while hovered.
-            if(key.Background is SolidColorBrush before)rest=before;
-            key.Background=over;
-        };
-        key.PointerExited += (_, _) => {if(ReferenceEquals(key.Background,over))key.Background=rest;};
         key.Click += (_, _) => run();
         if (hint != "")
         {
@@ -230,12 +236,19 @@ internal sealed partial class EditorWindow
 
     private void Menu(Button anchor, IEnumerable<(string Label, Action Action)> options)
     {
-        var flyout = new MenuFlyout();
+        var flyout = InterfaceMotion.Menu();
         foreach (var (label, action) in options)
         {
             var item = new MenuFlyoutItem { Text = label };
             item.Click += (_, _) => { flyout.Hide(); action(); };
             flyout.Items.Add(item);
+        }
+        var idle=anchor.Background;
+        if(idle is SolidColorBrush { Color.A:0 } || ReferenceEquals(idle,ColorOf(Well)) || ReferenceEquals(idle,ColorOf(Chrome)))
+        {
+            var open=ColorOf(Text,26);
+            flyout.Opened+=(_,_)=>{if(ReferenceEquals(anchor.Background,idle))anchor.Background=open;};
+            flyout.Closed+=(_,_)=>{if(ReferenceEquals(anchor.Background,open))anchor.Background=idle;};
         }
         flyout.ShowAt(anchor);
     }

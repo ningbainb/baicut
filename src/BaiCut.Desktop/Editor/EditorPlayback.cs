@@ -140,7 +140,7 @@ internal sealed partial class EditorWindow
         _canvas.RightTapped += (_, e) =>
         {
             if (!Ready || _dialog) return;
-            var flyout = new MenuFlyout();
+            var flyout = InterfaceMotion.Menu();
             void Item(string label, Action run)
             {
                 var mi = new MenuFlyoutItem { Text = label };
@@ -744,6 +744,7 @@ internal sealed partial class EditorWindow
 
     private void Play()
     {
+        StopHover();
         YieldBackgroundRender();
         if(_awaitingUhd && _session!=null){ _bypassProxyWait=true; _=RebuildPreview(true);return; }
         if(!_opening && _session!=null && _bakedCanvas && _quality==2160 && _playbackPixels!=_previewPixels &&

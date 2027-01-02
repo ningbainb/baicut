@@ -323,24 +323,62 @@ internal sealed partial class EditorWindow
         Setting(Ui("字号"), 2, 10, look.FontPercent, 4, v => Set(look with { FontPercent = v }));
         Setting(Ui("底框"), 0, 100, look.BoxOpacity, 81, v => Set(look with { BoxOpacity = v }));
         Setting(Ui("距底部"), 0, 75, look.Bottom, 8, v => Set(look with { Bottom = v }));
-        var motion = Matrix([-1, -1, -1, -1, -1]); motion.Padding = new Thickness(2); motion.CornerRadius = new CornerRadius(8); motion.Background = ColorOf(Well);
+        var motion = Matrix([-1,-1,-1,-1,-1]);
+        motion.Padding=new Thickness(2);
+        motion.CornerRadius=new CornerRadius(8);
+        motion.Background=ColorOf(Well);
         var names = new[] { Ui("无"), Ui("淡入"), Ui("上浮"), Ui("弹出"), Ui("打字") };
+        var pill=Put(motion,Tile(Raised,6));
+        pill.IsHitTestVisible=false;
+        pill.HorizontalAlignment=HorizontalAlignment.Left;
+        Grid.SetColumnSpan(pill,names.Length);
+        var options=new TextBlock[names.Length];
+        void Position(bool animate)
+        {
+            int selected=(int)look.Motion;
+            double x=0;
+            for(int i=0;i<names.Length;i++)
+            {
+                options[i].Foreground=ColorOf(i==selected?Text:Sub);
+                if(i<selected)x+=motion.ColumnDefinitions[i].ActualWidth;
+            }
+            if((uint)selected>=(uint)names.Length){pill.Width=0;return;}
+            pill.Width=motion.ColumnDefinitions[selected].ActualWidth;
+            InterfaceMotion.Follow(pill,x,animate,horizontal:true);
+        }
         for (int i = 0; i < names.Length; i++)
         {
-            int n = i; bool active = (int)look.Motion == n;
-            Put(motion, ActionKey(Copy(names[n], 11, active ? Text : Sub, 560), names[n], () =>
+            int n=i;
+            options[i]=Copy(names[i],11,(int)look.Motion==i ? Text : Sub,560);
+            Put(motion,ActionKey(options[i],names[i],()=>
             {
-                Set(look with { Motion = (SubtitleMotion)n }, true);
-                if (CurrentCue is { } line) { Seek(line.Start); Play(); }
-            }, 0, 20, active ? Raised : Well, 6), i);
+                if(!Ready||_cueLocked)return;
+                if((int)look.Motion!=n)
+                {
+                    Set(look with { Motion=(SubtitleMotion)n });
+                    Position(true);
+                }
+                if(CurrentCue is { } line){Seek(line.Start);Play();}
+            },0,20,radius:6),i);
         }
+        motion.SizeChanged+=(_,_)=>Position(false);
         panel.Children.Add(motion);
-        var toggle = Matrix([-1, 32]);
-        Put(toggle, Copy(Ui("显示第二语言"), 11.5, Sub, 560));
-        var knob = Tile(White, 7); knob.Width = knob.Height = 12; knob.Margin = new Thickness(2);
-        knob.HorizontalAlignment = look.ShowSecondary ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        var rail = Tile(look.ShowSecondary ? Blue : 0xB0B5BEu, 9); rail.Width = 29; rail.Height = 16; rail.Child = knob;
-        Put(toggle, ActionKey(rail, Ui("显示第二语言"), () => Set(look with { ShowSecondary = !look.ShowSecondary }, true), 32, 21), 1);
+        var toggle = Matrix([-1,32]);
+        Put(toggle,Copy(Ui("显示第二语言"),11.5,Sub,560));
+        var knob=Tile(White,7);
+        knob.Width=knob.Height=12;knob.Margin=new Thickness(2);
+        knob.HorizontalAlignment=HorizontalAlignment.Left;
+        var rail=Tile(look.ShowSecondary?Blue:0xB0B5BEu,9);
+        rail.Width=29;rail.Height=16;rail.Child=knob;
+        rail.BackgroundTransition=(BrushTransition)Application.Current.Resources["FillTransition"];
+        InterfaceMotion.Follow(knob,look.ShowSecondary?13:0,false,horizontal:true);
+        Put(toggle,ActionKey(rail,Ui("显示第二语言"),()=>
+        {
+            if(!Ready||_cueLocked)return;
+            Set(look with {ShowSecondary=!look.ShowSecondary});
+            rail.Background=ColorOf(look.ShowSecondary?Blue:0xB0B5BEu);
+            InterfaceMotion.Follow(knob,look.ShowSecondary?13:0,true,horizontal:true);
+        },32,21),1);
         panel.Children.Add(toggle);
     }
 }

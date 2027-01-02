@@ -80,8 +80,10 @@ internal sealed partial class EditorWindow
         }
 
         await Task.Delay(80);
+        Program.Trace("Layout: opening catalog");
         await Resize(1170,765);
         OpenCatalog(new ProjectIndex());
+        Program.Trace("Layout: catalog attached");
         await Snap("01-library");
         CloseCatalog();
         await ImportMany([Path.Combine(folder,"sample.mp4")]);
