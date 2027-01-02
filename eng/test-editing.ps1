@@ -141,7 +141,7 @@ try {
         return
     }
     if($Scenario -eq 'Library'){
-        foreach($name in 'library.png','traces.png'){
+        foreach($name in 'library.png','traces.png','sidebar-zh.png','sidebar-en.png'){
             if(!(Test-Path -LiteralPath (Join-Path $folder $name))){throw "Missing $name"}
         }
         return

@@ -1,6 +1,7 @@
 #if BAICUT_DIAGNOSTICS
 using BaiCut.Core;
 using BaiCut.Media.Windows;
+using Microsoft.UI.Xaml.Controls;
 using System.Text.Json;
 using Windows.Storage;
 
@@ -59,6 +60,13 @@ internal sealed partial class EditorWindow
             throw new InvalidOperationException(message);
         }
 
+        OpenCatalog(new ProjectIndex());
+        await CheckCatalogRail(folder,"zh");
+        SwitchLanguage();
+        await CheckCatalogRail(folder,"en");
+        SwitchLanguage();
+        CloseCatalog();
+
         string[] titles=["屏幕 3D · 空间运镜","讲解视频 · 字幕校对","六种镜头质感","动效与标题","光标跟随"];
         var samples=Enumerable.Range(0,5).Select(i=>Path.Combine(folder,$"input-{i}.mp4")).ToArray();
         await CheckPhoneCopies(folder,samples[0]);
@@ -106,6 +114,33 @@ internal sealed partial class EditorWindow
         Seek(45000);
         await Until(()=>_seekPresenter?.Presented>=2,"Exact first source");
         Program.Trace("Catalog projects, two-source hover, playhead restoration and exact returns passed.");
+    }
+
+    private async Task CheckCatalogRail(string folder,string language)
+    {
+        var rail=_catalogRail ?? throw new InvalidOperationException("No project sidebar");
+        rail.UpdateLayout();
+        var side=_catalogWindow!.Children.OfType<ScrollViewer>().Single(s=>ReferenceEquals(s.Content,rail));
+        await Inspection.SaveAsync(side,folder,"sidebar-"+language);
+        await Inspection.SaveAsync(side,folder,"sidebar-"+language+"-1x",(int)side.ActualWidth);
+        await Inspection.SaveAsync(side,folder,"sidebar-"+language+"-1.5x",(int)(1.5*side.ActualWidth));
+        var rows=rail.Children.OfType<Button>().ToArray();
+        if(rows.Length<11)throw new InvalidOperationException("Missing library commands");
+        double? iconX=null,textX=null;
+        foreach(var row in rows)
+        {
+            var face=(Panel)row.Content;
+            var icon=face.Children.OfType<FontIcon>().Single();
+            var label=face.Children.OfType<TextBlock>().Single();
+            double center=icon.TransformToVisual(rail).TransformPoint(new(icon.ActualWidth/2,0)).X;
+            double start=label.TransformToVisual(rail).TransformPoint(new(0,0)).X;
+            iconX??=center;textX??=start;
+            if(Math.Abs(center-iconX.Value)>.6 || Math.Abs(start-textX.Value)>.6 ||
+               label.IsTextTrimmed || label.ActualWidth==0 || Math.Abs(row.ActualWidth-rail.ActualWidth)>.6 ||
+               Math.Abs(row.ActualHeight-rows[0].ActualHeight)>.6)
+                throw new InvalidOperationException($"Sidebar {label.Text} at {center:F1}/{start:F1}, expected {iconX:F1}/{textX:F1}, trimmed={label.IsTextTrimmed}");
+        }
+        Program.Trace($"Sidebar {language}: {rows.Length} rows aligned at {iconX:F1}/{textX:F1}");
     }
 }
 #endif

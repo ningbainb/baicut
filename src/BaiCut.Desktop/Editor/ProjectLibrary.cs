@@ -140,17 +140,20 @@ internal sealed partial class EditorWindow
     {
         if (_catalogRail==null)return;
         _catalogRail.Children.Clear();
-        void Side(LibraryPage page,string text,string glyph)
+        void Link(string text,string glyph,Action run,string? hint=null,bool highlighted=false)
         {
-            bool on=_libraryPage==page;
-            var content=Rail(11);
-            content.Margin=new Thickness(11,0,0,0);
-            content.Children.Add(Symbol(glyph,16,on ? Blue:Sub));
-            content.Children.Add(Copy(text,13.5,on ? Blue:Text,570));
-            var key=ActionKey(content,text,()=>Visit(page),0,36,on ? Tint:null,9);
-            key.HorizontalContentAlignment=HorizontalAlignment.Left;
+            // A fixed icon column keeps short commands and translated labels on the same guides.
+            var content=Matrix([18,-1]);
+            content.Margin=new Thickness(10,0,5,0);
+            content.ColumnSpacing=10;
+            Put(content,Symbol(glyph,16,highlighted ? Blue:Sub)).HorizontalAlignment=HorizontalAlignment.Center;
+            Put(content,Copy(text,13.5,highlighted ? Blue:Text,570),1);
+            var key=ActionKey(content,hint??text,run,0,36,highlighted ? Tint:null,9);
+            key.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             _catalogRail.Children.Add(key);
         }
+        void Side(LibraryPage page,string text,string glyph)=>
+            Link(text,glyph,()=>Visit(page),highlighted:_libraryPage==page);
         Side(LibraryPage.Home,Ui("项目库"),"\uE80F");
         Side(LibraryPage.All,Ui("全部项目"),"\uECA5");
         Side(LibraryPage.Recent,Ui("最近打开"),"\uE81C");
@@ -163,16 +166,17 @@ internal sealed partial class EditorWindow
         foreach(var group in _catalog.Groups) _catalogRail.Children.Add(GroupButton(group,true));
         var foot=Line(); foot.Margin=new Thickness(5,12,5,8);
         _catalogRail.Children.Add(foot);
-        _catalogRail.Children.Add(Word(LanguageLabel,"English / 简体中文",SwitchLanguage,0,"\uE774",height:34));
-        _catalogRail.Children.Add(Word(AppUpdates.Available ? Ui("发现新版本") : Ui("检查更新"),
-            Ui("检查 BaiCut 更新"), OpenUpdates, 0, "\uE895", height: 34, fill: AppUpdates.Available ? Tint : null));
-        _catalogRail.Children.Add(Word(Ui("问题反馈"),Ui("反馈问题与查看处理进度"),OpenFeedback,0,"\uE939",height:34));
-        _catalogRail.Children.Add(Word(Ui("使用帮助"), Ui("使用帮助  F1"), ShowEditorHelp, 0, "\uE897", height: 34));
-        _catalogRail.Children.Add(Word(Ui("开始录制"),Ui("打开录制条"),StartRecorder,0,"\uE7C8",height:34));
-        _catalogRail.Children.Add(Word(Ui("导入手机视频"),Ui("复制所选视频，拔线后继续剪辑"),()=>_=NewCatalogProject(true),0,"\uE8EA",height:34));
-        _catalogRail.Children.Add(Word(Ui("导入 Mac 工程"),Ui("从 DogSC 工程生成可编辑副本"),()=>_=PickDogProject(),0,"\uE896",height:34));
+        Link(LanguageLabel,"\uE774",SwitchLanguage,"English / 简体中文");
+        bool update=AppUpdates.Available;
+        Link(update ? Ui("发现新版本") : Ui("检查更新"),"\uE895",OpenUpdates,Ui("检查 BaiCut 更新"),update);
+        Link(Ui("问题反馈"),"\uE939",OpenFeedback,Ui("反馈问题与查看处理进度"));
+        Link(Ui("使用帮助"),"\uE897",ShowEditorHelp,Ui("使用帮助  F1"));
+        Link(Ui("开始录制"),"\uE7C8",StartRecorder,Ui("打开录制条"));
+        Link(Ui("导入手机视频"),"\uE8EA",()=>_=NewCatalogProject(true),Ui("复制所选视频，拔线后继续剪辑"));
+        Link(Ui("导入 Mac 工程"),"\uE896",()=>_=PickDogProject(),Ui("从 DogSC 工程生成可编辑副本"));
         foreach(var backup in InterruptedEdits())
-            _catalogRail.Children.Add(Word(Ui("恢复  ")+backup.LastWriteTime.ToString("MM/dd HH:mm"),Ui("另存未保存的剪辑"),()=>_=ImportMany([backup.FullName],false),0,"\uE777",fill:Tint));
+            Link(Ui("恢复  ")+backup.LastWriteTime.ToString("MM/dd HH:mm"),"\uE777",
+                ()=>_=ImportMany([backup.FullName],false),Ui("另存未保存的剪辑"),highlighted:true);
         DrawCatalog();
     }
 
