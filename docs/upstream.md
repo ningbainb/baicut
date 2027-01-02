@@ -1,5 +1,14 @@
 # DogSC 迁移评估
 
+## Alpha 39 时间线交互
+
+参照 DogSC 0.4.5，提交 `648c2d704bb6df415c0b659544695da46e3e5189`，沿用 [MIT 许可](../third_party/dogsc/LICENSE)。
+
+- [EditorTimelineLayout](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineLayout.swift)、[EditorTimelineInteraction](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineInteraction.swift)、[EditorTimelineZoomTransport](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineZoomTransport.swift) 决定缩放范围、对数滑块、输入合并、滚轮方向和可见时间锚点。
+- [EditorTimelineOverview](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineOverview.swift) 对应全览条的最小手柄宽度、两端调整、点击框外平移、Option 定位及双击复位。Windows 用 Alt 对应 Option。
+- [EditorTimelineMagneticSnap](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelineMagneticSnap.swift)、[EditorTimelinePrimaryEditing](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/EditorTimelinePrimaryEditing.swift) 与 [TimelineInteractionMotion](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/TimelineInteractionMotion.swift) 对应吸附进入和释放、拖动抬起与邻片让位。
+- [TimelineScaleProjection](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/TimelineScaleProjection.swift) 与 [NativeEditorTimelineScrollView](https://github.com/laogou717/dogsc/blob/648c2d704bb6df415c0b659544695da46e3e5189/Sources/DogSCApp/Editor/Timeline/NativeEditorTimelineScrollView.swift) 对应连续导航时的可见区绘制和播放头定位。Windows 用 WinUI 的 Rendering 合并输入、复用小位图。主轨上方支持换序，下方保留原有拖动预览。连续播放到可见区约 80% 后滚动跟随，显式跳转尽量居中。
+
 ## Alpha 38 交互动效
 
 沿用 [DogSC 0.4.5](https://github.com/laogou717/dogsc/tree/648c2d704bb6df415c0b659544695da46e3e5189) 的界面行为和 [MIT 许可](../third_party/dogsc/LICENSE)。

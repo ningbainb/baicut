@@ -12,9 +12,30 @@ public sealed class TimelineMagnet
     private long _heldOffset;
     public long? Target {get;private set;}
 
-    public TimelineMagnet(IEnumerable<long> targets,long? initial,long length=0)
+    // Only the sorted coordinates can be shared by scrubs. Suppressed
+    // endpoints and hysteresis belong to the new gesture, never the index.
+    public sealed class Index
     {
-        _points=targets.Distinct().Order().ToArray();
+        internal readonly long[] Points;
+        public Index(IEnumerable<long> targets)
+        {
+            var sorted=targets.ToArray();
+            Array.Sort(sorted);
+            int end=0;
+            for(int i=0;i<sorted.Length;i++)
+                if(end==0 || sorted[i]!=sorted[end-1])sorted[end++]=sorted[i];
+            if(end!=sorted.Length)Array.Resize(ref sorted,end);
+            Points=sorted;
+        }
+        public TimelineMagnet Begin(long? initial=null,long length=0)=>new(this,initial,length);
+    }
+
+    public TimelineMagnet(IEnumerable<long> targets,long? initial,long length=0)
+        :this(new Index(targets),initial,length) { }
+
+    private TimelineMagnet(Index index,long? initial,long length)
+    {
+        _points=index.Points;
         _initial=initial;
         _tail=Math.Max(0,length);
         if (initial is not {} origin)return;

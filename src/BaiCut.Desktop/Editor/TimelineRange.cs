@@ -114,8 +114,9 @@ internal sealed partial class EditorWindow
     {
         if(WorkRange is {} span)
         {
-            double x=X(span.Start),width=X(span.End)-x;
-            Pin(_timeline,new Border {Height=26,Width=Math.Max(1,width),Background=ColorOf(Blue,22),
+            double x=Math.Max(_lastViewport-350,X(span.Start));
+            double width=Math.Min(_lastViewport+_scroll.ActualWidth+350,X(span.End))-x;
+            if(width>0)Pin(_timeline,new Border {Height=26,Width=Math.Max(1,width),Background=ColorOf(Blue,22),
                 BorderBrush=ColorOf(Blue,192),BorderThickness=new Thickness(0,0,0,2),IsHitTestVisible=false},x,2);
         }
         void Edge(long tick,bool left)

@@ -18,7 +18,7 @@ internal sealed partial class EditorWindow
     private readonly TranslateTransform _labelShift = new();
     private const int LaneHeaderWidth=94;
     private readonly Canvas _laneLabels = new();
-    private readonly Grid _mapBar = new();
+    private readonly OverviewTrack _mapBar = new();
     private readonly Border _mapViewport = new()
     {
         BorderBrush = ColorOf(Sub),
@@ -99,14 +99,15 @@ internal sealed partial class EditorWindow
         _snapKey = Glyph("magnet", UiF($"时间线吸附  {KeyLabel(KeyFor("magnet"))}"), ToggleMagnet, 15, 25);
         _visibilityKey = Glyph("eye", Ui("显示或隐藏叠加轨标记"), () => { ClearGroup(); _attachLanes = !_attachLanes; Modes(); DrawTimeline(); }, 16, 25);
         right.Children.Add(_snapKey); right.Children.Add(_visibilityKey); right.Children.Add(Divider());
-        right.Children.Add(Glyph("fit", Ui("显示完整时间线"), () => _zoom.Value = 1, 14, 23, Sub));
-        right.Children.Add(Glyph("minus", Ui("缩小时间线"), () => _zoom.Value = Math.Max(1, _zoom.Value - 1), 13, 20, Sub));
+        right.Children.Add(Glyph("fit", Ui("显示完整时间线"), () => QueueZoom(1), 14, 23, Sub));
+        right.Children.Add(Glyph("minus", Ui("缩小时间线"), () => ZoomBy(1/1.5), 13, 20, Sub));
         _zoom.Foreground = ColorOf(Blue); _zoom.Width = 83;
-        var redraw = DispatcherQueue.CreateTimer(); redraw.Interval = TimeSpan.FromMilliseconds(32); redraw.IsRepeating = false;
-        redraw.Tick += (_, _) => { DrawTimeline(); FollowCursor(true); };
-        _zoom.ValueChanged += (_, _) => { if (!redraw.IsRunning) redraw.Start(); };
+        _zoom.ValueChanged+=(_,e)=>{if(!_writingZoom)QueueZoom(TimelineViewport.FromSlider(e.NewValue));};
+        _zoom.DoubleTapped+=(_,e)=>{QueueZoom(1);e.Handled=true;};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_zoom,Ui("时间线缩放"));
+        ToolTipService.SetToolTip(_zoom,Ui("时间线缩放 · 双击显示全部"));
         right.Children.Add(TrackControl(_zoom));
-        right.Children.Add(Glyph("plus", Ui("放大时间线"), () => _zoom.Value = Math.Min(_zoom.Maximum, _zoom.Value + 1), 13, 20, Sub));
+        right.Children.Add(Glyph("plus", Ui("放大时间线"), () => ZoomBy(1.5), 13, 20, Sub));
         right.Children.Add(Glyph("\uE765", Ui("键盘快捷键"), () => _ = Help(), 14, 23, Sub));
         Modes();
         var separator = Put(panel, Line(), 0, 1); Grid.SetColumnSpan(separator, 2);
@@ -150,7 +151,7 @@ internal sealed partial class EditorWindow
             rail.Children.Clear(); rail.Background = ColorOf(Well); rail.CornerRadius = new CornerRadius(8); rail.Padding = new Thickness(2);
         }
         var icons = new[] { "pointer", "\uE8C6", "hand", "marquee" };
-        var tips = new[] { UiF($"选择与裁剪  {KeyLabel(KeyFor("select"))}"), UiF($"切割工具  {KeyLabel(KeyFor("blade"))}"), UiF($"抓手平移时间线  {KeyLabel(KeyFor("hand"))}"), UiF($"跨轨框选与整组移动  {KeyLabel(KeyFor("marquee"))}") };
+        var tips = new[] { UiF($"选择与裁剪  {KeyLabel(KeyFor("select"))}")+"\n"+Ui("拖片段上方换序，拖下方或标尺定位"), UiF($"切割工具  {KeyLabel(KeyFor("blade"))}"), UiF($"抓手平移时间线  {KeyLabel(KeyFor("hand"))}"), UiF($"跨轨框选与整组移动  {KeyLabel(KeyFor("marquee"))}") };
         for (int i = 0; i < icons.Length; i++)
         {
             int n = i;
@@ -170,34 +171,106 @@ internal sealed partial class EditorWindow
     {
         _laneLabels.Background = ColorOf(Chrome);
         var mask=Put(panel,new Grid(),0,2);
-        mask.SizeChanged+=(_,_)=>mask.Clip=new RectangleGeometry{ Rect=new Windows.Foundation.Rect(0,0,mask.ActualWidth,mask.ActualHeight) };
+        var clip=mask.Clip=new RectangleGeometry();
+        mask.SizeChanged+=(_,e)=>{
+            clip.Rect=new Windows.Foundation.Rect(0,0,e.NewSize.Width,e.NewSize.Height);
+            ShowEmptyLane(e.NewSize.Height);
+        };
         _laneLabels.RenderTransform=_labelShift;
         Put(mask,_laneLabels);
-        _laneLabels.SizeChanged += (_, _) => Labels();
         Labels();
+    }
+
+    // Never create Click subscriptions in SizeChanged. The WinRT event
+    // cache can contend with a finalizer and pump a second XAML layout
+    // while the first is protected against reentrancy.
+    private sealed class TrackHeader
+    {
+        internal readonly Grid Row=Matrix([-1,19,19]);
+        private readonly Button _title,_lock,_eye;
+        private Action? _activate,_toggle,_visibility;
+        private (string Icon,string Title,bool Locked,bool Toggle,bool Shown,bool Eye) _state;
+
+        internal TrackHeader(Canvas labels)
+        {
+            Row.Width=LaneHeaderWidth-2;Row.Height=24;
+            _title=Put(Row,ActionKey(new Grid(),"",()=>_activate?.Invoke(),0,24));
+            _title.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            _lock=Put(Row,ActionKey(new Grid(),"",()=>_toggle?.Invoke(),0,24,radius:6),1);
+            _eye=Put(Row,ActionKey(new Grid(),"",()=>_visibility?.Invoke(),0,24,radius:6),2);
+            Pin(labels,Row,1,0);
+        }
+
+        private static void Hint(Button key,string title)
+        {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key,title);
+            ToolTipService.SetToolTip(key,title);
+        }
+
+        internal void Bind(double y,string icon,string title,Action click,bool locked,Action? toggle,bool shown,Action? visibility)
+        {
+            _activate=click;_toggle=toggle;_visibility=visibility;
+            Canvas.SetTop(Row,y);
+            Row.Visibility=Visibility.Visible;
+            var next=(icon,title,locked,toggle!=null,shown,visibility!=null);
+            if(_state==next)return;
+            _state=next;
+            var pair=Matrix([13,-1]);pair.ColumnSpacing=3;pair.Margin=new Thickness(3,0,1,0);
+            Put(pair,Mark(icon,12,BodyInk));
+            Put(pair,Copy(title,10.5,Text,550),1);
+            _title.Content=pair;
+            Grid.SetColumnSpan(_title,toggle==null?2:1);
+            Hint(_title,title);
+            _lock.Visibility=toggle!=null?Visibility.Visible:Visibility.Collapsed;
+            if(toggle!=null)
+            {
+                _lock.Content=Mark(locked?"\uE72E":"\uE785",11,locked?AccentBlue:Sub);
+                Hint(_lock,Ui("锁定或解锁")+title);
+            }
+            _eye.Visibility=visibility!=null?Visibility.Visible:Visibility.Collapsed;
+            if(visibility!=null)
+            {
+                _eye.Content=Mark(shown?"eye":"eyeOff",14,Sub);
+                Hint(_eye,Ui("显示或隐藏")+title);
+            }
+        }
+
+        internal void Park()
+        {
+            _activate=_toggle=_visibility=null;
+            Row.Visibility=Visibility.Collapsed;
+        }
+    }
+
+    private readonly List<TrackHeader> _headers=[];
+    private Grid? _emptyLane;
+    private int _headerFirst,_headerLast;
+    private bool _labelsQueued,_labelSound,_labelHidden,_labelDialogue;
+    private void ShowEmptyLane(double height)
+    {
+        if(_emptyLane!=null)_emptyLane.Visibility=height>LaneTop+13?Visibility.Visible:Visibility.Collapsed;
+    }
+
+    private void RequestLabels()
+    {
+        if(_closed || _labelsQueued)return;
+        _labelsQueued=DispatcherQueue.TryEnqueue(()=>{
+            _labelsQueued=false;
+            if(!_closed)Labels();
+        });
     }
 
     private void Labels()
     {
-        _laneLabels.Children.Clear();
-        void Add(double y, string icon, string title, Action click, bool locked, Action? toggle, bool shown, Action? visibility)
+        _emptyLane=null;
+        _headerFirst=FirstRow;_headerLast=LastRow;
+        _labelSound=_soundView;_labelHidden=_hideOverlay;
+        _labelDialogue=_session?.Current.Dialogue.Visible!=false;
+        int used=0;
+        void Add(double y,string icon,string title,Action click,bool locked,Action? toggle,bool shown,Action? visibility)
         {
-            // The lock and eye are separate columns. Removing an optional
-            // action must not move any of the other targets.
-            var row=Matrix([-1,19,19]);
-            row.Width=LaneHeaderWidth-2;row.Height=24;
-            var pair=Matrix([13,-1]);pair.ColumnSpacing=3;pair.Margin=new Thickness(3,0,1,0);
-            Put(pair,Mark(icon,12,BodyInk));
-            Put(pair,Copy(title,10.5,Text,550),1);
-            var name=Put(row,ActionKey(pair,title,click,0,24));
-            name.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-            if(toggle==null)Grid.SetColumnSpan(name,2);
-            else Put(row,ActionKey(Mark(locked?"\uE72E":"\uE785",11,locked?AccentBlue:Sub),
-                Ui("锁定或解锁")+title,toggle,0,24,radius:6),1);
-            if(visibility!=null)
-                Put(row,ActionKey(Mark(shown?"eye":"eyeOff",14,Sub),
-                    Ui("显示或隐藏")+title,visibility,0,24,radius:6),2);
-            Pin(_laneLabels,row,1,y);
+            if(used==_headers.Count)_headers.Add(new TrackHeader(_laneLabels));
+            _headers[used++].Bind(y,icon,title,click,locked,toggle,shown,visibility);
         }
         Add(2, "layers", Ui("轨道"), () => Menu(_visibilityKey, PanelMenu()), false, null, true, null);
         if (ShowMotionLane)
@@ -220,11 +293,12 @@ internal sealed partial class EditorWindow
         if (ShowKeyLane) Add(KeyRow, "\uE765", Ui("按键"), () => _ = EditHintTimesAsync(), false, null, true, null);
         if (_hideOverlay || !_attachLanes || _overlayRows.Count==0)
         {
-            if (_laneLabels.ActualHeight>LaneTop+13) Add(LaneTop,"projects",Ui("叠加"),()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
+            Add(LaneTop,"projects",Ui("叠加"),()=>SwitchTab(Inspector.Layers),false,null,!_hideOverlay,()=>
                 { _attachLanes=true; _hideOverlay=!_hideOverlay; DrawTimeline(); Labels(); Modes(); });
-            return;
+            _emptyLane=_headers[used-1].Row;
+            ShowEmptyLane(_laneLabels.ActualHeight);
         }
-        for (int i=FirstRow;i<LastRow;i++)
+        else for (int i=_headerFirst;i<_headerLast;i++)
         {
             var lane=_overlayRows[i];
             string name=LaneName(lane.Kind)+(lane.Number==1 ? "" : lane.Number.ToString());
@@ -236,41 +310,15 @@ internal sealed partial class EditorWindow
                 Seek(item.Start); FollowCursor(true);
             },false,null,true, i==0 ? ()=>{ _hideOverlay=true; DrawTimeline(); Labels(); } : null);
         }
+        for(int i=used;i<_headers.Count;i++)_headers[i].Park();
     }
 
     private void BuildOverview(Grid panel)
     {
         var row = Put(panel, Matrix([LaneHeaderWidth, -1]), 0, 3); Grid.SetColumnSpan(row, 2);
         row.BorderThickness = new Thickness(0, 1, 0, 0); row.BorderBrush = ColorOf(Faint);
-        Put(row, Copy(Ui("全览"), 10, Sub)).Margin = new Thickness(10, 0, 0, 0);
-        Put(row, _mapBar, 1).Margin = new Thickness(Lead, 5, Lead, 5);
-        _mapBar.Background = ColorOf(Well); _mapBar.CornerRadius = new CornerRadius(3);
-        var bands = Matrix(rows: [-1, 2, -1]); bands.Margin = new Thickness(1);
-        var a = Put(bands, Tile(Sub, 1)); var b = Put(bands, Tile(0xB8B9BE, 1), 0, 2);
-        _mapBar.Children.Add(bands); _mapBar.Children.Add(_mapViewport); _mapBar.Children.Add(_mapHead);
-        _mapHead.Width = 1.5; _mapHead.HorizontalAlignment = HorizontalAlignment.Left;
-        _mapBar.SizeChanged += (_, _) => MapPosition();
-        _mapBar.PointerPressed += (_, e) =>
-        {
-            if (!Ready || !_mapBar.CapturePointer(e.Pointer)) return;
-            PausePlayback();
-            SetMapValue(e.GetCurrentPoint(_mapBar).Position.X);
-        };
-        _mapBar.PointerMoved += (_, e) => { if (_mapBar.PointerCaptures?.Count > 0) SetMapValue(e.GetCurrentPoint(_mapBar).Position.X); };
-        _mapBar.PointerReleased += (_, e) => _mapBar.ReleasePointerCapture(e.Pointer);
-    }
-
-    private void SetMapValue(double x)
-    {
-        if (!Ready) return;
-        Seek((long)(Math.Clamp(x / Math.Max(1, _mapBar.ActualWidth), 0, 1) * Edit.Duration)); FollowCursor(true);
-    }
-    private void MapPosition()
-    {
-        if (_mapBar.ActualWidth < 1) return;
-        double w = _mapBar.ActualWidth;
-        _mapViewport.Width = w / Math.Max(1, _zoom.Value);
-        _mapViewport.Margin = new Thickness(Math.Min(w - _mapViewport.Width, w * _scroll.HorizontalOffset / Math.Max(1, _trackWidth)), 0, 0, 0);
-        _mapHead.Margin = new Thickness(_session == null ? 0 : Math.Max(0, w * _position / Edit.Duration), 0, 0, 0);
+        Put(row,_mapScale).Margin=new Thickness(10,0,0,0);
+        Put(row,_mapBar,1).Margin=new Thickness(Lead,3,Lead,3);
+        AttachOverview();
     }
 }

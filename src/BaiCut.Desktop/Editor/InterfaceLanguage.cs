@@ -21,7 +21,7 @@ internal sealed partial class EditorWindow
         }
         void Walk(FrameworkElement? item)
         {
-            if(item==null||!seen.Add(item)||item==_title||item==_status||item==_conversation||item==_timeline)return;
+            if(item==null||!seen.Add(item)||item==_title||item==_status||item==_conversation||item==_timeline||item==_laneLabels)return;
             Bind(AutomationProperties.GetName(item),v=>AutomationProperties.SetName(item,v));
             if(ToolTipService.GetToolTip(item) is string tip)Bind(tip,v=>ToolTipService.SetToolTip(item,v));
             switch(item)

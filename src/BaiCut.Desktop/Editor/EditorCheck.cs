@@ -21,6 +21,25 @@ internal sealed partial class EditorWindow
                 throw new TimeoutException(name+" timeout");
             }
             Program.Trace($"Editor ready, motion {InterfaceMotion.Allowed}");
+            if(File.Exists(Path.Combine(folder,"startup.bench")))
+            {
+                var mounted=_headers.ToArray();
+                await WaitUntil(()=>_laneLabels.ActualWidth>0,"initial header layout");
+                var width=_laneLabels.ActualWidth;
+                _laneLabels.Width=width-8;
+                _root.UpdateLayout();
+                _laneLabels.Width=double.NaN;
+                _root.UpdateLayout();
+                await Task.Delay(140);
+                if(!mounted.SequenceEqual(_headers) || _laneLabels.Children.Count!=mounted.Length ||
+                    Math.Abs(_laneLabels.ActualWidth-width)>1)throw new InvalidOperationException("Header remount on resize");
+                Program.Trace($"Initial layout OK · {mounted.Length} rows reused");
+                return;
+            }
+            if(File.Exists(Path.Combine(folder,"timeline.bench")))
+            {
+                await CheckTimeline(folder,WaitUntil);return;
+            }
             if(Program.MotionCheck){await CheckEditorMotion(folder,WaitUntil);return;}
             if(File.Exists(Path.Combine(folder,"interface.bench")))
             {

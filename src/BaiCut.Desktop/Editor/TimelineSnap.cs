@@ -11,17 +11,39 @@ internal sealed partial class EditorWindow
     private Canvas? _snapLine;
     private long? _indicated;
     private long _snapPlayhead;
+    private TimelineMagnet.Index? _scrubPoints;
+    private (EditSnapshot Model,long? In,long? Out,bool Motion,bool Sound,bool Overlay,bool Cues,bool Keys) _pointState;
+
+    private TimelineMagnet NewMagnet(long? origin,long length)
+    {
+        if(_edge!=0 || _markerDrag!=null || length!=0 || _scrubPointer==null)
+            return new TimelineMagnet(SnapPoints(),origin,length);
+        var key=(Edit,_inPoint,_outPoint,_hideMotion,_soundView,_attachLanes&&!_hideOverlay,!ShowMotionLane,ShowKeyLane);
+        if(_scrubPoints==null || _pointState!=key)
+        {
+            _pointState=key;
+            _scrubPoints=new TimelineMagnet.Index(SnapPoints());
+        }
+        return _scrubPoints.Begin(origin);
+    }
+
+    private void DropScrubIndex()
+    {
+        _scrubPoints=null;
+        _pointState=default;
+    }
 
     private void EndSnap()
     {
         _magnet=null;
-        if(_snapLine!=null)_timeline.Children.Remove(_snapLine);
-        _snapLine=null;_indicated=null;
+        if(_snapLine!=null)_snapLine.Visibility=Visibility.Collapsed;
+        _indicated=null;
     }
 
     private Canvas GuideLine()
     {
         var rail=Pin(_timeline,new Canvas {Width=16,Height=_timeline.Height,IsHitTestVisible=false},0,0);
+        Canvas.SetZIndex(rail,8);
         Pin(rail,new Microsoft.UI.Xaml.Shapes.Line
         {
             X1=8,X2=8,Y1=29,Y2=Math.Max(30,_timeline.Height-2),StrokeThickness=1,
@@ -60,7 +82,7 @@ internal sealed partial class EditorWindow
         // PointerReleased clears the capture before committing. A fast drag
         // may send its only movement with that release; keep the exact target.
         bool gesture=_scrubPointer!=null || _magnet!=null || _markerDrag!=null;
-        var magnet=_magnet??new TimelineMagnet(SnapPoints(),origin,length);
+        var magnet=_magnet??NewMagnet(origin,length);
         if (gesture)_magnet=magnet;
         long t=magnet.Resolve(at,Edit.Duration/(double)_trackWidth,min,max,bypass);
         if (gesture && magnet.Target is long p)
@@ -69,7 +91,7 @@ internal sealed partial class EditorWindow
             if(_indicated!=p)
             {
                 _indicated=p;
-                Canvas.SetLeft(_snapLine,X(p)-8);
+                _snapLine.Translation=new((float)(X(p)-8),0,0);
                 _snapLine.Visibility=Visibility.Visible;
                 PulseGuide(_snapLine);
             }

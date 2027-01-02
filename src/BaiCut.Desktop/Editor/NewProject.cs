@@ -119,7 +119,7 @@ internal sealed partial class EditorWindow
         _folder=info.DirectoryName!;_project=info.FullName;_name=file.Name;_schema=file.Schema;
         _lastWrite=info.LastWriteTimeUtc;_projectSetup=setup;
         _shelf=Inspector.Library;_tab=Inspector.Canvas;_browseCards=false;
-        _autoSaved=false;_zoom.Value=1;_restoreSource=null;
+        _autoSaved=false;ResetScale();_restoreSource=null;
         ResetConversation();RegisterBlank(_project,_name);SaveRecent(_project);
     }
 }

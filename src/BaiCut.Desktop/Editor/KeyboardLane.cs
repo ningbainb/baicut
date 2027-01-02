@@ -53,8 +53,9 @@ internal sealed partial class EditorWindow
             double x = X(hint.Start);
             if (x > high) break;
             if (x < painted) continue;
+            x=Math.Max(x,low);
             var face = Tile(0x424B62, 5);
-            face.Width = Math.Max(2, X(hint.End) - x - 1);
+            face.Width = Math.Max(2, Math.Min(high,X(hint.End)-1) - x);
             face.Height = 22;
             face.Opacity=hint.Hidden?.44:1;
             face.IsHitTestVisible = false;
@@ -101,8 +102,9 @@ internal sealed partial class EditorWindow
         }
         if (_hintBars.TryGetValue(_hintIndex, out var face))
         {
-            Canvas.SetLeft(face, X(_movedHint.Start));
-            face.Width = Math.Max(2, X(_movedHint.End) - X(_movedHint.Start) - 1);
+            BoundDragFace(face,_movedHint.Start,_movedHint.End);
+            long point=_dragPart>0?_movedHint.End:_movedHint.Start;
+            DragReadout(point,KeyRow,Stamp(point,true));
         }
     }
 

@@ -140,7 +140,7 @@ internal sealed partial class EditorWindow
                     _name = Path.GetFileNameWithoutExtension(incoming[0].Path);
                     _folder = Path.GetDirectoryName(incoming[0].Path)!;
                     _metadataChange = false;
-                    _zoom.Value = 1;
+                    ResetScale();
                     _tab = Inspector.Canvas; _shelf = null;
                 }
                 foreach (var source in incoming)
@@ -497,7 +497,7 @@ internal sealed partial class EditorWindow
         _tab = _shelf ?? (session.Selection.Pointer != null ? Inspector.Pointer : Inspector.Canvas);
         _cueId = session.Current.Dialogue.At(_position)?.Id ?? session.Current.Dialogue.Cues.FirstOrDefault()?.Id;
         _folder = info.DirectoryName!;
-        _zoom.Value = 1;
+        ResetScale();
         if (IsRecovery(info.FullName))
         {
             _restoreSource = info.FullName;

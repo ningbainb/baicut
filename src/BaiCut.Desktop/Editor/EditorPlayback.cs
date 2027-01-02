@@ -886,7 +886,7 @@ internal sealed partial class EditorWindow
         if (_clock.IsRunning) { SetMediaPosition(); return; }
         if (_seekPresenter!=null && _session!=null)
         {
-            if (_scrubPointer!=null && _edge==0 && _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),scrub:true)) return;
+            if (((_scrubPointer!=null && TracksPlayhead(_edge)) || ScrubbingMap) && _seekPresenter.Expect(Math.Min(_position,Edit.Duration-1),scrub:true)) return;
             int serial=_seekSerial,revision=_revision;
             bool sent=false;
             bool rawUhd=(long)_previewPixels.Width*_previewPixels.Height>2560*1440;
@@ -955,13 +955,17 @@ internal sealed partial class EditorWindow
         _angles?.Sync(_position,_clock.IsRunning,_speed,true);
     }
 
+    private long _shownDuration=long.MinValue;
     private void PositionUI()
     {
         long duration = _session?.Current.Duration ?? 0;
         string current = Stamp(_position, true);
         if (_now.Text != current) _now.Text = current;
-        string total = "/ " + Stamp(duration, true);
-        if (_length.Text != total) _length.Text = total;
+        if(duration!=_shownDuration)
+        {
+            _shownDuration=duration;
+            _length.Text="/ "+Stamp(duration,true);
+        }
         double nextScrub = duration > 0 ? (double)_position / duration : 0;
         bool needScrub = _scrub.IsEnabled != (duration > 0) || Math.Abs(nextScrub - _lastScrubValue) > .00005;
         if (needScrub)

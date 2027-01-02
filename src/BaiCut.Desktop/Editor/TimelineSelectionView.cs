@@ -88,6 +88,8 @@ internal sealed partial class EditorWindow
         var geometry=new GeometryGroup{FillRule=FillRule.Nonzero};
         var halo=new GeometryGroup{FillRule=FillRule.Nonzero};
         double left=_scroll.HorizontalOffset,top=_scroll.VerticalOffset;
+        double origin=Math.Max(0,left-345),limit=left+Math.Max(200,_scroll.ActualWidth)+345;
+        Canvas.SetLeft(_selectionPlane,origin);
         Rect? previous=null;
         void Flush()
         {
@@ -101,7 +103,7 @@ internal sealed partial class EditorWindow
             top-130,top+Math.Max(180,_scroll.ActualHeight)+160))
         {
             if(!part.Selection.Contains(part.Id))continue;
-            double x=X(part.Start),end=X(part.End);
+            double x=Math.Max(0,X(part.Start)-origin),end=Math.Min(limit,X(part.End))-origin;
             if(previous is { } old && old.Y==part.Y && Math.Abs(x-old.Right)<1 && end-x<5)
             {
                 previous=new Rect(old.X,old.Y,Math.Max(2,end-old.X),old.Height);continue;
@@ -158,9 +160,12 @@ internal sealed partial class EditorWindow
     {
         if(edge==BoxEdge && _rubberBand!=null)
         {
-            Canvas.SetLeft(_rubberBand,Math.Min(_anchorPoint.X,p.X));
+            double first=Math.Max(_scroll.HorizontalOffset-1,Math.Min(_anchorPoint.X,p.X));
+            double last=Math.Min(_scroll.HorizontalOffset+_scroll.ActualWidth+1,Math.Max(_anchorPoint.X,p.X));
+            Canvas.SetLeft(_rubberBand,first);
             Canvas.SetTop(_rubberBand,Math.Min(_anchorPoint.Y,p.Y));
-            _rubberBand.Width=Math.Max(1,Math.Abs(p.X-_anchorPoint.X));
+            Canvas.SetZIndex(_rubberBand,7);
+            _rubberBand.Width=Math.Max(1,last-first);
             _rubberBand.Height=Math.Max(1,Math.Abs(p.Y-_anchorPoint.Y));
         }
         else if(edge==GroupEdge && GroupActive)
@@ -224,6 +229,10 @@ internal sealed partial class EditorWindow
     {
         if(_markerDrag?.Shape!=null)_timeline.Children.Remove(_markerDrag.Shape);
         _markerDrag=null;
+        ReturnLift();
+        _dragModel=null;
+        _pendingDrag=_dragStarted=_knobHeld=false;
+        _edgeDirection=0;_dragClock=0;_pickup=-1;
         EndSnap();
         if(_rubberBand!=null)_timeline.Children.Remove(_rubberBand);
         if(_dropGuide!=null)_timeline.Children.Remove(_dropGuide);
@@ -243,6 +252,7 @@ internal sealed partial class EditorWindow
                 Child=Copy(insert?Ui("松开插入主轨"):Ui("松开移到画中画"),12,White,600),IsHitTestVisible=false
             },p.X,p.Y);
         }
+        Canvas.SetZIndex(_dropGuide,8);
         _dropGuide.Visibility=Visibility.Visible;
         double left=_scroll.HorizontalOffset;
         Canvas.SetLeft(_dropGuide,Math.Clamp(p.X+8,left,Math.Max(left,left+_scroll.ActualWidth-140)));

@@ -177,7 +177,7 @@ internal sealed partial class EditorWindow
         foreach(var hit in VisibleMarks(T(low-10),T(high+10)+1))
         {
             bool point=hit.Stamp==hit.End;
-            double x=X(hit.Stamp),width=X(hit.End)-x;
+            double x=Math.Max(low-10,X(hit.Stamp)),width=Math.Min(high+10,X(hit.End))-x;
             if(point && x-last<3)continue;
             last=x;
             Pin(_timeline,MarkShape(point,hit.Mark.Name,width),point?x-3.5:x,point?20:4);
@@ -212,11 +212,13 @@ internal sealed partial class EditorWindow
         var range=drag.Resize?new TimeSpan90(Math.Min(at,other),Math.Max(at,other)):new(at,at+span);
         if(drag.Resize && range.Length<step/2)range=new(Math.Min(range.Start,Edit.Duration-1),Math.Min(range.Start,Edit.Duration-1));
         drag.Draft=range;
-        double width=Math.Max(5,X(range.End)-X(range.Start));
+        double left=Math.Max(_scroll.HorizontalOffset-345,X(range.Start));
+        double width=Math.Max(5,Math.Min(_scroll.HorizontalOffset+_scroll.ActualWidth+345,X(range.End))-left);
         drag.Shape??=Pin(_timeline,MarkShape(false,hit.Mark.Name,100),0,4);
+        Canvas.SetZIndex(drag.Shape,7);
         drag.Shape.Width=width;
         drag.Shape.Opacity=.85;
-        Canvas.SetLeft(drag.Shape,X(range.Start));
+        Canvas.SetLeft(drag.Shape,left);
     }
 
     private void FinishMarker(double x)

@@ -47,9 +47,9 @@ internal sealed partial class EditorWindow
         _movingSpatial=(clip,s,next,offset);
         if(_spatialBars.TryGetValue((clip.Id,s.Start),out var face))
         {
-            double first=X(Math.Max(left,next.Start)+offset);
-            Canvas.SetLeft(face,first);
-            face.Width=Math.Max(1,X(Math.Min(right,next.End)+offset)-first-1);
+            BoundDragFace(face,Math.Max(left,next.Start)+offset,Math.Min(right,next.End)+offset);
+            long point=(_dragPart>0?next.End:next.Start)+offset;
+            DragReadout(point,130,Stamp(point,true));
         }
     }
     private void FinishSpatialDrag()

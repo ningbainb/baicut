@@ -33,6 +33,7 @@ internal sealed partial class EditorWindow
     }
     private Border CueChip(double left, double width, string label, bool active) => Pin(_timeline, CueChipFace(width, label, active), left, 33);
 
+    private bool _denseCaptions;
     private bool ShowMotionLane => Ready && _tab == Inspector.Motion && Edit.Layers.Any(l => l.Card != null);
     private void DrawDialogueLane(EditSnapshot edit, double low, double high)
     {
@@ -42,7 +43,7 @@ internal sealed partial class EditorWindow
         {
             foreach (var entry in edit.Layers.Where(a => a.Card != null))
             {
-                double start = X(entry.Start), end = X(entry.Start + entry.Length);
+                double start = Math.Max(low,X(entry.Start)), end = Math.Min(high,X(entry.Start + entry.Length));
                 if (end < low || start > high) continue;
                 bool primary = entry.Id == _chosenLayer;
                 CueChip(start, Math.Max(2, end - start - 3), "✧   " + entry.Card!.Title, primary);
@@ -58,8 +59,11 @@ internal sealed partial class EditorWindow
             var cue = cues[i]; double x = X(cue.Start);
             if (x > high) break;
             bool chosen = selected == cue.Id;
-            double w = Math.Max(2, X(cue.End) - x - 4);
-            if (!chosen && w < 4 && x - last < 6) continue;
+            double right=X(cue.End);
+            if(_denseCaptions && !chosen && (int)right-(int)x<=8)continue;
+            x=Math.Max(x,low);
+            double w=Math.Max(2,Math.Min(high,right-4)-x);
+            if(!chosen && w<4 && x-last<6)continue;
             last = x;
             var view = Pin(_captionChips,CueChipFace(w,cue.Text,chosen),x,33);
             view.Opacity = edit.Dialogue.Visible ? 1 : .45;
@@ -71,14 +75,16 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private void DrawCameraSpan(EditClip clip, double left, double width, long offset)
+    private void DrawCameraSpan(EditClip clip, double left, double width, long offset,double low,double high)
     {
         if (_hideMotion || width < 6) return;
+        long visibleStart=Math.Max(clip.Start,clip.Start+T(low)-offset);
+        long visibleEnd=Math.Min(clip.Start+clip.Length,clip.Start+T(high)-offset);
         if(clip.Regions is { } regions)
         {
             foreach(var region in regions)
             {
-                long a=Math.Max(region.Start,clip.Start), b=Math.Min(region.End,clip.Start+clip.Length);
+                long a=Math.Max(region.Start,visibleStart), b=Math.Min(region.End,visibleEnd);
                 if(b<=a) continue;
                 var chip=Tile(region.Kind==RegionKind.Spotlight ? 0xF2B13Bu:0x9667DAu,2);
                 chip.Width=Math.Max(1,(b-a)*width/clip.Length-1); chip.Height=4; chip.IsHitTestVisible=false;
@@ -89,7 +95,7 @@ internal sealed partial class EditorWindow
         {
             foreach (var shot in clip.Spatial)
             {
-                long a = Math.Max(shot.Start,clip.Start), b = Math.Min(shot.End,clip.Start+clip.Length);
+                long a = Math.Max(shot.Start,visibleStart), b = Math.Min(shot.End,visibleEnd);
                 if (b<=a) continue;
                 double x = left + (a-clip.Start)*width/clip.Length;
                 var face = Tile(_tab == Inspector.Effects ? Tint : 0xE9EBF8u,5);
@@ -110,11 +116,11 @@ internal sealed partial class EditorWindow
             {
                 if (shot.Begin >= local + clip.Length || visible > 100) break;
                 if (shot.End <= local) continue;
-                long first = Math.Max(shot.Begin, local), last = Math.Min(shot.Authored!=null?shot.HoldEnd:shot.End, local + clip.Length);
+                long first=Math.Max(shot.Begin,visibleStart-merged.Start),last=Math.Min(shot.Authored!=null?shot.HoldEnd:shot.End,visibleEnd-merged.Start);
                 if(last<=first)continue;
                 double start = left + width * (first - local) / clip.Length;
                 double w = Math.Max(1, width * (last - first) / clip.Length - 1);
-                if (start > _scroll.HorizontalOffset + _scroll.ViewportWidth + 350 || start + w < _scroll.HorizontalOffset - 350) continue;
+                if (start>high || start+w<low)continue;
                 var box = Tile(_tab == Inspector.Pointer ? Tint : Well, 5); box.Width = w; box.Height = 24; box.IsHitTestVisible = false;
                 var content = Matrix([Math.Min(w, 52), -1]); box.Child = content;
                 uint tint = shot.Disabled ? Sub : Blue;
@@ -151,6 +157,9 @@ internal sealed partial class EditorWindow
         {
             double x = left + width * item.Begin / frames;
             double w = Math.Max(2, width * (item.End - item.Begin) / frames);
+            if(x>high || x+w<low)continue;
+            w=Math.Max(1,Math.Min(x+w,high)-Math.Max(x,low));
+            x=Math.Max(x,low);
             var bar = Tile(Well, 5); bar.Height = 19; bar.Width = w;
             if (w >= 49) bar.Child = Copy(Ui("  · 点击"), 10, Sub);
             Pin(_timeline, bar, x, 132);
@@ -190,15 +199,42 @@ internal sealed partial class EditorWindow
         double height=Math.Max(ShowKeyLane ? LaneTop + 4 : 157,_scroll.ActualHeight-1);
         if (_attachLanes && !_hideOverlay && _overlayRows.Count>0) height=Math.Max(height,LaneTop+LaneStep*_overlayRows.Count+7);
         _timeline.Height=height;
-        if(changed || Math.Abs(_scroll.VerticalOffset-_verticalOrigin)>42) Labels();
+        if(changed || _headerFirst!=FirstRow || _headerLast!=LastRow || _labelSound!=_soundView ||
+            _labelHidden!=_hideOverlay || _labelDialogue!=(_session?.Current.Dialogue.Visible!=false))
+            RequestLabels();
         _verticalOrigin=_scroll.VerticalOffset;
         _overlayItems.Clear();
     }
 
+    private static uint LayerPaint(LayerType kind)=>kind switch
+    {
+        LayerType.Video=>0x415AACu, LayerType.Photo=>0x885CC7u, LayerType.Motion=>0x8750C3u,
+        LayerType.Narration or LayerType.Mic=>0x15776Fu,_=>0x348275u
+    };
+
+    private readonly TimelineRaster _laneRaster=new();
+    private readonly List<(TextBlock Label,double Start,double End)> _pinnedNames=[];
+
+    private string LayerLabel(LayerClip layer)=>layer.Card?.Title ??
+        (_tracks.TryGetValue(layer.MediaId,out var asset) ? System.IO.Path.GetFileNameWithoutExtension(asset.Source) : LaneName(layer.Kind));
+
+    private void PinTrackNames(double offset)
+    {
+        foreach(var (label,start,end) in _pinnedNames)
+        {
+            double shift=Math.Clamp(offset-start,0,Math.Max(0,end-start-label.Width-16));
+            if(Math.Abs(label.Translation.X-shift)>.1)label.Translation=new((float)shift,0,0);
+        }
+    }
+
     private void DrawLayerLanes(EditSnapshot edit, double low, double high)
     {
-        if (!_attachLanes || _hideOverlay) return;
-        for(int row=FirstRow; row<LastRow; row++)
+        _pinnedNames.Clear();
+        if (!_attachLanes || _hideOverlay){_laneRaster.Dispose();return;}
+        int first=FirstRow,last=LastRow;
+        int origin=(int)low,top=(int)(LaneTop+first*LaneStep);
+        bool packed=false;
+        for(int row=first;row<last;row++)
         {
             double y=LaneTop+row*LaneStep+2;
             var lane=_overlayRows[row];
@@ -207,25 +243,50 @@ internal sealed partial class EditorWindow
                 var track=lane.Items[i];
                 if (track.Start>=edit.Duration || X(track.Start)>high) break;
                 bool selected=track.Id==_chosenLayer;
-                uint fill=track.Kind switch { LayerType.Video=>0x415AACu, LayerType.Photo=>0x885CC7u,LayerType.Motion=>0x8750C3u,
-                    LayerType.Narration or LayerType.Mic=>0x15776Fu,_=>0x348275u };
-                var segment = Tile(fill,5);
+                double x=Math.Max(low,X(track.Start));
+                double right=Math.Min(high,X(Math.Min(track.Start+track.Length,edit.Duration))-1);
+                if(!selected && right-x<=16 && y-top+22<=2048 && x-origin<8192)
+                {
+                    if(!packed)
+                    {
+                        _laneRaster.Begin(Math.Clamp((int)Math.Ceiling(high)-origin,1,8192),
+                            Math.Clamp((int)Math.Ceiling((last-first)*LaneStep),1,2048));
+                        packed=true;
+                    }
+                    int left=(int)x-origin;
+                    _laneRaster.Fill(left,Math.Max(left+1,(int)right-origin),(int)y-top,22,0xFF000000|LayerPaint(track.Kind));
+                    continue;
+                }
+                var segment=Tile(LayerPaint(track.Kind),5);
                 segment.IsHitTestVisible=false;
-                segment.Width=Math.Max(2,X(Math.Min(track.Start+track.Length,edit.Duration))-X(track.Start)-1);
+                segment.Width=Math.Max(2,right-x);
                 segment.Height=22;
                 segment.BorderBrush=ColorOf(selected ? Blue : 0x101318u, selected ? (byte)255 : (byte)45);
                 segment.BorderThickness=new Thickness(selected ? 2 : .5);
                 if(segment.Width>38)
                 {
-                    string name=track.Card?.Title ?? (_tracks.TryGetValue(track.MediaId,out var asset) ?
-                        System.IO.Path.GetFileNameWithoutExtension(asset.Source) : LaneName(track.Kind));
-                    var text=Copy(name,10.8,White,560);
+                    var text=Copy(LayerLabel(track),10.8,White,560);
+                    if(segment.Width>360)
+                    {
+                        text.Width=240;
+                        text.HorizontalAlignment=HorizontalAlignment.Left;
+                        _pinnedNames.Add((text,x,right));
+                    }
                     text.Margin=new Thickness(7,0,6,0);
                     segment.Child=text;
                 }
-                _overlayItems[track.Id]=Pin(_timeline,segment,X(track.Start),y);
+                _overlayItems[track.Id]=Pin(_timeline,segment,x,y);
             }
         }
+        if(packed)
+        {
+            _laneRaster.Commit();
+            var ink=Pin(_timeline,new Image{Width=_laneRaster.Width,Height=_laneRaster.Height,Stretch=Stretch.Fill,
+                Source=_laneRaster.Bitmap,IsHitTestVisible=false},origin,top);
+            Canvas.SetZIndex(ink,-1);
+        }
+        else _laneRaster.Dispose();
+        PinTrackNames(_scroll.HorizontalOffset);
     }
 
     private LayerClip? PickLayer(double y,long at)
@@ -235,7 +296,7 @@ internal sealed partial class EditorWindow
         return row<_overlayRows.Count ? _overlayRows[row].Hit(at) : null;
     }
 
-    private void BeginLayerMove(LayerClip layer,double x,long tick)
+    private void BeginLayerMove(LayerClip layer,double x,double y,long tick)
     {
         _chosenLayer=layer.Id;
         _tab=layer.Card==null ? Inspector.Layers : Inspector.Motion;
@@ -245,7 +306,14 @@ internal sealed partial class EditorWindow
         _dragPart=end-start<22 ? 0 : x-start<7 ? -1 : end-x<7 ? 1 : 0;
         _edge=5;
         Seek(tick); DrawInspector();
-        if(_overlayItems.TryGetValue(layer.Id,out var face)) face.Opacity=.75;
+        if(!_overlayItems.TryGetValue(layer.Id,out var face))
+        {
+            double row=LaneTop+Math.Floor((y-LaneTop)/LaneStep)*LaneStep+2;
+            face=_overlayItems[layer.Id]=Pin(_timeline,Tile(Blue,3),start,row);
+            face.Width=Math.Clamp(end-start,2,_scroll.ActualWidth+690);
+            face.Height=22;face.IsHitTestVisible=false;
+        }
+        face.Opacity=.75;
     }
 
     private void MoveLayer(long tick)
@@ -273,15 +341,16 @@ internal sealed partial class EditorWindow
         _dragPreview=change;
         if(_overlayItems.TryGetValue(item.Id,out var face))
         {
-            Canvas.SetLeft(face,X(change.Start));
-            face.Width=Math.Max(2,X(change.Start+change.Length)-X(change.Start)-1);
+            BoundDragFace(face,change.Start,change.Start+change.Length);
+            long point=_dragPart>0?change.Start+change.Length:change.Start;
+            DragReadout(point,Canvas.GetTop(face),Stamp(point,true));
         }
     }
 
     private readonly Dictionary<Guid, float[]> _peaks = [];
     private readonly HashSet<Guid> _buildingPeak = [];
     private readonly SemaphoreSlim _waveSlot = new(1);
-    private void DrawWaveform(double left, EditClip clip, double width)
+    private void DrawWaveform(double left, EditClip clip, double width,double fullLeft,double naturalWidth)
     {
         if (width < 10 || _hideMotion) return;
         var asset = _assets[clip.SourceId];
@@ -299,7 +368,7 @@ internal sealed partial class EditorWindow
         int count = (int)Math.Clamp(width / 2.4, 2, 1500);
         for (int i = 0; i < count; i++)
         {
-            double pos = clip.Start + clip.Length * (i + .5) / count;
+            double pos=clip.Start+clip.Length*(left-fullLeft+width*(i+.5)/count)/naturalWidth;
             float amplitude = peaks[Math.Clamp((int)(peaks.Length * pos / asset.Duration), 0, peaks.Length - 1)];
             double x = i * width / count;
             double y = Math.Clamp(Math.Sqrt(amplitude) * clip.Volume * 11, .5, 10);
@@ -318,7 +387,7 @@ internal sealed partial class EditorWindow
                 var data = await SpeechReader.Peaks(asset.Path, _thumbCancel.Token);
                 if (_closed || !_assets.ContainsKey(asset.Id)) return;
                 _peaks[asset.Id] = data;
-                if (_soundView && _scrubPointer == null) DrawTimeline();
+                if (_soundView && _scrubPointer == null && !_projecting) DrawTimeline();
             }
             finally { _waveSlot.Release(); }
         }

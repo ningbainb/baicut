@@ -230,6 +230,7 @@ internal sealed partial class EditorWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            StopTimelineWork();
             _=DisconnectWorkspace(false);_videoJobs.Dispose();
             StopRender();ForgetReview();
             HideGuide();
@@ -652,6 +653,14 @@ internal sealed partial class EditorWindow : Window
         }
         if (_dialog || _closed || _loading || e.OriginalSource is TextBox || FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox) return;
         bool ctrl = KeyIsDown(WinKey.Control);
+        if(e.Key==WinKey.Escape && _mapPointer!=null)
+        {
+            FinishMap(); e.Handled=true;return;
+        }
+        if(e.Key==WinKey.Escape && _scrubPointer!=null)
+        {
+            CancelTimelineDrag();e.Handled=true;return;
+        }
         if(e.Key==WinKey.Escape && (GroupActive || _pointerMode==3 || _edge is BoxEdge or GroupEdge or MarkerEdge))
         {
             _timeline.ReleasePointerCaptures();
@@ -669,6 +678,8 @@ internal sealed partial class EditorWindow : Window
         {
             switch (e.Key)
             {
+                case (WinKey)187: case WinKey.Add: ZoomBy(1.5);break;
+                case (WinKey)189: case WinKey.Subtract: ZoomBy(1/1.5);break;
                 case WinKey.O: if(KeyIsDown(WinKey.Shift)) OpenCatalog(); else _ = ChooseFiles(false); break;
                 case WinKey.I:
                     if(KeyIsDown(WinKey.Menu))_ = PickDogProject();
@@ -766,9 +777,15 @@ internal sealed partial class EditorWindow : Window
                     else if (e.Key == KeyFor("blade")) SetSelectionTool(1);
                     else if (e.Key == KeyFor("hand")) SetSelectionTool(2);
                     else if (e.Key == KeyFor("magnet")) ToggleMagnet();
-                    else if (e.Key == KeyFor("fit")) _zoom.Value=1;
+                    else if (e.Key == KeyFor("fit")) QueueZoom(1);
                     else return;
                     break;
+            }
+            if(Ready && e.Key is WinKey.Left or WinKey.Right or WinKey.Up or WinKey.Down or WinKey.Home or WinKey.End)
+            {
+                _manualViewUntil=0;
+                if(X(_position)<_scroll.HorizontalOffset+Lead || X(_position)>_scroll.HorizontalOffset+Lead+ViewWidth)
+                    FollowCursor(true);
             }
         }
         e.Handled = true;
